@@ -195,8 +195,9 @@ export default function MyBidsPage() {
     expired: bids.filter(b => b.status === 'expired').length,
   };
 
+  // What the tasks they have now pay: work marked done still counts until its poster has confirmed it, and one that was called off pays nothing more.
   const totalEarnings = bids
-    .filter(b => b.status === 'accepted')
+    .filter(b => b.status === 'accepted' && (['assigned', 'in_progress'].includes(b.gig?.status ?? '') || (b.gig?.status === 'completed' && b.gig.owner_confirmed_at === null)))
     .reduce((sum, b) => {
       const amt = Number(b.amount ?? b.bid_amount ?? 0);
       return sum + (Number.isFinite(amt) ? amt : 0);
@@ -227,7 +228,7 @@ export default function MyBidsPage() {
                 <SummaryCard label="Total bids" value={stats.all} tone="neutral" />
                 <SummaryCard label="Pending" value={stats.pending} tone="warning" />
                 <SummaryCard label="Accepted" value={stats.accepted} tone="info" />
-                <SummaryCard label="Potential earnings" value={`$${totalEarnings}`} tone="success" />
+                <SummaryCard label="Potential earnings, before fees" value={`$${totalEarnings}`} tone="success" />
               </div>
 
               {/* Filter pills */}
@@ -546,10 +547,19 @@ function BidCard({
         </div>
       )}
 
-      {bid.status === 'accepted' && (
+      {bid.status === 'accepted' && gigStatus === 'cancelled' && (
+        <div className="bg-app-surface-raised border border-app-border rounded-lg p-3 mb-3">
+          <p className="text-sm text-app-text-secondary">
+            <Ban className="w-4 h-4 inline-block" /> This task was called off. There is nothing left to do.
+          </p>
+        </div>
+      )}
+
+      {bid.status === 'accepted' && gigStatus !== 'cancelled' && (
         <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 mb-3">
           <p className="text-sm text-teal-800">
-            <PartyPopper className="w-4 h-4 inline-block" /> Congratulations! Your bid was accepted.
+            <PartyPopper className="w-4 h-4 inline-block" />{' '}
+            {gigStatus === 'completed' ? 'You did this task.' : 'Congratulations! Your bid was accepted.'}
             {gigStatus === 'assigned' && ' Click "Start Work" when you\'re ready!'}
             {gigStatus === 'in_progress' && ' Mark as complete when you\'re done.'}
           </p>

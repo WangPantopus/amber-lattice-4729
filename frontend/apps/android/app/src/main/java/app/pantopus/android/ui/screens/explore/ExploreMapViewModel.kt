@@ -21,6 +21,7 @@ import app.pantopus.android.data.postsmap.PostsMapRepository
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.screens.gigs.offerCount
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -469,7 +470,7 @@ class ExploreMapViewModel
                             latitude = coord.first,
                             longitude = coord.second,
                             title = listing.title ?: "Listing",
-                            metaLead = priceLabel(listing.price) ?: "Free",
+                            metaLead = LookedFor.onMap(listing) ?: priceLabel(listing.price) ?: "Free",
                             distanceLabel = distanceLabel(miles),
                             distanceMiles = miles,
                             badge = null,

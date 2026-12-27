@@ -203,6 +203,8 @@ open class ListingComposeWizardViewModel
             val now = _state.value
             if (now.isPrivate == isPrivate) return
             if (!isPrivate) _state.update { it.copy(form = it.form.copy(item = it.form.item.asPublic())) }
+            // A pin on the map was said for the other one: it is chosen anew.
+            _state.update { it.copy(form = it.form.copy(showsArea = false)) }
             privately.choose(isPrivate)
             persist()
             if (isPrivate) return
@@ -221,9 +223,17 @@ open class ListingComposeWizardViewModel
         }
 
         /** The phone let go of the photos while the app was away: they are chosen again. */
-        internal fun photosAgain() {
-            _state.update { now -> now.copy(form = now.form.copy(photos = now.form.photos.filter { it.localImageData != null })) }
-            transitionTo(ListingComposeStep.Photos)
+        internal fun photosAgain() = transitionTo(ListingComposeStep.Photos)
+
+        /**
+         * They saw that photos are gone, and add some: that settles it. What a picker brings back that was open while the app was
+         * ended doesn't: nobody has seen it by then.
+         */
+        private var addsAgain = false
+
+        /** The photo library opens. */
+        internal fun picksPhotos() {
+            addsAgain = true
         }
 
         /** A listing that was sent and never confirmed: its title, and when. */
@@ -350,6 +360,7 @@ open class ListingComposeWizardViewModel
 
         /** Append a processed camera capture (1600px JPEG, EXIF stripped). */
         fun captureSnapPhoto(imageData: ByteArray) {
+            addsAgain = true
             val next = (_state.value.form.photos.size + 1).coerceAtMost(ListingComposeFormState.MAX_PHOTOS)
             addPhoto(token = "snap_angle_$next", localImageData = imageData)
         }
@@ -379,6 +390,7 @@ open class ListingComposeWizardViewModel
                     form =
                         current.form.copy(
                             photos = current.form.photos + ListingComposePhoto(token = token, localImageData = localImageData),
+                            photosGone = current.form.photosGone && !addsAgain,
                         ),
                 )
             }
@@ -571,6 +583,8 @@ open class ListingComposeWizardViewModel
             when (current) {
                 ListingComposeStep.Photos -> {
                     val snapEntry = isCameraCaptureStep
+                    // It was said on this step: they go on with the photos that are there.
+                    _state.update { it.copy(form = it.form.copy(photosGone = false)) }
                     if (snapEntry) {
                         // The snap-review panel has no location picker —
                         // default to the saved address like the iOS flow.
@@ -645,7 +659,7 @@ open class ListingComposeWizardViewModel
         private suspend fun submit() {
             val form = _state.value.form
             val category = form.category ?: return
-            val priceKind = form.priceKind ?: return
+            if (!isPriceValid(form)) return
             Analytics.track(AnalyticsEvent.CtaListingComposeSubmit)
             if (!networkMonitor.isOnline.value) {
                 _state.update {
@@ -840,15 +854,13 @@ open class ListingComposeWizardViewModel
             return !category.requiresCondition || form.condition != null
         }
 
-        /** Free is always valid; Fixed/Negotiable need a positive amount. */
-        fun isPriceValid(form: ListingComposeFormState): Boolean {
-            val kind = form.priceKind ?: return false
-            return when (kind) {
-                ListingComposePriceKind.Free -> true
-                ListingComposePriceKind.Fixed, ListingComposePriceKind.Negotiable ->
-                    (form.priceAmount.toDoubleOrNull() ?: 0.0) > 0.0
+        /** Free is always valid; Fixed/Negotiable need a positive amount. A budget needn't be said. */
+        fun isPriceValid(form: ListingComposeFormState): Boolean =
+            when {
+                form.asksBudget -> form.isBudgetRight
+                form.priceKind == ListingComposePriceKind.Free -> true
+                else -> form.priceKind != null && (form.priceAmount.toDoubleOrNull() ?: 0.0) > 0.0
             }
-        }
 
         private fun isItemRight(
             state: ListingComposeUiState,
@@ -978,7 +990,9 @@ open class ListingComposeWizardViewModel
                 ListingComposeStep.Price ->
                     isPriceValid(form) && if (state.isPrivate) state.privately.isPriced(form) else isItemRight(state)
                 ListingComposeStep.Location -> form.locationKind != null
-                ListingComposeStep.Review -> if (state.isPrivate) state.privately.isReady else isItemRight(state)
+                // Something new has a photo: they can be gone by now, and nothing goes up without what the first step asked for.
+                ListingComposeStep.Review ->
+                    (isEditMode || form.photos.isNotEmpty()) && if (state.isPrivate) state.privately.isReady else isItemRight(state)
                 ListingComposeStep.Success -> state.createdListingId != null
             }
         }

@@ -164,6 +164,8 @@ export type ResultsTone = 'neutral' | 'info' | 'success' | 'warning' | 'error' |
 export interface ResultsTile {
   label: string;
   value: string;
+  /** A line under it ("$2.70 of ads each"). */
+  sub?: string | null;
   tone: ResultsTone;
   /** The value reads "Kept private". */
   private: boolean;
@@ -179,6 +181,7 @@ export type ResultsRow =
     strong: boolean;
     /** A bar's length, 0 to 1. */
     fraction?: number;
+    /** A bar's color, or a line's ('success', 'error'). */
     tone?: 'primary' | 'accent' | (string & {});
   }
   | { kind: 'rule' }
@@ -186,7 +189,7 @@ export type ResultsRow =
 
 export interface ResultsAction {
   /** Any other kind is newer than this app: no button is drawn for it. */
-  kind: 'draft' | 'ordering_settings' | 'scan_coupon' | (string & {});
+  kind: 'draft' | 'ordering_settings' | 'scan_coupon' | 'totals' | 'remind' | 'punch_card' | (string & {});
   label: string;
   /** For `draft`: what `draftCampaignAgain` is asked for. */
   change?: string;
@@ -200,8 +203,16 @@ export interface ResultsChoice {
   chosen: boolean;
 }
 
+/** Something the page asks once: what the business keeps of a full-price sale (saveMailMargin). `value` is null until answered. */
+export interface ResultsAsk {
+  kind: 'margin' | (string & {});
+  value: number | null;
+  label: string;
+  sub: string | null;
+}
+
 export interface ResultsSection {
-  /** 'mailbox', 'interest', 'sales', 'paid', 'compare', 'when', 'expect'; one a newer server adds is drawn the same way. */
+  /** 'mailbox', 'interest', 'sales', 'paid', 'profit', 'compare', 'people', 'when', 'expect'; one a newer server adds is drawn the same way. */
   key: string;
   icon: string;
   title: string;
@@ -218,6 +229,8 @@ export interface ResultsSection {
   choices?: ResultsChoice[];
   /** How many of `choices` can be chosen. */
   most?: number;
+  ask?: ResultsAsk | null;
+  action?: ResultsAction | null;
 }
 
 export interface CampaignResultsPage {

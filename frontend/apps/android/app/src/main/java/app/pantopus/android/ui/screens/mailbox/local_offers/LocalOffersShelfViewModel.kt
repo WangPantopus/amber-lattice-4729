@@ -28,7 +28,8 @@ import javax.inject.Inject
 /**
  * Wave E: the Home drawer's "Local Offers" shelf, as the Mailbox last read it with the drawer's first Incoming page.
  * When a piece is opened, clipped, used or taken off, or the household's settings change, the shelf alone is read
- * again. The rewards summary is asked for only while there is a shelf, and shows only when the server answers it.
+ * again. The rewards summary is asked for only while there is a shelf, and shows only when the server answers it. What the
+ * person saved is one line under it, read while the switch is on and again once a coupon was used.
  */
 @HiltViewModel
 class LocalOffersShelfViewModel
@@ -75,13 +76,27 @@ class LocalOffersShelfViewModel
         /** `business_mail_campaigns` is on for the person: the Mailbox's menu then offers the household's offer settings. */
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
-        /** Reads the switch again; one that can't be read stays as it was. */
+        private val _savedLine = MutableStateFlow<String?>(null)
+
+        /** "You saved $86.40 this year": leads to the person's own savings; null until something was saved. */
+        val savedLine: StateFlow<String?> = _savedLine.asStateFlow()
+
+        /** Reads the switch again, and what was saved while it is on; a switch that can't be read stays as it was. */
         fun readSwitch() {
-            viewModelScope.launch { offers.campaignsOn()?.let { _on.value = it } }
+            viewModelScope.launch {
+                offers.campaignsOn()?.let { _on.value = it }
+                if (_on.value) readSavings() else _savedLine.value = null
+            }
+        }
+
+        /** A failure says nothing and changes nothing. */
+        private suspend fun readSavings() {
+            (offers.savings() as? NetworkResult.Success)?.let { _savedLine.value = it.data.line }
         }
 
         init {
             readSwitch()
+            viewModelScope.launch { offers.offerUsed.collect { readSavings() } }
             viewModelScope.launch { offers.shelfChanged.collect { mailbox.refreshLocalOffersShelf() } }
             viewModelScope.launch {
                 mailbox.localOffersShelf.collect { shown -> _earn.value = if (shown == null) null else offers.earnSummary() }

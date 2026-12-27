@@ -45,6 +45,12 @@ const householdOn = async (user) => Boolean(user) && await isFeatureEnabled(DEAL
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
 
+// A hold on a card that nobody tapped for (13-spending-rules.md): only the people on its list, and never without reserving, negotiating and the instructions.
+const DEAL_AUTO_HOLD = 'deal_auto_hold';
+const AUTO_HOLD_NEEDS = ['deal_reserve', 'deal_negotiation', DEAL_AUTO_HOLD];
+const autoHoldOn = async (user) => await itemDealsOn(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+const autoHoldOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+
 /**
  * What the privacy page has to speak of (GET /api/public/deals-in-use): each one that at least one person can use now, whoever that is. A page about what
  * happens with people's data can't wait for the last of them. Throws when a switch can't be read: the page then says more, not less.
@@ -95,4 +101,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };
+module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };

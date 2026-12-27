@@ -301,6 +301,8 @@ private extension LocalOfferDetailView {
         if let finePrint = offer.creative.finePrint, !finePrint.isEmpty {
             finePrintCard(finePrint)
         }
+        whyCard(offer)
+        usefulCard(offer)
         footer(offer)
     }
 

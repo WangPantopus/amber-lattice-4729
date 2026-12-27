@@ -9,6 +9,7 @@ import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.homes.HomeOwnerCheck
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.models.homes.PersonalHomeResidencyProgress
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.data.api.models.tenant.TenantHomeStatusResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -177,7 +178,10 @@ class WaitingRoomViewModel
         /** [quietly]: a read behind the room that fails leaves what is on screen. */
         private suspend fun load(quietly: Boolean = false) {
             when (val result = homesRepo.myOwnershipClaims()) {
-                is NetworkResult.Success -> applyClaims(result.data.claims.firstOrNull { it.homeId == homeId })
+                is NetworkResult.Success -> {
+                    val refused = result.data.refused.orEmpty().firstOrNull { it.homeId == homeId }
+                    applyClaims(result.data.claims.firstOrNull { it.homeId == homeId }, refused)
+                }
                 is NetworkResult.Failure -> {
                     Timber.tag(TAG).w("waitingRoom.load failed: %s", result.error.message)
                     if (quietly) return
@@ -266,12 +270,15 @@ class WaitingRoomViewModel
                 }
         }
 
-        private suspend fun applyClaims(claim: OwnershipClaimDto?) {
+        private suspend fun applyClaims(
+            claim: OwnershipClaimDto?,
+            refused: RefusedClaimDto?,
+        ) {
             if (claim == null) {
                 owner = null
                 claimId = null
                 claimIsResidency = false
-                applyVerificationFallback()
+                applyVerificationFallback(refused)
                 return
             }
             claimId = claim.id
@@ -417,7 +424,7 @@ class WaitingRoomViewModel
         }
 
         /** Pending residents have denied Home access with a safe verification context. */
-        private suspend fun applyVerificationFallback() {
+        private suspend fun applyVerificationFallback(refused: RefusedClaimDto?) {
             val access =
                 try {
                     authority.read()
@@ -438,7 +445,11 @@ class WaitingRoomViewModel
             if (kind == null) {
                 _phase.value =
                     WaitingRoomPhase.Notice(
-                        if (_leavesToMyHomes.value) WaitingRoomNotice.NoClaim.leavingToMyHomes() else WaitingRoomNotice.NoClaim,
+                        if (_leavesToMyHomes.value) {
+                            refused?.let(WaitingRoomNotice::refused) ?: WaitingRoomNotice.NoClaim.leavingToMyHomes()
+                        } else {
+                            WaitingRoomNotice.NoClaim
+                        },
                     )
                 return
             }
@@ -556,10 +567,14 @@ class WaitingRoomViewModel
             }
         }
 
+        fun openMyHomes() {
+            _navEvent.value = WaitingRoomNav.MyHomes(homeId)
+        }
+
         fun handleSecondary(cta: StatusCta) {
             when (cta.actionKey) {
                 "back_to_home" -> _navEvent.value = WaitingRoomNav.BackToHome(homeId)
-                "my_homes" -> _navEvent.value = WaitingRoomNav.MyHomes(homeId)
+                "my_homes" -> openMyHomes()
                 // A18.2 approved frame's ghost CTA ("View claim").
                 "view_claim" -> claimId?.let { _navEvent.value = WaitingRoomNav.ViewClaim(it) }
                 else -> log("dock.${cta.actionKey}")

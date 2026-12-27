@@ -18,7 +18,8 @@ const LINES = {
     assist: ['Assist me', 'I compare bids and draft replies.'], negotiate: ['Negotiate for me', 'I ask and send proposals. You approve the hire.'],
     handle: ['Handle everything', 'I reserve one helper within your rules. You pay to book.'],
   },
-  buyer: { assist: ['Find it for me', 'You choose and make every offer.'], negotiate: ['Negotiate for me', 'I find and negotiate. You confirm.'] },
+  buyer: { assist: ['Find it for me', 'You choose and make every offer.'], negotiate: ['Negotiate for me', 'I find and negotiate. You confirm.'],
+    handle: ['Handle everything', 'I reserve one match within your rules and hold your card. You’re charged only when you confirm that you have it.'] },
   seller: {
     assist: ['Assist me', 'I compare offers. You answer them.'], negotiate: ['Negotiate for me', 'I negotiate. You accept.'],
     handle: ['Handle everything', 'I automatically accept one offer within your rules. The buyer still pays.'],
@@ -38,12 +39,13 @@ const read = (first, auto) => (value) => (value.level === HANDLE ? { ...value, l
  * `levels` for a sheet: [{ id, title, line, also, chosen, offered, why }]. `why`: for each one that isn't offered, by its id. `also`: what it does besides, for
  * this person. A gray one says what somebody can do about it (17-founder-review.md, 2.1), so one whose switch is off isn't there at all, unless it is the one
  * that is chosen: then the sheet has to say why it stopped.
+ * `then`: what has to be allowed on a page of its own after this sheet, for a level that isn't given by the sheet alone.
  */
-function list(role, terms, { negotiate = null, handle = null, assist = null, also = null, without = [] } = {}) {
+function list(role, terms, { negotiate = null, handle = null, assist = null, also = null, then = null, without = [] } = {}) {
   const chosen = chosenOf(terms);
   const why = { assist, negotiate, handle };
   return Object.entries(LINES[role]).filter(([id]) => !without.includes(id) && (why[id] !== OFF_LINE || id === chosen)).map(([id, [title, line]]) => ({
-    id, title, line, also: id === HANDLE && chosen === HANDLE ? also : null, chosen: id === chosen, offered: !why[id], why: why[id] || null,
+    id, title, line, also: id === HANDLE && chosen === HANDLE ? also : null, chosen: id === chosen, offered: !why[id], why: why[id] || null, ...(then && id === HANDLE ? { then } : {}),
   }));
 }
 

@@ -301,11 +301,13 @@ function setAuthMocks(overrides = {}) {
 
 // One-to-many embeds the mock answers, by parent table: the child table and its column pointing at the parent's id.
 // As PostgREST embeds them, `alias:Child(...)` keeps the parent row and puts the matching child rows under `alias`;
-// `alias.column` filters and `limit(n, { referencedTable: alias })` apply to those rows only.
+// `alias.column` filters and `limit(n, { referencedTable: alias })` apply to those rows only. `alias:Child!column(...)`
+// names the pointing column itself.
 const EMBEDDED_CHILDREN = {
   Home: { HomeOccupancy: 'home_id', HomeOwner: 'home_id', HomePermissionOverride: 'home_id', HomeQuorumAction: 'home_id',
     HomeOwnershipClaim: 'home_id' },
-  User: { LocalProfile: 'user_id' },
+  User: { LocalProfile: 'user_id', Wallet: 'user_id', StripeAccount: 'user_id', UserSkill: 'user_id', SeatBinding: 'user_id',
+    HomeOccupancy: 'user_id', UserNotificationPreferences: 'user_id', Home: 'owner_id' },
 };
 // To-one embeds, `alias:column(...)`: the row the column points at, or null.
 const EMBEDDED_PARENTS = { ChatRoom: { gig_id: 'Gig' }, ChatMessage: { room_id: 'ChatRoom' } };
@@ -398,8 +400,8 @@ function createQueryBuilder(tableName) {
       }
       const children = EMBEDDED_CHILDREN[tableName];
       if (children) {
-        for (const match of String(fields).matchAll(/(\w+):(\w+)\(/g)) {
-          if (children[match[2]]) childEmbeds.set(match[1], { table: match[2], column: children[match[2]], filters: [], limit: null });
+        for (const match of String(fields).matchAll(/(\w+):(\w+)(?:!(\w+_id))?\(/g)) {
+          if (children[match[2]]) childEmbeds.set(match[1], { table: match[2], column: match[3] || children[match[2]], filters: [], limit: null });
         }
       }
       for (const { alias, target, inner } of EMBEDDED_PARENTS[tableName] ? embedsIn(fields) : []) {

@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { budgetOf, wantedText } = require('../../utils/wantedBudget');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
 const P = require('./page');
 const periods = require('./period');
@@ -19,7 +20,7 @@ const open = () => { if (!isLaunchFeatureEnabled('marketplace')) throw P.notFoun
 const cents = (dollars) => Math.round((Number(dollars) || 0) * 100);
 
 const priced = (l) => !l.is_free && cents(l.price) > 0;
-const priceText = (l) => (l.is_wanted ? (cents(l.budget_max) > 0 ? `Up to ${P.short(cents(l.budget_max))}` : null) : l.is_free ? 'Free' : priced(l) ? P.short(cents(l.price)) : l.open_to_trades ? 'For trade' : 'No price');
+const priceText = (l) => (l.is_wanted ? (budgetOf(l) ? wantedText(l) : null) : l.is_free ? 'Free' : priced(l) ? P.short(cents(l.price)) : l.open_to_trades ? 'For trade' : 'No price');
 const daysText = (n) => (n === 0 ? 'Today' : P.plural(n, 'day'));
 const inDays = (n) => (n === 0 ? 'the same day' : `in ${P.plural(n, 'day')}`);
 

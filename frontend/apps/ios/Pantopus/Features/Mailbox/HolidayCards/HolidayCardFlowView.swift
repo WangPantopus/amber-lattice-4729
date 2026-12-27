@@ -22,8 +22,10 @@ struct HolidayCardFlowView: View {
     private let onSeeInSent: ((String?) -> Void)?
     /// Back out of the flow (before anything is sent).
     private let onClose: () -> Void
-    /// Done once it's sent ("Back to your mail", step 5's Done); `onClose` when nil.
+    /// Done once it's sent (step 5's Done); `onClose` when nil.
     private let onDone: (() -> Void)?
+    /// Outside the Mail tab writing a card doesn't ask who's holding the phone; a card already sent does.
+    private let asksForSent: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,11 +64,13 @@ struct HolidayCardFlowView: View {
 
     init(
         viewModel: HolidayCardFlowViewModel,
+        asksForSent: Bool = false,
         onSeeInSent: ((String?) -> Void)? = nil,
         onDone: (() -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.asksForSent = asksForSent
         self.onSeeInSent = onSeeInSent
         self.onDone = onDone
         self.onClose = onClose
@@ -93,8 +97,8 @@ struct HolidayCardFlowView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             header
-            // A photo shared to Mail from another app waits for "Write on the back".
-            ShareInCardPhotoNote()
+            // A photo shared to Mail from another app waits for "Write on the back": only while a card can be written.
+            if viewModel.today == nil, viewModel.step != .sent, viewModel.cards?.open != false { ShareInCardPhotoNote() }
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -504,7 +508,13 @@ struct HolidayCardFlowView: View {
                 sendAnother: padRoom == .twoColumns ? sendAnother : nil
             )
         } else if let today = viewModel.today {
-            HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
+            if asksForSent {
+                SensitiveScreenGuard(reason: HubRoute.mailGuardReason, onRejected: onClose) {
+                    HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
+                }
+            } else {
+                HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
+            }
         } else if !cards.open {
             HolidayCardsClosedView(onDone: onClose)
         } else {

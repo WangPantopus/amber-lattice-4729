@@ -26,6 +26,8 @@ enum NavigationDrawerDestination: Hashable {
     case rewards
     /// What the person has booked, while online booking is on (founder, 2026-12-08).
     case myBookings
+    /// The person's own booking page: its link, services, hours and the bookings people made (web's "Scheduling").
+    case scheduling
     case myHomes
     case myBusinesses
     case connections
@@ -48,10 +50,14 @@ enum NavigationDrawerDestination: Hashable {
     case walletAndPayments
     /// "Order, book & shop" (spec 2.1b, 2026-12-20): the doorway to local commerce, as 🔍 and Today's Order & Book open it.
     case orderBookShop
+    /// "Tax appeal" (founder, 2026-12-26): whether the county values their home too high, and what to do.
+    case taxAppeal
     /// "Post or ask" (spec 2.2): the same "Create or ask" sheet as + on Today and Pulse.
     case postOrAsk
     /// "Orders, bookings & rewards" (spec 2.4), on its own first segment.
     case activityHub
+    /// Activity's "Crew Days": the person's visits, and the days they asked for.
+    case crewDays
     /// "Taken care of" (founder, 2026-12-24): what Pantopus does for the person, while `taken_care_of` is on for them.
     case takenCareOf
     /// "Active now" (spec 2.2): "Orders, bookings & rewards" on Active.
@@ -151,7 +157,7 @@ enum NavigationDrawerDestination: Hashable {
         // polls and the home calendar.
         case .homeBills, .homePackages, .homePets, .homePolls, .homeCalendar: LaunchFeatures.householdExtras
         // Launch cut #5 (Public scheduling).
-        case .myBookings, .businessBookings, .businessBookingSetup: LaunchFeatures.publicScheduling
+        case .myBookings, .scheduling, .businessBookings, .businessBookingSetup: LaunchFeatures.publicScheduling
         // Launch cut #10 (Mailbox).
         case .mailbox, .homeMailbox: LaunchFeatures.mailbox
         default: true

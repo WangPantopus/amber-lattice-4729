@@ -70,11 +70,11 @@ function nameFor(readers, personId, fallback = 'Someone', options = {}) {
  * @param {string[]} userIds
  * @returns {Promise<{ people: Map<string, object>, names: Map<string, string> }>}
  */
-async function loadChatPeopleAndNames(userIds) {
+async function loadChatPeopleAndNames(userIds, { because = null } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return { people: new Map(), names: new Map() };
   const { users, profiles } = await readPeople(ids);
-  return { people: chatPeopleFrom(users, profiles), names: localDisplayNamesFrom(users, profiles) };
+  return { people: chatPeopleFrom(users, profiles, { because }), names: localDisplayNamesFrom(users, profiles, { because }) };
 }
 
 // The accounts and Local Profiles of these people. Throws on a read error.

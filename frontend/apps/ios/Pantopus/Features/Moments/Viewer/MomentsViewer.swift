@@ -226,7 +226,7 @@ struct MomentsViewer: View {
     /// table, Seen by covers nothing: your Moment keeps playing next to the list (board O6).
     private var covered: Bool {
         showsMenu || sendingInChat != nil || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
-            || session.buying != nil
+            || session.buying != nil || session.insights != nil
             || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || session.edit != nil
             || model.guessCovers || session.isUnderStudio
     }

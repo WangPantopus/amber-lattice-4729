@@ -4,6 +4,7 @@ import { Search, Camera } from 'lucide-react';
 import Image from 'next/image';
 import { CONDITION_LABELS, LAYER_COLORS, formatDistance, sellerIsVerifiedNeighbor } from './constants';
 import type { ListingListItem } from '@pantopus/types';
+import { listingDollars } from '@/lib/listingPrice';
 
 interface CarouselProps {
   listings: ListingListItem[];
@@ -59,13 +60,13 @@ export default function MarketplaceCarousel({ listings, onCardClick, onSave, loa
                 <div className="absolute bottom-1.5 left-1.5">
                   {item.is_wanted && item.budget_max ? (
                     <span className="px-1.5 py-0.5 bg-amber-600/90 text-white text-[10px] font-bold rounded">
-                      Budget: ${Number(item.budget_max).toFixed(0)}
+                      Budget: {listingDollars(item.budget_max)}
                     </span>
                   ) : item.is_free ? (
                     <span className="px-1.5 py-0.5 bg-green-700 text-white text-[10px] font-bold rounded">FREE</span>
                   ) : item.price != null ? (
                     <span className="px-1.5 py-0.5 bg-gray-900/80 text-white text-[10px] font-bold rounded">
-                      ${Number(item.price).toFixed(0)}
+                      {listingDollars(item.price)}
                     </span>
                   ) : null}
                 </div>

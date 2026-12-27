@@ -357,6 +357,7 @@ final class PlanScreenViewModel {
         guard let hostId = card?.host.userId else { return false }
         return await perform {
             _ = try await api.request(BlocksEndpoints.block(userId: hostId), as: EmptyResponse.self)
+            ReinventedViewerPresenter.shared.authorChanged()
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats])
         }
     }

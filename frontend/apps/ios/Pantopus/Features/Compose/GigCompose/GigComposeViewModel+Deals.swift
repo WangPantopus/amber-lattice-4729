@@ -206,8 +206,7 @@ extension GigComposeViewModel {
 
     /// "Assist me. I compare bids and draft replies."
     var instructionsLine: String {
-        letsHandle ? "Handle everything." : letsNegotiate ? "Negotiate for me."
-            : "Assist me. \(DealWords.assist(isOffers: priceStyle == .setPrice))"
+        "\(instructionsLevel.title). \(instructionsLevel.line)"
     }
 
     func openInstructions() {

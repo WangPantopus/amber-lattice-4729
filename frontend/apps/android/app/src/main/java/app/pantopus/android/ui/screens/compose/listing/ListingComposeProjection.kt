@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.compose.listing
 
 import app.pantopus.android.data.api.models.listings.ListingDto
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 
 /** A listing as the wizard's form has it, to edit it. */
 internal object ListingComposeProjection {
@@ -22,17 +23,19 @@ internal object ListingComposeProjection {
             }
         val priceKind =
             when {
+                category == ListingComposeCategory.Wanted -> null
                 listing.isFree == true || category == ListingComposeCategory.Free ->
                     ListingComposePriceKind.Free
                 listing.price != null -> ListingComposePriceKind.Fixed
                 else -> null
             }
+        val amount = if (category == ListingComposeCategory.Wanted) LookedFor.amountOf(listing) else listing.price
         val priceAmount =
             when {
-                listing.isFree == true -> ""
-                listing.price == null -> ""
-                listing.price % 1.0 == 0.0 -> listing.price.toInt().toString()
-                else -> "%.2f".format(listing.price)
+                listing.isFree == true && category != ListingComposeCategory.Wanted -> ""
+                amount == null -> ""
+                amount % 1.0 == 0.0 -> amount.toInt().toString()
+                else -> "%.2f".format(amount)
             }
         val (locationKind, locationLabel) =
             if (!listing.locationName.isNullOrEmpty()) {
@@ -58,6 +61,8 @@ internal object ListingComposeProjection {
             fulfillment = ListingComposeFulfillment.Pickup,
             locationKind = locationKind,
             locationLabel = locationLabel,
+            showsArea = listing.showsArea == true,
+            showedArea = listing.showsArea,
             // Preserve the real backend category so a PATCH
             // doesn't downgrade e.g. `furniture` to `other`.
             backendCategory = listing.category,

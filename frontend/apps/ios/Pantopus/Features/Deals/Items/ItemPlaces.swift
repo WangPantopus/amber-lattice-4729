@@ -155,7 +155,8 @@ struct ItemPlaceView: View {
                             topic: ChatInitialTopic(topicType: "listing", topicRefId: listingId, title: "Listing")
                         )
                     },
-                    onLookAgain: { if let onLookAgain { onLookAgain() } else { next = .listing(listingId) } }
+                    onLookAgain: { if let onLookAgain { onLookAgain() } else { next = .listing(listingId) } },
+                    onSeeOffer: { next = .offers(listingId: listingId, offer: $0) }
                 )
             )
         case let .person(id, name, topic):

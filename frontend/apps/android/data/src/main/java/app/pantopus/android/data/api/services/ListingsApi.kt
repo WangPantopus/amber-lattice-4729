@@ -5,6 +5,8 @@ import app.pantopus.android.data.api.models.listings.CreateListingResponse
 import app.pantopus.android.data.api.models.listings.DeleteItemSearchResponse
 import app.pantopus.android.data.api.models.listings.ListingDetailResponse
 import app.pantopus.android.data.api.models.listings.ListingSaveResponse
+import app.pantopus.android.data.api.models.listings.ListingStatusRequest
+import app.pantopus.android.data.api.models.listings.ListingStatusResponse
 import app.pantopus.android.data.api.models.listings.ListingsBrowseResponse
 import app.pantopus.android.data.api.models.listings.ListingsCategoriesResponse
 import app.pantopus.android.data.api.models.listings.ListingsInBoundsResponse
@@ -12,6 +14,8 @@ import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.models.listings.MessageListingBody
 import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
+import app.pantopus.android.data.api.models.listings.ReportListingBody
+import app.pantopus.android.data.api.models.listings.ReportListingResponse
 import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
 import app.pantopus.android.data.api.models.listings.SaveItemSearchResponse
 import app.pantopus.android.data.api.models.listings.SavedItemSearchesResponse
@@ -128,6 +132,13 @@ interface ListingsMutationApi {
         @Body body: UpdateListingRequest,
     ): UpdateListingResponse
 
+    /** `PATCH /api/listings/:id/status`: the seller puts it on sale again. Asked twice, the second changes nothing. */
+    @PATCH("api/listings/{id}/status")
+    suspend fun setStatus(
+        @Path("id") id: String,
+        @Body body: ListingStatusRequest,
+    ): ListingStatusResponse
+
     /** `POST /api/listings/:id/save` — the state asked for, so a request sent twice changes nothing. */
     @POST("api/listings/{id}/save")
     suspend fun save(
@@ -146,6 +157,13 @@ interface ListingsMutationApi {
     suspend fun deleteItemSearch(
         @Path("id") id: String,
     ): DeleteItemSearchResponse
+
+    /** `POST /api/listings/:id/report` — to Pantopus, never to its seller (`backend/routes/listings.js:2067`). */
+    @POST("api/listings/{id}/report")
+    suspend fun report(
+        @Path("id") id: String,
+        @Body body: ReportListingBody,
+    ): ReportListingResponse
 
     /** `POST /api/listings/:id/message` — buyer → seller message / offer. */
     @POST("api/listings/{id}/message")

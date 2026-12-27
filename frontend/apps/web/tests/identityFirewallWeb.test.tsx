@@ -173,7 +173,7 @@ const AudienceProfileSettingsPage = require('../src/app/(site)/(app)/app/persona
 const PersonaBroadcastPage = require('../src/app/(site)/(app)/app/persona/broadcast/page').default;
 const AudienceProfilePage = require('../src/app/(site)/persona/[personaHandle]/page').default;
 const LegacyPublicProfilePage = require('../src/app/(site)/[username]/page').default;
-const { proxy } = require('../src/proxy');
+const { route: proxy } = require('../src/proxy');
 const { toast: mockToast } = require('@/components/ui/toast-store');
 
 function buildLocalProfile(overrides: Record<string, any> = {}) {

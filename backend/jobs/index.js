@@ -132,6 +132,11 @@ const ownerLetters = require('./ownerLetters');
 const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
 const autoRemindWorker = require('./autoRemindWorker');
+const remindToConfirm = require('./remindToConfirm');
+const remindAboutHolds = require('./remindAboutHolds');
+const confirmByTime = require('./confirmByTime');
+const { sweep: gigEndings } = require('../services/gigEnding');
+const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
 const lapseGigOffers = require('./lapseGigOffers');
@@ -532,6 +537,16 @@ function startJobs(options = {}) {
   // ─── Marketplace sales that wait for Stripe ───
   // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
   scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
+
+  // ─── A card that Pantopus may hold by itself ───
+  // Every 2 minutes, and nothing while nobody has allowed it: what was settled is sent, yeses that waited for the buyer's hours are placed, and whatever a restart
+  // left half done is finished with Stripe's word for it. And apart from that, once an hour, a second look at all of them that shares no code with it.
+  scheduleCron('*/2 * * * *', wrapJob('item-holds', () => require('./jobLock').withJobLock('item-holds', 10 * 60, async () => {
+    // What finishes a hold never waits for what sends an offer.
+    const [sent, swept] = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep()]);
+    for (const one of [sent, swept]) if (one.status === 'rejected') throw one.reason;
+  })), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, () => require('../services/marketplace/holdWatchman').watch())), { scheduled: true, timezone: 'UTC' });
 
   // ─── Marketplace handovers that wait for a person ───
   // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
@@ -958,6 +973,44 @@ function startJobs(options = {}) {
   scheduleCron('2,7,12,17,22,27,32,37,42,47,52,57 * * * *', wrapJob('autoRemindWorker', autoRemindWorker), {
     scheduled: true,
     timezone: 'UTC',
+  });
+
+  // ─── Remind to confirm ───
+  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, and a last
+  // time before it counts as confirmed.
+  scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Confirm by time ───
+  // Every 15 minutes at :08/:23/:38/:53. Work marked done whose poster was reminded and never answered counts as
+  // confirmed three days later, and is charged.
+  scheduleCron('8,23,38,53 * * * *', wrapJob('confirmByTime', () => confirmByTime()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Task endings ───
+  // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => gigEndings()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Remind about holds ───
+  // 9:25 AM and 2:25 PM Pacific. A task's card hold ends before the work has started, or is gone: its poster is asked
+  // to renew it or to hold the amount again, and the helper hears when the money isn't held.
+  scheduleCron('25 9,14 * * *', wrapJob('remindAboutHolds', () => remindAboutHolds()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Settle hold renewals ───
+  // Every 15 minutes. A renewed hold took over and the old one is still to be let go, or a renewal wasn't finished.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('settleHoldRenewals', () => settleHoldRenewals()), {
+    scheduled: true,
   });
 
   // ─── Support Train Reminders ───

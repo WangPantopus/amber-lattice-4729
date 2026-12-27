@@ -49,6 +49,10 @@ data class ContentDetailHero(
     val monoId: String? = null,
     val priceLine: String? = null,
     val priceCaption: String? = null,
+    /** Beside the price, and easy to read: "Budget up to $300". */
+    val priceBeside: String? = null,
+    /** The whole line for a screen reader, where the words on the screen don't read well. */
+    val priceSpoken: String? = null,
     /** `Auto` → primary600 for listings / appText elsewhere; `Success` → green. */
     val priceTone: PriceTone = PriceTone.Auto,
     /** Strikes through the price (listing sold). */
@@ -272,7 +276,9 @@ sealed interface ContentDetailModule {
         val longitude: Double,
         val isApproximate: Boolean,
         val footnote: String,
-        val category: GigsCategory,
+        val category: GigsCategory = GigsCategory.All,
+        /** How far an approximate place can be from the point that is drawn. */
+        val radiusMeters: Double = 500.0,
     ) : ContentDetailModule
 }
 

@@ -149,7 +149,7 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         try box.encodeIfPresent(ask, forKey: .ask)
         try box.encodeIfPresent(worthDeliveryCents, forKey: .worthDeliveryCents)
         try box.encodeIfPresent(worthTodayCents, forKey: .worthTodayCents)
-        guard level == DealLevel.negotiate.rawValue else { return }
+        guard level != DealLevel.assist.rawValue else { return }
         try box.encodeIfPresent(targetCents, forKey: .targetCents)
         try box.encodeIfPresent(lastCents, forKey: .lastCents)
         try box.encodeIfPresent(sameDayCents, forKey: .sameDayCents)

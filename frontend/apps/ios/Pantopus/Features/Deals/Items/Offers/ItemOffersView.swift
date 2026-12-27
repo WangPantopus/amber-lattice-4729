@@ -270,7 +270,11 @@ struct ItemOffersView: View {
                         SellCard(
                             deal: page.deal,
                             onOpenDeal: { openedDeal = $0 },
-                            onSell: { selling = SellModel(listingId: page.listingId, title: page.title) }
+                            onSell: {
+                                let sheet = SellModel(listingId: page.listingId, title: page.title)
+                                sheet.photoUrl = page.offers.lazy.compactMap(\.card?.photoUrl).first
+                                selling = sheet
+                            }
                         )
                     }
                     if let line = page.evidence?.line, page.askingLine != nil {
@@ -345,6 +349,7 @@ private struct ItemPickedOffer: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             DealPrice(text: offer.view.title)
+            if let line = offer.view.receives { DealNote(text: line).accessibilityIdentifier("itemOffers.receives") }
             DealBadgeLabel(badge: offer.badge)
             if !how.isEmpty {
                 Text(how.dotsStay)
@@ -394,6 +399,7 @@ private struct ItemOfferRow: View {
                     Text(offer.view.title.dotsStay)
                         .scaledFont(17, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
+                    if let line = offer.view.receives { quiet(line) }
                     DealBadgeLabel(badge: offer.badge).padding(.vertical, 2)
                     if let how { quiet(how) }
                     if let message = offer.message, !message.isEmpty {

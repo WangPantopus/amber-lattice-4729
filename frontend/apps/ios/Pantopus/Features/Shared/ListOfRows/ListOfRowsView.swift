@@ -1728,7 +1728,7 @@ struct RowView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
             } else if let body = row.body {
-                bodyLine(text: body, icon: row.bodyIcon, emphasis: row.bodyEmphasis)
+                bodyLine(text: body, icon: row.bodyIcon, emphasis: row.bodyEmphasis, lines: row.bodyIsWhole ? nil : 2)
             }
             if (row.chips?.isEmpty == false) || row.bidderStack != nil || row.splitWith != nil {
                 ChipRowView(
@@ -1747,7 +1747,8 @@ struct RowView: View {
     private func metaLine(
         text: String,
         icon: PantopusIcon?,
-        topPadding: CGFloat = 0
+        topPadding: CGFloat = 0,
+        lines: Int? = 2
     ) -> some View {
         HStack(alignment: .center, spacing: Spacing.s1) {
             if let icon {
@@ -1756,7 +1757,8 @@ struct RowView: View {
             Text(text)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .lineLimit(2)
+                .lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: lines == nil)
         }
         .padding(.top, topPadding)
     }
@@ -1765,11 +1767,12 @@ struct RowView: View {
     private func bodyLine(
         text: String,
         icon: PantopusIcon?,
-        emphasis: RowBodyEmphasis
+        emphasis: RowBodyEmphasis,
+        lines: Int?
     ) -> some View {
         switch emphasis {
         case .secondary:
-            metaLine(text: text, icon: icon, topPadding: 2)
+            metaLine(text: text, icon: icon, topPadding: 2, lines: lines)
         case .primary:
             HStack(alignment: .top, spacing: Spacing.s1) {
                 if let icon {
@@ -1779,7 +1782,8 @@ struct RowView: View {
                 Text(text)
                     .pantopusTextStyle(.small)
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
+                    .lineLimit(lines)
+                    .fixedSize(horizontal: false, vertical: lines == nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.top, 2)

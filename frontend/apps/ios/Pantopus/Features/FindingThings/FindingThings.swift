@@ -98,9 +98,6 @@ extension EnvironmentValues {
     @Entry var workingChoice: String?
 }
 
-/// The one page there is to open: always equal to itself.
-struct OpenedPage: Hashable {}
-
 /// The answer's page with its own question beside or over it. It is given the model and nothing else, so it is drawn again
 /// only when the model changes, not each time Today is.
 struct IdeaPage: View {

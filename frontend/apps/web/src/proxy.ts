@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_RECOVER_COOKIE, SESSION_RECOVER_MAX_AGE_S, SESSION_REFRESH_PATH } from './lib/session-refresh';
 import { readAuthRedirectQuery, safeRedirectPath } from '@pantopus/ui-utils';
 import { isLaunchCutPath, launchFeatures } from './lib/featureFlags';
+import { isGone } from './lib/site/goneCheck';
 import { FIRST_CONTENT_HEADER, isFirstContentRoute } from './lib/firstContent';
 import { legacyActivityHref } from './lib/activityHub';
 
@@ -53,6 +54,8 @@ function publicAliasFor(pathname: string): string | null {
 // may see, so a neighbor opening a Nearby post or a members-only train got "isn't publicly
 // shareable", and their "Open in app" only reaches the phone apps.
 const APP_ALIASES: Array<[RegExp, (id: string) => string]> = [
+  // Gigs and the Marketplace themselves: what they are for somebody signed out, the real thing for somebody signed in.
+  [/^\/(gigs|marketplace)\/?$/, (name) => `/app/${name}`],
   [/^\/gigs\/([^/]+)$/, (id) => `/app/gigs/${id}`],
   [/^\/posts\/([^/]+)$/, (id) => `/app/feed/post/${id}`],
   // An order's id (a guest's receipt link is longer, and is the same page for everyone).
@@ -177,7 +180,16 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   return renderAppPage(req, pathname);
 }
 
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
+  const res = route(req);
+  // A listing or a task that was public and is over answers 410, so that search engines let go of it. The page itself
+  // draws what to say (its own address, so only the status differs).
+  if (res.headers.get('x-middleware-next') !== '1' || !isDocumentRequest(req) || !(await isGone(req.nextUrl.pathname))) return res;
+  return NextResponse.rewrite(req.nextUrl, { status: 410, headers: { 'X-Robots-Tag': 'noindex' } });
+}
+
+/** Where a request goes, but for the one answer that has to ask the server (proxy, above). */
+export function route(req: NextRequest): NextResponse {
   const { pathname, search } = req.nextUrl;
 
   // Requests next.config.js rewrites to the API carry the edge secret, so the API trusts

@@ -11,7 +11,7 @@
 const ngeohash = require('ngeohash');
 const logger = require('../../../utils/logger');
 const { readCappedJson } = require('../../../utils/cappedBody');
-const { getContextCache, getContextCacheStale, setContextCache } = require('../contextCacheService');
+const { getContextCaches, getContextCacheStale, setContextCache } = require('../contextCacheService');
 
 const PROVIDER = 'OPEN_METEO';
 const BASE_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -247,11 +247,8 @@ async function fetchWeather(latitude, longitude, { keep = true } = {}) {
   const geohash = ngeohash.encode(latitude, longitude, GEOHASH_PRECISION);
 
   // ── Check cache ──
-  const [cachedCurrent, cachedHourly, cachedDaily] = keep ? await Promise.all([
-    getContextCache(PROVIDER, 'weather_current', geohash),
-    getContextCache(PROVIDER, 'weather_hourly', geohash),
-    getContextCache(PROVIDER, 'weather_daily', geohash),
-  ]) : [];
+  const [cachedCurrent, cachedHourly, cachedDaily] = keep
+    ? await getContextCaches(PROVIDER, ['weather_current', 'weather_hourly', 'weather_daily'], geohash) : [];
 
   if (cachedCurrent && cachedHourly && cachedDaily) {
     logger.debug('Open-Meteo: all cache hit', { geohash });

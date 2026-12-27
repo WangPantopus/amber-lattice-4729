@@ -20,32 +20,41 @@ struct MailComposerFormatStep: View {
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
+            MailComposerGoals(viewModel: viewModel)
             card(
                 "coupon",
                 icon: .ticket,
                 title: "Coupon ticket",
                 detail: "A perforated coupon with a QR, redeemable on Pantopus or in store",
-                badge: "Recommended"
+                badge: badge("coupon")
             )
             card(
                 "postcard",
                 icon: .image,
                 title: "Local postcard",
                 detail: "A headline and a message: grand opening, seasonal menu",
-                badge: nil
+                badge: badge("postcard")
             )
             card(
                 "customer_note",
                 icon: .users,
                 title: "Customer note",
                 detail: "Free \u{00B7} to your own customers and followers",
-                badge: "Free"
+                badge: badge("customer_note")
             )
+            MailComposerNotices(viewModel: viewModel)
         }
         if showsSample {
             MailComposerFormatSample(viewModel: viewModel)
                 .padding(.top, Spacing.s3)
         }
+    }
+
+    /// "Recommended" is on what suits the goal they picked; on a coupon until they pick one.
+    private func badge(_ format: String) -> String? {
+        let suits = viewModel.help?.goals.first { $0.key == viewModel.goal }?.format ?? "coupon"
+        // One word: two are cut off on a phone, and the note says it is free under its name too.
+        return suits == format ? "Recommended" : format == "customer_note" ? "Free" : nil
     }
 
     private func card(_ format: String, icon: PantopusIcon, title: String, detail: String, badge: String?) -> some View {
@@ -132,7 +141,7 @@ struct MailComposerOfferStep: View {
         if viewModel.isCoupon { offerCard }
         wordsCard
         MailComposerPhotoCard(viewModel: viewModel)
-        if viewModel.format == "postcard" { MailComposerCTACard(viewModel: viewModel) }
+        if !viewModel.isCoupon { MailComposerCTACard(viewModel: viewModel) }
         if viewModel.isCoupon {
             rulesCard
             finePrintCard

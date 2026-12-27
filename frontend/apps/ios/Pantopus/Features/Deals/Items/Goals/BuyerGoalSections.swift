@@ -194,7 +194,7 @@ struct ItemProposalCard: View {
             if let difference = card.difference {
                 Text(difference)
                     .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.primaryInk)
+                    .foregroundStyle(Theme.Color.success)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("deal.proposal.difference")
             }
@@ -207,6 +207,15 @@ struct ItemProposalCard: View {
     @ViewBuilder private var needs: some View {
         if !isAll, let title = proposal.needsTitle {
             DealCard(title: title, line: proposal.needsLine, tone: .warning, identifier: "deal.proposal.needs")
+        } else if let card = proposal.card, card.when != nil || card.completeLine != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if let when = card.when { Text(when.dotsStay).scaledFont(16, weight: .semibold) }
+                if let line = card.completeLine { Text(line.dotsStay).scaledFont(16) }
+            }
+            .foregroundStyle(Theme.Color.appText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("deal.proposal.needs")
         } else if let line = proposal.needsLine ?? proposal.needsTitle {
             Text(line.dotsStay)
                 .scaledFont(16)
@@ -347,6 +356,7 @@ struct SellerGoalSections: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     DealPrice(text: best.view.title)
+                    if let line = best.view.receives { DealNote(text: line).accessibilityIdentifier("deal.best.receives") }
                     DealBadgeLabel(badge: best.badge)
                     if let line = best.view.lead ?? best.view.line { DealNote(text: line) }
                     if let line = item.recommendation?.line { DealWhy(line: line, identifier: "deal.best.why") }

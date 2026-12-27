@@ -77,9 +77,10 @@ struct ListingComposeDraftPreview: View {
         let title = form.title.trimmingCharacters(in: .whitespacesAndNewlines)
         // An already-uploaded photo (editing a listing) loads from its address, as in the grid.
         let remote = form.photos.first.flatMap { $0.isRemote ? URL(string: $0.token) : nil }
-        // "Price" until there is one; the grid's own words from then on ("Free", "$40", "$120 / wk").
-        let price = isFree || amount != nil
-            ? MarketplaceViewModel.priceLabel(price: amount, isFree: isFree, layer: layer, listingType: form.category?.listingType)
+        // "Price" until there is one; the grid's own words from then on ("Free", "$40", "$45.50").
+        let isWanted = form.category?.isWanted == true
+        let price = isWanted ? WantedWords.card(amount.flatMap { $0 >= 0.5 ? Int($0.rounded()) : nil }) : isFree || amount != nil
+            ? MarketplaceViewModel.priceLabel(price: amount, isFree: isFree)
             : "Price"
         return MarketplaceCardContent(
             id: "composePreview",

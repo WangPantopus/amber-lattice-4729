@@ -18,6 +18,8 @@ import { Blocks } from '../_reading/Prose';
 import r from '../_reading/reading.module.css';
 
 const CARDS_ON = !isLaunchCutPath('/cards');
+const GIGS_ON = !isLaunchCutPath('/gigs');
+const MARKETPLACE_ON = !isLaunchCutPath('/marketplace');
 
 // backend/services/mailStamps.js: FREE_CARDS, and BOOKS in U.S. cents as the web checkout charges them.
 const FREE_CARDS = 7;
@@ -41,6 +43,8 @@ const FREE = [
   { href: '/plans', label: 'Plans & guest RSVPs', text: 'Make plans with bring lists, date polls and chip-in. Guests RSVP from a link with no app.' },
   { href: '/businesses', label: 'Verified business page', text: 'Claim your business, link state licenses and publish pantopus.com/b/your-name for $0 forever. Nobody pays to rank.' },
   { href: '/mail', label: 'Letters', text: 'Letters are free. Sending one takes a verified home, so every letter comes from a real address.' },
+  ...(GIGS_ON ? [{ href: '/gigs', label: 'Posting a task or bidding on one', text: 'Say what needs doing and compare bids. You pay the helper’s price once the work is done.' }] : []),
+  ...(MARKETPLACE_ON ? [{ href: '/marketplace', label: 'Listing something', text: 'To sell it or give it away. A fee comes off only when a buyer pays by card.' }] : []),
   { href: '/support-train', label: 'Support Train', text: 'Starting a Support Train and signing up to help are free.' },
   ...(CARDS_ON ? [{ href: '/cards', label: 'A card you send by link', text: 'Pick a card, write a few words, sign it and seal it. You send its link yourself. Always free, and no account needed.' }] : []),
 ];
@@ -55,6 +59,11 @@ async function cardRound(): Promise<Round> {
   const limit = data?.media_free_limit;
   return { improved, mediaFree: improved && Number.isInteger(limit) && (limit as number) > 0 ? (limit as number) : 0 };
 }
+
+/** What a person pays on work and on a sale, in the server's sentences; nothing while they can't be read. */
+const peopleFees = (fees: BusinessFees | null) => (fees?.people
+  ? [...(GIGS_ON ? [{ what: 'Gigs', text: fees.people.tasks.text }] : []), ...(MARKETPLACE_ON ? [{ what: 'Marketplace', text: fees.people.items.text }] : [])]
+  : []);
 
 /** The photo or voice greeting's line, while some are free. A photo on a card by link always is. */
 const mediaLine = (round: Round) => (round.mediaFree > 0
@@ -76,6 +85,10 @@ const questions = (round: Round, fees: BusinessFees | null) => [
         },
       ]
     : []),
+  ...peopleFees(fees).map(({ what, text }) => ({
+    q: what === 'Gigs' ? 'What does Pantopus take from a task?' : 'What does it cost to sell something on Pantopus?',
+    a: `${what === 'Gigs' ? 'Posting and bidding are free.' : 'Listing is free, and so is giving something away.'} Pantopus keeps ${text}`,
+  })),
   { q: 'Does a Support Train cost anything?', a: 'No. Starting a Support Train and signing up to help are free.' },
   {
     q: 'What does a local business pay on Pantopus?',
@@ -87,6 +100,7 @@ const questions = (round: Round, fees: BusinessFees | null) => [
 export default async function PricingPage() {
   const [round, fees] = await Promise.all([cardRound(), fetchBusinessFees()]);
   const media = mediaLine(round);
+  const people = peopleFees(fees);
   return (
     <>
       <header className={styles.hero}>
@@ -131,6 +145,20 @@ export default async function PricingPage() {
                     : 'Stamps send Christmas cards only, and books are sold during the Christmas card season.'}`,
                 },
                 { p: 'New to it? Read [how to send a Christmas card online](/guides/how-to-send-a-christmas-card-online).' },
+              ]}
+            />
+          </div>
+        </Section>
+      ) : null}
+
+      {people.length ? (
+        <Section id="people" kicker="Between people" icon="spark" title="When you get paid by somebody nearby">
+          <div className={r.column}>
+            <Blocks
+              blocks={[
+                { p: `Nothing to pay up front. Pantopus keeps a part only when somebody pays by card${GIGS_ON && MARKETPLACE_ON ? ' for work or for something you sold' : ''}:` },
+                { ul: people.map(({ what, text }) => `${what}: ${text}`) },
+                { p: 'You see what you’ll receive before you say yes to a price.' },
               ]}
             />
           </div>

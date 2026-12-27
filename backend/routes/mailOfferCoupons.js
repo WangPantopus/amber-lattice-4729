@@ -36,6 +36,7 @@ const readSessions = require('../services/coupons/readSessions');
 const redemptions = require('../services/coupons/offerRedemptions');
 
 const activity = require('../services/mailCampaigns/activity');
+const savings = require('../services/mailCampaigns/savings');
 
 const router = express.Router();
 
@@ -112,6 +113,23 @@ router.post('/:deliveryId/tap', savedGate, validate(Joi.object({ what: Joi.strin
     res.status(204).end();
   } catch (err) {
     sendError(res, err, 'Failed to note that', 'Offer tap error');
+  }
+});
+
+// Before the piece's own address: "savings" is no piece.
+router.get('/savings', verifyToken, shelfGate, async (req, res) => {
+  try {
+    res.json({ page: await savings.savingsFor(req.user) });
+  } catch (err) {
+    sendError(res, err, "Couldn't add up your savings just now. Try again in a moment.", 'Offer savings error');
+  }
+});
+
+router.post('/:deliveryId/feedback', savedGate, validate(Joi.object({ what: Joi.string().valid(...savings.SAYS).required() })), async (req, res) => {
+  try {
+    res.json(await savings.say(await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true }), req.body.what));
+  } catch (err) {
+    sendError(res, err, "Couldn't save that just now. Try again in a moment.", 'Offer feedback error');
   }
 });
 

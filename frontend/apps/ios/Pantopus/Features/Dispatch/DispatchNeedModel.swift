@@ -348,7 +348,7 @@ extension DispatchNeedModel {
     private func lookNearby(_ words: String) async -> (any Error)? {
         let body = GoodsWantBody(prompt: String(words.prefix(2000)), homeId: homeId, clientRequestId: UUID().uuidString.lowercased())
         do {
-            want = try await api.request(DispatchGoodsEndpoints.want(body))
+            want = try await GigAdultAsk.send(DispatchGoodsEndpoints.want(body), api: api)
             return nil
         } catch {
             want = nil
@@ -385,7 +385,7 @@ extension DispatchNeedModel {
         isSending = true
         defer { isSending = false }
         do {
-            let answer: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.watch(wantId: dispatch.id))
+            let answer: DispatchEnvelope = try await GigAdultAsk.send(DispatchGoodsEndpoints.watch(wantId: dispatch.id), api: api)
             step = .sent(answer.dispatch ?? dispatch)
         } catch {
             problem = DispatchFailure.message(error, fallback: "Couldn't set that up. Try again.")

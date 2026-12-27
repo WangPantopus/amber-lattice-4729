@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -52,6 +54,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -682,8 +685,13 @@ private fun PriceBlock(
             kind == ContentDetailKind.Listing -> PantopusColors.primary600
             else -> PantopusColors.appText
         }
+    val spoken = hero.priceSpoken?.let { words -> modifier.clearAndSetSemantics { contentDescription = words } } ?: modifier
+    hero.priceBeside?.let {
+        PriceAndBeside(hero.priceLine.orEmpty(), it, priceColor, spoken)
+        return
+    }
     Row(
-        modifier = modifier,
+        modifier = spoken,
         verticalAlignment = if (hero.priceCheckDisc) Alignment.CenterVertically else Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
@@ -714,6 +722,27 @@ private fun PriceBlock(
             Spacer(modifier = Modifier.weight(1f))
             Text(text = it, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
         }
+    }
+}
+
+/** At the largest text the second goes under the first. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PriceAndBeside(
+    price: String,
+    beside: String,
+    priceColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Text(text = price, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = priceColor)
+        Text(
+            text = beside,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.align(Alignment.Bottom).padding(bottom = 5.dp),
+        )
     }
 }
 
@@ -1682,7 +1711,7 @@ private fun StickyDock(
             modifier
                 .fillMaxWidth()
                 // With words of its own in it, what lies behind doesn't show through.
-                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null) 0.97f else 1f))
+                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null && dock.quiet == null) 0.97f else 1f))
                 .testTag("contentDetailDock"),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
@@ -1744,7 +1773,9 @@ private fun StickyDock(
                         )
                         .heightIn(min = 48.dp)
                         .testTag("contentDetailDockPrimary")
-                        .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary),
+                        .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary)
+                        // At the largest text its words take two lines: in the middle, and off the edge.
+                        .padding(horizontal = Spacing.s2, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
@@ -1758,7 +1789,14 @@ private fun StickyDock(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text(text = dock.primary.label, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = primaryFg)
+                Text(
+                    text = dock.primary.label,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = primaryFg,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
         }
         dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }

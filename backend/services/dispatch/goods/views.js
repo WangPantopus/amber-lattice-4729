@@ -27,7 +27,7 @@ const sealing = require('../sealing');
 const store = require('../store');
 const flag = require('../flag');
 const { notFound, unavailable, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, pickupDays, feeOf, disputed, depositSettleable } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf, disputed, depositSettleable, pickupBegan } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const matching = require('./matching');
@@ -265,7 +265,8 @@ function ownerText(row, offers) {
     case 'drafting': return 'Not up yet';
     case 'routing': return 'Up. Pantopus tells you when someone wants it.';
     case 'offers_ready': return row.scope_packet?.deal ? 'Approved. Waiting for their payment.' : offers.length === 1 ? '1 offer to look at' : `${offers.length} offers to look at`;
-    case 'scheduled': return row.completion_proof?.handoff ? 'Handed off. Waiting for them to confirm.' : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
+    case 'scheduled': return row.completion_proof?.handoff ? 'Handed off. Waiting for them to confirm.'
+      : row.completion_proof?.call_off ? `They called it off. If you still have it, call it off too: their card hold is released. If they have it, ${back ? 'tell us about a problem' : 'say that it was handed off'}.` : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
     case 'changed': return 'They asked for another pickup time';
     case 'in_motion': return back ? `Out. Due back ${dayOf(row.scheduled_end_at, row) || 'soon'}.` : 'On its way';
     case 'reported_done': return 'They say it is back. Confirm when you have looked.';
@@ -282,7 +283,8 @@ function ownerText(row, offers) {
 function otherText(row) {
   const back = comesBack(row.route_mode);
   switch (row.status) {
-    case 'scheduled': return row.completion_proof?.handoff ? 'The owner says it was handed off. Confirm you have it.' : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
+    case 'scheduled': return row.completion_proof?.handoff ? 'The owner says it was handed off. Confirm you have it.'
+      : row.completion_proof?.call_off ? 'We asked the owner whether they still have it. Your card hold is released as soon as they say so.' : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
     case 'changed': return 'Waiting for the owner to agree to the new time';
     case 'in_motion': return back ? `With you. Due back ${dayOf(row.scheduled_end_at, row) || 'soon'}.` : 'On its way';
     case 'reported_done': return 'Waiting for the owner to confirm it is back';
@@ -293,6 +295,14 @@ function otherText(row) {
     case 'refunded': return 'Refunded';
     default: return '';
   }
+}
+
+/** What "Call it off" on a booking does to the money, for the question before it (handoff.cancel); null when there is none, or nothing is booked. */
+function cancelNote(row, role) {
+  if (!isPaid(row.route_mode) || !['scheduled', 'changed'].includes(row.status)) return null;
+  if (role === 'requester') return 'The hold on their card is released in full.';
+  return pickupBegan(row) ? 'The pickup time has begun, so we ask the owner first whether they still have it. The hold on your card is released as soon as they say so.'
+    : 'The hold on your card is released in full.';
 }
 
 const NO_ACTIONS = Object.freeze({
@@ -358,6 +368,7 @@ function forOwner(row, ctx) {
     ...base(row, 'requester', scope.forViewer(packet, { owner: true }, ctx.photos)),
     status,
     status_text: ownerText(row, offers),
+    cancel_note: cancelNote(row, 'requester'),
     home_id: row.home_id || null,
     routing_expires_at: iso(row.routing_expires_at),
     ...asking(row),
@@ -427,6 +438,7 @@ function forOther(row, ctx) {
       ...base(row, 'fulfiller', scope.forViewer(packet, { owner: false }, ctx.photos)),
       status,
       status_text: otherText(row),
+      cancel_note: cancelNote(row, 'fulfiller'),
       ...agreedAmounts(row),
       scheduled_window: windowOf(row.scheduled_start_at, row.scheduled_end_at),
       terms_digest: row.terms_digest || null,
@@ -624,15 +636,15 @@ async function ownerView(row, { withNote = true } = {}) {
 }
 
 /**
- * Another person's view of an item, or null when they may not read it at all: a block either way, an item that is
- * not up, a paid item while paid goods are off for them, or a person with no verified home of their own.
+ * Another person's view of an item, or null when they may not read it at all: a block either way (but for the person
+ * it is booked with or went to, who still has to bring it back, confirm it or tell of a problem), an item that is not up, a paid item while paid goods are off for them, or a person with no verified home of their own.
  */
 async function otherView(row, user) {
   if (row.status === 'drafting') return null;
-  if (await people.blocked(user.id, row.origin_user_id)) return null;
-  const invite = await store.inviteFor(row.id, user.id);
+  const [blocked, invite] = await Promise.all([people.blocked(user.id, row.origin_user_id), store.inviteFor(row.id, user.id)]);
   const packet = row.scope_packet || {};
   const accepted = Boolean(invite) && invite.status === 'accepted' && same(row.accepted_fulfiller_id, user.id);
+  if (blocked && !accepted) return null;
   const paidOn = isPaid(row.route_mode) ? await flag.paidGoodsFor(user) : true;
   // Nobody new starts on a paid item while paid goods are off for them; a deal under way is still read by its two people.
   if (!invite && !paidOn) return null;
@@ -656,7 +668,8 @@ async function otherView(row, user) {
     showsItem ? filesFor([...(packet.item_specs?.photo_file_ids || []), ...(accepted ? proofPhotoIds(row.completion_proof) : [])]) : new Map(),
     row.route_mode === 'item_sale' && open ? floor.readFloor(row.id) : null,
     accepted && !OPEN.includes(row.status) ? people.shortNames([row.origin_user_id]) : new Map(),
-    accepted ? holdsAuthorized(row) : false,
+    // Nobody opens the porch to somebody across a block, but for what they have to bring back.
+    accepted && !(blocked && ['scheduled', 'changed'].includes(row.status)) ? holdsAuthorized(row) : false,
   ]);
   // The address is read only for the one person it is open to, only while it is open.
   const address = accepted && unlockedFor(row, { holdsOk }) ? await readAddress(row.home_id) : null;

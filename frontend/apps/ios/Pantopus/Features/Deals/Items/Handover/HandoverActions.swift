@@ -17,6 +17,7 @@ struct HandoverActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if model.isSeller { seller } else { buyer }
+            if let note = now.time?.note { DealNote(text: note).accessibilityIdentifier("handover.time.note") }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover.actions")
@@ -63,6 +64,11 @@ struct HandoverActions: View {
                 PlaceRowDivider()
             }
             last(message: "Message the seller")
+            // Under "Cancel for free" (drawing 06B).
+            if offer.receipt != nil {
+                PlaceRowDivider()
+                HoldReceiptRow(offer: offer)
+            }
         }
     }
 
@@ -110,8 +116,17 @@ struct HandoverActions: View {
 
     // MARK: Both
 
+    /// The clock where the item is.
+    private var zone: TimeZone {
+        offer.view?.terms?.window?.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
     @ViewBuilder
     private func last(message: String) -> some View {
+        if let suggest = now.time?.suggest {
+            HandoverTimeRow(model: model, suggest: suggest, zone: zone)
+            PlaceRowDivider()
+        }
         if let partner = model.partner {
             HandoverRow(title: message, rests: false, identifier: "handover.message") { places.onMessage(partner) }
         }
@@ -119,6 +134,7 @@ struct HandoverActions: View {
             if model.partner != nil { PlaceRowDivider() }
             HandoverRow(
                 title: cancel.label,
+                why: cancel.freeLine,
                 isDestructive: true,
                 isBusy: model.busy == .cancel,
                 rests: model.rests,
@@ -182,9 +198,10 @@ struct HandoverHold: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            // What a cancellation would take is read before the hold.
             if let beforeHold { DealNote(text: beforeHold) }
-            DealNote(text: pay.note)
             HandoverButton(model: model, title: pay.button, step: .hold) { Task { await model.run(.hold) } }
+            DealNote(text: pay.note)
         }
     }
 }

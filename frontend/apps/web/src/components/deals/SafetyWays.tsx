@@ -10,12 +10,13 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { NOT_CONFIRMED, isRefusal, reasonOf } from './words';
 
-export default function SafetyWays({ safety, personId }: { safety: { block: string; report: string }; personId: string | null }) {
+export default function SafetyWays({ safety, personId, task = false }: { safety: { block: string; report: string }; personId: string | null; /** It is said while calling a task off: the block doesn't do that by itself. */ task?: boolean }) {
   const [reporting, setReporting] = useState(false);
   const [blocked, setBlocked] = useState(false);
   if (!personId) return null;
   const block = async () => {
-    if (!(await askFirst({ title: `${safety.block}?`, description: 'They can’t write to you or see your things. A hold on a card between you is released like a cancellation, and they read only “This was canceled.”', confirmLabel: safety.block, cancelLabel: 'Not now', variant: 'destructive' }))) return;
+    if (!(await askFirst({ title: `${safety.block}?`, description: task ? 'They can’t write to you or see your things, and they aren’t told. This task goes on until you call it off below.'
+      : 'They can’t write to you or see your things. A hold on a card between you is released like a cancellation, and they read only “This was canceled.”', confirmLabel: safety.block, cancelLabel: 'Not now', variant: 'destructive' }))) return;
     try { await blocks.blockUser(personId); setBlocked(true); toast.success('Blocked.'); } catch (error) { toast.error(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED); }
   };
   return (

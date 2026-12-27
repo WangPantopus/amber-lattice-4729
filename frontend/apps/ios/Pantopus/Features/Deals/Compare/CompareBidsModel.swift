@@ -77,6 +77,21 @@ final class CompareBidsModel {
         page?.recommendation.flatMap { bid($0.bidId) }
     }
 
+    /// It stands large over the others (drawing 80B), unless one is reserved or being paid.
+    var best: GigCompareBid? {
+        page?.reservation == nil && paying == nil ? picked : nil
+    }
+
+    var others: [GigCompareBid] {
+        page?.bids.filter { $0.id != best?.id } ?? []
+    }
+
+    /// What stands over the others: they fit too only where each has everything and can be booked.
+    var overOthers: String? {
+        guard best != nil, !others.isEmpty else { return nil }
+        return others.allSatisfy { $0.isComplete && $0.review.enabled } ? "Also fits" : "Others"
+    }
+
     // MARK: Reading
 
     func read() async {

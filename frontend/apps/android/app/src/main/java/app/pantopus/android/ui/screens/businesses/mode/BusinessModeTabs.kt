@@ -35,9 +35,10 @@ enum class BusinessSub(
     val rows: List<NavigationDrawerDestination>,
     val permission: String? = null,
 ) {
-    // Orders · Bookings · Quotes · Inbox (R7).
+    // Orders · Bookings · Crew Days · Quotes · Inbox (R7).
     Orders(BusinessTab.Orders, "orders", "Orders", listOf(NavigationDrawerDestination.BusinessOrders)),
     Bookings(BusinessTab.Orders, "bookings", "Bookings", listOf(NavigationDrawerDestination.BusinessBookings)),
+    CrewDays(BusinessTab.Orders, "crew-days", "Crew Days", listOf(NavigationDrawerDestination.BusinessCrewDays)),
     Quotes(BusinessTab.Orders, "quotes", "Quotes", listOf(NavigationDrawerDestination.BusinessQuotes)),
     Inbox(BusinessTab.Orders, "inbox", "Inbox", listOf(NavigationDrawerDestination.BusinessInbox)),
 
@@ -96,6 +97,9 @@ fun BusinessTab.subs(access: NavigationDrawerAccess?): List<BusinessSub> =
     BusinessSub.entries.filter { sub ->
         sub.tab == this && sub.rows.any { it.showsIn(access) } && (sub.permission == null || access?.business(sub.permission) == true)
     }
+
+/** The page a tab opens on: its first, except that Crew Days is opened only by asking for it, while there is another. */
+fun List<BusinessSub>.landing(): BusinessSub? = firstOrNull { it != BusinessSub.CrewDays } ?: firstOrNull()
 
 /** The tabs the bar shows: Home always, each other tab while one of its sub-tabs shows. */
 fun businessTabs(access: NavigationDrawerAccess?): List<BusinessTab> =

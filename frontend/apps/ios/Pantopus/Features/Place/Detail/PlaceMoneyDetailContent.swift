@@ -72,6 +72,10 @@ struct PlaceMoneyDetailContent: View {
             } else {
                 howAppealsWork
             }
+            if let open = vm.onOpenTaxAppeal {
+                TaxAppealButton(action: open)
+                    .padding(.top, Spacing.s3)
+            }
         }
     }
 

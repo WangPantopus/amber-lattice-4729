@@ -67,7 +67,8 @@ struct ListingComposeReviewStep: View {
                 value: viewModel.trimmedDescription
             )
         )
-        summary.append(ReviewSummaryRow(label: "Price", value: priceSummary))
+        summary.append(ReviewSummaryRow(label: viewModel.asksBudget ? "Max budget" : "Price", value: priceSummary))
+        if viewModel.asksAudience { summary.append(ReviewSummaryRow(label: "Who can see it", value: "Public listing")) }
         if viewModel.asksItem {
             let facts = viewModel.item.factsText
             if !facts.isEmpty { summary.append(ReviewSummaryRow(label: "About it", value: facts.dotsStay)) }
@@ -86,6 +87,7 @@ struct ListingComposeReviewStep: View {
     }
 
     private var priceSummary: String {
+        if viewModel.asksBudget { return viewModel.budget.map { DealMoney.text(cents: Int(($0 * 100).rounded())) } ?? "None" }
         guard let kind = viewModel.form.priceKind else { return "—" }
         switch kind {
         case .free: return "Free"
@@ -100,12 +102,13 @@ struct ListingComposeReviewStep: View {
 
     private var locationSummary: String {
         guard let kind = viewModel.form.locationKind else { return "—" }
+        let pin = viewModel.hasPin ? " · on the map" : ""
         switch kind {
-        case .savedAddress: return kind.label
+        case .savedAddress: return kind.label + pin
         case .meetPoint:
             return viewModel.form.locationLabel.isEmpty
                 ? kind.label
-                : "\(kind.label) · \(viewModel.form.locationLabel)"
+                : "\(kind.label) · \(viewModel.form.locationLabel)" + pin
         }
     }
 }

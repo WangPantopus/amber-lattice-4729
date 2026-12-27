@@ -21,6 +21,19 @@ extension View {
     }
 }
 
+extension Bool {
+    /// A page a flag opens, for `navigationDestination(item: $flag.asPage)`. Never `navigationDestination(isPresented:)`: that
+    /// one compares the page itself at every pass, and opened soon after the app started it made the page under it anew for
+    /// up to eight seconds, while the phone stood still (2026-12-26).
+    var asPage: OpenedPage? {
+        get { self ? OpenedPage() : nil }
+        set { self = newValue != nil }
+    }
+}
+
+/// The one page there is to open: always equal to itself.
+struct OpenedPage: Hashable {}
+
 private struct PushedPage<Key: Hashable & Sendable, Page: View>: View {
     let key: Key
     let page: Page

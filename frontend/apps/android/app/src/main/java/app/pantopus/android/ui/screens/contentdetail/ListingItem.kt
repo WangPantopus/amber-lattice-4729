@@ -85,6 +85,7 @@ internal fun ListingItemNotice(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
+        if (viewModel.isSold()) ListingReviewHere(listing.title)
         if (viewModel.isOwnedByMe()) {
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
             KeptHere(listing.id, { routes.onKept(listing.id, it) }, viewModel::onSellersBadge)
@@ -108,6 +109,7 @@ private fun OwnOfferCard(
 ) {
     val outdated = offer.view?.outdated
     val price = offer.price
+    val asked = offer.reservation?.now?.time?.open?.takeUnless { it.mine }
     when {
         outdated != null && offer.stands ->
             DealCard(
@@ -117,6 +119,11 @@ private fun OwnOfferCard(
                 tone = DealTone.Warn,
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
+        // What waits for their answer comes first: a notice about it opens here.
+        offer.isAccepted && asked != null ->
+            DealCard(asked.title, asked.hours, Modifier.testTag("listingDetail.newTime"), tone = DealTone.Info, onClick = onOpen) {
+                DealBadge(offer.badge)
+            }
         offer.isAccepted ->
             DealCard(
                 price?.let { "You agreed on $it" } ?: "The seller said yes",
@@ -133,7 +140,7 @@ private fun OwnOfferCard(
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
         offer.isCanceled ->
-            DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasMore }) {
+            DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasPage }) {
                 DealBadge(offer.badge)
             }
         offer.status == "completed" ->
@@ -141,7 +148,7 @@ private fun OwnOfferCard(
                 "It’s yours",
                 WRONG.takeIf { offer.hasMore } ?: price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
                 Modifier.testTag("listingDetail.bought"),
-                onClick = onOpen.takeIf { offer.hasMore },
+                onClick = onOpen.takeIf { offer.hasPage },
             ) { DealBadge(offer.badge) }
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
@@ -153,6 +160,9 @@ private val ListingOfferDto.isStillOpen: Boolean
 
 /** For two days after it ended its page still says what became of the money, and takes a problem. */
 private val ListingOfferDto.hasMore: Boolean get() = reservation?.now != null
+
+/** Longer than that where Pantopus held their card by itself: the way to what they had allowed stays. */
+private val ListingOfferDto.hasPage: Boolean get() = hasMore || receipt != null
 private const val WRONG = "If something is wrong with it, say so here within two days."
 
 /** What the badge of a sale says when nothing is open. */

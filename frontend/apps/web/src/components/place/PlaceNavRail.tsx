@@ -25,10 +25,12 @@ import {
   Activity,
   Compass,
   Wrench,
+  Scale,
 } from 'lucide-react';
 import { PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { usePrimaryHome } from '@/lib/primaryHome';
+import { TAX_APPEAL_PATH, TAX_APPEAL_TITLE } from '@/components/taxAppeal/words';
 
 export interface PlaceNavRailProps {
   /** 'overview' | a detail slug ('today', 'risk', …) | 'pulse'. */
@@ -46,6 +48,7 @@ const NAV_ITEMS: Array<{ key: string; href: string; label: string; icon: LucideI
   { key: 'risk', href: '/app/place/risk', label: 'Risk & readiness', icon: ShieldAlert },
   { key: 'block', href: '/app/place/block', label: 'Your block', icon: Users },
   { key: 'money', href: '/app/place/money', label: 'Money signals', icon: Wallet },
+  { key: 'tax-appeal', href: TAX_APPEAL_PATH, label: TAX_APPEAL_TITLE, icon: Scale },
   { key: 'civic', href: '/app/place/civic', label: 'Civic', icon: Landmark },
   { key: 'identity', href: '/app/place/identity', label: 'Identity', icon: BadgeCheck },
 ];

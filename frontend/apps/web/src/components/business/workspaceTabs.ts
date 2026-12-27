@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Gift, Inbox, LayoutDashboard, Mailbox, Receipt, Scale, ScanBarcode, ShoppingBag, Wallet } from 'lucide-react';
+import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Gift, Inbox, LayoutDashboard, Mailbox, Receipt, Route, Scale, ScanBarcode, ShoppingBag, Wallet } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 
@@ -16,6 +16,7 @@ export type BusinessTabKey =
   | 'pages'
   | 'inbox'
   | 'orders'
+  | 'crew-days'
   | 'quotes'
   | 'bookings'
   | 'team'
@@ -82,6 +83,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   // Wave D: the counter's queue of pickup orders from the business's page (orders.manage). The server lists every
   // permission it knows, an owner's too, so a server without orders shows no tab.
   { key: 'orders', label: 'Orders', icon: ShoppingBag, group: 'work', allowed: (a) => a.hasAccess && a.permissions.includes('orders.manage') },
+  // One crew's street days: a route of private bookings from one invitation (components/crew-day/crew). Any member works a
+  // route; the server says what each may do on it.
+  { key: 'crew-days', label: 'Crew Days', icon: Route, group: 'work', allowed: member },
   // Every quote the business sent, by where it stands. GET …/quotes reads with quotes.manage or finance.view.
   { key: 'quotes', label: 'Quotes', icon: ClipboardList, group: 'work', allowed: (a) => can('quotes.manage')(a) || can('finance.view')(a) },
   // The bookings inbox, on this business. The server lets every active member read it.
@@ -171,7 +175,7 @@ export const BUSINESS_SECTIONS: BusinessSection[] = [
   { key: 'home', label: 'Home', barLabel: 'Home', icon: LayoutDashboard, kind: 'pillar', subTabs: [{ label: 'Home', keys: ['overview'] }] },
   {
     key: 'work', label: 'Orders & Work', barLabel: 'Orders', icon: ShoppingBag, kind: 'pillar',
-    subTabs: [{ label: 'Orders', keys: ['orders'] }, { label: 'Bookings', keys: ['bookings'] }, { label: 'Quotes', keys: ['quotes'] }, { label: 'Inbox', keys: ['inbox'] }],
+    subTabs: [{ label: 'Orders', keys: ['orders'] }, { label: 'Bookings', keys: ['bookings'] }, { label: 'Crew Days', keys: ['crew-days'] }, { label: 'Quotes', keys: ['quotes'] }, { label: 'Inbox', keys: ['inbox'] }],
   },
   {
     key: 'catalog', label: 'Catalog & Hours', barLabel: 'Catalog', icon: BusinessIcons.catalog, kind: 'pillar',

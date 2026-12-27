@@ -1340,21 +1340,22 @@ async function sendGuestReservationReminderEmail(options) {
  */
 // `confirmed`: the address opened the link in its signup email. Until then the email uses fixed wording, as the signup
 // and reminder emails do: no name, title or reason anyone typed (C6).
-async function sendGuestSignupReleasedEmail({ toEmail, guestName, trainTitle, slots, removed = false, reason = null, confirmed = false }) {
+async function sendGuestSignupReleasedEmail({ toEmail, guestName, trainTitle, slots, removed = false, reason = null, confirmed = false, takenDown = false }) {
   const typed = confirmed === true;
   const subject = typed
     ? (removed ? `Signup removed: ${trainTitle}` : `No longer needed: ${trainTitle}`)
     : (removed ? 'Your Support Train sign-up was removed' : 'Your Support Train sign-up is no longer needed');
   const heading = removed ? 'Your signup was removed' : 'This Support Train has closed';
-  const what = removed ? 'an organizer removed your signup for' : 'the organizer closed';
+  const closedBy = takenDown ? 'Pantopus took down' : 'the organizer closed';
+  const what = removed ? 'an organizer removed your signup for' : closedBy;
   const reasonText = typed && typeof reason === 'string' && reason.trim() ? reason.trim() : null;
   const slotRows = (slots || []).map((s) => `${s.slotLabel} · ${s.slotDate}`);
   const greetingHtml = typed
     ? `Hi <strong>${escapeHtml(guestName)}</strong>, ${what} <strong>${escapeHtml(trainTitle)}</strong>. You don't need to bring anything for:`
-    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : 'the organizer closed a Support Train you signed up for on Pantopus'}. You don't need to bring anything for:`;
+    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : `${closedBy} a Support Train you signed up for on Pantopus`}. You don't need to bring anything for:`;
   const greetingText = typed
     ? `Hi ${guestName}, ${what} ${trainTitle}. You don't need to bring anything for:`
-    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : 'the organizer closed a Support Train you signed up for on Pantopus'}. You don't need to bring anything for:`;
+    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : `${closedBy} a Support Train you signed up for on Pantopus`}. You don't need to bring anything for:`;
 
   const html = `
 <!DOCTYPE html>

@@ -299,7 +299,8 @@ private fun ListingComposeStepContent(
 ) {
     val openPhotoPicker = rememberListingPhotoPicker(viewModel)
     when (state.form.currentStep) {
-        ListingComposeStep.Photos ->
+        ListingComposeStep.Photos -> {
+            PhotosGone(state)
             if (viewModel.isCameraCaptureStep) {
                 CameraCaptureStep(state = state, vm = viewModel, onOpenLibrary = openPhotoPicker)
             } else {
@@ -317,6 +318,7 @@ private fun ListingComposeStepContent(
                     onMakeHero = viewModel::makeHero,
                 )
             }
+        }
         ListingComposeStep.TitleCategory ->
             if (viewModel.isSnapReviewStep) {
                 SnapReviewStep(state, viewModel, onOpenLibrary = openPhotoPicker, privateHelp = privateHelp)
@@ -384,6 +386,7 @@ private fun rememberListingPhotoPicker(vm: ListingComposeWizardViewModel): () ->
             }
         }
     return {
+        vm.picksPhotos()
         launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 }
@@ -1055,6 +1058,7 @@ private fun SnapReviewStep(
     IdentityChip()
     HeadlineBlock("Review your listing")
     SubcopyBlock("We pulled title, category, and price from your photos. Edit anything that looks off.")
+    PhotosGone(state)
     SnapPhotoStrip(photos = state.form.photos, onAddPhoto = onOpenLibrary)
     SuggestionsBanner(suggestion = state.form.priceSuggestion)
     SuggestedTitleField(state = state, vm = vm)
@@ -1069,7 +1073,10 @@ private fun SnapReviewStep(
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
     // A private match is collected at its owner's verified home: there is no place to say.
-    if (state.asksItem && !state.isPrivate) ChosenPlace(state, vm)
+    if (state.asksItem && !state.isPrivate) {
+        ChosenPlace(state, vm)
+        ShowAreaRow(state, vm)
+    }
     if (state.asksItem) ItemFacts(state, vm)
     if (state.asksItem || state.isPrivate) WhoCanSeeIt(state, vm, privateHelp)
     when {
@@ -1078,7 +1085,10 @@ private fun SnapReviewStep(
             ItemHandoff(state, vm)
             SellWithPantopus(state, vm)
         }
-        else -> PickupDeliveryPanel(state = state, vm = vm)
+        else -> {
+            PickupDeliveryPanel(state = state, vm = vm)
+            ShowAreaRow(state, vm)
+        }
     }
 }
 
@@ -1195,17 +1205,19 @@ private fun SnapPhotoStrip(
                 color = PantopusColors.appTextSecondary,
             )
             Box(modifier = Modifier.weight(1f))
-            Row(
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .background(PantopusColors.successLight)
-                        .padding(horizontal = Spacing.s2, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            ) {
-                PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 11.dp, tint = PantopusColors.success)
-                Text("Good lighting", style = PantopusTextStyle.overline, color = PantopusColors.success)
+            if (photos.isNotEmpty()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(PantopusColors.successLight)
+                            .padding(horizontal = Spacing.s2, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+                ) {
+                    PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 11.dp, tint = PantopusColors.success)
+                    Text("Good lighting", style = PantopusTextStyle.overline, color = PantopusColors.success)
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth().height(168.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1558,7 +1570,7 @@ private fun SuggestedPriceField(
     vm: ListingComposeWizardViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("listingComposeSnapPrice")) {
-        SuggestedLabel("Price")
+        SuggestedLabel(if (state.form.asksBudget) MAX_BUDGET_FIELD else "Price")
         Column(
             modifier =
                 Modifier
@@ -1581,9 +1593,13 @@ private fun SuggestedPriceField(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                 )
-                Text("USD · firm", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                Text(
+                    if (state.form.asksBudget) "USD" else "USD · firm",
+                    style = PantopusTextStyle.caption,
+                    color = PantopusColors.appTextSecondary,
+                )
             }
-            state.form.priceSuggestion?.let { suggestion ->
+            state.form.priceSuggestion?.takeUnless { state.form.asksBudget }?.let { suggestion ->
                 PriceCompRangeTrack(
                     suggestion = suggestion,
                     currentPrice = state.form.priceAmount.toDoubleOrNull(),
@@ -1802,7 +1818,7 @@ private fun FulfillmentToggleRow(
 }
 
 @Composable
-private fun TogglePill(isOn: Boolean) {
+internal fun TogglePill(isOn: Boolean) {
     Box(
         modifier =
             Modifier
@@ -2013,6 +2029,7 @@ private fun ConditionDescriptionStep(
             color = if (descLength > state.descriptionMost) PantopusColors.error else PantopusColors.appTextSecondary,
         )
     }
+    TooLongForPrivate(state, vm)
     if (state.asksItem) ItemFacts(state, vm)
 }
 
@@ -2023,6 +2040,32 @@ private fun PriceStep(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
     privateHelp: PrivateHelp,
+) {
+    if (state.form.asksBudget) BudgetPart(state.form, vm::setPriceAmount) else PricingPart(state, vm)
+    // Chosen as a private match it stays one, also with a category that can't be: that is said here.
+    if (state.asksItem || state.isPrivate) {
+        WhoCanSeeIt(state, vm, privateHelp)
+        if (!state.isPrivate) ItemHandoff(state, vm)
+        return
+    }
+    SectionLabel("Fulfillment")
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        ListingComposeFulfillment.entries.forEach { kind ->
+            RadioOptionRow(
+                title = kind.label,
+                subtitle = kind.subtitle,
+                isSelected = state.form.fulfillment == kind,
+                testTag = "listingCompose_fulfillment_${kind.key}",
+                onTap = { vm.setFulfillment(kind) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PricingPart(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
 ) {
     HeadlineBlock("Pricing & fulfillment")
     SubcopyBlock("Choose how to price it and how the buyer will receive it.")
@@ -2060,24 +2103,6 @@ private fun PriceStep(
         )
         state.leaves?.let { DealNote(it.line, Modifier.alpha(if (it.settled) 1f else OLDER_SUM).testTag("listingCompose.leaves")) }
     }
-    // Chosen as a private match it stays one, also with a category that can't be: that is said here.
-    if (state.asksItem || state.isPrivate) {
-        WhoCanSeeIt(state, vm, privateHelp)
-        if (!state.isPrivate) ItemHandoff(state, vm)
-        return
-    }
-    SectionLabel("Fulfillment")
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ListingComposeFulfillment.entries.forEach { kind ->
-            RadioOptionRow(
-                title = kind.label,
-                subtitle = kind.subtitle,
-                isSelected = state.form.fulfillment == kind,
-                testTag = "listingCompose_fulfillment_${kind.key}",
-                onTap = { vm.setFulfillment(kind) },
-            )
-        }
-    }
 }
 
 // MARK: - Step 5: Location
@@ -2102,6 +2127,7 @@ private fun LocationStep(
         }
     }
     if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) MeetPointFields(state, vm)
+    ShowAreaRow(state, vm)
 }
 
 // MARK: - Step 6: Review
@@ -2119,6 +2145,7 @@ private fun ReviewStep(
     }
     HeadlineBlock("Review & list")
     SubcopyBlock("Take one last look — you can edit after listing.")
+    if (vm != null) PhotosGone(state, vm::photosAgain)
     val rows = buildReviewRows(state)
     ReviewSummaryBlock(rows = rows)
     if (vm != null) {
@@ -2143,13 +2170,18 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
         rows += ReviewSummaryRow("Condition", it.label)
     }
     rows += ReviewSummaryRow("Description", state.form.bodyText.trim())
-    rows += ReviewSummaryRow("Price", priceSummary(state.form))
+    rows +=
+        if (state.form.asksBudget) {
+            ReviewSummaryRow(MAX_BUDGET, state.form.budgetSummary())
+        } else {
+            ReviewSummaryRow("Price", priceSummary(state.form))
+        }
     if (state.asksItem) {
         rows += state.form.item.lines(state.factList, state.form.isFree).map { (label, said) -> ReviewSummaryRow(label, said) }
     } else {
         rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
     }
-    rows += ReviewSummaryRow("Location", locationSummary(state.form))
+    rows += ReviewSummaryRow("Location", locationSummary(state))
     return rows
 }
 
@@ -2174,13 +2206,16 @@ private fun priceSummary(form: ListingComposeFormState): String {
     }
 }
 
-private fun locationSummary(form: ListingComposeFormState): String {
+private fun locationSummary(state: ListingComposeUiState): String {
+    val form = state.form
     val kind = form.locationKind ?: return "—"
-    return when (kind) {
-        ListingComposeLocationKind.SavedAddress -> kind.label
-        ListingComposeLocationKind.MeetPoint ->
-            if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
-    }
+    val place =
+        when (kind) {
+            ListingComposeLocationKind.SavedAddress -> kind.label
+            ListingComposeLocationKind.MeetPoint ->
+                if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
+        }
+    return if (state.canShowArea && form.showsArea) "$place · on the map" else place
 }
 
 // MARK: - Success

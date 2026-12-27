@@ -57,9 +57,12 @@ extension FindWorkModel {
         coversOptions.flatMap(\.items).map(\.key).filter(terms.covers.contains)
     }
 
+    /// Written out, and counted while the list itself stands open under it.
     var coversText: String {
         let count = covering.count
-        return count == 0 ? "Choose" : "\(DealWords.capital(DealWords.number(count))) \(count == 1 ? "thing" : "things")"
+        guard count > 0 else { return "Choose" }
+        if open == .covers { return "\(DealWords.capital(DealWords.number(count))) \(count == 1 ? "thing" : "things")" }
+        return coversOptions.flatMap(\.items).filter { terms.covers.contains($0.key) }.map(\.label).joined(separator: " · ").dotsStay
     }
 
     func toggle(covering key: String) {

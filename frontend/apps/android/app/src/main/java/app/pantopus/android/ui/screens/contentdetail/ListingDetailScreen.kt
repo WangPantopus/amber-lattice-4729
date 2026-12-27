@@ -52,6 +52,7 @@ import app.pantopus.android.ui.screens.deals.handover.CodeHere
 import app.pantopus.android.ui.screens.deals.items.inDollars
 import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -88,6 +89,8 @@ fun ListingDetailScreen(
     // The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
     var myOfferSheetVisible by remember { mutableStateOf(false) }
     var confirmVisible by rememberSaveable { mutableStateOf(false) }
+    var putBackVisible by rememberSaveable { mutableStateOf(false) }
+    var reportVisible by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastKind by remember { mutableStateOf(ToastKind.Success) }
 
@@ -149,12 +152,15 @@ fun ListingDetailScreen(
     val overflowItems =
         viewModel.listingSnapshot()?.let { listing ->
             listOfNotNull(
+                insightsItem(listing.id)?.takeIf { viewModel.isOwnedByMe() },
                 ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
                     SendInChat.open("listing", listing.id)
                 }.takeIf { LaunchFeatures.marketplace },
                 onEditListing?.takeIf { viewModel.isOwnedByMe() }?.let { edit ->
                     ContentDetailOverflowItem(label = "Edit listing", testTag = "listingDetailEditListing", onClick = { edit(listing) })
                 },
+                ContentDetailOverflowItem(label = "Report listing", testTag = "listingDetail.report") { reportVisible = true }
+                    .takeIf { !viewModel.isOwnedByMe() },
             )
         }.orEmpty()
 
@@ -162,7 +168,7 @@ fun ListingDetailScreen(
 
     ContentDetailShell(
         state = state.suggestingTerms(talks?.list?.start),
-        onQuietAction = { talks?.onSuggest?.invoke() },
+        onQuietAction = { onListingQuietAction(viewModel, onViewOffers, onSuggest = { talks?.onSuggest?.invoke() }) },
         onBack = onBack,
         onPrimaryAction = {
             onListingPrimaryAction(
@@ -170,6 +176,8 @@ fun ListingDetailScreen(
                 items = items,
                 continueCheckout = continueCheckout,
                 askHaveIt = { confirmVisible = true },
+                askPutBack = { putBackVisible = true },
+                onMessage = openMessages,
                 onFindSimilar = onFindSimilar,
                 onViewOffers = onViewOffers,
                 showMyOffer = { myOfferSheetVisible = true },
@@ -238,6 +246,26 @@ fun ListingDetailScreen(
         )
     }
 
+    PutBackQuestion(
+        viewModel,
+        isAsked = putBackVisible,
+        onDone = {
+            toastKind = ToastKind.Success
+            toastText = "It’s back on sale."
+        },
+        onError = showCheckoutError,
+        onClose = { putBackVisible = false },
+    )
+
+    ListingReportSheet(
+        listingId = viewModel.listingId.takeIf { reportVisible },
+        onSaid = {
+            toastKind = ToastKind.Success
+            toastText = it
+        },
+        onClose = { reportVisible = false },
+    )
+
     if (myOfferSheetVisible) {
         MyOfferSheet(
             viewModel = viewModel,
@@ -273,6 +301,11 @@ fun ListingDetailScreen(
         }
     }
 }
+
+/** "View insights" on the seller's own listing, while listings are on. */
+private fun insightsItem(listingId: String): ContentDetailOverflowItem? =
+    ContentDetailOverflowItem(label = "View insights", testTag = "listingDetailInsights") { OwnInsights.open("listing/$listingId") }
+        .takeIf { LaunchFeatures.marketplace }
 
 /** What the offer's form left to say once it closed. */
 @Composable
@@ -341,6 +374,41 @@ private fun HaveIt(
     )
 }
 
+/** Before the seller's own listing goes back on sale. */
+@Composable
+private fun PutBackQuestion(
+    viewModel: ListingDetailViewModel,
+    isAsked: Boolean,
+    onDone: () -> Unit,
+    onError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    if (!isAsked) return
+    CareQuestion(
+        AICareConfirmDto(
+            "Put it back on sale?",
+            "Buyers can find it again and make offers. Offers that ended stay ended.",
+            "Put it back",
+            "Not now",
+        ),
+        onYes = {
+            onClose()
+            viewModel.putBackOnSale(onDone, onError)
+        },
+        onNo = onClose,
+    )
+}
+
+/** The dock's text button: the offers of something that is off sale, or a buyer's "Suggest terms first". */
+private fun onListingQuietAction(
+    viewModel: ListingDetailViewModel,
+    onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
+    onSuggest: () -> Unit,
+) {
+    val own = viewModel.listingSnapshot()?.takeIf { viewModel.canPutBack() }
+    if (own != null) onViewOffers?.invoke(own) else onSuggest()
+}
+
 /**
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's
  * offers, the buyer's open offer, or a new offer.
@@ -351,14 +419,19 @@ private fun onListingPrimaryAction(
     items: ListingItemRoutes?,
     continueCheckout: () -> Unit,
     askHaveIt: () -> Unit,
+    askPutBack: () -> Unit,
+    onMessage: () -> Unit,
     onFindSimilar: (() -> Unit)?,
     onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
     showMyOffer: () -> Unit,
     showOfferSheet: () -> Unit,
 ) {
+    if (viewModel.takesOnlyMessages()) return onMessage()
     if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
-    if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
+    if (viewModel.canPutBack()) {
+        askPutBack()
+    } else if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
         askHaveIt()
     } else if (viewModel.hasCheckoutAction()) {
         continueCheckout()

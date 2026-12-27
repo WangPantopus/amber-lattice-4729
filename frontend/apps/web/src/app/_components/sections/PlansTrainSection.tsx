@@ -10,8 +10,15 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import { tabKeyDown } from './sandboxTabs';
 import styles from './plansTrain.module.css';
+
+/** Help and things between people, each while its page is on. */
+const NEARBY = [
+  { path: '/gigs', name: 'Gigs', head: 'Get it done by someone nearby.', text: 'Post a job, compare bids and pay when it’s done. Or get paid for one.' },
+  { path: '/marketplace', name: 'Marketplace', head: 'Buy, sell and give things away.', text: 'Make an offer. Your card is charged once you have it in your hands.' },
+].filter((one) => PILLAR_PAGES.some((page) => page.path === one.path));
 
 type PlanState = 'before' | 'after';
 const PLAN_STATES: { key: PlanState; label: string }[] = [
@@ -54,6 +61,20 @@ export default function PlansTrainSection() {
           <PlanCard />
           <TrainCard />
         </div>
+
+        {NEARBY.length ? (
+          <ul className={styles.nearby} aria-label="Between people nearby">
+            {NEARBY.map((one) => (
+              <li key={one.path}>
+                <Link href={one.path}>
+                  <span className={styles.kickerGold}>{one.name}</span>
+                  <strong>{one.head}</strong>
+                  <span>{one.text}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </section>
   );

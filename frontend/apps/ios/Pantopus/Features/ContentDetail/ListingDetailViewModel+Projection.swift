@@ -7,13 +7,67 @@
 
 import Foundation
 
+/// What the deal agent changes on the page: nothing with its switch off.
+struct ListingDealLook {
+    /// The viewer's own card says where it stands, in the server's one word: the app adds none of its own.
+    var hasBadge = false
+    /// The seller's: how many offers wait for them.
+    var waiting: Int?
+    /// Both like the terms, and the buyer's offer is the next step.
+    var isSettled = false
+    /// "Suggest terms first".
+    var start: ItemTalkList.Start?
+    /// It is given away.
+    private(set) var isFree = false
+
+    func given(away isFree: Bool) -> ListingDealLook {
+        var look = self
+        look.isFree = isFree
+        return look
+    }
+}
+
 extension ListingDetailViewModel {
+    var dealLook: ListingDealLook {
+        guard DealItemsFlags.shared.isOn else { return ListingDealLook(start: talks?.start) }
+        return ListingDealLook(
+            hasBadge: (acceptedOffer ?? sold)?.badge != nil,
+            waiting: isOwnedByMe ? received.filter { ["pending", "countered"].contains($0.status ?? "") }.count : nil,
+            isSettled: settledTalk != nil,
+            start: talks?.start
+        )
+    }
+
+    /// The seller said yes to this one, and it isn't over.
+    var sold: ListingOfferDTO? {
+        received.first { $0.status == "accepted" }
+    }
+
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    var listedFacts: [String?]? {
+        rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
+    }
+
+    /// The main button writes to whoever looks for it.
+    var takesOnlyMessages: Bool {
+        !isOwnedByMe && myOffer == nil && !hasCheckoutAction && rawListing.map(Self.takesOnlyMessages) == true
+    }
+
+    /// Terms both like, that this buyer hasn't sent yet.
+    var settledTalk: String? {
+        guard ownOffer == nil, let talk = talks?.talks.first, talk.isLive, talk.state == "agreed" else { return nil }
+        return talk.id
+    }
+
     static func project(
         _ listing: ListingDTO,
         viewerUserId: String? = nil,
         checkoutButton: ContentDetailDockButton? = nil,
         myOffer: ListingOfferDTO? = nil,
-        talkStart: ItemTalkList.Start? = nil
+        deal: ListingDealLook = ListingDealLook(),
+        isPuttingBack: Bool = false
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -24,37 +78,48 @@ extension ListingDetailViewModel {
         let sold = isSold(listing)
         // An accepted offer or trade holds the listing for that buyer until the handoff.
         let onHold = !sold && listing.status == "pending_pickup"
+        let isGone = isOffSale(listing)
+        let buttons = isViewerOwner && isGone ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
+            isViewerOwner: isViewerOwner,
+            instead: insteadOfAnOffer(on: listing, myOffer: myOffer),
+            checkoutButton: checkoutButton,
+            myOffer: myOffer,
+            deal: deal.given(away: listing.isFree == true)
+        )
         return ContentDetailContent(
             kind: .listing,
             cover: cover(for: listing, sold: sold),
             statusPill: sold
                 ? ContentDetailPill(label: "Sold", icon: .alertCircle, tone: .error)
-                : onHold ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
+                : isGone && !isViewerOwner ? ContentDetailPill(label: "Archived", icon: .file, tone: .neutral)
+                : onHold && !deal.hasBadge ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
             hero: ContentDetailHero(
                 title: listing.title ?? "Listing",
                 categoryChip: nil,
                 meta: nil,
                 priceLine: priceLine(for: listing),
-                priceCaption: listing.layer == "rentals" ? "per week" : nil,
+                // Nobody asks a seller whether a rent is by the week or the month.
+                priceCaption: nil,
                 priceStrikethrough: sold,
-                inlinePills: inlinePills(for: listing)
+                inlinePills: inlinePills(for: listing),
+                priceNote: WantedWords.beside(listing.budget),
+                priceSpoken: listing.isLookedFor ? WantedWords.spoken(listing.budget) : nil
             ),
             statStrip: [],
             counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
-            modules: modules(for: listing),
+            modules: modules(for: listing, isViewerOwner: isViewerOwner),
             trustCapsules: [],
-            dock: sold ? soldDock : dock(
-                isViewerOwner: isViewerOwner,
-                onHold: onHold,
-                checkoutButton: checkoutButton,
-                myOffer: myOffer,
-                talkStart: talkStart
-            )
+            dock: sold ? soldDock : buttons
         )
     }
 
     static func isSold(_ listing: ListingDTO) -> Bool {
         (listing.soldAt != nil) || listing.status == "sold"
+    }
+
+    /// Put away: by its seller, by a sale that ended so, or because its time ran out. A private match is a draft, so it isn't one.
+    static func isOffSale(_ listing: ListingDTO) -> Bool {
+        !isSold(listing) && listing.status == "archived"
     }
 
     /// Condition · pickup · distance pill row rendered directly under the
@@ -66,10 +131,13 @@ extension ListingDetailViewModel {
         }
         if listing.layer == "rentals" {
             pills.append(ContentDetailPill(label: "Rental", icon: .calendar, tone: .business))
-        } else if listing.isFree ?? false {
+        } else if listing.isFree == true, !listing.isLookedFor {
             pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
         } else {
-            pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral))
+            // What the listing says of it, where it says it.
+            let handoff = listing.item?.handoff
+            if handoff == nil || handoff?.pickup != nil { pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral)) }
+            if handoff?.delivery != nil { pills.append(ContentDetailPill(label: "Delivery", icon: .truck, tone: .neutral)) }
         }
         if let distance = distanceLabel(listing.distanceMeters) {
             pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))
@@ -78,6 +146,7 @@ extension ListingDetailViewModel {
     }
 
     private static func priceLine(for listing: ListingDTO) -> String {
+        if listing.isLookedFor { return WantedWords.wanted }
         if listing.isFree ?? false { return "Free" }
         guard let price = listing.price else { return "—" }
         return usd(price)
@@ -119,7 +188,7 @@ extension ListingDetailViewModel {
         )
     }
 
-    private static func modules(for listing: ListingDTO) -> [ContentDetailModule] {
+    private static func modules(for listing: ListingDTO, isViewerOwner: Bool) -> [ContentDetailModule] {
         var modules: [ContentDetailModule] = []
         if let body = listing.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(
@@ -136,10 +205,29 @@ extension ListingDetailViewModel {
         if let where_ = listing.locationName, !where_.isEmpty {
             detailRows.append(ContentDetailDetailsGrid.Row(key: "Location", value: where_))
         }
+        // Its seller gets the point as it is, so a map would show their home: what buyers see is said instead.
+        if isViewerOwner, listing.isOnMapForOthers {
+            detailRows.append(ContentDetailDetailsGrid.Row(key: "On the map", value: "Buyers see a pin near it"))
+        }
         if !detailRows.isEmpty {
             modules.append(.detailsGrid(ContentDetailDetailsGrid(title: "Details", icon: .info, rows: detailRows)))
         }
+        if !isViewerOwner, let map = map(for: listing) { modules.append(.locationMap(map)) }
         return modules
+    }
+
+    /// About where it is, while its seller lets others see that.
+    private static func map(for listing: ListingDTO) -> ContentDetailLocationMap? {
+        guard !isSold(listing), listing.isNearPoint, let latitude = listing.latitude, let longitude = listing.longitude else { return nil }
+        let near = "About where it is, not the exact spot."
+        return ContentDetailLocationMap(
+            latitude: latitude,
+            longitude: longitude,
+            isApproximate: true,
+            footnote: listing.listingType == "wanted_request" ? near : "\(near) The seller shares the address after saying yes.",
+            category: GigsCategory.from(backendKey: listing.category),
+            subject: .listing
+        )
     }
 
     private static let soldDock = ContentDetailDock(
@@ -147,12 +235,52 @@ extension ListingDetailViewModel {
         primary: ContentDetailDockButton(label: "Find similar", icon: .search)
     )
 
+    /// Somebody looks for it: there is nothing to buy, and a message is the way to them.
+    static func takesOnlyMessages(_ listing: ListingDTO) -> Bool {
+        listing.listingType == "wanted_request" && listing.status == "active"
+    }
+
+    /// What other people have where "Make offer" was, once the server takes no offers for it: held for somebody, off sale, or
+    /// looked for. Their own offer that isn't over keeps its button.
+    private static func insteadOfAnOffer(on listing: ListingDTO, myOffer: ListingOfferDTO?) -> ContentDetailDock? {
+        let message = ContentDetailDockButton(label: "Message", icon: .send)
+        if listing.status == "pending_pickup" {
+            return ContentDetailDock(
+                secondary: message,
+                primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)
+            )
+        }
+        guard myOffer == nil else { return nil }
+        if takesOnlyMessages(listing) { return ContentDetailDock(primary: message) }
+        guard isOffSale(listing) else { return nil }
+        return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: "Not for sale any more", enabled: false))
+    }
+
+    /// Its seller's while it is off sale: the way back comes first, and their offers stay within reach.
+    private static func offSaleDock(isPuttingBack: Bool, deal: ListingDealLook) -> ContentDetailDock {
+        ContentDetailDock(
+            secondary: ownersSecond(deal),
+            primary: isPuttingBack
+                ? ContentDetailDockButton(label: "Putting it back…", icon: .clock, enabled: false)
+                : ContentDetailDockButton(label: "Put it back on sale"),
+            quiet: ContentDetailDockButton(label: offersLabel(deal))
+        )
+    }
+
+    private static func ownersSecond(_ deal: ListingDealLook) -> ContentDetailDockButton {
+        deal.waiting == nil ? ContentDetailDockButton(label: "Message", icon: .send) : ContentDetailDockButton(label: "Edit", icon: .pencil)
+    }
+
+    private static func offersLabel(_ deal: ListingDealLook) -> String {
+        deal.waiting.map { $0 > 0 ? "View offers (\($0))" : "View offers" } ?? "View offers"
+    }
+
     private static func dock(
         isViewerOwner: Bool,
-        onHold: Bool,
+        instead: ContentDetailDock?,
         checkoutButton: ContentDetailDockButton?,
         myOffer: ListingOfferDTO?,
-        talkStart: ItemTalkList.Start?
+        deal: ListingDealLook
     ) -> ContentDetailDock {
         if !isViewerOwner, let checkoutButton {
             return ContentDetailDock(
@@ -160,29 +288,27 @@ extension ListingDetailViewModel {
                 primary: checkoutButton
             )
         }
-        // A held listing takes no new offers (the server refuses them); its seller still reaches the offers.
-        if onHold, !isViewerOwner {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Message", icon: .send),
-                primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)
-            )
-        }
+        // It takes no new offers (the server refuses them); its seller still reaches the ones it had.
+        if let instead, !isViewerOwner { return instead }
         // The buyer's open offer replaces "Make offer": "Your offer $20" (free-listing interest has no amount).
         let primaryLabel: String = if isViewerOwner {
-            "View offers"
+            offersLabel(deal)
+        } else if deal.isSettled {
+            "See the settled terms"
         } else if let amount = myOffer?.amount, amount > 0 {
             "Your offer \(usd(amount))"
         } else if myOffer != nil {
             "Your offer"
         } else {
-            "Make offer"
+            // Something given away takes no price: as on the website.
+            deal.isFree ? "I'm interested" : "Make offer"
         }
         return ContentDetailDock(
-            secondary: ContentDetailDockButton(label: "Message", icon: .send),
+            secondary: ownersSecond(deal),
             primary: ContentDetailDockButton(label: primaryLabel, icon: nil),
             // "Suggest terms first": a discussion before any offer.
-            quiet: isViewerOwner || myOffer != nil ? nil : talkStart.map { ContentDetailDockButton(label: $0.label, icon: nil) },
-            quietNote: isViewerOwner || myOffer != nil ? nil : talkStart?.line
+            quiet: isViewerOwner || myOffer != nil ? nil : deal.start.map { ContentDetailDockButton(label: $0.label, icon: nil) },
+            quietNote: isViewerOwner || myOffer != nil ? nil : deal.start?.line
         )
     }
 

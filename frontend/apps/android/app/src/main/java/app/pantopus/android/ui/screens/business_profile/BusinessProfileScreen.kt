@@ -118,6 +118,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.wantedIds
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
+import app.pantopus.android.ui.screens.crewday.mine.BusinessCrewDays
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.profile.ReportUserSheet
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
@@ -188,6 +189,9 @@ fun BusinessProfileScreen(
     onOpenTable: ((String) -> Unit)? = null,
     /** Where the person verifies their home, for pay at pickup. */
     onVerifyHome: () -> Unit = {},
+    /** Opens a Crew Day's invitation by its code, or asks this business ([askForCrewDay]: its id and name) for one. */
+    onOpenCrewDay: ((code: String) -> Unit)? = null,
+    askForCrewDay: (businessId: String, name: String) -> Unit = { _, _ -> },
     viewModel: BusinessProfileViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     savedPlacesStore: SavedPlacesStoreViewModel = hiltViewModel(),
@@ -406,6 +410,23 @@ fun BusinessProfileScreen(
                         askForTable =
                             onOpenTable?.takeUnless { current.content.viewerOnTeam }?.let { open ->
                                 { AskForTable(current.content.businessId, current.content.header.displayName, onAsked = open) }
+                            },
+                        crewDays =
+                            onOpenCrewDay?.let { open ->
+                                {
+                                    val shown = current.content
+                                    BusinessCrewDays(
+                                        businessId = shown.businessId,
+                                        onOpenInvitation = open,
+                                        onAsk =
+                                            {
+                                                askForCrewDay(
+                                                    shown.businessId,
+                                                    shown.header.displayName,
+                                                )
+                                            }.takeIf { shown.canAskForQuote },
+                                    )
+                                }
                             },
                         onOpenPlan = onOpenPlan,
                         onAskForQuote =
@@ -736,6 +757,8 @@ internal fun BusinessProfileLoadedFrame(
     upcomingPlans: List<PlanDto> = emptyList(),
     // "Ask for a table", where this person may ask; the owner preview has none.
     askForTable: (@Composable () -> Unit)? = null,
+    // Its open Crew Days, and asking it for one; the owner preview has none.
+    crewDays: (@Composable () -> Unit)? = null,
     onOpenPlan: (String) -> Unit = {},
     // "Ask for a quote" (Wave C), about a service by its id or in general; null leaves the page as it was.
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
@@ -809,6 +832,7 @@ internal fun BusinessProfileLoadedFrame(
                         onRetryReviews = onRetryReviews,
                         upcomingPlans = upcomingPlans,
                         askForTable = askForTable,
+                        crewDays = crewDays,
                         onOpenPlan = onOpenPlan,
                         onAskForQuote = onAskForQuote,
                         onBookService = onBookService,
@@ -929,6 +953,7 @@ private fun Sections(
     servicesPlace: StorefrontMenuPlace? = null,
     /** "Ask for a table", where this person may ask. */
     askForTable: (@Composable () -> Unit)? = null,
+    crewDays: (@Composable () -> Unit)? = null,
     markedId: String? = null,
 ) {
     if (content.isNewlyClaimed) {
@@ -940,6 +965,8 @@ private fun Sections(
     )
 
     askForTable?.invoke()
+
+    crewDays?.invoke()
 
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)

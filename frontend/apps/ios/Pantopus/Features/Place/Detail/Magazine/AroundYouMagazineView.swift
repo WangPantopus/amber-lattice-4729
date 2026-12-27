@@ -73,10 +73,11 @@ struct AroundYouMagazineView: View {
         .environment(\.selectedMagazineStoryId, readerBeside ? model.openedStoryId : nil)
         // Two pages from the width that holds them, whatever the half under this one asks for.
         .readableColumnWidens(from: TodayAroundYouColumns.minimumScreenWidth)
-        .navigationDestination(isPresented: $readerPushed) {
+        .navigationDestination(item: $readerPushed.asPage) { _ in
             StoryReaderScreen(magazine: model, showsBack: true) { readerPushed = false }
                 .id(model.readerScreen)
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(model.readerScreen)
         }
         .onChange(of: readerPushed) { previous, now in
             guard previous, !now else { return }

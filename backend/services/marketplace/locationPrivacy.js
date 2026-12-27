@@ -180,9 +180,21 @@ async function fetchGrantsForViewer(viewerUserId, listingIds) {
   }
 
   const wanted = new Set(listingIds.map(String));
-  for (const row of data || []) {
-    const lid = String(row.listing_id);
-    if (!wanted.has(lid)) continue;
+  const granted = (data || []).map((row) => String(row.listing_id)).filter((id) => wanted.has(id));
+  if (!granted.length) return map;
+  // An address is given for a sale, and ends with it.
+  const { data: agreed, error: agreedError } = await supabaseAdmin
+    .from('ListingOffer')
+    .select('listing_id')
+    .eq('buyer_id', viewerUserId)
+    .in('status', ['accepted', 'completed']);
+  if (agreedError) {
+    logger.warn('fetchGrantsForViewer failed, proceeding without grants', { error: agreedError.message });
+    return map;
+  }
+  const sales = new Set((agreed || []).map((row) => String(row.listing_id)));
+  for (const lid of granted) {
+    if (!sales.has(lid)) continue;
     if (!map.has(lid)) map.set(lid, new Set());
     map.get(lid).add(String(viewerUserId));
   }
@@ -287,6 +299,7 @@ module.exports = {
   applyLocationPrivacy,
   applyLocationPrivacyBatch,
   applyLocationPrivacyWithSearchPoints,
+  areaName,
   fetchGrantsForViewer,
   isPointInBounds,
   listingSearchPoint,

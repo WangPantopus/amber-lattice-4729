@@ -21,6 +21,8 @@ export default function ReceiptPage({ offerId }: { offerId: string }) {
   const allowed = useDealPage(ALWAYS, receiptPath(offerId), TAKEN_CARE_OF_PATH);
   const read = useQuery({ queryKey: [...DEAL_KEY, 'receipt', offerId], queryFn: () => dealHolds.getHoldReceipt(offerId), enabled: allowed, staleTime: 0, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
   const receipt = read.data;
+  // Released, and nothing was charged: it is in no month then.
+  const rows = [...(receipt?.parts ? [{ label: 'Price and delivery', value: receipt.parts }] : []), ...(receipt?.month ? [{ label: receipt.month.line, value: receipt.month.text }] : [])];
   // What somebody allowed stays readable for them, whatever is switched off since. Without a receipt there is no trace of the page then.
   const away = statusOf(read.error) === 404 && !deals.on;
   useEffect(() => { if (away && deals.known) router.replace(TAKEN_CARE_OF_PATH); }, [away, deals.known, router]);
@@ -29,7 +31,7 @@ export default function ReceiptPage({ offerId }: { offerId: string }) {
       {receipt ? (
         <div className="space-y-4" data-testid="receipt">
           <h2 className="break-words px-1 text-[22px] font-bold leading-8 text-app-text">{receipt.title} · {receipt.price}</h2>
-          <Lines rows={[...(receipt.parts ? [{ label: 'Price and delivery', value: receipt.parts }] : []), { label: receipt.month.line, value: receipt.month.text }]} testId="receipt.rows" />
+          {rows.length ? <Lines rows={rows} testId="receipt.rows" /> : null}
           <section className="space-y-2.5" aria-label="What happened" data-testid="receipt.happened"><Caption>What happened</Caption>
             <ol className="divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface">{receipt.happened.map((one, n) => <li key={`${one.at}-${n}`} className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-3.5 py-2.5"><span className="text-[15px] text-app-text-secondary">{one.when}</span><span className="min-w-0 break-words text-[15px] font-semibold text-app-text">{one.text}</span></li>)}</ol>
           </section>

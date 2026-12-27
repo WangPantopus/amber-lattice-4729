@@ -80,7 +80,7 @@ struct ReinventedReachDial: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     option(
                         "close",
-                        title: "Close circle",
+                        title: "Connections",
                         icon: .users,
                         line: circle.map { "Only \($0.name). Newest first." } ?? "The people you're connected with. Newest first."
                     )

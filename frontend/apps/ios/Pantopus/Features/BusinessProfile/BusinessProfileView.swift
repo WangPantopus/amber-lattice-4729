@@ -492,8 +492,9 @@ struct BusinessProfileLoadedView: View {
                     BizBannerHeader(
                         identity: .business,
                         name: content.header.displayName,
-                        handle: content.header.handle.map { "@\($0)" } ?? "",
-                        locality: content.header.locality ?? "",
+                        handle: content.header.handle.map { "@\($0)" },
+                        // Without a place no pin either, as in the owner's own view.
+                        locality: content.header.locality.flatMap { $0.isEmpty ? nil : $0 },
                         logoIcon: content.header.logoIcon,
                         logoImageURL: content.header.logoImageURL,
                         bannerImageURL: content.header.bannerImageURL,
@@ -987,6 +988,13 @@ private extension BusinessProfileSections {
     @ViewBuilder var plansAndRecord: some View {
         // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
         BusinessUpcomingPlansSection(businessId: content.businessId)
+
+        // Its open Crew Days, and asking it for one: whoever may ask it a quote and isn't on its team.
+        CrewDaysOfBusiness(
+            businessId: content.businessId,
+            canAsk: content.dock.asksQuote && !content.viewerOnTeam,
+            name: content.header.displayName
+        )
 
         // P1 (fast business onboarding): the official record's lines, only when the server sends any.
         if !content.trustLines.isEmpty {

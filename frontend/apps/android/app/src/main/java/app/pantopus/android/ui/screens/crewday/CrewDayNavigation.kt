@@ -1,0 +1,331 @@
+package app.pantopus.android.ui.screens.crewday
+
+import android.net.Uri
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayPreviewScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
+import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
+import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
+import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationActions
+import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationScreen
+import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationViewModel
+import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayScreen
+import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayViewModel
+import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysActions
+import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysScreen
+import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitActions
+import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitScreen
+import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitViewModel
+
+/** Crew Day's pages (docs/product/crew-day/README.md), a household's and the crew's. Kept out of `RootTabScreen`, as Plans' are. */
+object CrewDayRoutes {
+    private const val CODE = CrewDayInvitationViewModel.CODE_KEY
+    private const val BOOKING = CrewDayVisitViewModel.BOOKING_ID_KEY
+    private const val REVIEW = CrewDayVisitViewModel.REVIEW_KEY
+    private const val CREW = AskForCrewDayViewModel.CREW_ID_KEY
+    private const val CREW_NAME = AskForCrewDayViewModel.CREW_NAME_KEY
+    private const val BUSINESS = CrewDaysTabViewModel.BUSINESS_ID_KEY
+    private const val DAY = CrewDayBoardViewModel.DAY_ID_KEY
+    private const val HOME = CrewDayHomeViewModel.HOME_ID_KEY
+    private const val STEP = CrewDayHomeViewModel.STEP_KEY
+    private const val REPEAT = CrewDayEditorViewModel.REPEAT_KEY
+    private const val REQUEST = CrewDayEditorViewModel.REQUEST_KEY
+    private const val FILL = CrewDayEditorViewModel.FILL_KEY
+
+    /** An invitation, by its share code. */
+    const val INVITATION = "crew-day/{$CODE}"
+
+    /** One household's visit; `review` opens its reservation at once. */
+    const val VISIT = "crew-days/visits/{$BOOKING}?$REVIEW={$REVIEW}"
+
+    /** Your Crew Days. */
+    const val MINE = "crew-days/mine"
+
+    /** Ask one crew, or any, for a day. */
+    const val ASK = "crew-days/ask?$CREW={$CREW}&$CREW_NAME={$CREW_NAME}"
+
+    /** A business's Crew Days on a page of their own, for a team member whose Business Mode isn't open. */
+    const val CREW_LIST = "businesses/{$BUSINESS}/crew-days"
+
+    /** One day for its crew. */
+    const val BOARD = "businesses/{$BUSINESS}/crew-days/d/{$DAY}"
+
+    /** A day as homes will see it, before it opens. */
+    const val PREVIEW = "businesses/{$BUSINESS}/crew-days/d/{$DAY}/preview"
+
+    /** One home of a day; `step` opens one of its steps. */
+    const val CREW_HOME = "businesses/{$BUSINESS}/crew-days/homes/{$HOME}?$STEP={$STEP}"
+
+    /** A new day (blank, a repeat, for a street that asked, or what is left of a day), or a saved one to change. */
+    const val EDITOR = "businesses/{$BUSINESS}/crew-days/edit?$DAY={$DAY}&$REPEAT={$REPEAT}&$REQUEST={$REQUEST}&$FILL={$FILL}"
+
+    fun invitation(code: String): String = "crew-day/${Uri.encode(code)}"
+
+    fun visit(
+        bookingId: String,
+        review: Boolean = false,
+    ): String = "crew-days/visits/${Uri.encode(bookingId)}?$REVIEW=$review"
+
+    fun ask(
+        crewId: String? = null,
+        crewName: String? = null,
+    ): String = "crew-days/ask?$CREW=${Uri.encode(crewId.orEmpty())}&$CREW_NAME=${Uri.encode(crewName.orEmpty())}"
+
+    fun crewList(businessId: String): String = "businesses/${Uri.encode(businessId)}/crew-days"
+
+    fun board(
+        businessId: String,
+        dayId: String,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/d/${Uri.encode(dayId)}"
+
+    fun preview(
+        businessId: String,
+        dayId: String,
+    ): String = board(businessId, dayId) + "/preview"
+
+    fun crewHome(
+        businessId: String,
+        homeId: String,
+        step: String? = null,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/homes/${Uri.encode(homeId)}?$STEP=${Uri.encode(step.orEmpty())}"
+
+    fun editor(
+        businessId: String,
+        dayId: String? = null,
+        repeat: String? = null,
+        request: String? = null,
+        fill: Boolean = false,
+    ): String =
+        "businesses/${Uri.encode(businessId)}/crew-days/edit?$DAY=${Uri.encode(dayId.orEmpty())}&$REPEAT=${Uri.encode(repeat.orEmpty())}" +
+            "&$REQUEST=${Uri.encode(request.orEmpty())}&$FILL=$fill"
+
+    internal fun words(vararg keys: String) =
+        keys.map { key ->
+            navArgument(key) {
+                type = NavType.StringType
+                defaultValue = ""
+            }
+        }
+
+    internal fun flag(key: String) =
+        navArgument(key) {
+            type = NavType.BoolType
+            defaultValue = false
+        }
+}
+
+/** Where Crew Day hands off to the rest of the app (routes `RootTabScreen` owns). */
+data class CrewDayExternalRoutes(
+    /** The receipt: the invoice screen. */
+    val openInvoice: (invoiceId: String) -> Unit,
+    /** A business's own public page. */
+    val openBusiness: (businessId: String) -> Unit,
+    val openAddHome: () -> Unit,
+    /** The business's page, to publish it. */
+    val openPublish: (businessId: String) -> Unit,
+    val openPayouts: (businessId: String) -> Unit,
+)
+
+/**
+ * Opens the page a link or a notification names. The same visit, day or invitation already on top stays as it is; another
+ * one opens over it. (`launchSingleTop` would keep showing the first: it goes by the route, not by which visit it is.)
+ */
+private fun NavHostController.openFromLink(
+    pattern: String,
+    key: String,
+    value: String,
+    route: String,
+) {
+    val top = currentBackStackEntry
+    if (top?.destination?.route == pattern && top.arguments?.getString(key).orEmpty() == value) return
+    navigate(route)
+}
+
+fun NavHostController.openCrewDayInvitation(code: String) =
+    openFromLink(CrewDayRoutes.INVITATION, CrewDayInvitationViewModel.CODE_KEY, code, CrewDayRoutes.invitation(code))
+
+fun NavHostController.openCrewDayVisit(bookingId: String) =
+    openFromLink(CrewDayRoutes.VISIT, CrewDayVisitViewModel.BOOKING_ID_KEY, bookingId, CrewDayRoutes.visit(bookingId))
+
+fun NavHostController.openAskForCrewDay(crewId: String?) =
+    openFromLink(CrewDayRoutes.ASK, AskForCrewDayViewModel.CREW_ID_KEY, crewId.orEmpty(), CrewDayRoutes.ask(crewId))
+
+private fun NavBackStackEntry?.shows(
+    pattern: String,
+    key: String,
+    value: String,
+): Boolean = this?.destination?.route == pattern && arguments?.getString(key) == value
+
+/**
+ * The crew's day and, when the notice is about one home, that home over it. [enterMode] opens Business Mode's Orders first,
+ * which starts that tab over; so not when the day is already open here, where a report may be half written.
+ */
+fun NavHostController.openCrewDayBoard(
+    businessId: String,
+    dayId: String,
+    homeId: String?,
+    enterMode: () -> Unit,
+) {
+    val top = currentBackStackEntry
+    val onDay = top.shows(CrewDayRoutes.BOARD, CrewDayBoardViewModel.DAY_ID_KEY, dayId)
+    val onHome = homeId != null && top.shows(CrewDayRoutes.CREW_HOME, CrewDayHomeViewModel.HOME_ID_KEY, homeId)
+    if (onHome || (onDay && homeId == null)) return
+    val under = previousBackStackEntry.shows(CrewDayRoutes.BOARD, CrewDayBoardViewModel.DAY_ID_KEY, dayId)
+    if (!onDay && !under) enterMode()
+    if (!onDay && (!under || homeId == null)) navigate(CrewDayRoutes.board(businessId, dayId))
+    homeId?.let { navigate(CrewDayRoutes.crewHome(businessId, it)) }
+}
+
+/** What the crew's list opens, in Business Mode's Orders tab and on its own page. */
+fun crewDaysTabActions(
+    nav: NavHostController,
+    external: CrewDayExternalRoutes,
+    onBack: () -> Unit,
+) = CrewDaysTabActions(
+    onBack = onBack,
+    onOpenDay = { businessId, dayId -> nav.navigate(CrewDayRoutes.board(businessId, dayId)) },
+    onCreate = { businessId, request, fill -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, fill = fill)) },
+    onPublish = external.openPublish,
+    onPayouts = external.openPayouts,
+)
+
+/** Registers every Crew Day page. Call inside the root `NavHost`. */
+fun NavGraphBuilder.crewDayRoutes(
+    nav: NavHostController,
+    external: CrewDayExternalRoutes,
+) {
+    householdPages(nav, external)
+    crewPages(nav, external)
+}
+
+private fun NavGraphBuilder.householdPages(
+    nav: NavHostController,
+    external: CrewDayExternalRoutes,
+) {
+    val back: () -> Unit = { nav.popBackStack() }
+    composable(CrewDayRoutes.INVITATION, CrewDayRoutes.words(CrewDayInvitationViewModel.CODE_KEY)) {
+        CrewDayInvitationScreen(
+            CrewDayInvitationActions(
+                onBack = back,
+                onOpenVisit = { id, review -> nav.navigate(CrewDayRoutes.visit(id, review)) },
+                onOpenDay = { businessId, dayId -> nav.navigate(CrewDayRoutes.board(businessId, dayId)) },
+                onOpenBusiness = external.openBusiness,
+            ),
+        )
+    }
+    composable(
+        CrewDayRoutes.VISIT,
+        CrewDayRoutes.words(CrewDayVisitViewModel.BOOKING_ID_KEY) + CrewDayRoutes.flag(CrewDayVisitViewModel.REVIEW_KEY),
+    ) { entry ->
+        CrewDayVisitScreen(
+            CrewDayVisitActions(onBack = back, onOpenInvoice = external.openInvoice, onOpenBusiness = external.openBusiness),
+            review = entry.arguments?.getBoolean(CrewDayVisitViewModel.REVIEW_KEY) == true,
+        )
+    }
+    composable(CrewDayRoutes.MINE) {
+        MyCrewDaysScreen(
+            MyCrewDaysActions(
+                onBack = back,
+                onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
+                onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
+                onAsk = { nav.navigate(CrewDayRoutes.ask()) },
+            ),
+        )
+    }
+    composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
+        AskForCrewDayScreen(
+            onBack = back,
+            // The request waits in Your Crew Days; Back from there skips the sent form.
+            onSent = {
+                nav.navigate(CrewDayRoutes.MINE) {
+                    popUpTo(CrewDayRoutes.ASK) { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
+            onAddHome = external.openAddHome,
+        )
+    }
+}
+
+private fun NavGraphBuilder.crewPages(
+    nav: NavHostController,
+    external: CrewDayExternalRoutes,
+) {
+    val back: () -> Unit = { nav.popBackStack() }
+    val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
+    val day = CrewDayBoardViewModel.DAY_ID_KEY
+    composable(CrewDayRoutes.CREW_LIST, CrewDayRoutes.words(business)) { CrewDaysTab(crewDaysTabActions(nav, external, back)) }
+    composable(CrewDayRoutes.BOARD, CrewDayRoutes.words(business, day)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        val dayId = entry.arguments?.getString(day).orEmpty()
+        CrewDayBoardScreen(
+            CrewDayBoardActions(
+                onBack = back,
+                onOpenHome = { homeId, step -> nav.navigate(CrewDayRoutes.crewHome(businessId, homeId, step)) },
+                onEdit = { nav.navigate(CrewDayRoutes.editor(businessId, dayId = dayId)) },
+                onRepeat = { nav.navigate(CrewDayRoutes.editor(businessId, repeat = dayId)) },
+                onPreview = { nav.navigate(CrewDayRoutes.preview(businessId, dayId)) },
+                onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
+            ),
+        )
+    }
+    composable(CrewDayRoutes.PREVIEW, CrewDayRoutes.words(business, day)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        val dayId = entry.arguments?.getString(day).orEmpty()
+        CrewDayPreviewScreen(
+            onBack = back,
+            // The form is under it when it came from there; from the day's page it opens now.
+            onKeepEditing = {
+                if (!nav.popBackStack(
+                        CrewDayRoutes.EDITOR,
+                        inclusive = false,
+                    )
+                ) {
+                    nav.navigate(CrewDayRoutes.editor(businessId, dayId = dayId))
+                }
+            },
+            onOpened = { nav.openBoard(businessId, dayId) },
+        )
+    }
+    composable(
+        CrewDayRoutes.CREW_HOME,
+        CrewDayRoutes.words(business, CrewDayHomeViewModel.HOME_ID_KEY, CrewDayHomeViewModel.STEP_KEY),
+    ) { entry ->
+        CrewDayHomeScreen(onBack = back, step = entry.arguments?.getString(CrewDayHomeViewModel.STEP_KEY)?.takeIf { it.isNotBlank() })
+    }
+    composable(
+        CrewDayRoutes.EDITOR,
+        CrewDayRoutes.words(business, day, CrewDayEditorViewModel.REPEAT_KEY, CrewDayEditorViewModel.REQUEST_KEY) +
+            CrewDayRoutes.flag(CrewDayEditorViewModel.FILL_KEY),
+    ) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewDayEditorScreen(
+            onBack = back,
+            onSaved = { dayId, preview ->
+                if (preview) nav.navigate(CrewDayRoutes.preview(businessId, dayId)) else nav.openBoard(businessId, dayId)
+            },
+        )
+    }
+}
+
+/** The day's page, back to it where it is already open, with the form and the preview it came through gone. */
+private fun NavHostController.openBoard(
+    businessId: String,
+    dayId: String,
+) {
+    val board = CrewDayRoutes.board(businessId, dayId)
+    if (popBackStack(board, inclusive = false)) return
+    navigate(board) { popUpTo(CrewDayRoutes.EDITOR) { inclusive = true } }
+}

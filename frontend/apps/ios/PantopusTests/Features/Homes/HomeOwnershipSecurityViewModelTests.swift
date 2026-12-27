@@ -156,7 +156,7 @@ final class HomeOwnershipSecurityViewModelTests: XCTestCase {
             HomeOwnershipSecurityViewModel.statusBanner(
                 for: HomeOwnershipSecurityDTO(securityState: .reviewRequired)
             )?.subtitle,
-            "New owner claims require manual review."
+            "If somebody says that they own it, a reviewer looks at it first."
         )
         XCTAssertEqual(
             HomeOwnershipSecurityViewModel.statusBanner(

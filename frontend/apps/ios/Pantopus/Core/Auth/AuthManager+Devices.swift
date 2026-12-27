@@ -345,6 +345,7 @@ extension AuthManager {
         case .revokeDevice: "Confirm it's you to remove a device"
         case .revokeSessions: "Confirm it's you to sign out other devices"
         case .changeSecurityPrefs: "Confirm it's you to change security settings"
+        case .allowItemHold: "Confirm it's you to allow this once"
         case .generic: "Confirm it's you"
         }
     }

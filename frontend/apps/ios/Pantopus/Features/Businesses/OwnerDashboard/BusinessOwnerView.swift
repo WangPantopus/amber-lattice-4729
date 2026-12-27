@@ -211,8 +211,7 @@ public struct BusinessOwnerView: View {
                         foundingMoneyText: viewModel.foundingMoneyText,
                         onOpenMoney: onOpenMoney,
                         onOpenCustomers: onOpenCustomers,
-                        onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
-                            ? onOpenClaim : nil,
+                        onOpenClaim: openClaim(payload),
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
                         onOpenLocations: onOpenLocations,
                         onOpenBookings: onOpenBookings,
@@ -300,10 +299,21 @@ public struct BusinessOwnerView: View {
                 mode = .owner
                 Task { await viewModel.refresh() }
             },
-            onShareMoment: shareMoment,
-            onOpenAsks: openAsks,
-            onOpenCustomers: customers,
-            onSendMailer: openMailOffers(payload)
+            actions: BizInsightsActions(
+                customers: customers,
+                money: onOpenMoney,
+                statement: onOpenMoney,
+                reviews: { mode = .owner
+                    showsReviews = true
+                },
+                asks: openAsks,
+                shareMoment: shareMoment,
+                item: { _ in mode = .catalog },
+                offer: openMailOffers(payload),
+                note: openMailOffers(payload),
+                booking: onOpenBookingSetup,
+                sendMailer: openMailOffers(payload)
+            )
         )
     }
 
@@ -468,8 +478,14 @@ private extension BusinessOwnerView {
             businessId: payload.businessId,
             businessName: payload.publicProfile.header.displayName,
             access: MailOffersAccess(allows: payload.allows),
-            isVerified: payload.isVerified
+            isVerified: payload.isVerified,
+            onVerify: openClaim(payload)
         ) { mode = .owner }
+    }
+
+    /// Proving the business, for someone who may edit it while it isn't verified and the switch is on; nil hides it.
+    func openClaim(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        claimFlags.claim && !payload.isVerified && payload.allows("profile.edit") ? onOpenClaim : nil
     }
 
     @ViewBuilder var couponScanner: some View {

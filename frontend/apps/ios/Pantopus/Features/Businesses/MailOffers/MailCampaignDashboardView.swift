@@ -157,12 +157,18 @@ struct MailCampaignDashboardView: View {
 
     private func results(_ page: CampaignResultsPageDTO, of campaign: MailCampaignMetricsDTO.Campaign) -> some View {
         MailResultsView(
+            businessId: viewModel.businessId,
             page: page,
             canAct: canAct,
             isActing: viewModel.isDrafting,
+            onMargin: marginSaved,
             onAction: { action in Task { await act(action) } },
             onChooseCampaigns: { choosesCampaigns = true },
             controls: {
+                if let note = viewModel.reminderLine {
+                    MailOffersNoteLine(icon: .checkCircle, text: note, color: Theme.Color.success)
+                        .accessibilityIdentifier("mailOffers.dashboard.reminder")
+                }
                 if let refund = viewModel.refundLine, page.head.state == nil {
                     MailOffersNoteLine(icon: .checkCircle, text: refund, color: Theme.Color.success)
                         .accessibilityIdentifier("mailOffers.dashboard.refund")
@@ -186,11 +192,20 @@ struct MailCampaignDashboardView: View {
         }
     }
 
+    /// What the business keeps of a sale was saved: the numbers under it are read again.
+    private var marginSaved: (@MainActor () async -> Void)? {
+        guard access.manages else { return nil }
+        return { await viewModel.refresh() }
+    }
+
     private func canAct(_ action: CampaignResultsPageDTO.Action) -> Bool {
         switch action.kind {
         case "draft": access.manages && action.change != nil
         case "scan_coupon": access.scans
         case "ordering_settings": access.setsOrdering
+        case "totals": true
+        case "remind": access.manages
+        case "punch_card": access.setsPunchCard
         default: false
         }
     }
@@ -203,6 +218,9 @@ struct MailCampaignDashboardView: View {
             onOpen(.draft(made.campaign, step: made.step == "audience" ? .audience : .offer, said: made.said))
         case "scan_coupon": onOpen(.scanner)
         case "ordering_settings": onOpen(.orderingSettings)
+        case "totals": onOpen(.totals)
+        case "remind": await viewModel.remind()
+        case "punch_card": onOpen(.punchCard)
         default: break
         }
     }
@@ -352,6 +370,9 @@ enum MailResultsDestination {
     case draft(MailCampaignDTO, step: MailComposerStep, said: String?)
     case scanner
     case orderingSettings
+    /// The 90-day totals.
+    case totals
+    case punchCard
 }
 
 /// What this member may do from Mail & Offers.
@@ -362,6 +383,8 @@ struct MailOffersAccess: Equatable {
     let scans: Bool
     /// Change how the business takes orders.
     let setsOrdering: Bool
+    /// Set up the punch card, where the screen has a way to it.
+    var setsPunchCard = false
 
     init(allows: (String) -> Bool) {
         manages = allows("ads.manage")

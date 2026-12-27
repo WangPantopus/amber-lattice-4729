@@ -389,18 +389,24 @@ export async function abortAccept(
   return post<{ bid: GigBid; message: string }>(`/api/gigs/${gigId}/bids/${bidId}/abort-accept`);
 }
 
+export interface GigChatRoom {
+  roomId: string;
+  topicId?: string | null;
+  gigOwnerId?: string;
+  /** Their own direct conversation with the poster: for everyone but the poster and the picked helper. */
+  isDirect?: boolean;
+  asBusinessUserId?: string;
+  workerName?: string;
+}
+
 /**
- * Get (or create) the gig chat room for this gig.
- * Access: gig owner OR accepted worker.
+ * Get (or create) the conversation about this gig: the task's room for its poster and the picked helper (409
+ * `NOBODY_PICKED` for the poster before that), and for anyone else their own direct room with the poster.
  * The owner and staff of the business that posted it also get `asBusinessUserId` (open the room as the business)
- * and, once it is assigned, `workerName`.
+ * and `workerName`.
  */
-export async function getGigChatRoom(
-  gigId: string
-): Promise<{ roomId: string; topicId?: string; gigOwnerId?: string; asBusinessUserId?: string; workerName?: string }> {
-  return get<{ roomId: string; topicId?: string; gigOwnerId?: string; asBusinessUserId?: string; workerName?: string }>(
-    `/api/gigs/${gigId}/chat-room`
-  );
+export async function getGigChatRoom(gigId: string): Promise<GigChatRoom> {
+  return get<GigChatRoom>(`/api/gigs/${gigId}/chat-room`);
 }
 
 /**
@@ -441,6 +447,31 @@ export async function confirmGigCompletion(
   data: { expectedReview: string | null; satisfaction?: number; note?: string }
 ): Promise<{ gig: GigSchema }> {
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
+}
+
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+}
+
+/** Ending a task that has started: what the reader can do about it, and the server's words for it. */
+export interface GigEnding {
+  state: 'none' | 'goes_on' | 'asked' | 'with_support' | 'agreed';
+  /** Whether the reader's own side suggested it. */
+  mine?: boolean;
+  line: string | null;
+  /** How it works, before somebody suggests it. */
+  rule?: string;
+  reasons?: { key: string; label: string }[];
+  answer_by?: string | null;
+  can: ('ask' | 'agree' | 'decline' | 'withdraw')[];
+}
+/** Suggests ending a started task to the other side; the held money goes back when they agree. */
+export async function suggestEnding(gigId: string, data: { reason: string; note?: string }): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
+  return post(`/api/gigs/${gigId}/ending`, data);
+}
+export async function answerEnding(gigId: string, answer: 'agree' | 'decline' | 'withdraw'): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
+  return post(`/api/gigs/${gigId}/ending/answer`, { answer });
 }
 
 /**

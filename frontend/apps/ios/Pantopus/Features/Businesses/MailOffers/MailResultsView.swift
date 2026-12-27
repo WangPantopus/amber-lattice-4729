@@ -12,14 +12,29 @@ import SwiftUI
 
 @MainActor
 struct MailResultsView<Controls: View>: View {
+    let businessId: String
     let page: CampaignResultsPageDTO
     /// Whether this person can do what the suggestion's button does; without that the button isn't drawn.
     let canAct: (CampaignResultsPageDTO.Action) -> Bool
     let isActing: Bool
+    /// What the business keeps of a sale was saved: the page is read again. Nil for someone who can't say.
+    let onMargin: (@MainActor () async -> Void)?
     let onAction: @MainActor (CampaignResultsPageDTO.Action) -> Void
     let onChooseCampaigns: @MainActor () -> Void
     /// Pause, Resume and End, under the budget.
     @ViewBuilder let controls: () -> Controls
+
+    /// The question a section asks, for someone who may answer it.
+    private func marginAsk(of section: CampaignResultsPageDTO.Section) -> MailMarginAsk? {
+        guard let ask = section.ask, let onMargin else { return nil }
+        return MailMarginAsk(businessId: businessId, ask: ask, onSaved: onMargin)
+    }
+
+    /// What a section's button does, where this person may.
+    private func act(on section: CampaignResultsPageDTO.Section) -> (@MainActor () -> Void)? {
+        guard let action = section.action, canAct(action) else { return nil }
+        return { onAction(action) }
+    }
 
     var body: some View {
         WideColumns {
@@ -32,7 +47,12 @@ struct MailResultsView<Controls: View>: View {
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 ForEach(page.sections) { section in
-                    MailResultsSectionCard(section: section, onChooseCampaigns: onChooseCampaigns)
+                    MailResultsSectionCard(
+                        section: section,
+                        onChooseCampaigns: onChooseCampaigns,
+                        ask: marginAsk(of: section),
+                        onAction: act(on: section)
+                    )
                 }
                 MailOffersNoteLine(icon: MailResultsStyle.icon(page.footer.icon) ?? .info, text: page.footer.text)
                     .accessibilityIdentifier("mailResults.footer")
@@ -127,29 +147,11 @@ struct MailResultsView<Controls: View>: View {
                 .lineSpacing(2)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let action = next.action, canAct(action) { actionButton(action) }
-        }
-    }
-
-    private func actionButton(_ action: CampaignResultsPageDTO.Action) -> some View {
-        Button { onAction(action) } label: {
-            ZStack {
-                Text(action.label)
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .multilineTextAlignment(.center)
-                    .opacity(isActing ? 0 : 1)
-                if isActing { ProgressView().tint(Theme.Color.business) }
+            if let action = next.action, canAct(action) {
+                MailSuggestionButton(label: action.label, isActing: isActing) { onAction(action) }
+                    .accessibilityIdentifier("mailResults.action")
             }
-            .padding(.horizontal, Spacing.s3)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .contentShape(Rectangle())
-            .pointerLift()
         }
-        .buttonStyle(.plain)
-        .disabled(isActing)
-        .accessibilityIdentifier("mailResults.action")
     }
 }
 
@@ -242,6 +244,12 @@ struct MailResultsTiles: View {
                         .foregroundStyle(ink(tile))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                    if let sub = tile.sub {
+                        Text(sub)
+                            .scaledFont(12)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 10)
@@ -255,7 +263,7 @@ struct MailResultsTiles: View {
 
     private func ink(_ tile: CampaignResultsPageDTO.Tile) -> Color {
         if tile.isPrivate { return Theme.Color.appTextMuted }
-        return tile.tone == "success" ? Theme.Color.success : Theme.Color.appText
+        return MailResultsStyle.ink(tile.tone)
     }
 }
 
@@ -271,6 +279,16 @@ enum MailResultsStyle {
         }
     }
 
+    /// A number's color: plain unless the server says it is good, bad or to be watched.
+    static func ink(_ tone: String?) -> Color {
+        switch tone {
+        case "success": Theme.Color.success
+        case "error": Theme.Color.error
+        case "warning": Theme.Color.warning
+        default: Theme.Color.appText
+        }
+    }
+
     static func icon(_ name: String) -> PantopusIcon? {
         switch name {
         case "mail": .mail
@@ -278,6 +296,8 @@ enum MailResultsStyle {
         case "dollar": .dollarSign
         case "clock": .clock
         case "compare": .arrowRightLeft
+        case "chart": .barChart3
+        case "people": .users
         case "lock": .lock
         case "info": .info
         default: nil

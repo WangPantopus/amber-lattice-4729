@@ -49,6 +49,9 @@ const hasCard = (message) => Boolean(askIn(message) || refOf(message));
 
 // ─── Cards ──────────────────────────────────────────────────────────────────
 
+/** What this card's thing is called: as its kind, or by the other name it goes by. */
+const namesOf = ({ kind, label }) => { const found = kindOf(kind); return found.also?.find((one) => one.label === label) || found; };
+
 /** The part of a card its kind gives; `fields` null when this viewer can't open the thing. */
 function cardOf(ref, fields) {
   const kind = kindOf(ref.kind);
@@ -85,6 +88,13 @@ async function opensPlan(planId, userId) {
   return Boolean((await cardsForRefs([plan], viewerFor(userId))).get(keyOf(plan))?.available);
 }
 
+/** Whether a plan made of a time still exists: it goes with its host's account. */
+async function planStands(planId) {
+  const { data, error } = await supabaseAdmin.from('Plan').select('post_id').eq('post_id', String(planId)).maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
 /**
  * What a time two people agreed on leads to (founder 2026-12-26): "Make it a plan" while it is still ahead and nobody made
  * one, and the plan itself once one of them did. For whoever has Plans.
@@ -92,7 +102,11 @@ async function opensPlan(planId, userId) {
 async function onwards(message, ask, identityUserId) {
   if (ask.type !== 'time') return null;
   if (!await isFeatureEnabled('plans', { id: identityUserId }).catch(() => false)) return null;
-  if (ask.plan_id) return await opensPlan(ask.plan_id, identityUserId) ? { href: `/app/plans/${ask.plan_id}`, action_label: 'Open the plan' } : null;
+  if (ask.plan_id) {
+    if (await opensPlan(ask.plan_id, identityUserId)) return { href: `/app/plans/${ask.plan_id}`, action_label: 'Open the plan' };
+    // Not known: as one that stands.
+    if (await planStands(ask.plan_id).catch(() => true)) return null;
+  }
   return Date.parse(ask.starts_at) > Date.now() ? { href: `/app/plans/new?agreed=${message.id}`, action_label: 'Make it a plan' } : null;
 }
 
@@ -189,8 +203,8 @@ async function whoCantSee(ref, memberIds) {
 
 /** What stands in the message for apps without the card, and in the chat list: the kind and a link, never the title. */
 function wordsFor(ref, card) {
-  const { noun, ownLink } = kindOf(ref.kind);
-  return card.href && !ownLink ? `Shared ${noun}: ${siteUrl()}${card.href}` : `Shared ${noun}`;
+  const { noun } = namesOf(card);
+  return card.href && !kindOf(ref.kind).ownLink ? `Shared ${noun}: ${siteUrl()}${card.href}` : `Shared ${noun}`;
 }
 
 /** Those words for the chat list and a notification, where the link can't be pressed: "Shared a plan". */
@@ -380,7 +394,9 @@ async function save(message, before, changes) {
     // sync_version 0 lets the database give it its next revision, so both people's apps read the card again.
     .update({ metadata: { ...message.metadata, ask: { ...before, ...changes } }, sync_version: 0 })
     .eq('id', message.id).eq('metadata->ask->>state', before.state)
-    .filter('metadata->ask->>turn', before.turn ? 'eq' : 'is', before.turn || null).select('id');
+    .filter('metadata->ask->>turn', before.turn ? 'eq' : 'is', before.turn || null)
+    // A plan written in meanwhile stays: the first one is the one (madeIntoPlan).
+    .filter('metadata->ask->>plan_id', before.plan_id ? 'eq' : 'is', before.plan_id || null).select('id');
   if (error) throw error;
   if (!data?.length) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
 }
@@ -395,20 +411,30 @@ async function agreedTime({ message, identityUserId }) {
   }
   const otherId = String(same(message.user_id, identityUserId) ? ask.asked : message.user_id);
   const other = (await loadChatPeople([otherId])).get(otherId);
+  const canOpen = ask.plan_id ? await opensPlan(ask.plan_id, identityUserId) : false;
+  const stands = canOpen || (Boolean(ask.plan_id) && await planStands(ask.plan_id));
   // The title as the card in the chat says it. `can_open`: the plan one of them made, for this person.
   return { id: String(message.id), title: String(ask.what || '').replace(/^./, (first) => first.toUpperCase()), starts_at: ask.starts_at, time_zone: ask.time_zone || null,
-    with: { id: otherId, name: other?.displayName || 'Someone' }, plan_id: ask.plan_id || null,
-    can_open: ask.plan_id ? await opensPlan(ask.plan_id, identityUserId) : false };
+    with: { id: otherId, name: other?.displayName || 'Someone' }, plan_id: stands ? ask.plan_id : null, can_open: canOpen };
 }
 
-/** One of the two made the plan (`planId`, which they host): the card leads to it for both. The first one made stays. */
+/**
+ * One of the two made the plan (`planId`, which they host): the card leads to it for both. The first one made stays, also when
+ * both were sent at the same moment; the answer names the one that stays, and the app takes its own back.
+ */
 async function madeIntoPlan({ message, identityUserId, planId }) {
   const agreed = await agreedTime({ message, identityUserId });
   if (agreed.plan_id) return agreed;
   const { data: plan, error } = await supabaseAdmin.from('Plan').select('post_id').eq('post_id', planId).eq('host_user_id', identityUserId).maybeSingle();
   if (error) throw error;
   if (!plan) throw refuse(404, 'NOT_FOUND', "This plan isn't available.");
-  await save(message, message.metadata.ask, { plan_id: String(plan.post_id) });
+  try {
+    await save(message, message.metadata.ask, { plan_id: String(plan.post_id) });
+  } catch (error) {
+    if (error.code !== 'ALREADY_ANSWERED') throw error;
+    const ask = await askNow(message.id);
+    return agreedTime({ message: { ...message, metadata: { ...message.metadata, ask } }, identityUserId });
+  }
   return { ...agreed, plan_id: String(plan.post_id), can_open: true };
 }
 
@@ -465,7 +491,12 @@ async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, word
   const refs = lists.flatMap((list) => (chosen.length === 1 ? list : list.slice(0, words.length ? 8 : 4)));
   const cards = await cardsForRefs(refs, viewer);
   const shown = refs.map((ref) => cards.get(keyOf(ref))).filter((card) => card?.available)
-    .map((card) => ({ ...card, group: kindOf(card.kind).plural }));
+    .map((card) => ({ ...card, group: namesOf(card).plural }));
+  // Each name once: the apps write a heading where the next one begins. The things of one kind stay newest first.
+  if (chosen.length > 1) {
+    const names = [...new Set(shown.map((card) => card.group))];
+    shown.sort((a, b) => names.indexOf(a.group) - names.indexOf(b.group));
+  }
   if (!other || toInvite) return shown;
   const theirs = await cardsForRefs(shown, viewerFor(other.id));
   return shown.map((card) => ({ ...card, they_can_see: theirs.get(keyOf(card))?.available === true }));

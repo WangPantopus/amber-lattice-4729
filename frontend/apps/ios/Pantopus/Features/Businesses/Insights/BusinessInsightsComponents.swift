@@ -73,39 +73,6 @@ struct BizInsightsTrendPill: View {
     }
 }
 
-/// "Label ....... value" with an optional detail under the label.
-@MainActor
-struct BizInsightsLine: View {
-    let label: String
-    let value: String
-    var detail: String?
-    var spoken: String?
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appText)
-                if let detail {
-                    Text(detail)
-                        .scaledFont(12.5)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: Spacing.s2)
-            Text(value)
-                .scaledFont(15, weight: .semibold)
-                .monospacedDigit()
-                .foregroundStyle(Theme.Color.appText)
-                .multilineTextAlignment(.trailing)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken ?? [label, value, detail].compactMap { $0 }.joined(separator: ", "))
-    }
-}
-
 /// A section the server couldn't build in time (it came back `null`): a quiet line, never a broken card.
 @MainActor
 struct BizInsightsUnavailableLine: View {
@@ -152,26 +119,13 @@ struct BizInsightsCardButton: View {
     }
 }
 
-// MARK: - KPI tiles
+// MARK: - Tiles
 
-/// One headline number: what it counts, over which window, and its trend or a note.
-struct BizInsightsKPI: Identifiable, Hashable {
-    let id: String
-    let icon: PantopusIcon
-    let label: String
-    let value: String
-    /// "7d", "all-time", "gross · 7d".
-    let window: String
-    var trend: BusinessTrendPill?
-    var note: String?
-    /// The whole tile for VoiceOver.
-    let spoken: String
-}
-
+/// The page's headline numbers, as the server wrote them. One that opens something is a button.
 @MainActor
-struct BizInsightsKPIGrid: View {
-    let tiles: [BizInsightsKPI]
-    let period: BusinessInsightsPeriod
+struct BizInsightsTiles: View {
+    let tiles: [BusinessInsightsPageDTO.Tile]
+    let run: @MainActor (BusinessInsightsPageDTO.Action) -> (@MainActor () -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
     /// The open Duo's fold where it runs down the tiles.
@@ -199,35 +153,42 @@ struct BizInsightsKPIGrid: View {
         // The shared two-column rule, for the screen around the tiles (they sit inside its margins).
         let wide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
         let count = typeSize.isAccessibilitySize ? 1 : wide ? max(2, min(tiles.count, 4)) : 2
-        let columns = Self.columns(count, width: width, hinge: wide ? hinge : nil)
-        LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) {
+        LazyVGrid(columns: Self.columns(count, width: width, hinge: wide ? hinge : nil), alignment: .leading, spacing: Spacing.s3) {
             ForEach(tiles) { tile in
-                tileView(tile, oneRow: wide)
+                if let open = tile.opens.flatMap(run) {
+                    Button { open() } label: { face(tile, opens: true).pointerCardHover() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(spoken(tile))
+                        .accessibilityIdentifier("insights.tile.\(tile.key)")
+                } else {
+                    face(tile)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(spoken(tile))
+                        .accessibilityIdentifier("insights.tile.\(tile.key)")
+                }
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("insights.kpis")
+        .accessibilityIdentifier("insights.tiles")
     }
 
-    /// `oneRow`: up to four across, where a tile is narrower than a phone's: its words stay whole, a little smaller.
-    private func tileView(_ tile: BizInsightsKPI, oneRow: Bool) -> some View {
+    private func spoken(_ tile: BusinessInsightsPageDTO.Tile) -> String {
+        [tile.label, tile.value, tile.trend?.text, tile.sub].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func face(_ tile: BusinessInsightsPageDTO.Tile, opens: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            HStack(spacing: Spacing.s2) {
-                Icon(tile.icon, size: 13, strokeWidth: 2, color: Theme.Color.business)
+            HStack(spacing: Spacing.s1) {
                 Text(tile.label)
-                    .scaledFont(12.5, weight: .semibold)
+                    .scaledFont(13, weight: .medium)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(oneRow ? 1 : nil)
-                    .minimumScaleFactor(oneRow ? 0.7 : 1)
-                Spacer(minLength: Spacing.s1)
-                Text(tile.window)
-                    .scaledFont(11)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .lineLimit(oneRow ? 1 : nil)
-                    .minimumScaleFactor(oneRow ? 0.7 : 1)
+                if opens {
+                    Spacer(minLength: 0)
+                    Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
+                }
             }
             Text(tile.value)
                 .scaledFont(22, weight: .bold)
@@ -235,20 +196,14 @@ struct BizInsightsKPIGrid: View {
                 .monospacedDigit()
                 .foregroundStyle(Theme.Color.appText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
             HStack(spacing: Spacing.s1) {
-                if let trend = tile.trend {
-                    BizInsightsTrendPill(pill: trend, period: period)
-                }
-                if let note = tile.note {
-                    Text(note)
-                        .scaledFont(12)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if let trend = tile.trend { BizInsightsWords.trend(trend) }
+                if let sub = tile.sub { BizInsightsWords.quiet(sub) }
             }
         }
-        .padding(Spacing.s3)
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -256,109 +211,6 @@ struct BizInsightsKPIGrid: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tile.spoken)
-        .accessibilityIdentifier("insights.kpi.\(tile.id)")
-    }
-}
-
-extension BusinessInsightsResponse {
-    /// The headline tiles: Views, Actions, Customers and (with `finance.view`) Revenue; on an older server, Views,
-    /// Followers and Reviews.
-    func kpis(for period: BusinessInsightsPeriod) -> [BizInsightsKPI] {
-        let window = period.label
-        var tiles: [BizInsightsKPI] = []
-        if let views {
-            let trend = BusinessTrendPill(views.trendPct)
-            let words = "\(BusinessInsightsFormat.count(views.total, "page view")) in \(period.phrase)"
-            tiles.append(BizInsightsKPI(
-                id: "views",
-                icon: .eye,
-                label: "Page views",
-                value: BusinessInsightsFormat.count(views.total),
-                window: window,
-                trend: trend,
-                spoken: Self.spoken(words, trend, period)
-            ))
-        }
-        if let taps = funnel?.actionTaps {
-            let trend = BusinessTrendPill(taps.trend)
-            let words = "\(BusinessInsightsFormat.count(taps.total, "action tap")) in \(period.phrase)"
-            tiles.append(BizInsightsKPI(
-                id: "actions",
-                icon: .handPointer,
-                label: "Action taps",
-                value: BusinessInsightsFormat.count(taps.total),
-                window: window,
-                trend: trend,
-                spoken: Self.spoken(words, trend, period)
-            ))
-        }
-        if let customers {
-            let newNote = "+\(BusinessInsightsFormat.count(customers.newInPeriod)) new \u{00B7} \(period.heading.lowercased())"
-            let cameBack = customers.repeatRate.map { "\($0)% of paying customers came back" }
-            let words = [
-                "\(BusinessInsightsFormat.count(customers.total, "customer")) all-time",
-                "\(customers.newInPeriod) new in \(period.phrase)",
-                cameBack
-            ]
-            tiles.append(BizInsightsKPI(
-                id: "customers",
-                icon: .users,
-                label: "Customers",
-                value: BusinessInsightsFormat.count(customers.total),
-                window: "all-time",
-                note: [newNote, cameBack].compactMap { $0 }.joined(separator: "\n"),
-                spoken: words.compactMap { $0 }.joined(separator: ", ")
-            ))
-        }
-        if let revenue = visibleRevenue {
-            let trend = BusinessTrendPill(revenue.trend)
-            let money = BusinessInsightsFormat.money(revenue.grossCents)
-            tiles.append(BizInsightsKPI(
-                id: "revenue",
-                icon: .dollarSign,
-                label: "Paid by customers",
-                value: money,
-                window: window,
-                trend: trend,
-                spoken: Self.spoken("\(money) paid by customers in \(period.phrase)", trend, period)
-            ))
-        }
-        if funnel == nil, customers == nil, !isWaveF {
-            tiles += legacyKPIs(for: period)
-        }
-        return tiles
-    }
-
-    private func legacyKPIs(for period: BusinessInsightsPeriod) -> [BizInsightsKPI] {
-        var tiles: [BizInsightsKPI] = []
-        if let followers {
-            tiles.append(BizInsightsKPI(
-                id: "followers",
-                icon: .users,
-                label: "Followers",
-                value: BusinessInsightsFormat.count(followers.total),
-                window: "all-time",
-                note: "+\(BusinessInsightsFormat.count(followers.new)) new",
-                spoken: "\(BusinessInsightsFormat.count(followers.total, "follower")) all-time, \(followers.new) new in \(period.phrase)"
-            ))
-        }
-        if let reviews {
-            tiles.append(BizInsightsKPI(
-                id: "reviews",
-                icon: .star,
-                label: "Reviews",
-                value: BusinessInsightsFormat.count(reviews.count),
-                window: period.label,
-                spoken: "\(BusinessInsightsFormat.count(reviews.count, "review")) in \(period.phrase)"
-            ))
-        }
-        return tiles
-    }
-
-    private static func spoken(_ base: String, _ trend: BusinessTrendPill?, _ period: BusinessInsightsPeriod) -> String {
-        guard let trend else { return base }
-        return "\(base), \(trend.spoken(comparedWith: period))"
+        .contentShape(Rectangle())
     }
 }

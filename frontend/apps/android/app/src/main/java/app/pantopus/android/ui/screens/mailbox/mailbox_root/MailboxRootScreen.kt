@@ -91,6 +91,7 @@ import app.pantopus.android.ui.screens.mailbox.local_offers.HouseholdOfferSettin
 import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOffersShelf
 import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOffersShelfViewModel
 import app.pantopus.android.ui.screens.mailbox.local_offers.MailRewardsMiniCard
+import app.pantopus.android.ui.screens.mailbox.local_offers.SavedLine
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifySheet
 import app.pantopus.android.ui.screens.root.PullToRefreshUnderHeader
@@ -148,6 +149,8 @@ fun MailboxRootScreen(
     onOpenSentCard: (String) -> Unit = {},
     /** Wave E: a piece on the Home drawer's "Local Offers" shelf (its delivery, and the Home it came to). */
     onOpenOffer: (deliveryId: String, homeId: String?) -> Unit = { _, _ -> },
+    /** "Your savings", from the line under the shelf. */
+    onOpenSavings: () -> Unit = {},
     /** Wave E, tier E3: the Wallet, from the rewards card under the shelf. */
     onOpenWallet: () -> Unit = {},
     viewModel: MailboxRootViewModel = hiltViewModel(),
@@ -163,6 +166,7 @@ fun MailboxRootScreen(
         offersShelf.problem.collect { android.widget.Toast.makeText(shelfContext, it, android.widget.Toast.LENGTH_LONG).show() }
     }
     val localOffersOn by offersShelf.on.collectAsStateWithLifecycle()
+    val savedLine by offersShelf.savedLine.collectAsStateWithLifecycle()
     var offerSettingsHome by remember { mutableStateOf<String?>(null) }
     val hero by viewModel.hero.collectAsStateWithLifecycle()
     val drawers by viewModel.drawers.collectAsStateWithLifecycle()
@@ -267,7 +271,14 @@ fun MailboxRootScreen(
                                 onTakeBack = { confirmTakeBack = it },
                             ),
                         offers =
-                            localOffersContent(localOffers, mailRewards, offersShelf, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
+                            localOffersContent(
+                                shelf = localOffers,
+                                earn = mailRewards,
+                                saved = SavedOnOffers(savedLine, onOpenSavings),
+                                shelfModel = offersShelf,
+                                onOpenOffer = onOpenOffer,
+                                onOpenWallet = onOpenWallet,
+                            ) { offerSettingsHome = it },
                         contentTop = top,
                     )
                 }
@@ -598,6 +609,7 @@ private fun offerSettingsEntries(
 private fun localOffersContent(
     shelf: LocalOffersShelfDto?,
     earn: EarnSummaryDto?,
+    saved: SavedOnOffers,
     shelfModel: LocalOffersShelfViewModel,
     onOpenOffer: (deliveryId: String, homeId: String?) -> Unit,
     onOpenWallet: () -> Unit,
@@ -605,6 +617,7 @@ private fun localOffersContent(
 ) = LocalOffersContent(
     shelf = shelf,
     earn = earn,
+    saved = saved,
     onOpen = { offer -> onOpenOffer(offer.deliveryId, offer.homeId) },
     onRemove = shelfModel::remove,
     onShown = shelfModel::shown,
@@ -617,6 +630,7 @@ private fun localOffersContent(
 internal class LocalOffersContent(
     val shelf: LocalOffersShelfDto?,
     val earn: EarnSummaryDto?,
+    val saved: SavedOnOffers,
     val onOpen: (LocalOfferItemDto) -> Unit,
     val onRemove: (LocalOfferItemDto) -> Unit,
     val onShown: (deliveryId: String) -> Unit,
@@ -624,23 +638,38 @@ internal class LocalOffersContent(
     val onOpenWallet: () -> Unit,
 )
 
-/** The "Local Offers" shelf and, where rewards are open (tier E3), the small rewards card. Nothing without a shelf. */
+/** The line with what the person saved ("You saved $86.40 this year"; null until something was), and the page it opens. */
+internal class SavedOnOffers(
+    val line: String?,
+    val onOpen: () -> Unit,
+)
+
+/**
+ * The "Local Offers" shelf, what the person saved with them and, where rewards are open (tier E3), the small rewards card.
+ * With nothing on the shelf only the savings line is left, if there is one.
+ */
 private fun LazyListScope.localOffersItems(offers: LocalOffersContent) {
-    val shelf = offers.shelf?.takeIf { it.items.isNotEmpty() } ?: return
-    item(key = "localOffers", contentType = "localOffers") {
-        LocalOffersShelf(
-            shelf = shelf,
-            onOpen = offers.onOpen,
-            onManage = offers.onManage,
-            onRemove = offers.onRemove,
-            onShown = offers.onShown,
-        )
+    val shelf = offers.shelf?.takeIf { it.items.isNotEmpty() }
+    if (shelf == null && offers.saved.line == null) return
+    if (shelf != null) {
+        item(key = "localOffers", contentType = "localOffers") {
+            LocalOffersShelf(
+                shelf = shelf,
+                onOpen = offers.onOpen,
+                onManage = offers.onManage,
+                onRemove = offers.onRemove,
+                onShown = offers.onShown,
+            )
+        }
     }
-    offers.earn?.let { earn ->
+    offers.saved.line?.let { line ->
+        item(key = "localOffersSaved", contentType = "localOffersSaved") { SavedLine(line, offers.saved.onOpen) }
+    }
+    offers.earn?.takeIf { shelf != null }?.let { earn ->
         item(key = "localOffersEarn", contentType = "localOffersEarn") { MailRewardsMiniCard(earn, offers.onOpenWallet) }
     }
-    // The last piece's × clears the round "Write a letter" button over the end of the list.
-    item(key = "localOffersRoom", contentType = "localOffersRoom") { Spacer(Modifier.height(Spacing.s8)) }
+    // The last piece's ×, and the savings line, clear the round "Write a letter" button over the end of the list.
+    item(key = "localOffersRoom", contentType = "localOffersRoom") { Spacer(Modifier.height(Spacing.s12)) }
 }
 
 /** Incoming: the pieces by the day they came. */

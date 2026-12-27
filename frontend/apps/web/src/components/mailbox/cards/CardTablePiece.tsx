@@ -29,6 +29,7 @@ import CardShareSheet from './CardShareSheet';
 import CardTable, { type TableCard, type TableMenuItem, type TableReply } from './CardTable';
 import CardReplyWriter from './CardReply';
 import { firstNameOf, shortDay } from './cardArt';
+import { readCardAnswer, saveCardAnswer } from './cardDraft';
 import { sendOneBackPath } from './sendOneBack';
 import { moveToNextCard, nextCards } from './cardRun';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -147,10 +148,12 @@ export default function CardTablePiece({
   // Write back (Part 3): the server says whether this reader can write back now (can_reply), and their own reply once it's
   // written (reply, or pending_reply while it waits). Writing opens the sheet; written, it opens the joined pair here.
   const [writing, setWriting] = useState(false);
-  // What's written of the answer stays when its sheet is put away, as on the phones.
-  const [answer, setAnswer] = useState('');
+  // What's written of the answer stays when its sheet is put away and across a reload, as on the phones.
+  const [answer, setAnswer] = useState(() => readCardAnswer(piece.id));
   const [showReply, setShowReply] = useState(false);
   const ownReply = !replyPiece && exchange?.reply ? exchange.reply : null;
+  const wentAlready = Boolean(ownReply);
+  useEffect(() => { if (wentAlready) saveCardAnswer(piece.id, ''); }, [wentAlready, piece.id]);
   // Under the card it reads "You wrote back" without its day (the joined card shows the day); a screen reader hears it.
   const writeBack: TableMenuItem | null = replyPiece || blockedNow ? null
     : exchange?.can_reply ? { label: `Write back to ${firstNameOf(from)}`, short: 'Write back', onSelect: () => setWriting(true) }
@@ -378,7 +381,7 @@ export default function CardTablePiece({
               fromName={recipientName}
               signature={cards?.signature?.saved ?? null}
               message={answer}
-              onMessage={setAnswer}
+              onMessage={(words) => { setAnswer(words); saveCardAnswer(piece.id, words); }}
               onClose={() => { setWriting(false); void joined.refetch(); }}
             />
           ) : null}

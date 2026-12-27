@@ -2986,6 +2986,37 @@ class ChatConversationViewModel
             return ChatInvoiceCustomer(userId = person.userId.orEmpty(), name = name)
         }
 
+        /**
+         * Kept messages name their people as they were read then. A room's people are read anew each time it opens or catches up:
+         * their names, as this reader may read them now, go before the kept ones (the website's `namedAsNow`).
+         */
+        private fun nameRoomPeople(room: ChatRoomDetail) {
+            if (nameSenders(room.participants.orEmpty().associate { it.userId to it.user?.displayName })) rebuild()
+        }
+
+        /** Puts these names (by user id) on the messages of those people. Whether any changed. */
+        private fun nameSenders(names: Map<String?, String?>): Boolean {
+            var renamed = false
+            messages.forEachIndexed { index, message ->
+                val sender = message.sender ?: return@forEachIndexed
+                val name = names[sender.id]?.trim()?.takeIf { it.isNotEmpty() && it != sender.displayLabel } ?: return@forEachIndexed
+                messages[index] = message.copy(sender = sender.copy(displayName = name))
+                renamed = true
+            }
+            return renamed
+        }
+
+        /**
+         * The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
+         * ("Lena Hart", "Lena H."): a header can also hold a placeholder.
+         */
+        private fun nameThePersonAsInTheHeader() {
+            val otherUserId = (mode as? ChatThreadMode.Person)?.otherUserId ?: return
+            val name = (_counterparty.value as? ChatCounterparty.Person)?.displayName ?: return
+            val kept = messages.lastOrNull { it.sender?.id == otherUserId }?.sender?.displayLabel ?: return
+            if (kept.substringBefore(' ') == name.substringBefore(' ')) nameSenders(mapOf(otherUserId to name))
+        }
+
         /** False when there's no room to read or it couldn't be read; the page's own refusal then stands. */
         private suspend fun refreshRoomAvailability(context: HistoryReadContext): Boolean {
             val target = context.mode as? ChatThreadMode.Room ?: return false
@@ -2994,6 +3025,7 @@ class ChatConversationViewModel
             if (result !is NetworkResult.Success) return false
             val room = result.data.room
             _invoiceCustomer.value = invoiceCustomerOf(target, room)
+            nameRoomPeople(room)
             _group.value = room.takeIf { it.group != null && target.asBusinessUserId == null }
             val membership = room.participants?.firstOrNull { it.userId == messageIdentityId }
             val refusal =
@@ -3127,6 +3159,7 @@ class ChatConversationViewModel
             hasMore = copy.hasMore ?: false
             oldestCursor = copy.nextCursor ?: paginationCursor(messages.firstOrNull())
             updateActiveRooms(copy)
+            nameThePersonAsInTheHeader()
             rebuild()
             return true
         }

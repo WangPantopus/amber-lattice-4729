@@ -177,6 +177,14 @@ enum DealTimes {
         ISO8601DateFormatter().string(from: date)
     }
 
+    /// "about 1 hour", "about 30 minutes", "about 2.5 hours".
+    static func about(hours: Double) -> String? {
+        guard hours > 0 else { return nil }
+        if hours < 1 { return "about \(Int((hours * 60).rounded())) minutes" }
+        let number = hours == hours.rounded() ? "\(Int(hours))" : String(format: "%.1f", hours)
+        return "about \(number) \(hours == 1 ? "hour" : "hours")"
+    }
+
     /// "4 PM", "4:30 PM", "noon", "midnight".
     static func hour(_ date: Date, zone: TimeZone = .current) -> String {
         let parts = calendar(zone).dateComponents([.hour, .minute], from: date)

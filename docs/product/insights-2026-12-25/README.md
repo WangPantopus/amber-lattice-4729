@@ -212,31 +212,35 @@ Approved by the founder on December 25. Built on the server and all three apps; 
 
 ### 2. Mail intelligence and the resident's side
 
-- [ ] `default_margin_pct`, a new empty column: what the business keeps of a full-price sale, asked once.
-- [ ] Who came back in 30, 60 and 90 days, and without another discount, counting only people whose days have passed.
-- [ ] Everything under screens 2 and all the suggestions. Your savings adds up `discount_applied_cents` and
+How it was built, and what changed on the way: [mail-intelligence-build.md](mail-intelligence-build.md).
+
+- [x] `default_margin_pct`, a new empty column: what the business keeps of a full-price sale, asked once.
+- [x] Who came back in 30, 60 and 90 days, and without another discount, counting only people whose days have passed.
+- [x] Everything under screens 2 and all the suggestions. Your savings adds up `discount_applied_cents` and
       rewards. Money for reading mail is earned, never part of savings, and shows only where rewards are open.
 
 ### 3. People and their money
 
-- [ ] The monthly summary counts every kind of payment, in the person's time zone (today: only finished tasks, in UTC).
-- [ ] Periods in Pay & Wallet; the web shows money there and never on the public profile; Year in Mail stops saying $0;
-      Earn has its own wallet filter.
-- [ ] Seller totals really cover 30 days (`marketplace.js` adds up all time); task views; `bid-stats` gets a screen.
-- [ ] Post opens and saves for the author; a Moment's totals stay after it ends, without names; plan views.
-- [ ] A plan's page counts yes, maybe, no, no answer and waiting for the host's OK. **How many came** isn't known on a free plan
+Built on the server and all three apps; how, and the decisions made on the way, are in [people-money-build.md](people-money-build.md).
+
+- [x] The monthly summary counts every kind of payment, in the person's time zone (before: only finished tasks, in UTC).
+- [x] Periods in Pay & Wallet; the web shows money there and never on the public profile; Year in Mail stops saying $0;
+      Earn has its own wallet filter. The phones' own-profile month card no longer shows or shares amounts either.
+- [x] Seller totals really cover 30 days (`marketplace.js` added up all time); task views; `bid-stats` gets a screen.
+- [x] Post opens and saves for the author; a Moment's totals stay after it ends, without names; plan views.
+- [x] A plan's page counts yes, maybe, no, no answer and waiting for the host's OK. **How many came** isn't known on a free plan
       (only a paid one has `checked_in_at`; others have the people who said how it went), so the host is asked once, in one tap.
-- [ ] One listing and all your listings are two pages. Listings wait for `marketplace`, and tasks for `open_gigs`.
+- [x] One listing and all your listings are two pages. Listings wait for `marketplace`, and tasks for `open_gigs`.
 
 ### 4. Business Insights
 
-- [ ] Repairs: the web's "Inquiries & quotes" is really button taps; a page refresh counts once (`businessPublicPage.js`);
+- [x] Repairs: the web's "Inquiries & quotes" is really button taps; a page refresh counts once (`businessPublicPage.js`);
       scheduling stops at 200 bookings; the wording of quotes waiting; pay-at-pickup and gift-card orders count as sales and
       visits while the payout figures stay exact; the gaps between iPhone and Android.
-- [ ] 4a: the new cards and the owner's letter, beside every card, link and button today's page has. Revenue goes by week over 90
+- [x] 4a: the new cards and the owner's letter, beside every card, link and button today's page has. Revenue goes by week over 90
       days and by day over 7 or 30. A sold-out decline keeps its reason and its items, so the top item can be named.
-- [ ] 4a: `mcp_agent` stays on a tap, a new customer and an order, not only on a page view.
-- [ ] 4b: a booking page that opens with no free times notes the service and the day, never who. On all three apps.
+- [x] 4a: `mcp_agent` stays on a tap, a new customer and an order, not only on a page view.
+- [x] 4b: a booking page that opens with no free times notes the service and the day, never who. On all three apps.
 
 ### 5. Later
 

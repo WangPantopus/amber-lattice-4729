@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.deals.HandoverCodeDto
+import app.pantopus.android.data.api.models.deals.HandoverTimeBody
 import app.pantopus.android.data.api.models.deals.KeptOffersResponse
 import app.pantopus.android.data.api.models.deals.LetGoBody
 import app.pantopus.android.data.api.models.deals.ProblemBody
@@ -38,6 +39,14 @@ interface HandoverApi {
         @Path("listingId") listingId: String,
         @Path("offerId") offerId: String,
         @Body body: ProblemBody,
+    ): ResponseBody
+
+    /** Another time is suggested, answered or taken back. The same one sent again answers the same. */
+    @POST("api/listings/{listingId}/offers/{offerId}/time")
+    suspend fun time(
+        @Path("listingId") listingId: String,
+        @Path("offerId") offerId: String,
+        @Body body: HandoverTimeBody,
     ): ResponseBody
 
     /** [say]: `dont-have`, `still-have` or `handed-over`. */

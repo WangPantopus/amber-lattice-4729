@@ -215,6 +215,8 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// The Home whose offer settings sheet is up.
     var offerSettingsHome: LocalOfferHome?
     var showsEarnWallet = false
+    /// This person's own savings: one row under the shelf once something was saved, and the page it opens.
+    private(set) var savings: SavingsPageDTO?
 
     /// The shelf shows under the Home drawer's Incoming mail only, once that mail has all loaded (or there is none).
     var showsLocalOffers: Bool {
@@ -709,6 +711,24 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         } else {
             Task { @MainActor [weak self] in await self?.loadEarnSummary() }
         }
+        if shelf != nil || MailCampaignFlags.shared.isOn {
+            Task { @MainActor [weak self] in await self?.loadSavings() }
+        }
+    }
+
+    /// Theirs alone; a failure draws nothing and says nothing.
+    private func loadSavings() async {
+        guard let answer: SavingsResponse = try? await api.request(MailOffersEndpoints.savings()) else { return }
+        savings = answer.page
+    }
+
+    func openSavings() {
+        openOffer = .savings
+    }
+
+    /// An offer "Kept for later" on the savings page: opened over the Mailbox, in the savings page's place.
+    func openReadyOffer(_ deliveryId: String) {
+        openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: nil, savedMailId: nil)
     }
 
     /// 404 unless Earn is open where the person lives: then there is no Earn surface at all.

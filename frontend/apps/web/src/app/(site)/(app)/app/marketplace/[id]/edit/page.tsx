@@ -60,6 +60,9 @@ export default function EditListingPage() {
   const [condition, setCondition] = useState('good');
   // Food & Baked Goods: what buyers read about it. Someone looking for food (Wanted) gives neither.
   const [isWanted, setIsWanted] = useState(false);
+  const [isNegotiable, setIsNegotiable] = useState(false);
+  /** What they would pay at most, for something wanted: it has no price. */
+  const [budgetMax, setBudgetMax] = useState('');
   const [ingredients, setIngredients] = useState('');
   const [bestByDate, setBestByDate] = useState('');
   const needsFoodDetails = category === 'food_baked_goods' && !isWanted;
@@ -116,6 +119,8 @@ export default function EditListingPage() {
         setIsFree(!!listing.is_free);
         setPrice(listing.price != null && !listing.is_free ? String(listing.price) : '');
         setIsWanted(!!listing.is_wanted);
+        setIsNegotiable(!!listing.is_negotiable);
+        setBudgetMax(Number(listing.budget_max) > 0 ? String(listing.budget_max) : '');
         setIngredients((listing.ingredients || []).join(', '));
         setBestByDate(listing.best_by_date || '');
         setExistingMedia(listing.media_urls || []);
@@ -133,7 +138,7 @@ export default function EditListingPage() {
             mode: 'address',
             latitude: listing.latitude,
             longitude: listing.longitude,
-            address: listing.location_name || listing.location_address || '',
+            address: (listing as { location_address?: string | null }).location_address || listing.location_name || '',
             city: null,
             state: null,
             zip: null,
@@ -167,16 +172,19 @@ export default function EditListingPage() {
     try {
       const data: Record<string, any> = {
         title: title.trim(),
-        description: description.trim() || undefined,
+        // Emptied is said too, or the old words would stay.
+        description: description.trim(),
         category,
         condition,
-        isFree,
+        ...(isWanted ? {} : { isFree, isNegotiable: isNegotiable && !isFree }),
       };
 
-      if (!isFree && price) {
-        data.price = parseFloat(price);
-      } else if (isFree) {
-        data.price = 0;
+      if (isWanted) {
+        // Emptied, it is said as 0: a budget that is left out stays as it was.
+        data.budgetMax = parseFloat(budgetMax) || 0;
+      } else {
+        // Without a price it says none: an emptied one doesn't stay behind either.
+        data.price = isFree ? 0 : parseFloat(price) || null;
       }
 
       if (needsFoodDetails) {
@@ -210,19 +218,19 @@ export default function EditListingPage() {
       const town = [location?.city, location?.state].filter(Boolean).join(', ') || null;
       if (samePlace) {
         // Nothing about the place was touched: it stays as it is.
-      } else if ((locationMode === 'meetup' || locationMode === 'exact') && location) {
+      } else if (locationMode !== 'none' && location) {
+        // "Area only" has its place too, which only the server knows: people around find it, and read the town.
         data.latitude = location.latitude;
         data.longitude = location.longitude;
         // The name is public. An address goes into it only when the seller chose to show the exact one.
-        data.locationName = locationMode === 'exact' ? location.label || location.address : town;
+        const before = location === placeBefore?.location && !/\d/.test(location.label ?? '') && location.label !== 'Listing location' ? location.label : null;
+        data.locationName = locationMode === 'exact' ? location.label || location.address : town ?? before;
         data.locationAddress = location.address;
       } else {
-        // Clear coordinates for neighborhood/none modes
         data.latitude = null;
         data.longitude = null;
-        // A name that was an address doesn't stay behind.
-        const name = placeBefore?.location?.label ?? '';
-        if (placeBefore?.mode === 'exact' || /^\d/.test(name)) data.locationName = town;
+        // Nothing of a place stays behind on one that has none.
+        data.locationName = null;
       }
 
       await api.listings.updateListing(listingId, data);
@@ -333,7 +341,8 @@ export default function EditListingPage() {
             <div>
               <label className="block text-sm font-medium text-app-text-strong mb-2">Category</label>
               <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map((c) => (
+                {/* The first one is "All", which is a filter and no category */}
+                {CATEGORIES.slice(1).map((c) => (
                   <button
                     key={c.key}
                     type="button"
@@ -378,8 +387,26 @@ export default function EditListingPage() {
               </>
             )}
 
+            {/* Max budget (for wanted), as on the form it was posted with */}
+            {isWanted ? (
+              <div>
+                <label htmlFor="listing-budget-max" className="block text-sm font-medium text-app-text-strong mb-1">Max Budget (optional)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-app-text-muted text-sm">$</span>
+                  <input
+                    id="listing-budget-max"
+                    value={budgetMax}
+                    onChange={(e) => setBudgetMax(e.target.value.replace(/[^0-9.]/g, ''))}
+                    placeholder="0.00"
+                    inputMode="decimal"
+                    className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                  />
+                </div>
+              </div>
+            ) : null}
+
             {/* Price + Free toggle */}
-            <div>
+            {isWanted ? null : <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-sm font-medium text-app-text-strong">Price</label>
                 <button
@@ -406,7 +433,13 @@ export default function EditListingPage() {
                   />
                 </div>
               )}
-            </div>
+              {isFree ? null : (
+                <label className="flex items-center gap-2 mt-2">
+                  <input type="checkbox" checked={isNegotiable} onChange={(e) => setIsNegotiable(e.target.checked)} className="rounded text-primary-600" />
+                  <span className="text-sm text-app-text-strong">Price is negotiable</span>
+                </label>
+              )}
+            </div>}
 
             {/* Condition chips */}
             <div>
@@ -475,8 +508,8 @@ export default function EditListingPage() {
                 ))}
               </div>
 
-              {/* Show LocationPicker only for meetup/exact modes */}
-              {(locationMode === 'meetup' || locationMode === 'exact') && (
+              {/* Every place but none: "Area only" needs to know the area */}
+              {locationMode !== 'none' && (
                 <div className="mt-3">
                   <LocationPicker value={location} onChange={setLocation} />
                 </div>

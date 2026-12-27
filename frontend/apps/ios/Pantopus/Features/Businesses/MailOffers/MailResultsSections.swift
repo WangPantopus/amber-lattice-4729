@@ -13,11 +13,22 @@ import SwiftUI
 struct MailResultsSectionCard: View {
     let section: CampaignResultsPageDTO.Section
     let onChooseCampaigns: @MainActor () -> Void
+    /// The question it asks, for someone who may answer it.
+    let ask: MailMarginAsk?
+    /// What its button does; nil draws none.
+    let onAction: (@MainActor () -> Void)?
     @State private var isOpen: Bool
 
-    init(section: CampaignResultsPageDTO.Section, onChooseCampaigns: @escaping @MainActor () -> Void) {
+    init(
+        section: CampaignResultsPageDTO.Section,
+        onChooseCampaigns: @escaping @MainActor () -> Void,
+        ask: MailMarginAsk? = nil,
+        onAction: (@MainActor () -> Void)? = nil
+    ) {
         self.section = section
         self.onChooseCampaigns = onChooseCampaigns
+        self.ask = ask
+        self.onAction = onAction
         _isOpen = State(initialValue: section.startsOpen)
     }
 
@@ -87,6 +98,10 @@ struct MailResultsSectionCard: View {
 
     @ViewBuilder private var content: some View {
         if let intro = section.intro { quiet(intro) }
+        if let ask {
+            ask
+            if !section.rows.isEmpty { Rectangle().fill(Theme.Color.appBorder).frame(height: 1).accessibilityHidden(true) }
+        }
         ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
             MailResultsRow(row: row)
         }
@@ -121,6 +136,10 @@ struct MailResultsSectionCard: View {
             GhostButton(title: "Choose campaigns") { onChooseCampaigns() }
                 .accessibilityIdentifier("mailResults.chooseCampaigns")
         }
+        if let action = section.action, let onAction {
+            GhostButton(title: action.label) { onAction() }
+                .accessibilityIdentifier("mailResults.sectionAction.\(section.key)")
+        }
     }
 
     private func quiet(_ text: String) -> some View {
@@ -133,7 +152,7 @@ struct MailResultsSectionCard: View {
 
 /// One line of a section: a label and its value, with a bar under it where the server gives one.
 @MainActor
-private struct MailResultsRow: View {
+struct MailResultsRow: View {
     let row: CampaignResultsPageDTO.Row
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -183,7 +202,7 @@ private struct MailResultsRow: View {
             Text(row.value)
                 .scaledFont(15, weight: row.isPrivate ? .medium : row.isStrong ? .bold : .semibold)
                 .monospacedDigit()
-                .foregroundStyle(row.isPrivate ? Theme.Color.appTextMuted : Theme.Color.appText)
+                .foregroundStyle(row.isPrivate ? Theme.Color.appTextMuted : MailResultsStyle.ink(row.kind == "line" ? row.tone : nil))
                 .fixedSize()
         }
     }

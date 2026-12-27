@@ -77,6 +77,7 @@ extension MailCampaignComposerViewModel {
         bodyText = composer.creative.body ?? ""
         heroImageURL = composer.creative.heroImageUrl
         photoError = nil
+        goal = composer.goal
         ctaLabel = composer.creative.cta?.label ?? ""
         ctaURL = composer.creative.cta?.url ?? ""
         writesOwnFinePrint = composer.creative.finePrint != nil

@@ -249,7 +249,8 @@ async function read({ homeId, actorId, includeHealthScore = false }) {
   const [ownerRows, { names: memberNames, people: memberPeople }] = members.length ? await Promise.all([
     rows(db.from('HomeOwner').select('subject_id, owner_status, verification_tier')
       .eq('home_id', homeId).eq('subject_type', 'user').in('subject_id', members.map(member => member.user_id)).neq('owner_status', 'revoked')),
-    loadChatPeopleAndNames(members.map(member => member.user_id)).catch(() => { throw failure(); }),
+    // Whoever manages the members reads each one's whole name, as on the Members page (homeDetailService).
+    loadChatPeopleAndNames(members.map(member => member.user_id), has('members.manage') ? { because: 'askingForAHome' } : {}).catch(() => { throw failure(); }),
   ]) : [[], { names: new Map(), people: new Map() }];
   // An unfinished or disputed claim to own the home is for its owners, and for the person whose claim it is.
   const owners = new Map(ownerRows.filter(owner => owner.owner_status === 'verified' || owner.subject_id === actorId

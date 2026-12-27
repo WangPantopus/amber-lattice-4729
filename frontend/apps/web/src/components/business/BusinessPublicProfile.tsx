@@ -35,6 +35,7 @@ import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/Holida
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ShieldCheck } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
+import BusinessCrewDays from '@/components/crew-day/BusinessCrewDays';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
@@ -527,6 +528,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               {business.tagline && (
                 <p className="mt-2 text-sm text-app-text-secondary italic">{business.tagline}</p>
               )}
+              <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />
             </div>
 
             {/* CTAs */}

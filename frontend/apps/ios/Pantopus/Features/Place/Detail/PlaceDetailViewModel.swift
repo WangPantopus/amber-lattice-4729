@@ -69,6 +69,8 @@ final class PlaceDetailViewModel {
     let onStartVerify: ((PlaceVerifyMethod) -> Void)?
     /// The status of a residency document already in review (the Waiting Room).
     let onOpenVerificationStatus: (() -> Void)?
+    /// "Tax appeal" for this Home; nil where the page has no Home.
+    let onOpenTaxAppeal: (() -> Void)?
     /// A locked section's "Verify address" shows the verify sheet.
     var showVerify = false
 
@@ -86,7 +88,8 @@ final class PlaceDetailViewModel {
         claimInReview: Bool = false,
         area: TodayArea? = nil,
         onStartVerify: ((PlaceVerifyMethod) -> Void)? = nil,
-        onOpenVerificationStatus: (() -> Void)? = nil
+        onOpenVerificationStatus: (() -> Void)? = nil,
+        onOpenTaxAppeal: (() -> Void)? = nil
     ) {
         self.homeId = homeId
         self.savedPlaceId = savedPlaceId
@@ -97,6 +100,7 @@ final class PlaceDetailViewModel {
         sessionScope = HomeClaimSessionScope(api: api)
         self.onStartVerify = onStartVerify
         self.onOpenVerificationStatus = onOpenVerificationStatus
+        self.onOpenTaxAppeal = onOpenTaxAppeal
         // The first frame is the copy another page already holds, where it may show before the re-check.
         if let copy = storedCopy { show(copy) }
     }

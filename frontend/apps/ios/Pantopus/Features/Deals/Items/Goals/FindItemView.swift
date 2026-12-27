@@ -212,6 +212,7 @@ struct FindItemView: View {
                 DealBottomBar(primary: DealAct(title: "Done", identifier: "findItem.done") { onBack() }, isInline: true)
             } else {
                 if model.reader.existing == nil, let words = model.reader.refusal ?? model.savedAlert { refusal(words) }
+                if let next = model.nextLine { DealNote(text: next).accessibilityIdentifier("findItem.next") }
                 buttons
             }
         }

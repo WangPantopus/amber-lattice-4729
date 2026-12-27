@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.gigs.stop
 
 import app.pantopus.android.data.api.models.gigs.GigStopCommand
 import app.pantopus.android.data.api.models.gigs.GigStopConflict
+import app.pantopus.android.data.api.models.gigs.GigStopFeeDto
 import app.pantopus.android.data.api.models.gigs.GigStopPreview
 import app.pantopus.android.data.api.models.gigs.GigStopProgress
 import app.pantopus.android.data.api.models.gigs.GigStopRequest
@@ -43,13 +44,30 @@ data class GigStopState(
     val recoveryAvailable: Boolean = false,
     val recoveryError: String? = null,
     val recoveryOnly: Boolean = false,
-    /** The reason the sheet opens on; the person can still choose another. */
-    val suggestedReason: String? = null,
+    /** The reason that is chosen, or [NOT_SAID]. The sheet can open on one; the person can still choose another. */
+    val chosen: String? = null,
+    /** The chosen reason, where it changes the late fee: the terms have to be read for it, and [readFor] says for which they were. */
+    val termsFor: String? = null,
+    val readFor: String? = null,
+    /** Somebody looks at the late fee before it is charged. */
+    val asksAboutFee: Boolean = false,
 ) {
-    val maySubmit: Boolean get() =
-        visible && !invalidated && !busy && !recoveryOnly && request == null &&
-            preview?.eligible == true && preview.activeRequestId == null
+    private val isStill: Boolean get() = visible && !invalidated && !busy && !recoveryOnly && request == null
+
+    val mayChoose: Boolean get() = isStill && preview != null && preview.activeRequestId == null
+
+    /** Never with terms that were read for another reason. */
+    val maySubmit: Boolean get() = mayChoose && preview?.eligible == true && termsFor == readFor
+
+    /** What the chosen reason means for the late fee. */
+    val fee: GigStopFeeDto? get() = preview?.feeOf(chosen)
 }
+
+/** "I’d rather not say": chosen here, and sent as no reason at all. */
+internal const val NOT_SAID = "not_said"
+
+private fun GigStopPreview.feeOf(reason: String?): GigStopFeeDto? =
+    privateReasons?.choices?.firstOrNull { reason != null && it.key == reason }?.fee
 
 /** GET recovers a receipt; only an explicit confirmation/retry can mutate. */
 class GigStopCoordinator(
@@ -158,7 +176,7 @@ class GigStopCoordinator(
         _state.value =
             GigStopState(
                 visible = true, busy = true, recoveryAvailable = _state.value.recoveryAvailable, recoveryOnly = recoveryOnly,
-                suggestedReason = reason,
+                chosen = reason,
             )
         scope.launch {
             if (!current() || ticket != generation) return@launch
@@ -202,7 +220,7 @@ class GigStopCoordinator(
                     )
                 return@operation
             }
-            val preview = fetchPreview(current, current.action, ticket) ?: return@operation
+            val preview = readTerms(current, current.action, ticket) ?: return@operation
             val active = preview.activeRequestId ?: return@operation
             val response = value(repository.request(current.gigId, active))
             if (owns(ticket)) accept(current, response, active, null, ticket)
@@ -221,18 +239,35 @@ class GigStopCoordinator(
             is NetworkResult.Failure -> if (result.error != NetworkError.NotFound) throw result.error
         }
         if (!owns(ticket)) return
-        val preview = fetchPreview(current, original.action, ticket) ?: return
+        var preview = fetchPreview(current, original.action, ticket) ?: return
+        if (!preview.isAsIn(original) && original.reason in GigStopValidation.private) {
+            // It was sent with the terms of its reason, which can cost less.
+            preview = fetchPreview(current, original.action, ticket, original.reason) ?: return
+        }
         // What it was confirmed with has changed, so the server can't take it any more.
         if (preview.activeRequestId == null && preview.terms != original.terms) return acceptOrForget(current, original, ticket)
         _state.value =
             _state.value.copy(
-                canRetry =
-                    original.actorId == actor() && (
-                        preview.activeRequestId != null ||
-                            (preview.eligible && preview.terms == original.terms && preview.financialAction == original.financialAction)
-                    ),
+                canRetry = original.actorId == actor() && preview.isAsIn(original),
                 error = "The original request is not confirmed. Check again or explicitly retry the same request when available.",
             )
+    }
+
+    private fun GigStopPreview.isAsIn(original: GigStopRequest): Boolean =
+        activeRequestId != null || (eligible && terms == original.terms && financialAction == original.financialAction)
+
+    /** A reason that changes the late fee has terms of its own: they are read again before anything can be confirmed. */
+    fun choose(reason: String) {
+        val state = _state.value
+        if (!state.mayChoose || (reason == state.chosen && state.termsFor == state.readFor)) return
+        val wanted = reason.takeIf { state.preview?.feeOf(it) != null }
+        _state.value = state.copy(chosen = reason, asksAboutFee = false, termsFor = wanted, error = null)
+        if (wanted != state.readFor) operation { current, ticket -> readTerms(current, current.action, ticket) }
+    }
+
+    fun askAboutFee(on: Boolean) {
+        val state = _state.value
+        if (state.maySubmit) _state.value = state.copy(asksAboutFee = on && state.fee?.ask != null)
     }
 
     fun submit(reason: String? = null) {
@@ -250,6 +285,7 @@ class GigStopCoordinator(
                     GigStopRequest(
                         UUID.randomUUID().toString(), current.gigId, actor(), preview.action,
                         preview.terms, reason, null, preview.financialAction,
+                        askAboutFee = true.takeIf { state.asksAboutFee && reason == state.chosen && preview.financialAction == "fee" },
                     )
                 }
             check(request.actorId == actor()) { "Only the original actor can retry this request." }
@@ -268,6 +304,7 @@ class GigStopCoordinator(
                         request.reason,
                         request.rollbackMode,
                         request.reasonNoteHash,
+                        request.askAboutFee,
                     ),
                 )
             if (!owns(ticket)) return@operation
@@ -288,6 +325,32 @@ class GigStopCoordinator(
         if (recoverConflict(current, problem, request, ticket)) return
         if (recoverRefused(current, problem, request, ticket)) return
         error("The result is not confirmed. Check status to recover this request before trying another action.")
+    }
+
+    private suspend fun fetchPreview(
+        current: Target,
+        action: String,
+        ticket: Int,
+        reason: String? = null,
+    ): GigStopPreview? {
+        val preview = value(repository.preview(current.gigId, action, reason))
+        if (!owns(ticket)) return null
+        GigStopValidation.preview(preview, current.gigId, actor(), action, serverSession)
+        serverSession = preview.sessionScope
+        _state.value = _state.value.copy(preview = preview, readFor = reason)
+        return preview
+    }
+
+    /** The terms as they are for the chosen reason; whether it changes them says the answer itself, which can differ from the one before. */
+    private suspend fun readTerms(
+        current: Target,
+        action: String,
+        ticket: Int,
+    ): GigStopPreview? {
+        val preview = fetchPreview(current, action, ticket, _state.value.termsFor) ?: return null
+        val wanted = _state.value.chosen.takeIf { preview.feeOf(it) != null }
+        _state.value = _state.value.copy(termsFor = wanted, asksAboutFee = _state.value.asksAboutFee && preview.feeOf(wanted)?.ask != null)
+        return if (wanted == _state.value.readFor) preview else fetchPreview(current, action, ticket, wanted)
     }
 
     private suspend fun recoverRefused(
@@ -329,9 +392,10 @@ class GigStopCoordinator(
         _state.value =
             _state.value.copy(
                 request = null, progress = null, preview = null, canRetry = false, recoveryAvailable = false, recoveryError = null,
+                asksAboutFee = false,
             )
         try {
-            if (!current.recoveryOnly) fetchPreview(current, current.action, ticket)
+            if (!current.recoveryOnly) readTerms(current, current.action, ticket)
         } catch (error: NetworkError) {
             // It is forgotten either way: "Check status" reads the new terms again.
             if (retiresAccess(error)) throw error
@@ -339,19 +403,6 @@ class GigStopCoordinator(
         if (!owns(ticket)) return
         val next = if (current.recoveryOnly) "Open the task’s actions again to continue." else "Read it again before you confirm."
         _state.value = _state.value.copy(error = "This changed before it went through, so nothing was done. $next")
-    }
-
-    private suspend fun fetchPreview(
-        current: Target,
-        action: String,
-        ticket: Int,
-    ): GigStopPreview? {
-        val preview = value(repository.preview(current.gigId, action))
-        if (!owns(ticket)) return null
-        GigStopValidation.preview(preview, current.gigId, actor(), action, serverSession)
-        serverSession = preview.sessionScope
-        _state.value = _state.value.copy(preview = preview)
-        return preview
     }
 
     private suspend fun accept(
@@ -364,17 +415,19 @@ class GigStopCoordinator(
     ) {
         GigStopValidation.progress(response, current.gigId, actor(), requestId, serverSession, expected)
         serverSession = response.sessionScope
+        // Asked again, it has to be the same request: with the question about the fee, which the server's copy leaves out.
+        val request = response.request.copy(askAboutFee = expected?.askAboutFee ?: true.takeIf { response.feeReview != null })
         if (response.status == "completed") {
-            store.complete(current.key, replacing ?: response.request, canCommit = { ownsCommit(ticket) })
-        } else if (response.request.actorId == actor()) {
-            store.retain(current.key, response.request, replacing, canCommit = { ownsCommit(ticket) })
+            store.complete(current.key, replacing ?: request, canCommit = { ownsCommit(ticket) })
+        } else if (request.actorId == actor()) {
+            store.retain(current.key, request, replacing, canCommit = { ownsCommit(ticket) })
         } else if (replacing != null) {
             store.complete(current.key, replacing, canCommit = { ownsCommit(ticket) })
         }
         if (!owns(ticket)) return
         _state.value =
             _state.value.copy(
-                request = response.request, progress = response, canRetry = response.canRetry && response.status != "completed",
+                request = request, progress = response, canRetry = response.canRetry && response.status != "completed",
                 recoveryAvailable = response.status != "completed" && response.request.actorId == actor(),
                 recoveryError = null, error = null,
             )

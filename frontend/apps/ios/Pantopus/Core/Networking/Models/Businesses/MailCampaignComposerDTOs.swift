@@ -11,6 +11,8 @@ import Foundation
 
 /// `composer` on a campaign: the body a save would send, null where nothing was chosen.
 public struct MailCampaignComposerDTO: Decodable, Sendable, Hashable {
+    /// What the business wanted from it (`MailComposerHelpDTO.Goal.key`).
+    public let goal: String?
     public let format: String
     public let audienceMode: String
     public let audienceSegment: String?
@@ -70,7 +72,7 @@ public struct MailCampaignComposerDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case format, zipcodes, creative, offer
+        case goal, format, zipcodes, creative, offer
         case audienceMode = "audience_mode"
         case audienceSegment = "audience_segment"
         case businessLocationId = "business_location_id"
@@ -83,6 +85,7 @@ public struct MailCampaignComposerDTO: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        goal = try c.decodeIfPresent(String.self, forKey: .goal)
         format = try c.decode(String.self, forKey: .format)
         audienceMode = try (c.decodeIfPresent(String.self, forKey: .audienceMode)) ?? "radius"
         audienceSegment = try c.decodeIfPresent(String.self, forKey: .audienceSegment)

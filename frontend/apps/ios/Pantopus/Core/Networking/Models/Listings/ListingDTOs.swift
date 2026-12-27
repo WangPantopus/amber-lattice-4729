@@ -48,6 +48,23 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
     public var bestByDate: String?
     /// What its seller confirmed, and when it changes hands; only while `deal_items` is on.
     public var item: ListingItemBlock?
+    /// How others are shown its place (`approx_area`, `neighborhood_only`, …), and whether this reader gets the point as it is: its
+    /// seller, and a buyer it was shared with.
+    public var locationPrecision: String?
+    public var locationUnlocked: Bool?
+    /// Looked for, not sold, and what they would pay at most (`ListingWanted.swift`).
+    public var isWanted: Bool?
+    public var budgetMax: Double?
+
+    /// The point that came was moved by the server, as it is for everybody else: it is somewhere near, so it is drawn as an area.
+    public var isNearPoint: Bool {
+        locationUnlocked != true
+    }
+
+    /// Others get a point near it. Without a word about it the server gives them one.
+    public var isOnMapForOthers: Bool {
+        latitude != nil && longitude != nil && !["neighborhood_only", "none"].contains(locationPrecision ?? "")
+    }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -74,6 +91,10 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
         case ingredients
         case bestByDate = "best_by_date"
         case item
+        case locationPrecision = "location_precision"
+        case locationUnlocked
+        case isWanted = "is_wanted"
+        case budgetMax = "budget_max"
     }
 }
 
@@ -177,7 +198,7 @@ public struct CreateListingRequest: Encodable, Sendable {
     public let longitude: Double?
     public let locationName: String?
     public let locationAddress: String?
-    /// `neighborhood_only`: a search nearby finds it, and nobody but its seller gets the point.
+    /// `neighborhood_only`: a search nearby finds it, and nobody but its seller gets the point. `approx_area`: others get one near it.
     public let locationPrecision: String?
     public let meetupPreference: String?
     public let deliveryAvailable: Bool
@@ -190,6 +211,8 @@ public struct CreateListingRequest: Encodable, Sendable {
     public let handoff: ItemHandoff?
     /// "Who can see it": the server never answers one that says `private` with a public listing. Left out while `deal_private` is off.
     public let audience: String?
+    /// Something wanted: what they would pay at most. It has no price.
+    public var budgetMax: Double?
 
     public init(
         title: String,
@@ -255,6 +278,7 @@ public struct CreateListingRequest: Encodable, Sendable {
         case isWanted
         /// `audience` too: the server refuses "private" here, so that nothing private goes up for everybody.
         case ingredients, bestByDate, item, handoff, audience
+        case budgetMax
     }
 }
 
@@ -294,6 +318,9 @@ public struct UpdateListingRequest: Encodable, Sendable {
 
     /// Its place was changed to one without a point.
     public var clearsPoint = false
+    /// Something wanted: what they would pay at most, or nothing said. Its price isn't sent.
+    public var asksBudget = false
+    public var budgetMax: Double?
 
     public init(
         title: String? = nil,
@@ -343,7 +370,13 @@ public struct UpdateListingRequest: Encodable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(title, forKey: .title)
         try container.encodeIfPresent(description, forKey: .description)
-        try container.encodeIfPresent(price, forKey: .price)
+        if asksBudget {
+            // 0 empties it. The server takes away what an older phone sent as the price; one that doesn't know the budget yet
+            // then still has that amount.
+            try container.encode(budgetMax ?? 0, forKey: .budgetMax)
+        } else {
+            try container.encodeIfPresent(price, forKey: .price)
+        }
         try container.encodeIfPresent(isFree, forKey: .isFree)
         try container.encodeIfPresent(category, forKey: .category)
         try container.encodeIfPresent(condition, forKey: .condition)
@@ -383,6 +416,7 @@ public struct UpdateListingRequest: Encodable, Sendable {
         case deliveryAvailable
         case isWanted
         case ingredients, bestByDate, item, handoff
+        case budgetMax
     }
 }
 

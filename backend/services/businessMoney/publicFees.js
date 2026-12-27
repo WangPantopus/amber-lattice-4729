@@ -30,6 +30,16 @@ const ratesOf = (svc, soldType, basis) => {
   return { standard_pct: standard.feePct, founding_pct: founding.feePct, card_fee_by: standard.cardFeeBorneBy };
 };
 
+/** What a person pays: on work they were paid for, and on a thing they sold by card. From the rates the payments use, as above. */
+function peopleFees(svc) {
+  const { pct, fixed_cents: fixed } = svc.personItemRate;
+  const example = svc.itemFee(10000, svc.personItemRate).you_receive_cents;
+  return {
+    tasks: { pct: svc.standardRatePct, text: `${svc.standardRatePct}% of what a task pays, card processing included. It comes out of what the helper receives.` },
+    items: { pct, fixed_cents: fixed, text: `${pct}% of a sale paid by card, plus $${(fixed / 100).toFixed(2)}, card processing included. It comes out of what the seller receives: $100 leaves $${(example / 100).toFixed(2)}.` },
+  };
+}
+
 function publicFees() {
   const svc = require('../../stripe/stripeService');
   const sales = SALES.map(({ key, label, sold_types: types, own_only: ownOnly }) => {
@@ -52,6 +62,7 @@ function publicFees() {
     free_bookings: { cents: 0, text: 'Bookings without a price cost $0.' },
     pickup_paid_there: { cents: 0, text: 'Orders paid at pickup cost $0.' },
     customer_added_fee_cents: 0,
+    people: peopleFees(svc),
     founding: { places: FOUNDING_PLACES, months: 12, own_customer_pct: 0, pantopus_customer_pct: FOUNDING_FEE_CAP_PCT },
     payout: { hours_after: 48, text: 'Paid out 48 hours after the payment; a booking or a plan, 48 hours after it ends.' },
     summary: {

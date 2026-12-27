@@ -17,9 +17,12 @@ enum PageOver: Hashable {
     case plan(PlansRoute)
     /// "Home while you're away"; `id` for one of two trips.
     case away(id: String?)
+    /// A Crew Day's invitation, a visit, or Your Crew Days.
+    case crewDay(CrewDayRoute)
 
     /// Nil for a link to anything else.
     @MainActor
+    // swiftlint:disable:next cyclomatic_complexity
     init?(link: String) {
         let router = DeepLinkRouter.shared
         guard router.canResolve(path: link), let url = URL(string: DeepLinkRouter.normalizeIncoming(link)) else { return nil }
@@ -28,6 +31,9 @@ enum PageOver: Hashable {
         case let .table(id): self = .table(id: id)
         case let .order(id): self = .order(id: id)
         case let .homeAway(id): self = .away(id: id)
+        case .crewDayInvitation, .crewDayVisit, .crewDays, .crewDayAsk:
+            guard let route = CrewDayRoute(destination) else { return nil }
+            self = .crewDay(route)
         case let .plan(id, invite, open, spot):
             guard PlansFlags.shared.plans else { return nil }
             self = .plan(.plan(id: id, intent: PlanOpenIntent(invite: invite, open: open, spot: spot)))
@@ -164,11 +170,18 @@ private struct OpensPagesOver: ViewModifier {
             .environment(pages)
             .navigationDestination(item: $pages.page) { page in
                 PageOverScreen(page: page, beneath: from) { pages.close() }
+                    .pushedPage(OpenedOver(page: page, from: from))
             }
             .onChange(of: pages.page) { before, after in
                 if before != nil, after == nil { onReturn() }
             }
     }
+}
+
+/// What the page over another one is made from: it stays the same page as long as neither changes.
+private struct OpenedOver: Hashable {
+    let page: PageOver
+    let from: PageOver?
 }
 
 private struct PageOverScreen: View {
@@ -180,6 +193,7 @@ private struct PageOverScreen: View {
         switch page {
         case let .table(id, known): framed(TablePage(id: id, known: known, onBack: onBack))
         case let .order(id): framed(OrderTrackerView(orderId: id) { onBack() })
+        case let .crewDay(route): framed(CrewDayOver(route: route, onBack: onBack))
         case let .plan(route):
             PlanOver(route: route, onBack: onBack)
                 .environment(\.pageBeneath, PageBeneath(page: beneath, goBack: onBack))
@@ -230,16 +244,19 @@ private struct PlanOverLevel: View {
             tabs?.selected = .plans
         }
         .readableColumn()
-        .navigationDestination(item: next) { next in
+        .navigationDestination(item: $path[over: depth + 1]) { next in
             PlanOverLevel(depth: depth + 1, route: next, path: $path)
                 .environment(\.pageBeneath, nil)
+                .pushedPage(next)
         }
     }
+}
 
-    private var next: Binding<PlansRoute?> {
-        Binding(
-            get: { path.indices.contains(depth + 1) ? path[depth + 1] : nil },
-            set: { if $0 == nil, path.count > depth + 1 { path.removeSubrange((depth + 1)...) } }
-        )
+private extension [PlansRoute] {
+    /// The screen at this depth; taken away, everything over it goes too. A binding made of closures would be another one at
+    /// every pass, and the stack would start over.
+    subscript(over depth: Int) -> PlansRoute? {
+        get { indices.contains(depth) ? self[depth] : nil }
+        set { if newValue == nil, count > depth { removeSubrange(depth...) } }
     }
 }

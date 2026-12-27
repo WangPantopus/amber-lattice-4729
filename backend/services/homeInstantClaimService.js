@@ -157,12 +157,12 @@ async function tellProofOverClaims({ homeId, provenUserId }) {
     // The claimer isn't told who proved the address: someone who claimed another person's home shouldn't learn who lives there.
     for (const claim of claims) {
       await notify({ userId: claim.user_id, type: 'home_claim_set_aside', title: 'A resident verified this address',
-        body: `Someone verified they live at ${label}. The home's private records, like codes, documents, bills and emergency info, are hidden from you until they confirm you live there too.`,
+        body: `Someone verified they live at ${label}. You see only the overview and tasks until they confirm you live there too.`,
         icon: '🏡', link: `/homes/${homeId}/dashboard`, metadata: { home_id: homeId },
         idempotencyKey: `home-claim-set-aside:${claim.id}:${proofKey}` });
     }
     await notify({ userId: provenUserId, type: 'home_claim_to_review', title: 'Confirm who lives here',
-      body: `${claims.length === 1 ? 'Someone' : `${claims.length} people`} claimed ${label} before you verified your address. Until you confirm they live there, they can't see the home's codes, documents, bills or emergency info. Confirm or remove them in Members.`,
+      body: `${claims.length === 1 ? 'Someone' : `${claims.length} people`} claimed ${label} before you verified your address. They see only the overview and tasks until you confirm they live there. Confirm or remove them in Members.`,
       icon: '🔔', link: `/homes/${homeId}/members`, metadata: { home_id: homeId },
       idempotencyKey: `home-claim-to-review:${proofKey}` });
   } catch (error) {

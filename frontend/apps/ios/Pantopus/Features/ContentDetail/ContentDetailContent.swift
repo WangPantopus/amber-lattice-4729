@@ -98,6 +98,10 @@ public struct ContentDetailHero: Sendable, Hashable {
     public let priceCheckDisc: Bool
     /// Pill row rendered directly under the price (listing condition / pickup / distance).
     public let inlinePills: [ContentDetailPill]
+    /// Beside the big words, larger than a caption ("Budget up to $300").
+    public let priceNote: String?
+    /// The price and what stands beside it as they are read out, where that isn't what is written.
+    public let priceSpoken: String?
 
     public init(
         title: String,
@@ -111,7 +115,9 @@ public struct ContentDetailHero: Sendable, Hashable {
         saleTag: String? = nil,
         priceTrailingLabel: String? = nil,
         priceCheckDisc: Bool = false,
-        inlinePills: [ContentDetailPill] = []
+        inlinePills: [ContentDetailPill] = [],
+        priceNote: String? = nil,
+        priceSpoken: String? = nil
     ) {
         self.title = title
         self.categoryChip = categoryChip
@@ -125,6 +131,8 @@ public struct ContentDetailHero: Sendable, Hashable {
         self.priceTrailingLabel = priceTrailingLabel
         self.priceCheckDisc = priceCheckDisc
         self.inlinePills = inlinePills
+        self.priceNote = priceNote
+        self.priceSpoken = priceSpoken
     }
 }
 
@@ -283,6 +291,22 @@ public struct ContentDetailContent: Sendable, Hashable {
     }
 
     /// The same page over another dock.
+    /// The same page with this before everything it says.
+    func topped(by module: ContentDetailModule?) -> ContentDetailContent {
+        guard let module else { return self }
+        return ContentDetailContent(
+            kind: kind,
+            cover: cover,
+            statusPill: statusPill,
+            hero: hero,
+            statStrip: statStrip,
+            counterparty: counterparty,
+            modules: [module] + modules,
+            trustCapsules: trustCapsules,
+            dock: dock
+        )
+    }
+
     func replacing(dock: ContentDetailDock) -> ContentDetailContent {
         ContentDetailContent(
             kind: kind,

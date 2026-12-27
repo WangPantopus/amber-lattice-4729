@@ -17,6 +17,9 @@ street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
 | Server | `backend/services/crewDay/` (each file says what it does), `backend/routes/crewDays.js`, `backend/routes/adminCrewDays.js`, `backend/jobs/crewDayJobs.js` |
 | Words | `backend/services/crewDay/words.js` writes every state, who acts next and the deadline once. The web, iPhone and Android show them as they come and never write their own |
 | Web | the invitation `/crew-day/<code>`, a guest's private link `/crew-day/visit/<token>`, Your Crew Days `/app/crew-days`, the crew's days under Orders, Pantopus's page `/app/admin/crew-days` |
+| iPhone and iPad | `frontend/apps/ios/Pantopus/Features/CrewDay/` (`Household`, `Crew`, `Shared`) |
+| Android | `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/crewday/` |
+| Search | "crew days" in the app's own search: `crew_days` and `biz_crew_days` in `backend/services/goTo/destinations.js` |
 
 There is no switch: once merged and released it is available, and it does nothing until a crew opens a day.
 
@@ -53,34 +56,44 @@ There is no switch: once merged and released it is available, and it does nothin
 
 ## What every app must do
 
-Used to check the web, iPhone and Android against the same list.
+The list the web, iPhone and Android were checked against on December 26, 2026, with Stripe test cards. The phones have
+everything but the line without an account, which stays on the web. Not seen working: a "paid out" amount (no real payout
+runs on a test server), a printed card on paper, and anything in the founder's list below.
 
 **Neighbor**
-- [ ] Open the invitation: service, crew with its real checks and reviews, date and hours, price and what it is for, what is included and extra, whether the day goes ahead
-- [ ] Ask the crew, share with a neighbor and check a price before booking, with no card
-- [ ] Check a price: address (and unit), what fits the home, extras, a note and photos; outside the area, full, closed and called-off days say what to do next
-- [ ] Without an account: a code to an email address, then the private link; the same address gets its visit back
-- [ ] Before reserving, together: address, date, arrival hours, total and tax, what is included, preparation, payment terms, cancelling
-- [ ] Reserve with a card and one consent; the group minimum said plainly
-- [ ] After: calendar, conversation, access instructions, gate is ready, cancel free, and an account offered to a guest
-- [ ] New dates, extra work, a card that needs attention, the arrival time
-- [ ] Review with photos and the exact deadline; looks good, or something's wrong; receipt and any refund
-- [ ] Your Crew Days, a card on Today, asking one crew for a day ("Waiting for the crew")
+- [x] Open the invitation: service, crew with its real checks and reviews, date and hours, price and what it is for, what is included and extra, whether the day goes ahead
+- [x] Ask the crew, share with a neighbor and check a price before booking, with no card
+- [x] Check a price: address (and unit), what fits the home, extras, a note and photos; outside the area, full, closed and called-off days say what to do next
+- [x] Without an account: a code to an email address, then the private link; the same address gets its visit back
+- [x] Before reserving, together: address, date, arrival hours, total and tax, what is included, preparation, payment terms, cancelling
+- [x] Reserve with a card and one consent; the group minimum said plainly
+- [x] After: calendar, conversation, access instructions, gate is ready, cancel free, and an account offered to a guest
+- [x] New dates, extra work, a card that needs attention, the arrival time
+- [x] Review with photos and the exact deadline; looks good, or something's wrong; receipt and any refund
+- [x] Your Crew Days, a card on Today, asking one crew for a day ("Waiting for the crew")
 
 **Crew** (Business Mode, Orders, Crew Days)
-- [ ] Create a day, or fill what is left of a day that already has a job
-- [ ] Guaranteed or group minimum, tax, prices, custom quotes, what is extra, link only or found nearby
-- [ ] Preview, link, QR card to print
-- [ ] What needs a reply first; quote, answer, message everyone
-- [ ] Confirm early; move for rain and see accepted, waiting and declined apart; a stop list for each date
-- [ ] Route in order, on our way, running late, can't get in, start, extra work, photos and summary
-- [ ] Projected net, collected and paid out shown apart
-- [ ] Repeat a day; past customers; a request from a street
+- [x] Create a day, or fill what is left of a day that already has a job
+- [x] Guaranteed or group minimum, tax, prices, custom quotes, what is extra, link only or found nearby
+- [x] Preview, link, QR card to print
+- [x] What needs a reply first; quote, answer, message everyone
+- [x] Confirm early; move for rain and see accepted, waiting and declined apart; a stop list for each date
+- [x] Route in order, on our way, running late, can't get in, start, extra work, photos and summary
+- [x] Projected net, collected and paid out shown apart
+- [x] Repeat a day; past customers; a request from a street
 
 **Pantopus** (web only)
-- [ ] Days waiting for a look, set a day up for a crew, problems, requests with no crew, the pilot's numbers
+- [x] Days waiting for a look, set a day up for a crew, problems, requests with no crew, the pilot's numbers
 
 ## For the founder
 
 - Texts to phones need a provider (`backend/services/smsService.js` has none), so a guest gives an email address, not a mobile number.
 - A real card hold, charge, refund and payout in production.
+- `IOS_CHECKOUT_LINKS`, once most people have the iPhone build with Crew Day, so that an invitation opens the app.
+
+## Known limits
+
+- When support takes money off a finished visit before the charge, the old hold is let go and the card is asked again. A card
+  that needs its bank then fails until the household approves it from the visit.
+- Stripe's own card sheet on the phones shows a Link button and a line about future payments; this version can't hide them.
+- A guest's private page is only on the web.

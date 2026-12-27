@@ -151,8 +151,8 @@ final class ReinventedViewerPresenter {
     var watching: MomentsWatchSession?
     /// Counts the viewer closing.
     private(set) var closings = 0
-    /// Counts a person muted, blocked or shown again from a viewer: the list, the map and the strip read again, so
-    /// what that person made leaves (or comes back) at once.
+    /// Counts a person muted, blocked or shown again, in a viewer or on any other page: the list, the map and the strip
+    /// read again, so what that person made leaves (or comes back) at once.
     private(set) var authorChanges = 0
     /// Counts a post hidden from its card, or shown again: the map reads its pins again, and the list stays put.
     private(set) var hides = 0
@@ -161,7 +161,7 @@ final class ReinventedViewerPresenter {
         hides += 1
     }
 
-    /// A viewer muted or blocked someone, or took a mute back.
+    /// Someone was muted or blocked, or a mute or a block was taken back.
     func authorChanged() {
         authorChanges += 1
     }
@@ -250,7 +250,8 @@ struct ReinventedCardSurfaces: ViewModifier {
                     ToastView(message: ToastMessage(text: toast, kind: .neutral), action: undo)
                         .padding(.bottom, Spacing.s10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .dismissToast(after: toast, minimum: 2) { self.toast = nil }
+                        // Undo stays long enough to reach it.
+                        .dismissToast(after: toast, minimum: hiddenId == nil ? 2 : 5) { self.toast = nil }
                 }
             }
             .onAppear {

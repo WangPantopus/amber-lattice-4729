@@ -718,6 +718,11 @@ public struct TransactionalDetailShell: View {
                 }
                 .accessibilityHidden(true)
             }
+            if let note = hero.priceNote {
+                Text(note)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextStrong)
+            }
             if hero.saleTag == nil, let caption = hero.priceCaption {
                 Text(caption)
                     .font(.system(size: 12, weight: .medium))
@@ -730,6 +735,7 @@ public struct TransactionalDetailShell: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
+        .modifier(ReadOutAs(words: hero.priceSpoken))
     }
 
     private func heroSubtitle(_ hero: ContentDetailHero) -> some View {
@@ -1022,6 +1028,9 @@ public struct TransactionalDetailShell: View {
             }
         case let .locationMap(m):
             ContentDetailLocationMapView(map: m)
+        case let .standing(m):
+            DealCard(title: m.title, line: m.line, tone: m.waits ? .warning : .plain, identifier: "gigDetail.reserved")
+                .padding(.horizontal, Spacing.s5)
         case .fromTo, .lineItems, .summary:
             invoiceModuleView(module)
         }
@@ -1613,6 +1622,19 @@ public struct TransactionalDetailShell: View {
         .buttonStyle(.plain)
         .disabled(!button.enabled)
         .accessibilityIdentifier("contentDetailDockPrimary")
+    }
+}
+
+/// Reads the whole out in other words than it is written; as it stands without them.
+private struct ReadOutAs: ViewModifier {
+    let words: String?
+
+    func body(content: Content) -> some View {
+        if let words {
+            content.accessibilityElement(children: .ignore).accessibilityLabel(words)
+        } else {
+            content
+        }
     }
 }
 

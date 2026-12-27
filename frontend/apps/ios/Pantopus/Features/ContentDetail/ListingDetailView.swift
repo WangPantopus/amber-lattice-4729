@@ -22,9 +22,11 @@ public struct ListingDetailView: View {
     /// The open-offer sheet's refused action (accept or withdraw), with the server's reason.
     @State private var myOfferError: String?
     @State private var toast: ToastMessage?
+    @State private var isReporting = false
     /// The toast is "Saved.": it has the way to Saved.
     @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
+    @State private var insights: InsightsPath?
     /// The seller changes what they confirmed, or when it changes hands (`deal_items`).
     @State private var changingItem: ListingItemEditing?
     /// An offer with its day, hour and loading, and one's own (`deal_items`).
@@ -75,9 +77,10 @@ public struct ListingDetailView: View {
             onGlassAction: { icon in handleGlassAction(icon) },
             activeGlassActions: viewModel.isSaved ? [.bookmark] : [],
             onBack: onBack,
-            onPrimaryAction: { handlePrimaryAction() },
+            onPrimaryAction: { if viewModel.isOffSale { viewModel.asksToPutBack = true } else { handlePrimaryAction() } },
             onSecondaryAction: { handleMessage() },
             onQuietAction: {
+                if viewModel.isOffSale, let listing = viewModel.rawListing { onViewOffers?(listing) }
                 if let start = viewModel.talks?.start { offering.suggest(start, listingId: viewModel.listingId) }
             },
             onRetry: { Task { await viewModel.load() } },
@@ -88,6 +91,7 @@ public struct ListingDetailView: View {
         .buttonDialogs(glass: photoDialogs)
         .leadsWith { offerCards }
         .sendsInChat($sendingInChat)
+        .opensListingInsights($insights, of: { viewModel.rawListing }, onEdit: onEditListing, onOffers: onViewOffers)
         .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
@@ -134,8 +138,10 @@ public struct ListingDetailView: View {
             if let words { toast = ToastMessage(text: words, kind: .success) }
             Task { await waiting.read(viewModel.rawListing) }
         })
+        .modifier(PutsBackOnSale(listing: viewModel) { toast = $0 })
+        .modifier(ReportsListing(listingId: viewModel.listingId, isPresented: $isReporting, toast: $toast))
         .modifier(CodeWithoutConnection(isUnread: isUnread, listingId: viewModel.listingId) { offering.handover = $0 })
-        .onChange(of: listedFacts) { old, new in
+        .onChange(of: viewModel.listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
@@ -150,6 +156,10 @@ public struct ListingDetailView: View {
     /// — and the host wired an `onViewOffers` callback, we push to the
     /// seller's offers panel instead of the buyer's "Make offer" sheet.
     private func handlePrimaryAction() {
+        if viewModel.takesOnlyMessages {
+            handleMessage()
+            return
+        }
         if viewModel.opensHandover {
             offering.handover = viewModel.handover?.id
             return
@@ -172,9 +182,11 @@ public struct ListingDetailView: View {
             onFindSimilar?()
             return
         }
-        if let listing = viewModel.rawListing,
-           viewModel.isOwnedByMe,
-           let onViewOffers {
+        if let settled = viewModel.settledTalk {
+            offering.talk = ItemOffering.OpenedTalk(id: settled)
+        } else if let listing = viewModel.rawListing,
+                  viewModel.isOwnedByMe,
+                  let onViewOffers {
             onViewOffers(listing)
         } else if let offer = viewModel.ownOffer {
             offering.showOwn(offer)
@@ -199,9 +211,11 @@ public struct ListingDetailView: View {
         }
     }
 
-    /// "Message": the chat with the seller; the seller's own opens their inbox.
+    /// "Message": the chat with the seller; the seller's own opens their inbox, or its form where the button says "Edit".
     private func handleMessage() {
-        if viewModel.isOwnedByMe {
+        if viewModel.isOwnedByMe, DealItemsFlags.shared.isOn, let onEditListing, let listing = viewModel.rawListing {
+            onEditListing(listing)
+        } else if viewModel.isOwnedByMe {
             onOpenInbox?()
         } else if let listing = viewModel.rawListing {
             onMessage?(listing)
@@ -341,38 +355,30 @@ private extension ListingDetailView {
     }
 
     /// Owner-only overflow: "Edit listing" surfaces here so the dock can
-    /// stay clean ("Message" + "View offers"). Buyers see no overflow at
-    /// all (avoids signaling actions they can't perform).
+    /// stay clean ("Message" + "View offers"). Anybody else can send it in a chat, or report it.
     var overflowItems: [ContentDetailOverflowItem] {
         guard let listing = viewModel.rawListing else { return [] }
         let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
             sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
         }
-        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
+        guard viewModel.isOwnedByMe else { return [send, .reportListing { isReporting = true }] }
+        guard let onEditListing else { return [send] }
         return [
+            ContentDetailOverflowItem(label: "View insights", icon: .barChart3, identifier: "listingDetailInsights") {
+                insights = InsightsPath(path: "listing/\(listing.id)")
+            },
             send,
-            ContentDetailOverflowItem(
-                label: "Edit listing",
-                icon: .pencil,
-                identifier: "listingDetailEditListing"
-            ) {
+            ContentDetailOverflowItem(label: "Edit listing", icon: .pencil, identifier: "listingDetailEditListing") {
                 onEditListing(listing)
             }
         ]
-    }
-
-    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
-    var listedFacts: [String?]? {
-        viewModel.rawListing.map { listing in
-            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
-        }
     }
 
     @ViewBuilder var toastOverlay: some View {
         if let toast {
             ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
                 // Over the page's buttons, not on them.
-                .padding(.bottom, DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
+                .padding(.bottom, viewModel.isOffSale ? 156 : DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
                     self.toast = nil
@@ -383,9 +389,11 @@ private extension ListingDetailView {
     }
 
     func sell(_ listing: ListingDTO) {
-        selling = SellModel(
+        let sheet = SellModel(
             listingId: listing.id, title: listing.title ?? "", kept: SellingHandover.terms(for: listing.id)
         )
+        sheet.photoUrl = listing.mediaUrls?.first
+        selling = sheet
     }
 
     @ViewBuilder var itemSections: some View {
@@ -411,6 +419,7 @@ private extension ListingDetailView {
     }
 
     @ViewBuilder var offerCards: some View {
+        ListingReviewCard(listing: viewModel)
         if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
             ListingOfferCards(
                 offer: viewModel.ownOffer,
@@ -423,11 +432,7 @@ private extension ListingDetailView {
             )
             // Once an offer came of it, that offer says where it stands.
             if let talk = viewModel.talks?.talks.first, talk.isLive || viewModel.ownOffer == nil && viewModel.endedOffer == nil {
-                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "listing.talk") {
-                    offering.talk = ItemOffering.OpenedTalk(id: talk.id)
-                }
-                .padding(.horizontal, Spacing.s5)
-                .padding(.top, Spacing.s4)
+                ListingTalkCard(talk: talk) { offering.talk = ItemOffering.OpenedTalk(id: talk.id) }
             }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
             if let handover = viewModel.handover, let now = handover.reservation?.now {
@@ -436,6 +441,8 @@ private extension ListingDetailView {
                 }
                 .padding(.horizontal, Spacing.s5)
                 .padding(.top, Spacing.s4)
+            } else if let sold = viewModel.sold {
+                SoldCard(offer: sold) { offering.handover = sold.id }
             }
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }

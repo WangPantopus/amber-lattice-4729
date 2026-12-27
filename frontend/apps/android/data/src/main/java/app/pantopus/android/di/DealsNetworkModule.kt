@@ -2,6 +2,7 @@ package app.pantopus.android.di
 
 import app.pantopus.android.data.api.services.DealsApi
 import app.pantopus.android.data.api.services.HandoverApi
+import app.pantopus.android.data.api.services.HoldsApi
 import app.pantopus.android.data.api.services.ItemTalksApi
 import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.api.services.LearningApi
@@ -45,4 +46,8 @@ object DealsNetworkModule {
     /** An item that is kept for its buyer, and how it changes hands. */
     @Provides @Singleton
     fun provideHandoverApi(retrofit: Retrofit): HandoverApi = retrofit.create(HandoverApi::class.java)
+
+    /** One automatic hold for a buyer's search, and its receipt. */
+    @Provides @Singleton
+    fun provideHoldsApi(retrofit: Retrofit): HoldsApi = retrofit.create(HoldsApi::class.java)
 }

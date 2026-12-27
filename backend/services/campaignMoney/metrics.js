@@ -240,6 +240,50 @@ async function couponAfter(campaign) {
   return data?.[0]?.starts_at || null;
 }
 
+/** What the business keeps of a $100 full-price sale before ads; null until it has said. */
+async function marginOf(businessId) {
+  const { data } = await supabaseAdmin.from('BusinessProfile').select('default_margin_pct').eq('business_user_id', businessId).maybeSingle();
+  return Number(data?.default_margin_pct) || null;
+}
+
+const SAME_HOMES_DAYS = 90;
+const placeOf = (row) => JSON.stringify([row.audience_mode, row.audience_segment || 'all', row.business_location_id || null, row.creative_payload?.radius_miles ?? null,
+  [...(row.target_zipcodes || [])].sort()]);
+const usesOf = (row) => (Number(row.redeemed_online_count) || 0) + (Number(row.redeemed_instore_count) || 0);
+
+const salesOf = (row) => Number(row.attributed_sales_cents) || 0;
+
+/**
+ * The third coupon or more to the same homes in 90 days, over, and with no more uses or sales than the one before:
+ * { times, days, reminded }, or null. One still running, or with uses that had no amount, can't be said to have sold no more.
+ */
+async function sameHomesAs(campaign) {
+  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0) return null;
+  const from = new Date(new Date(campaign.starts_at).getTime() - SAME_HOMES_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents')
+    .eq('business_user_id', campaign.business_user_id).eq('format', 'coupon').not('dispatch_completed_at', 'is', null).neq('id', campaign.id)
+    .gte('starts_at', from).lt('starts_at', campaign.starts_at).order('starts_at', { ascending: false }).limit(50), 'same_homes.read') || [];
+  const before = rows.filter((row) => placeOf(row) === placeOf(campaign));
+  if (before.length < 2 || usesOf(campaign) > usesOf(before[0]) || salesOf(campaign) > salesOf(before[0])) return null;
+  const first = before[before.length - 1];
+  return {
+    times: before.length + 1, days: Math.max(1, Math.round((new Date(campaign.starts_at) - new Date(first.starts_at)) / (24 * 60 * 60 * 1000))),
+    reminded: Boolean(campaign.creative_payload?.remind_at),
+  };
+}
+
+/** What a suggestion needs beyond this campaign's own numbers: totals only, and only for a coupon homes have had two days with. */
+async function adviceFor(campaign) {
+  if (campaign.format !== 'coupon' || !campaign.dispatch_completed_at || !campaign.starts_at) return {};
+  const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const [{ data: people }, { data: card, error: noCard }, sameHomes] = await Promise.all([
+    supabaseAdmin.rpc('business_mail_people', { p_business_user_id: campaign.business_user_id, p_since: since }),
+    supabaseAdmin.from('BusinessLoyaltyProgram').select('is_active').eq('business_user_id', campaign.business_user_id).maybeSingle(),
+    sameHomesAs(campaign),
+  ]);
+  return { people: people || null, punchCard: noCard ? null : card?.is_active === true, sameHomes };
+}
+
 /** The page every app draws (resultsPage.js); null when it can't be written, and the numbers below still answer. */
 async function pageOf(campaign, budget, compare) {
   try {
@@ -249,6 +293,7 @@ async function pageOf(campaign, budget, compare) {
       around: budget && !campaign.dispatch_completed_at ? await aroundOf(campaign) : null,
       couponSince: campaign.format === 'postcard' && campaign.starts_at ? await couponAfter(campaign) : null,
       endFee: budget ? await feeIfEndedNow(campaign, budget) : 0,
+      margin: own ? null : await marginOf(campaign.business_user_id), advice: own ? {} : await adviceFor(campaign),
     });
   } catch (err) {
     logger.error('campaignMoney.results_page_failed', { campaignId: campaign.id, error: err.message });

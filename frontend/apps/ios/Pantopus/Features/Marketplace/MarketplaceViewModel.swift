@@ -265,13 +265,14 @@ public final class MarketplaceViewModel {
         let imageUrl = (row.firstImage ?? row.mediaUrls?.first).flatMap(URL.init(string:))
         let gradient = ListingGradient.from(id: row.id)
         let icon = placeholderIcon(category: row.category, layer: row.layer)
-        let isFree = row.isFree ?? false
-        let price = priceLabel(price: row.price, isFree: isFree, layer: row.layer, listingType: row.listingType)
+        let isFree = row.isFree == true && !row.isLookedFor
+        let price = row.isLookedFor ? WantedWords.card(row.budget)
+            : priceLabel(price: row.price, isFree: isFree)
         let distance = distanceLabel(meters: row.distanceMeters)
         let age = ageLabel(timestamp: row.createdAt)
         let meta = [distance, age].compactMap { $0 }.joined(separator: " · ")
         let badge = conditionBadge(condition: row.condition, layer: row.layer, isFree: isFree)
-        return MarketplaceCardContent(
+        var card = MarketplaceCardContent(
             id: row.id,
             title: row.title ?? "Listing",
             imageUrl: imageUrl,
@@ -283,20 +284,15 @@ public final class MarketplaceViewModel {
             conditionBadge: badge,
             category: activeCategory
         )
+        card.priceSpoken = row.isLookedFor ? WantedWords.spoken(row.budget) : nil
+        return card
     }
 
-    static func priceLabel(price: Double?, isFree: Bool, layer: String?, listingType: String?) -> String {
+    /// The amount alone, a rent's too: nobody is asked whether it is for a week or a month.
+    static func priceLabel(price: Double?, isFree: Bool) -> String {
         if isFree { return "Free" }
         guard let price else { return "—" }
-        let base = if price.truncatingRemainder(dividingBy: 1) == 0 {
-            "$\(Int(price))"
-        } else {
-            String(format: "$%.2f", price)
-        }
-        if layer == "rentals" || listingType == "rent_sublet" || listingType == "vehicle_rent" {
-            return "\(base) / wk"
-        }
-        return base
+        return price.truncatingRemainder(dividingBy: 1) == 0 ? "$\(Int(price))" : String(format: "$%.2f", price)
     }
 
     private static func distanceLabel(meters: Double?) -> String? {

@@ -91,11 +91,19 @@ val PlaceIntelligence.ownerTools: Boolean
 val PlaceIntelligence.propertyTaxCheck: PlaceMoneyCard?
     get() = moneyCards?.firstOrNull { it.id == PROPERTY_TAX_CHECK }
 
-/** Any other card of the Home Money Check, each under its own title. */
+/**
+ * Any other card of the Home Money Check, each under its own title. The appeal packet's is for builds from before Tax
+ * appeal, whose button is on the page.
+ */
 val PlaceIntelligence.otherMoneyCards: List<PlaceMoneyCard>
-    get() = moneyCards.orEmpty().filter { it.id != PROPERTY_TAX_CHECK }
+    get() = moneyCards.orEmpty().filter { it.id != PROPERTY_TAX_CHECK && it.id != APPEAL_PACKET }
 
 private const val PROPERTY_TAX_CHECK = "property_tax_check"
+private const val APPEAL_PACKET = "appeal_packet"
+
+/** Property tax is the owner's to question: whoever rents, or only visits, isn't sent to Tax appeal. */
+val PlaceIntelligence.offersTaxAppeal: Boolean
+    get() = viewer?.role != "renter" && viewer?.role != "nonresident"
 
 /** Set up but not verified (T1): every lock is the verify-by-mail step, never another claim. */
 val PlaceIntelligence.verifiesFirst: Boolean

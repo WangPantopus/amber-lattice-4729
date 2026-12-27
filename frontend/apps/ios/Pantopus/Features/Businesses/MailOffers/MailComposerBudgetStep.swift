@@ -12,6 +12,12 @@ import SwiftUI
 @MainActor
 struct MailComposerBudgetStep: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
+    @State private var opensOrdering = false
+
+    /// What the forecast is about: read again a moment after either changes.
+    private var forecastKey: String {
+        "\(viewModel.budgetCents ?? 0)|\(viewModel.deliversNextRound ? "" : MailOffersFormat.dayKey(viewModel.deliverDate))"
+    }
 
     var body: some View {
         if viewModel.isNote {
@@ -30,18 +36,28 @@ struct MailComposerBudgetStep: View {
                 budgetCard
                     .disabled(viewModel.fundingStarted)
                     .placeColumn(.leading, order: 0)
-                if let estimate = viewModel.estimate, !estimate.belowFloor {
-                    MailComposerPaperCard(estimate: estimate, showsBudget: true)
-                        .padding(.top, Spacing.s3)
-                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
-                }
                 deliveryCard
                     .disabled(viewModel.fundingStarted)
                     .padding(.top, Spacing.s3)
-                    .placeColumn(.leading, order: 2, trimsTop: Spacing.s3)
+                    .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
+                if !viewModel.fundingStarted {
+                    MailComposerForecastCards(viewModel: viewModel) { opensOrdering = true }
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+                }
                 lockNotice
                     .padding(.top, Spacing.s3)
                     .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
+            }
+            .task(id: forecastKey) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { return }
+                await viewModel.refreshForecast(saving: true)
+            }
+            .sheet(isPresented: $opensOrdering) {
+                OrderingSettingsSheet(businessId: viewModel.businessId)
+                    .presentationSizingPageOnIPad()
+                    .onDisappear { Task { await viewModel.refreshForecast(saving: false) } }
             }
         }
     }

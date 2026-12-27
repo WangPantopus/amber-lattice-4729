@@ -248,6 +248,15 @@ async function begin(rule, now = Date.now()) {
   return rule.config.role === 'seller' ? beginSeller(rule, owner, now, Math.min(room, AT_ONCE)) : beginBuyer(rule, owner, now, Math.min(room, (rule.config.per_day || 0) - today.filter((step) => step.turn === 1).length));
 }
 
+/** What a match would be at its own full price, at the seller's nearest hour that works: { whole, decision }, or null when there is none. */
+function fullPrice(item, config, now) {
+  const { listing } = item;
+  const window = roomIn(listing, { by: config.by, now })({ handoff: item.way, window: null });
+  if (!window) return null;
+  const whole = packet.wrap({ total_cents: item.total, item_cents: item.price, delivery_cents: item.delivery, handoff: item.way, window, loading: item.way === 'pickup' ? listing.handoff?.loading || null : null });
+  return { whole, decision: engine.openForBuyer({ whole, strategy: buyerStrategy(config), isToday: isTodayAt(listing, now) }) };
+}
+
 /** A first word to the sellers of what fits, the best first: at most three discussions at once, and none once one is settled. */
 async function beginBuyer(rule, owner, now, room) {
   const threads = await goalThreads(rule);
@@ -256,7 +265,7 @@ async function beginBuyer(rule, owner, now, room) {
   let left = Math.min(room, AT_ONCE - live.length);
   if (left <= 0) return 0;
   const { config } = rule;
-  const found = await find.matchesFor(rule, { now, plain: true });
+  const found = await find.matchesFor(rule, { now, plain: true, fresh: true });
   // Nor beside an offer they sent by hand: "a binding pending offer blocks alternatives until resolved" (design, page 12).
   if (find.agreedIn(found) || find.waitsIn(found)) return 0;
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
@@ -267,13 +276,13 @@ async function beginBuyer(rule, owner, now, room) {
     // It is the right kind, and not all of their words are in it: shown to them, and left to them.
     if (item.unsaid?.length) continue;
     const { listing } = item;
-    if (!item.slot || (await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id))) continue;
-    const window = roomIn(listing, { by: config.by, now })({ handoff: item.way, window: null });
-    if (!window) continue;
-    const says = listing.handoff?.loading || null;
-    const whole = packet.wrap({ total_cents: item.total, item_cents: item.price, delivery_cents: item.delivery, handoff: item.way, window, loading: item.way === 'pickup' ? says : null });
-    const decision = engine.openForBuyer({ whole, strategy: buyerStrategy(config), isToday: isTodayAt(listing, now) });
-    if (decision.do !== 'offer' || !(await allowed(rule, decision.terms)) || !(await stillOn(rule))) continue;
+    if (!item.slot) continue;
+    // What needs no read comes first: there may be hundreds of them.
+    const full = fullPrice(item, config, now);
+    if (!full) continue;
+    const { decision } = full;
+    if (decision.do !== 'offer' || !(await allowed(rule, decision.terms))) continue;
+    if ((await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id)) || !(await stillOn(rule))) continue;
     const ctx = { listing, role: 'buyer', sender: rule.user_id, user: owner, counterparty: listing.user_id, thread: null, steps: [] };
     const done = await act(rule, ctx, decision, { now });
     if (!done.ctx || done.ctx.reused) continue;
@@ -322,4 +331,4 @@ async function beginSeller(rule, owner, now, room) {
   return begun;
 }
 
-module.exports = { turn, begin, decide, stopIfChanged, buyerAllows, sellerAllows, goalThreads };
+module.exports = { fullPrice, turn, begin, decide, stopIfChanged, buyerAllows, sellerAllows, goalThreads };

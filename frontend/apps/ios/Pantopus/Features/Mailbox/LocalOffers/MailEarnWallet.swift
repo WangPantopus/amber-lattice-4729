@@ -158,7 +158,7 @@ struct MailEarnWalletView: View {
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
-        .navigationDestination(isPresented: $showsWallet) {
+        .navigationDestination(item: $showsWallet.asPage) { _ in
             // The canonical Wallet: its own device check and its own withdrawal to the bank.
             // swiftlint:disable:next trailing_closure
             WalletView(onBack: { showsWallet = false })
@@ -166,6 +166,7 @@ struct MailEarnWalletView: View {
                 // Its two columns (`wideColumnsScreen`) are laid out inside a reading column, which a push doesn't carry.
                 .readableColumn()
                 .safeAreaPadding(.leading, hingeMargin)
+                .pushedPage(hingeMargin)
         }
         .onChange(of: showsWallet) { _, showing in
             if !showing { Task { await viewModel.load() } }

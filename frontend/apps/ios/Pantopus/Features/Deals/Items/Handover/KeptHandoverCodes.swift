@@ -48,6 +48,12 @@ enum KeptHandoverCodes {
         write(others + [kept])
     }
 
+    /// The one that is here counts for something else than `terms`.
+    static func isForOther(terms: String, offerId: String?) -> Bool {
+        let kept = all.last { $0.owner == ScreenStore.accountKey && $0.offerId == offerId }
+        return kept?.terms.map { $0 != terms } ?? false
+    }
+
     /// A buyer's offer has a code to get, for this hold, this total and these terms.
     static func wanted(_ offer: ListingOfferDTO) -> (key: String, body: HandoverTotalBody)? {
         guard offer.reservation?.now?.code?.fetch == true, let confirm = offer.checkout?.confirm else { return nil }

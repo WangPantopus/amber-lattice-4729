@@ -118,19 +118,6 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
     }
 }
 
-/// One of the ways to be helped.
-public struct DealLevelDTO: Decodable, Sendable, Hashable {
-    public let id: String
-    public let title: String
-    public let line: String
-    /// One that isn't is only there with its reason, in gray.
-    public let offered: Bool
-    public let why: String?
-    /// Under the chosen one: "I also negotiate, starting at $45 an hour."
-    public let also: String?
-    public let chosen: Bool?
-}
-
 /// What such work usually costs: a line to read. It fills nothing by itself.
 public struct DealTypicalDTO: Decodable, Sendable, Hashable {
     public let line: String
@@ -397,6 +384,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let part: RepeatPart?
     /// A weekend plan's jobs, booked and suggested.
     public let schedule: WeekendSchedule?
+    /// What a buyer let it agree to by itself, where that is offered to them.
+    public let permission: HoldPermission?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -437,7 +426,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress, household, yeses, repeats, schedule
+        case progress, household, yeses, repeats, schedule, permission
         case part = "repeat"
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
@@ -470,6 +459,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         repeats = isRepeating ? try RepeatPage(from: decoder) : nil
         part = try? container.decodeIfPresent(RepeatPart.self, forKey: .part)
         schedule = role == "helper" ? try container.decodeIfPresent(WeekendSchedule.self, forKey: .schedule) : nil
+        // Of a later version it may look different: then it isn't shown, and the page is.
+        permission = role == "buyer" ? try? container.decodeIfPresent(HoldPermission.self, forKey: .permission) : nil
         item = isKnown && !isWork && !isRepeating ? try ItemGoalPage(from: decoder) : nil
         matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)

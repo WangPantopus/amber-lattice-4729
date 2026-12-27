@@ -27,11 +27,13 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeAdminRepository
 import app.pantopus.android.data.homes.HomeMembersRepository
+import app.pantopus.android.data.homes.HomeResidencyQueueClaim
 import app.pantopus.android.data.store.HomeStoreKeys
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.screens.homes.HomeCopyGateFactory
+import app.pantopus.android.ui.screens.homes.residencyqueue.HomeResidencyQueueFactory
 import app.pantopus.android.ui.screens.shared.list_of_rows.AvatarBackground
 import app.pantopus.android.ui.screens.shared.list_of_rows.AvatarBadgeSize
 import app.pantopus.android.ui.screens.shared.list_of_rows.CompactButtonVariant
@@ -45,6 +47,7 @@ import app.pantopus.android.ui.screens.shared.list_of_rows.RowFooter
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowFooterAction
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowLeading
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowModel
+import app.pantopus.android.ui.screens.shared.list_of_rows.RowPillTone
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowSection
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTemplate
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTrailing
@@ -73,6 +76,7 @@ private data class MembersReads(
     val invitations: Pair<List<PendingInviteDto>, String?>,
     val requests: List<HouseholdAccessRequestDto>,
     val audit: List<HomeAuditEntryDto>,
+    val residency: List<HomeResidencyQueueClaim>? = null,
 )
 
 /** Nav arg key for the home id consumed via [SavedStateHandle]. */
@@ -130,6 +134,9 @@ data class MemberActionTarget(
  * response to row interactions without the VM holding view state.
  */
 sealed interface MembersListEvent {
+    /** Requests tab: the page where somebody who asks to join is let in or not. */
+    data object OpenResidencyReview : MembersListEvent
+
     data object OpenInvite : MembersListEvent
 
     data class ReviewInvitation(val invitationId: String, val action: String) : MembersListEvent
@@ -186,6 +193,7 @@ class MembersListViewModel
         private val adminRepo: HomeAdminRepository,
         private val auth: AuthRepository,
         private val sender: HomeInvitationSenderFactory,
+        private val residency: HomeResidencyQueueFactory,
         gates: HomeCopyGateFactory,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
@@ -224,6 +232,9 @@ class MembersListViewModel
         private var pendingInvites: List<PendingInviteDto> = emptyList()
         private var invitationReadError: String? = null
         private var accessRequests: List<HouseholdAccessRequestDto> = emptyList()
+
+        /** People who added this address and said they live here. Null when that list couldn't be read, or not yet. */
+        private var residencyClaims: List<HomeResidencyQueueClaim>? = null
         private var auditEntries: List<HomeAuditEntryDto> = emptyList()
         private var access: HomeAccessDto? = null
         private var rosterConfirmed = false
@@ -316,6 +327,7 @@ class MembersListViewModel
             readGeneration += 1
             loadInFlight = false
             pendingInvites = emptyList()
+            residencyClaims = null
             invitationsKnown = false
             showMovedOut(null)
             if (!gate.showsCopy) retireSnapshot() else applyState()
@@ -561,6 +573,7 @@ class MembersListViewModel
             pendingInvites = emptyList()
             invitationReadError = null
             invitationsKnown = false
+            residencyClaims = null
             accessRequests = if (canManage) adminRepo.storedHouseholdAccessRequests(homeId)?.requests.orEmpty() else emptyList()
             auditEntries = if (canManage) adminRepo.storedAuditLog(homeId)?.entries.orEmpty() else emptyList()
             readError = null
@@ -578,6 +591,7 @@ class MembersListViewModel
             pendingInvites = emptyList()
             invitationReadError = null
             accessRequests = emptyList()
+            residencyClaims = null
             auditEntries = emptyList()
             readError = null
             loadedOnce = false
@@ -646,8 +660,9 @@ class MembersListViewModel
                         if (canManage) adminRepo.householdAccessRequestsStored(homeId, readNow).data?.requests.orEmpty() else emptyList()
                     }
                 val audit = async { if (canManage) adminRepo.auditLogStored(homeId, readNow).data?.entries.orEmpty() else emptyList() }
+                val waiting = async { if (canManage) fetchResidencyClaims() else emptyList() }
                 val rows = if (!gate.showsCopy && roster.failure != null) Stored<OccupantsResponse>(failure = roster.failure) else roster
-                MembersReads(me, rows, invitations.await(), requests.await(), audit.await())
+                MembersReads(me, rows, invitations.await(), requests.await(), audit.await(), waiting.await())
             }
         }
 
@@ -666,6 +681,7 @@ class MembersListViewModel
             pendingInvites = reads.invitations.first
             invitationReadError = reads.invitations.second
             invitationsKnown = true
+            residencyClaims = if (confirmedManage) reads.residency else null
             accessRequests = if (confirmedManage) reads.requests else emptyList()
             auditEntries = if (confirmedManage) reads.audit else emptyList()
             readError = null
@@ -691,12 +707,22 @@ class MembersListViewModel
             pendingInvites = emptyList()
             invitationReadError = message
             accessRequests = emptyList()
+            residencyClaims = null
             auditEntries = emptyList()
             readError = message
             loadedOnce = false
             showMovedOut(null)
             applyState()
         }
+
+        private suspend fun fetchResidencyClaims(): List<HomeResidencyQueueClaim>? =
+            try {
+                residency.waiting(homeId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
 
         private suspend fun fetchSenderInvitations(canManage: Boolean): Pair<List<PendingInviteDto>, String?> {
             if (!canManage) {
@@ -734,7 +760,7 @@ class MembersListViewModel
                         ListOfRowsTab(
                             id = MembersTab.REQUESTS,
                             label = "Requests",
-                            count = accessRequests.size,
+                            count = residencyClaims?.let { it.size + accessRequests.size },
                         ),
                     )
                     add(
@@ -775,17 +801,27 @@ class MembersListViewModel
                 when (_selectedTab.value) {
                     MembersTab.GUESTS -> guestsBucket().map { rowForOccupant(it, now, zone) }
                     MembersTab.PENDING -> pendingInvites.map { rowForPending(it, now, zone) }
-                    MembersTab.REQUESTS -> accessRequests.map { rowForRequest(it, now, zone) }
+                    MembersTab.REQUESTS ->
+                        residencyClaims.orEmpty().map { rowForResidency(it, now, zone) } +
+                            accessRequests.map { rowForRequest(it, now, zone) }
                     MembersTab.AUDIT -> auditEntries.map { rowForAudit(it, now, zone) }
                     else -> membersBucket().map { rowForOccupant(it, now, zone) }
                 }
             if (rows.isEmpty()) {
-                _state.value = emptyState(_selectedTab.value)
+                _state.value = requestsWithoutAnswer() ?: emptyState(_selectedTab.value)
                 return
             }
             val section = RowSection(id = _selectedTab.value, rows = rows)
             _state.value = ListOfRowsUiState.Loaded(sections = listOf(section), hasMore = false)
         }
+
+        /** Who asks to join is never stored: the tab waits for the read, and says so when there was no answer. */
+        private fun requestsWithoutAnswer(): ListOfRowsUiState? =
+            when {
+                _selectedTab.value != MembersTab.REQUESTS || residencyClaims != null -> null
+                !invitationsKnown -> ListOfRowsUiState.Loading
+                else -> ListOfRowsUiState.Error("Couldn't load who is asking to join. Try again.")
+            }
 
         private fun emptyState(tab: String): ListOfRowsUiState.Empty =
             when (tab) {
@@ -811,7 +847,7 @@ class MembersListViewModel
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.Mailbox,
                         headline = "No pending requests",
-                        subcopy = "When someone asks to join from the claim flow, their request appears here.",
+                        subcopy = "When someone adds this address and asks to join, their request appears here.",
                     )
                 // Read-only history — no CTA. Copy mirrors RN's empty
                 // state (`src/app/homes/[id]/members/index.tsx:385`).
@@ -937,6 +973,8 @@ class MembersListViewModel
                         null
                     },
                 body = joined,
+                // A note says what the claim opens and what to do: always whole.
+                bodyMaxLines = if (note != null) Int.MAX_VALUE else 2,
                 subtitleIcon = role.icon,
                 bodyIcon = if (note != null) PantopusIcon.ShieldAlert else joined?.let { PantopusIcon.Clock },
                 inlineChip =
@@ -960,8 +998,8 @@ class MembersListViewModel
                     "Proved the address by mail, and nobody at home answered. They see only the overview and " +
                         "tasks until you confirm they live here."
                 review.setAside ->
-                    "Claimed this home before you verified your address. They can’t see the home’s codes, " +
-                        "documents, bills or emergency info until you confirm they live here."
+                    "Claimed this home before you verified your address. They see only the overview and " +
+                        "tasks until you confirm they live here."
                 else -> "Claimed this home. A verified resident confirmed they live here."
             }
 
@@ -1019,6 +1057,38 @@ class MembersListViewModel
                 bodyIcon = PantopusIcon.Mailbox,
             )
         }
+
+        /** Somebody who added this address and said they live here. "Review" opens the page where a request is let in or not. */
+        internal fun rowForResidency(
+            claim: HomeResidencyQueueClaim,
+            now: Instant,
+            zone: ZoneId,
+        ): RowModel =
+            RowModel(
+                id = claim.id,
+                title = claim.applicantLabel,
+                titleMaxLines = Int.MAX_VALUE,
+                subtitle = claim.joinsAs?.let { "Wants to join as $it" } ?: "Wants to join",
+                template = RowTemplate.StatusChip,
+                leading =
+                    RowLeading.AvatarWithBadge(
+                        name = claim.applicantLabel,
+                        imageUrl = null,
+                        background = AvatarBackground.Gradient(MemberAvatarTone.toneFor(claim.userId).gradient),
+                        size = AvatarBadgeSize.Medium,
+                        verified = false,
+                    ),
+                trailing =
+                    RowTrailing.PillButton(
+                        label = "Review",
+                        tone = RowPillTone.Primary,
+                        onClick = { _pendingEvent.value = MembersListEvent.OpenResidencyReview },
+                    ),
+                onTap = { _pendingEvent.value = MembersListEvent.OpenProfile(claim.userId) },
+                body = "Requested " + (relativeText(claim.createdAt, now = now, zone = zone) ?: "recently"),
+                subtitleIcon = PantopusIcon.UserPlus,
+                bodyIcon = PantopusIcon.Clock,
+            )
 
         /**
          * Requests-tab row — Invite / Decline stacked at the trailing

@@ -271,6 +271,63 @@ The place search was a stand-in with two made-up places: there is no key for the
 - The assistant's older cards and links, which aren't the deal agent's, still open over their own tab, not over the chat.
 - "Offers I've accepted for you", a row in Taken care of in drawing 84, isn't there: the server sends nothing for it, to no app.
 
+# The pin, one automatic hold, a new handover time, and too much text
+
+December 26, 2026, in an emulator against local servers, with a stand-in for Stripe. Seen as Maya, who sells, and as Jamie, who buys.
+
+**The pin of a listing on the map** (part of the Marketplace, which is off)
+
+- Off until the seller turns it on, and off again for another place or another choice under "Who can see it". A private match has none.
+- Buyers see a circle that has the place in it, never the spot. The seller reads what buyers see. Sold: no map.
+- Home, park and street address; edits both ways with lost answers; an app that was ended; signed out (over the API); the largest text.
+
+**One automatic hold** (09, section 10; `deal_auto_hold`)
+
+- The third level, the two yeses, card, limits, hours, and the exact words before the proof: the password, a wrong one, a fingerprint, a proof that
+  was refused. A yes whose answer got lost is looked up, and never asked for twice.
+- What stands against it is said before: a month that is nearly used up, beside the numbers and beside the words, and the thirty days after two late
+  cancellations. Then only "Ask me before any hold" can be chosen, and nothing leads to a new card.
+- Why nothing is held stands on the purchase: the hours, too late for the handover, a declined card. The hold, its receipt, a free and a late cancellation.
+- A take-back, a pause, a stop and a deletion that the server couldn't do: its sentence stands on the page, and nothing else has changed. A stop that
+  only canceled the offer says that. A search that is paused or over keeps the way to what is still reserved.
+- The end: "Confirm receipt and pay $190" in the app, "Paid", and the search reads "You bought one. I stopped looking." at once, on its page and in Taken
+  care of, and "Ended" after the server's next look. New things that fit, from two sellers, before and after that look: no offer, no hold, no notice.
+  "Find it for me" there begins a new search, which can be allowed a hold of its own.
+- "Done today" lists the offer that Pantopus sent by itself: "Sent Maya your $190 offer: Maple standing desk", "As you allowed · 5:47 PM". It opens the
+  desk. The seller's own list has no such entry.
+- With the switch off, and with a server that doesn't know it, there is no trace.
+
+**A new handover time** (09, section 11.1; `deal_reserve`)
+
+- Suggest, yes, no and take back, from both sides, three of them with a lost answer: it happened once, and the other one heard it once.
+- The other one was first: "Jamie said yes first. Tue · 9–10 AM counts now.", and "suggested another time first. Answer that one."
+- For an item that Pantopus holds by itself, too, from both sides: the hold stays.
+- After two changes the reason stands where the button was. The buyer's code for the old hour leaves the phone, also without a connection.
+
+**Too much text for a private match:** "Review as a public listing" stands at the counter, and the text stays. Seen at 1,078 characters.
+
+**Not seen:** the circle on the map (no test app has a Google key), a phone that knows both a face and a finger, a hold for a search that repeats, a real
+card, a physical phone, TalkBack.
+
+# The late fee of a task, and a reservation that is over
+
+December 26, 2026, against a local server with the late fee (09, section 11.2) and `ended_reservation` in it, a stand-in for Stripe, and tasks of $100
+that were hired two hours before, so that canceling costs $5. Seen as Maya, who posted them, and as Alex and Jamie, the helpers.
+
+- **Safety concern:** under the reason stands that the fee is waived and what Alex reads. The terms are read again for it, and the text above changes
+  from "charges the $5.00 cancellation fee" to "releases the verified payment hold". Back to another reason, and the fee is back. Confirmed: nothing is
+  charged, the hold is gone.
+- **Emergency:** the first one is waived by itself. For the second the fee stays, with the date of the first, and "Ask us to look at it" can be ticked.
+  Then the task is canceled at once, the hold stays, and the sheet says by when there is an answer.
+- **The answer:** "There’s no fee." and "The $5 fee was charged.", with "Check status" while the sheet is open, and as a notice.
+- **No connection, the app killed, a retry, its answer lost:** the request goes out once, with the question in it, and the phone finds the result.
+- **The helper** reads that the task was canceled, and "No cancellation fee comes." only where that is certain. No reason, on no page.
+- **A reservation that ran out:** "Your time for Jamie ran out" over the poster's bids, "You’re free again" over Jamie's bid, on pages opened afterwards.
+  On a task with a set price, too: above the comparison for the poster, and over the helper’s own yes.
+- With the switch off there is no trace. The largest text: everything scrolls, and the buttons can be reached.
+
+**Not seen:** a task whose fee alone stands in the way of canceling, a business that cancels, a real card, TalkBack.
+
 # Phase 6 on Android: learning, "Repeat this" and the weekend
 
 From [the contract](./10-learning-contract.md) and [the drawings](./16-learning-screens.html) 65 to 76, seen in the emulator on December 25 and
@@ -325,3 +382,15 @@ without being shown; who loads was never filled in on a new listing. Three of th
 - Not checked: a physical phone, a tablet and a folding phone, TalkBack by ear, the weekly card arriving by itself (the server's jobs were run
   by hand), two devices changing one plan at the same moment.
 - With several kinds of work a search's title says "Weekend work"; which kinds they are stands one tap further, in the row under it.
+
+## Back on sale (December 26)
+
+Our sentences say "if you still have it, you can put it back", and the phones had no way to do it.
+
+- The seller's own listing, while it is off sale, has "Put it back on sale" as its main button, with "View offers" under it. It asks first. Whatever the answer was, or when none came, the listing is read again and the page shows what is true.
+- My listings has "Archived" between Sold and Drafts, as the website has, and reads itself again when somebody comes back to it.
+- Played on an Android 13 emulator against a local server: a slow yes, "Not now", a lost answer, a request that never arrived, no connection afterwards, the most listings for one address, sold and changed in the meantime, a restart, the largest text. Another person then finds it in the Marketplace's list, in its search and in the map page's list, also when it was put away by hand or its time had run out.
+- The bar at the bottom: at the largest text its main button's words touched the edge. They stand in the middle now, and the page doesn't show through behind a text button.
+- Somebody else's listing has a button for an offer only while the server takes one. "Make offer" stood on one that was off sale, and on a post for something somebody is looking for, and led to a refusal. The first says "Archived", as the website, and "Not for sale any more"; the second has "Message" as its main button. An offer of one's own that is still open keeps its way.
+- A post for something somebody is looking for has a budget, not a price. Its page says "WANTED" with "Budget up to $300" beside it, a card and My listings "Budget: $300" or "WANTED", the map "WANTED". An older post with only a price shows that as its budget. The form asks "Max budget (optional)" where it asked for a price, also when one is changed; a price suggested from the photos is never put there, and the amount goes when the kind changes. Before, "—" stood on such a post, and "Free" on the map page's card.
+- Not checked: a physical phone, TalkBack by ear, pins on the map itself (no Google key here), and dark mode, which this page doesn't have.

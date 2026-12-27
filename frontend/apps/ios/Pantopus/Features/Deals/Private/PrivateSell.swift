@@ -11,6 +11,7 @@ import SwiftUI
 
 struct PrivateSell: View {
     let id: String
+    var hasMinimum = false
     @State private var inbox: PrivateInbox?
     @State private var selling: SellModel?
     @State private var opened: String?
@@ -21,6 +22,7 @@ struct PrivateSell: View {
             if ItemDealsFlags.shared.isOn, let inbox, isPriced(inbox) {
                 SellCard(
                     deal: inbox.deal,
+                    hasMinimum: hasMinimum,
                     onOpenDeal: { opened = $0 },
                     onSell: { selling = SellModel(ref: .privately(id), title: inbox.title) }
                 )

@@ -96,6 +96,7 @@ import app.pantopus.android.ui.screens.place.components.rememberGlanceOpen
 import app.pantopus.android.ui.screens.place.detail.RadonToday
 import app.pantopus.android.ui.screens.place.detail.TodayAskEntry
 import app.pantopus.android.ui.screens.place.messaging.PlaceMessagesActionRow
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealButton
 import app.pantopus.android.ui.screens.place.verify.LocationRecheckEffect
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifySheet
@@ -159,6 +160,8 @@ fun PlaceDashboardScreen(
     onOpenTask: ((taskId: String) -> Unit)? = null,
     /** Today's home setup on this Home's radon question (Risk and environment's next step); null leaves it out. */
     onOpenTodayRadon: (() -> Unit)? = null,
+    /** "Tax appeal" for this Home; null leaves its button out. */
+    onOpenTaxAppeal: (() -> Unit)? = null,
     /** Add Home in two steps just made this Home: the verify sheet opens once the dashboard has loaded. */
     openVerify: Boolean = false,
     onVerifyOpened: () -> Unit = {},
@@ -295,6 +298,7 @@ fun PlaceDashboardScreen(
                         onOpenTodayRadon?.takeIf {
                             current.claim == null && isTodayHome && canAddTasks && RadonToday.selected(worthTasks) == null
                         },
+                    onOpenTaxAppeal = onOpenTaxAppeal,
                     changes = placeChangeItems(changes, current.intelligence.homeZone, changeRoutes),
                     changesFooter =
                         changes?.takeIf { it.total > minOf(it.items.size, CHANGES_SHOWN) }?.let { answer ->
@@ -354,7 +358,7 @@ fun PlaceDashboardScreen(
 
 /**
  * The loaded dashboard (TPR brief 6), top to bottom: the header, a claim's banner, the home card (where the viewer
- * stands, the facts, the verify step, the tools), "Worth a look" and the first-week card, "Your home at a glance" (seven
+ * stands, the facts, the verify step, the tools), Tax appeal, "Worth a look" and the first-week card, "Your home at a glance" (seven
  * folded groups holding every section row, Today's Pulse and the ballot), Verified neighbors, the privacy row, Ask.
  * [onOpenSwitcher] opens the homes sheet, from the address under "Your Place".
  */
@@ -402,6 +406,8 @@ internal fun PlaceDashboardContent(
     onOpenTask: ((taskId: String) -> Unit)? = null,
     /** Today's radon question, when it is this person's next step here (Risk and environment). */
     onOpenRadon: (() -> Unit)? = null,
+    /** "Tax appeal" for this Home; null leaves its button out. */
+    onOpenTaxAppeal: (() -> Unit)? = null,
     /** "Mail me a code" under a fast check's mark: the postcard. */
     onMailCode: () -> Unit = {},
     /** "I moved out", after a recorded sale: the existing leave-this-home step. */
@@ -428,7 +434,7 @@ internal fun PlaceDashboardContent(
     var governmentsOpen by rememberSaveable { mutableStateOf(false) }
     val glance = rememberGlanceOpen(homeId)
     val ballotRequester = remember { BringIntoViewRequester() }
-    // Header, home card, Worth a look and the first-week card come before the glance; a refresh line and a claim's
+    // Header, home card, Tax appeal, Worth a look and the first-week card come before the glance; a refresh line and a claim's
     // banner add one each.
     // The county recorded a sale: does the person still live here? (VERIFY2; null with its switch off.)
     val sale = saleStep(verifyOptions)
@@ -517,6 +523,12 @@ internal fun PlaceDashboardContent(
                     onMessageHomes = { onComposeMessage(intel.place.label) },
                     onMailCode = onMailCode,
                 )
+            }
+            // Always an item, so the glance keeps its place in the list.
+            item(key = "taxAppeal") {
+                onOpenTaxAppeal?.takeIf { intel.offersTaxAppeal }?.let { open ->
+                    TaxAppealButton(open, Modifier.placeColumn().padding(horizontal = Spacing.s4).padding(top = Spacing.s3))
+                }
             }
             item(key = "worth") {
                 PlaceWorthALook(
@@ -612,8 +624,8 @@ internal fun PlaceDashboardContent(
     }
 }
 
-/** The header, the home card, "Worth a look" and the first-week card precede the glance in the list. */
-private const val GLANCE_PRECEDING_ITEMS = 4
+/** The header, the home card, Tax appeal, "Worth a look" and the first-week card precede the glance in the list. */
+private const val GLANCE_PRECEDING_ITEMS = 5
 
 /** "Private by default. See what others see of this address." (Wedge v2 §2). */
 @Composable

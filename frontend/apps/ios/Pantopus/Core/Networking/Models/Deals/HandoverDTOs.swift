@@ -100,6 +100,11 @@ public struct HandoverNow: Decodable, Sendable, Hashable {
         public let lateLine: String?
         public let freeUntil: String?
 
+        /// "No reason needed until 1:10 PM.", out of the server's own line.
+        public var freeLine: String? {
+            line.components(separatedBy: ". ").first { $0.hasPrefix("No reason needed until") }.map { $0.hasSuffix(".") ? $0 : "\($0)." }
+        }
+
         private enum CodingKeys: String, CodingKey {
             case label, line, reasons
             case asksSeller = "asks_seller"
@@ -187,9 +192,11 @@ public struct HandoverNow: Decodable, Sendable, Hashable {
     public let dontHave: Asks?
     public let stillHave: Asks?
     public let handedOver: Asks?
+    /// Another time for it, suggested or to suggest.
+    public let time: HandoverTime?
 
     private enum CodingKeys: String, CodingKey {
-        case state, title, line, warning, note, cancel, code, problem
+        case state, title, line, warning, note, cancel, code, problem, time
         case wayOut = "way_out"
         case dontHave = "dont_have"
         case stillHave = "still_have"

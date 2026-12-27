@@ -245,6 +245,7 @@ struct TodayNowUpdates: ViewModifier {
             .needsYouToasts(model, isOnTop: page == nil && !pages.isOpen)
             .navigationDestination(item: $page) { page in
                 TodayNowDestination(page: page, model: model, homeId: homeId) { self.page = nil }
+                    .pushedPage(TodayNowOpened(page: page, homeId: homeId))
             }
             .opens(pages) {
                 model.settle()
@@ -304,6 +305,12 @@ private struct OpensTodayPages: ViewModifier {
     }
 }
 
+/// What a page over Today is made from (`pushedPage`).
+private struct TodayNowOpened: Hashable {
+    let page: TodayNowPage
+    let homeId: String?
+}
+
 /// The page itself, on Today's stack.
 private struct TodayNowDestination: View {
     let page: TodayNowPage
@@ -323,9 +330,12 @@ private struct TodayNowDestination: View {
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $over) { page in
-                    if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
-                    if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
-                    if case let .away(id) = page { HomeAwayPage(tripId: id) { over = nil } }
+                    Group {
+                        if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
+                        if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
+                        if case let .away(id) = page { HomeAwayPage(tripId: id) { over = nil } }
+                    }
+                    .pushedPage(TodayNowOpened(page: page, homeId: homeId))
                 }
                 .onChange(of: over) { before, after in
                     model.settle()

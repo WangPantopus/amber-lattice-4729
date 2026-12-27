@@ -294,7 +294,7 @@ private struct HandoverCodePage: View {
                         + "don\u{2019}t give it."
                 )
                 DealBottomBar(
-                    quiet: DealAct(title: "Confirm on this phone instead", identifier: "handover.code.instead", run: onClose),
+                    primary: DealAct(title: "Confirm on this phone instead", identifier: "handover.code.instead", run: onClose),
                     last: model.now?.problem?.enabled == true
                         ? DealAct(title: "Something is wrong", identifier: "handover.code.problem") { model.sheet = .problem } : nil,
                     isInline: true

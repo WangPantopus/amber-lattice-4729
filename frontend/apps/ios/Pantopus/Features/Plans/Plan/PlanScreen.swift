@@ -205,10 +205,7 @@ struct PlanScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             PlanFooter(
                 viewModel: viewModel,
-                onAsk: { change in
-                    askIsChange = change
-                    showsAsk = true
-                },
+                onAsk: { change in (askIsChange, showsAsk) = (change, true) },
                 onConfirm: { confirmation = $0 }
             )
             PlanSamePeopleFooter(viewModel: viewModel, onHost: onHost)
@@ -241,6 +238,7 @@ struct PlanScreen: View {
             if viewModel.mode != .hosting, let saved = viewModel.plan?.saved {
                 PlanSaveButton(planId: card.id, saved: saved) { words, isSaved in (toast, toastOpensSaved) = (words, isSaved) }
             }
+            PlanHostInsightsButton(card: card, isHosting: viewModel.mode == .hosting)
             if viewModel.mode != .hosting {
                 Menu {
                     Button("Report this plan", role: .destructive) { showsReport = true }

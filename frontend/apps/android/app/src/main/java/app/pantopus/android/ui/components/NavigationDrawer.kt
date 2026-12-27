@@ -44,6 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.ui.screens.place.taxappeal.TAX_APPEAL_TAGLINE
+import app.pantopus.android.ui.screens.place.taxappeal.TAX_APPEAL_TITLE
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -94,6 +96,9 @@ enum class NavigationDrawerDestination {
     /** Everything the person has with businesses: orders, bookings, quotes and their receipts. */
     MyOrders,
 
+    /** Your Crew Days: one crew serving several homes on a street, each booked and paid on its own. */
+    CrewDays,
+
     /** Wave D: the person's pickup orders, each with its code. */
     PickupOrders,
 
@@ -126,6 +131,9 @@ enum class NavigationDrawerDestination {
     OffersAndBids,
     PostTask,
     WalletAndPayments,
+
+    /** Whether the county values a home too high, and what its owner can do (founder, 2026-12-26). */
+    TaxAppeal,
     Settings,
     HelpSupport,
 
@@ -165,6 +173,9 @@ enum class NavigationDrawerDestination {
 
     /** Wave D: the business's live order queue, for a person with `orders.manage`. */
     BusinessOrders,
+
+    /** The business's Crew Days, for anyone on its team: the server says what each may do on a day. */
+    BusinessCrewDays,
 
     /** Wave 1: the business's punch card. */
     BusinessPunchCard,
@@ -384,6 +395,8 @@ data class NavigationDrawerItem(
      * gate. With one left it opens directly; with none the row isn't drawn.
      */
     val children: List<NavigationDrawerItem> = emptyList(),
+    /** What the row is for, on a line under its name. */
+    val hint: String? = null,
 )
 
 /**
@@ -556,6 +569,7 @@ private val personalSections: List<NavigationDrawerSection> =
                     item(PantopusIcon.Store, "Order, book & shop", NavigationDrawerDestination.OrderBookShop),
                     item(PantopusIcon.PlusCircle, "Post or ask", NavigationDrawerDestination.PostOrAsk),
                     item(PantopusIcon.Wallet, "Pay & Wallet", NavigationDrawerDestination.WalletAndPayments),
+                    item(PantopusIcon.Scale, TAX_APPEAL_TITLE, NavigationDrawerDestination.TaxAppeal).copy(hint = TAX_APPEAL_TAGLINE),
                 ),
         ),
         NavigationDrawerSection(
@@ -566,6 +580,7 @@ private val personalSections: List<NavigationDrawerSection> =
                     // First in Activity while `taken_care_of` is on (founder, 2026-12-24).
                     item(PantopusIcon.Sparkles, "Taken care of", NavigationDrawerDestination.TakenCareOf),
                     item(PantopusIcon.ShoppingBag, "Orders, bookings & rewards", NavigationDrawerDestination.MyOrders),
+                    item(PantopusIcon.CalendarDays, "Crew Days", NavigationDrawerDestination.CrewDays),
                 ),
         ),
         NavigationDrawerSection(
@@ -1034,7 +1049,7 @@ private fun DrawerRow(
                 .background(if (item.isActive) PantopusColors.primary50 else Color.Transparent)
                 .clickable { onSelect(item.destination) }
                 .defaultMinSize(minHeight = 46.dp)
-                .padding(horizontal = Spacing.s3)
+                .padding(horizontal = Spacing.s3, vertical = if (item.hint == null) 0.dp else 6.dp)
                 .testTag("navDrawer.item.${item.slug}"),
     ) {
         PantopusIconImage(
@@ -1044,13 +1059,17 @@ private fun DrawerRow(
             strokeWidth = 2f,
             tint = iconTint,
         )
-        Text(
-            text = item.label,
-            fontSize = 14.5.sp,
-            fontWeight = if (item.isActive) FontWeight.Bold else FontWeight.Medium,
-            color = labelColor,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.label,
+                fontSize = 14.5.sp,
+                fontWeight = if (item.isActive) FontWeight.Bold else FontWeight.Medium,
+                color = labelColor,
+            )
+            item.hint?.let { hint ->
+                Text(text = hint, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = PantopusColors.home)
+            }
+        }
         if (item.count > 0) {
             DrawerCount(
                 count = item.count,

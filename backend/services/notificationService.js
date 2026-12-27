@@ -215,6 +215,8 @@ async function isPushEnabled(userId) {
 const GIG_NEEDS_PERSON = new Set([
   'payment_auth_failed', 'payment_action_required', 'payment_setup_failed', 'payment_auth_expiring',
   'payout_failed', 'payout_reversed',
+  // Somebody suggests ending a task under way, and an answer is waited for (services/gigEnding.js).
+  'gig_ending',
   'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
 ]);
 const GIG_TYPES = new Set([
@@ -249,7 +251,7 @@ const HOME_TYPES = new Set([
   'bill_reminder', 'home_update',
   // Home Record Watch (Wave 2b) — governed by the home-reminders toggle.
   'rate_watch',
-  // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes.
+  // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes, or above what they sold for.
   'property_tax_check',
   // A household letter another member deleted or dismissed (with Restore).
   'home_mail_removed',

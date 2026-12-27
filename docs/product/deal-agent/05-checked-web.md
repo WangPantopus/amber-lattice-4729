@@ -254,6 +254,28 @@ And about 10 AM against 299f942321, with `dev` as it was after the landing:
 address leads back to the search; a handover is as before for both sides, without another time and without a receipt, and canceling releases the hold; a private reason on a late cancellation says nothing
 of a waived fee, and the task is canceled with the $5 it named; the admins' page has its first list alone and no error.
 
+On December 26 at noon against the hold's last version on the server (88ff58de28), in Chrome at the width of a phone. The waits were real: a row was locked in the database while somebody tapped.
+
+- "Try again in a moment" for a pause, "Take this back", "Stop looking" and "Delete": the server's own sentence, nothing changed, and the same tap goes through afterwards. Also when only half of it was done ("What I sent for you is canceled, and the search still runs."): the page then shows exactly that.
+- The receipt after a release has no month. **The page broke on that, and is repaired.**
+- A paused search, and one that is over, go on showing the offers that still stand, and lead to them.
+- A search deleted while a seller had said yes: the seller hears once that it was canceled, and reads "Canceled" on the listing, on the handover and among the offers. **Among the offers the badge was missing, and is there now.**
+- Another time for the handover of something with a hold: suggested and answered from both sides, taken back, taken back while the yes was on its way, and no third change.
+
+On December 26 in the afternoon against the server's second part of the hold (pull request 7526), in Chrome at the width of a phone, as buyer and seller. The bank's refusal came from a stand-in, and the days were moved in the database.
+
+- "I have it", and nothing was charged, a day later: the open page comes along by itself, says so, and keeps both "Something is wrong" and the button to confirm once more. Confirmed again, it is paid on both sides. The seller reads that they weren't paid, and why.
+- What is wrong, told from there: **the new sentence stood out of sight, and when only the answer got lost the page said that it couldn't confirm, although it had gone through. Both are repaired.**
+- At the bank's end it isn't back on sale: the seller reads that, and puts it back with "Status".
+- The month's sentence ends the line of the permission, on the search's page.
+- A search that is changed after a seller has said yes: **the form left out what becomes of that one with "Handle everything". It says it now, once, in the server's words:** beside the button while something allowed ends with it, and else under the choice. A search that a repeating one started has no "Handle everything".
+
+On December 26, back on sale with "Status" (server: pull requests 7531 and 7533), as seller and as another person: put away by hand, run out by the clock, and after "It’s broken or changed". Each is found again in the list, in the search and on the map. **The card of an ended sale went on saying "It’s off sale until you put it back." over a listing that was back, until the page was loaded again. It is read again now with every change of the status.**
+
+After the seller's no, a buyer read "This one went to someone else." also when the listing had only been taken down or had run out. It says "This isn’t for sale any more." then, as Android does. Sold, or held for somebody else, it keeps the sentence. Seen as the buyer in each of these, and on sale again.
+
+A post for something somebody is looking for has a budget, not a price: its form for changing it, My listings and the public page say so now, also for a post made on a phone, which kept the amount as its price. Seen on December 26 as its owner and as somebody else, with a budget, with only a price, and with neither (server: pull request 7551).
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.

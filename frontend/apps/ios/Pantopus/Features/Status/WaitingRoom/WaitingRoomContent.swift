@@ -77,17 +77,31 @@ public struct WaitingRoomNotice: Sendable, Hashable {
     public let ctaLabel: String
     /// `true` → the CTA retries the fetch; `false` → it leaves the room.
     public let isRetry: Bool
+    /// The CTA opens My homes, wherever the room was opened from.
+    public let opensMyHomes: Bool
 
-    public init(headline: String, body: String, ctaLabel: String, isRetry: Bool) {
+    public init(headline: String, body: String, ctaLabel: String, isRetry: Bool, opensMyHomes: Bool = false) {
         self.headline = headline
         self.body = body
         self.ctaLabel = ctaLabel
         self.isRetry = isRetry
+        self.opensMyHomes = opensMyHomes
     }
 
     public func leavingToMyHomes() -> WaitingRoomNotice {
         guard !isRetry else { return self }
-        return WaitingRoomNotice(headline: headline, body: body, ctaLabel: "Back to My homes", isRetry: false)
+        return WaitingRoomNotice(headline: headline, body: body, ctaLabel: "Back to My homes", isRetry: false, opensMyHomes: true)
+    }
+
+    /// Pantopus turned the claim down: why, and from when another document can be sent. My homes has the way to send it.
+    static func refused(_ claim: RefusedClaimDTO) -> WaitingRoomNotice {
+        WaitingRoomNotice(
+            headline: "\(claim.home?.street ?? "Your home"): not approved",
+            body: [claim.words, claim.quotedReason, claim.waits()].compactMap { $0 }.joined(separator: " "),
+            ctaLabel: "Back to My homes",
+            isRetry: false,
+            opensMyHomes: true
+        )
     }
 
     /// `GET /api/homes/my-ownership-claims` failed — never fall back to the

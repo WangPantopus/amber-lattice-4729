@@ -60,6 +60,8 @@ PRs, screenshots and chat. Preserve unrelated local work.
     Personal`, as a business's does. On the phones it opens from the home's own
     page, which has the button while that home is chosen, and is Personal again
     once its pages are left; on the web the person's own tabs stay above a home's rows.
+  - **Tax appeal:** one page (`backend/services/taxAppeal.js` writes it), opened from Do in the side menu, from a button on Place and from
+    Money signals. It never promises a saving, and sets a home beside only what its state's boards count.
   - **Saved:** everything a person saved is one list, by category and newest first, opened from the Record tab of their
     own profile; only they see it. Anything new that can be saved joins it (`backend/services/saved/savedList.js`).
   - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab

@@ -48,13 +48,17 @@ struct ItemTermsFields: View {
 
     // MARK: How
 
+    private var onTop: String {
+        model.isBuyer ? "Comes on top of your price." : "Comes on top of the price of the item."
+    }
+
     private var how: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             DealOverline(text: "How")
             ForEach(model.choices.ways) { way in
                 DealCard(
                     title: way.label.dotsStay,
-                    line: way.enabled ? (way.priceCents > 0 ? "Comes on top of the price of the item." : nil) : way.why,
+                    line: way.enabled ? (way.priceCents > 0 ? onTop : nil) : way.why,
                     isChosen: way.enabled && way.handoff == model.draft.way,
                     isOff: !way.enabled,
                     identifier: "\(identifier).way.\(way.handoff)"

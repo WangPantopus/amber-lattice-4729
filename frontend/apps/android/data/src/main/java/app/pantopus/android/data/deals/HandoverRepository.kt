@@ -1,11 +1,13 @@
 package app.pantopus.android.data.deals
 
 import app.pantopus.android.data.api.models.deals.HandoverCodeDto
+import app.pantopus.android.data.api.models.deals.HandoverTimeBody
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.LetGoBody
 import app.pantopus.android.data.api.models.deals.ProblemBody
 import app.pantopus.android.data.api.models.deals.SeenTotalBody
+import app.pantopus.android.data.api.models.deals.SuggestedTimeDto
 import app.pantopus.android.data.api.models.deals.TypedCodeBody
 import app.pantopus.android.data.api.models.listing_offers.CompleteListingOfferBody
 import app.pantopus.android.data.api.net.NetworkError
@@ -41,6 +43,16 @@ sealed interface HandoverStep {
     data object StillHave : HandoverStep
 
     data object HandedOver : HandoverStep
+
+    /** Another time for it (contract 11.1), said in words the page can be compared with when only the answer got lost. */
+    sealed interface NewTime : HandoverStep {
+        data class Suggest(val startsAt: String, val endsAt: String) : NewTime
+
+        /** Whoever was asked: with their yes it is the time that counts, with their no the old one stands. */
+        data class Answer(val open: SuggestedTimeDto, val yes: Boolean) : NewTime
+
+        data class TakeBack(val open: SuggestedTimeDto) : NewTime
+    }
 }
 
 /** What became of a step: [words] is the server's own sentence, when it said no; null when nobody knows whether it arrived. */
@@ -88,6 +100,7 @@ class HandoverRepository
                         HandoverStep.DontHave -> api.say(listingId, offerId, "dont-have")
                         HandoverStep.StillHave -> api.say(listingId, offerId, "still-have")
                         HandoverStep.HandedOver -> api.say(listingId, offerId, "handed-over")
+                        is HandoverStep.NewTime -> api.time(listingId, offerId, step.body)
                     }.close()
                 }
             return when (result) {
@@ -102,6 +115,14 @@ class HandoverRepository
             offerId: String,
             seen: KeptConfirmDto,
         ): NetworkResult<HandoverCodeDto> = safeApiCall { api.code(listingId, offerId, SeenTotalBody(seen.totalCents, seen.termsKey)) }
+
+        private val HandoverStep.NewTime.body: HandoverTimeBody
+            get() =
+                when (this) {
+                    is HandoverStep.NewTime.Suggest -> HandoverTimeBody("suggest", startsAt = startsAt, endsAt = endsAt)
+                    is HandoverStep.NewTime.Answer -> HandoverTimeBody(if (yes) "yes" else "no", id = open.id)
+                    is HandoverStep.NewTime.TakeBack -> HandoverTimeBody("take_back", id = open.id)
+                }
 
         private val NetworkError.went: HandoverWent
             get() {

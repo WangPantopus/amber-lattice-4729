@@ -55,11 +55,9 @@ extension View {
         item: Binding<Item?>,
         @ViewBuilder form: @escaping (Item) -> some View
     ) -> some View {
-        let page = Binding<FormPage<Item>?>(
-            get: { item.wrappedValue.map { FormPage(item: $0) } },
-            set: { if $0 == nil { item.wrappedValue = nil } }
-        )
-        return navigationDestination(item: page) { form($0.item).homeFormPageLook() }
+        navigationDestination(item: item.asFormPage) { page in
+            form(page.item).homeFormPageLook().pushedPage(page)
+        }
     }
 
     private func homeFormPageLook() -> some View {
@@ -72,6 +70,13 @@ extension View {
 /// flag can hang a busy device for seconds.
 struct HomeFormOpening: Identifiable {
     let id = UUID()
+}
+
+private extension Optional where Wrapped: Identifiable {
+    var asFormPage: FormPage<Wrapped>? {
+        get { map { FormPage(item: $0) } }
+        set { if newValue == nil { self = nil } }
+    }
 }
 
 /// What a form's page is for: one page as long as it is about the same item.

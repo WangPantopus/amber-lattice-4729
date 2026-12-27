@@ -83,6 +83,8 @@ fun PlaceDetailScreen(
     skyShare: SkySharePantopus? = null,
     // Today at this address: the pickup editor opened for tip card 16, and the saved box's "See it in Today".
     pickup: PickupJourney = PickupJourney(),
+    // "Tax appeal" for this Home, from Money signals; null where the page has no Home.
+    onOpenTaxAppeal: (() -> Unit)? = null,
     viewModel: PlaceDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -125,19 +127,21 @@ fun PlaceDetailScreen(
                         }
                     }
                 is PlaceDetailUiState.Loaded ->
-                    LoadedDetail(
-                        current = current,
-                        viewModel = viewModel,
-                        verify = verify,
-                        neededProof = neededProof,
-                        reading = reading,
-                        onBack = onBack,
-                        onOpenBallot = onOpenBallot,
-                        onAsk = onAsk?.let { ask -> askAboutSection(viewModel, ask) },
-                        top = top,
-                        skyShare = skyShare,
-                        pickup = pickup,
-                    )
+                    CompositionLocalProvider(LocalPlaceDetailTaxAppeal provides onOpenTaxAppeal) {
+                        LoadedDetail(
+                            current = current,
+                            viewModel = viewModel,
+                            verify = verify,
+                            neededProof = neededProof,
+                            reading = reading,
+                            onBack = onBack,
+                            onOpenBallot = onOpenBallot,
+                            onAsk = onAsk?.let { ask -> askAboutSection(viewModel, ask) },
+                            top = top,
+                            skyShare = skyShare,
+                            pickup = pickup,
+                        )
+                    }
             }
         }
     }
@@ -310,6 +314,9 @@ val LocalPlaceDetailRetry = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Opens the verify sheet: the tap for a locked section's "Verify address" (null where no flow is wired). */
 val LocalPlaceDetailVerify = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Opens Tax appeal for this Home, from Money signals' property tax (null where the page has no Home). */
+val LocalPlaceDetailTaxAppeal = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** The proof a fast check doesn't give: what to say, and the page that takes it or shows where it stands. */
 class PlaceNeededProof(

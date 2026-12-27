@@ -83,6 +83,17 @@ public enum MailOffersEndpoints {
         Endpoint(method: .post, path: "\(base(deliveryId))/share")
     }
 
+    /// `GET /api/mailbox/v2/offers/savings` → `{ page }` — route `backend/routes/mailOffers.js`. This person's own savings.
+    public static func savings() -> Endpoint {
+        Endpoint(method: .get, path: "/api/mailbox/v2/offers/savings")
+    }
+
+    /// `POST …/feedback { what }` → `{ feedback, text, removed }` — route `backend/routes/mailOffers.js`. What a home says
+    /// about an offer; the business never sees it.
+    public static func feedback(deliveryId: String, what: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/feedback", body: OfferFeedbackRequest(what: what))
+    }
+
     /// `POST …/preview { subtotal_cents }` — route `backend/routes/mailOfferCoupons.js`. What the clipped coupon takes
     /// off a price, for a booking's review; nothing is held.
     public static func preview(deliveryId: String, subtotalCents: Int) -> Endpoint {

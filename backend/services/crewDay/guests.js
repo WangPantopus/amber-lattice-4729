@@ -162,4 +162,14 @@ async function claim(booking, user) {
   return data;
 }
 
-module.exports = { tokenFor, pagePath, idIn, opens, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, RESEND_SECONDS, CODE_TRIES };
+/** Whether the receipt of a visit that paid as a guest is in the household's account; it is put there once. */
+async function keepReceipt(booking) {
+  if (!booking.household_user_id) return false;
+  const { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('recipient_user_id, guest_token_hash').eq('id', booking.invoice_id).maybeSingle();
+  if (!invoice) return false;
+  if (invoice.recipient_user_id) return String(invoice.recipient_user_id) === String(booking.household_user_id);
+  const { data, error } = await supabaseAdmin.rpc('claim_guest_purchase', { p_kind: 'invoice', p_id: booking.invoice_id, p_user_id: booking.household_user_id, p_token_hash: invoice.guest_token_hash });
+  return !error && data?.ok === true;
+}
+
+module.exports = { tokenFor, pagePath, idIn, opens, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES };

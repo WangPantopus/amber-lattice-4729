@@ -9,6 +9,34 @@
 
 import SwiftUI
 
+extension HandoverModel {
+    /// How often its page is read again, and when a button's time comes.
+    struct Rhythm: Hashable {
+        let seconds: Double
+        let next: Date?
+    }
+
+    /// The state, and what was said in it. "We're looking at it" can be there before the buyer says what is wrong, or the seller that
+    /// they have it, and "Checking payment" before one of them says who has it: both keep their names then.
+    static func standing(_ now: HandoverNow?) -> String? {
+        now.map { now in
+            let told = [now.problem == nil, now.handedOver?.done == true, now.dontHave == nil, now.stillHave == nil]
+            return "\(now.state)|\(told)"
+        }
+    }
+
+    /// The step went, so this is always true. Under another title the page says so by itself, under the same one it is said here.
+    func arrived(_ step: Step, under title: String?) -> Bool {
+        let told: String? = switch step {
+        case .problem: "You\u{2019}ve told us what\u{2019}s wrong."
+        case .handedOver: "You\u{2019}ve told us that they have it."
+        default: nil
+        }
+        if let told, now?.title == title { said = Said(step: step, words: told) }
+        return true
+    }
+}
+
 /// Where the page leads, given by whoever opened it.
 struct HandoverPlaces {
     let onBack: @MainActor () -> Void
@@ -16,6 +44,8 @@ struct HandoverPlaces {
     let onMessage: @MainActor (ListingOfferUserDTO) -> Void
     /// The buyer's own offer, to look at what the seller corrected.
     let onLookAgain: @MainActor () -> Void
+    /// The seller's own page of this offer, where the sale can be ended by hand.
+    var onSeeOffer: (@MainActor (String) -> Void)?
     /// It stands somewhere else now: a list beside this page says so too.
     var onChanged: @MainActor () -> Void = {}
 }
@@ -49,13 +79,19 @@ struct HandoverView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await model.read() }
-                // Another state is read from its top.
-                .onChange(of: model.now?.state) { before, _ in
+                // Another state is read from its top. So is the same one, once somebody said something in it.
+                .onChange(of: HandoverModel.standing(model.now)) { before, _ in
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
+                }
+                // So is another time that was suggested, or answered.
+                .onChange(of: model.now?.time?.open?.id) {
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(first, anchor: .top) }
                 }
                 .onChange(of: model.said) { _, said in
                     guard let said else { return }
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) }
+                    // What is said about a time belongs to what stands above it.
+                    let (place, anchor) = said.step == .time ? (first, UnitPoint.top) : (HandoverSaid.place, .center)
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(place, anchor: anchor) }
                     AccessibilityNotification.Announcement(said.words).post()
                 }
             }
@@ -75,6 +111,11 @@ struct HandoverView: View {
         .modifier(AsksAtHandover(model: model))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover")
+    }
+
+    /// The first thing on the page.
+    private var first: String {
+        model.now?.time?.open == nil ? HandoverStanding.place : HandoverTimeOpen.place
     }
 
     @ViewBuilder private var content: some View {
@@ -100,6 +141,8 @@ struct HandoverView: View {
                     HandoverActions(model: model, offer: offer, now: now, places: places)
                         .placeColumn(.trailing, order: 1)
                 }
+            } else if let offer = model.offer, offer.status == "accepted", let kept = offer.reservation {
+                HandoverKept(model: model, offer: offer, kept: kept, places: places)
             } else {
                 HandoverIsOver(model: model, onLookAgain: places.onLookAgain)
             }
@@ -108,7 +151,10 @@ struct HandoverView: View {
 
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            // It waits for an answer: above everything else.
+            if let open = now.time?.open { HandoverTimeOpen(model: model, open: open).id(HandoverTimeOpen.place) }
             HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
+            if !model.isSeller { HoldFreeUntil(offer: offer) }
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
             // A wrong code is said at its field.
             if let said = model.said, !(said.step == .code && now.code?.enabled == true) { HandoverSaid(words: said.words) }
@@ -120,7 +166,9 @@ struct HandoverView: View {
 
     private func rows(_ offer: ListingOfferDTO) -> [DealRowDTO] {
         guard let rows = offer.view?.rows, !rows.isEmpty else { return [DealRowDTO(label: "Payment total", value: model.price)] }
-        return rows
+        // What Pantopus held by itself says how much of the month it takes.
+        guard let month = offer.receipt?.month, offer.reservation?.now?.state == "held" else { return rows }
+        return rows + [DealRowDTO(label: month.line, value: month.text)]
     }
 }
 
@@ -167,7 +215,7 @@ struct HandoverStanding: View {
     }
 }
 
-/// Why a step didn't happen. Being second is no failure, so it stands in the page's own place.
+/// Why a step didn't happen, or that it arrived. Being second is no failure, so it stands in the page's own place.
 struct HandoverSaid: View {
     static let place = "handover.said"
 
@@ -187,23 +235,38 @@ struct HandoverCard: View {
     let isSeller: Bool
     let onOpen: () -> Void
 
-    /// A seller reads that it isn't paid, and not to hand it over, wherever this card stands.
-    private var line: String {
-        guard isSeller else { return now.line }
-        if now.state == "held", let line = kept?.line { return line }
-        return [now.line, now.warning].compactMap(\.self).joined(separator: " ")
+    /// A seller reads that it isn't paid, and in bold not to hand it over, wherever this card stands.
+    private var words: (line: String, strong: String?) {
+        guard isSeller else { return (now.line, nil) }
+        guard now.state == "held", let line = kept?.line else { return (now.line, now.warning) }
+        guard let warning = now.warning, line.hasSuffix(warning) else { return (line, nil) }
+        return (line.dropLast(warning.count).trimmingCharacters(in: .whitespaces), warning)
     }
 
     var body: some View {
-        DealCard(
-            title: now.title,
-            line: line,
-            tone: HandoverStanding.tone(now, isSeller: isSeller),
-            badge: badge,
-            opens: true,
-            identifier: "handover.card",
-            action: onOpen
-        )
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Its notice opens the listing: another time that waits for an answer stands over everything else there, too.
+            if let open = now.time?.open, !open.mine {
+                DealCard(
+                    title: open.title,
+                    line: "\(open.when). \(open.line)".dotsStay,
+                    tone: .info,
+                    opens: true,
+                    identifier: "handover.card.time",
+                    action: onOpen
+                )
+            }
+            DealCard(
+                title: now.title,
+                line: words.line,
+                strong: words.strong,
+                tone: HandoverStanding.tone(now, isSeller: isSeller),
+                badge: badge,
+                opens: true,
+                identifier: "handover.card",
+                action: onOpen
+            )
+        }
     }
 }
 
@@ -212,19 +275,12 @@ private struct HandoverIsOver: View {
     let model: HandoverModel
     let onLookAgain: @MainActor () -> Void
 
-    /// Kept for its buyer, without a card.
-    private var kept: ItemReservation? {
-        model.offer?.status == "accepted" ? model.offer?.reservation : nil
-    }
-
     private var words: (title: String, line: String?) {
         guard let offer = model.offer else {
             return ("There\u{2019}s nothing to hand over here.", "It may be someone else\u{2019}s, or it\u{2019}s gone.")
         }
-        // In the server's words: "Not paid yet. Don't set off before this page says Card held."
-        if let kept, let title = kept.pay?.line ?? kept.title { return (title, kept.pay == nil ? kept.line : kept.beforeHold) }
         // The switch may have gone off under it; the hold hasn't.
-        if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
+        if offer.isCardHeld {
             return model.isSeller
                 ? ("Their card is held for this.", "You haven\u{2019}t been paid yet. Don\u{2019}t hand it over until it says Paid.")
                 : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it: on the listing.")
@@ -253,12 +309,9 @@ private struct HandoverIsOver: View {
                 badge: model.offer?.badge,
                 identifier: "handover.none"
             )
-            if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
-            if !model.isSeller, let release = kept?.cancel {
-                DealQuietButton(
-                    act: DealAct(title: release.label, isDestructive: true, identifier: "handover.release") { model.asksToRelease() },
-                    rests: model.rests
-                )
+            // What Pantopus did by itself can be read afterwards, too.
+            if !model.isSeller, let offer = model.offer, offer.receipt != nil {
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) { HoldReceiptRow(offer: offer) }
             }
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }

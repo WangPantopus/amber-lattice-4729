@@ -90,8 +90,7 @@ struct ItemOfferPage: View {
                 }
             }
             if let why = offer.why { DealWhy(line: why, identifier: "itemOffer.why") }
-            if let line = offer.noteLine { DealCard(title: line, tone: .warning, identifier: "itemOffer.note") }
-            if let note = offer.view.note { DealNote(text: note).accessibilityIdentifier("itemOffer.decide") }
+            decides(offer)
             if offer.hasIt { ItemOfferNext(model: model, offer: offer, places: places) }
             if let problem = model.problems[offer.id] {
                 DealCard(title: problem, tone: .warning, identifier: "itemOffer.problem").id(RefusalInSight.place)
@@ -99,10 +98,22 @@ struct ItemOfferPage: View {
         }
     }
 
+    /// What to know before a yes, and what a change does.
+    @ViewBuilder
+    private func decides(_ offer: ItemInboxOffer) -> some View {
+        if let line = offer.noteLine { DealCard(title: line, tone: .warning, identifier: "itemOffer.note") }
+        if let note = offer.view.note { DealNote(text: note).accessibilityIdentifier("itemOffer.decide") }
+        if offer.status == "pending", offer.propose?.form != nil {
+            DealNote(text: "A change opens a discussion. This offer stays until you settle on something else.")
+                .accessibilityIdentifier("itemOffer.change")
+        }
+    }
+
     private func head(_ offer: ItemInboxOffer) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if isBeside { DealOverline(text: "Review buyer\u{2019}s offer", isHeader: false) }
             DealPrice(text: offer.view.title)
+            if let line = offer.view.receives { DealNote(text: line).accessibilityIdentifier("itemOffer.receives") }
             DealBadgeLabel(badge: offer.badge)
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))

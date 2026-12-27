@@ -234,7 +234,9 @@ async function viewsOf(cards) {
   } catch (err) {
     throw unavailable();
   }
-  return cards.map((card) => cardView(card, { business: businesses.get(card.business_user_id), fromName: names.get(card.purchaser_user_id) || null }));
+  return cards.map((card) => cardView(card, { business: businesses.get(card.business_user_id),
+    // Nobody reads that a gift card they bought for themselves is from them.
+    fromName: card.purchaser_user_id === card.recipient_user_id ? null : names.get(card.purchaser_user_id) || null }));
 }
 
 // ── The ledger ───────────────────────────────────────────────
@@ -470,6 +472,14 @@ async function settlePurchase(cardOrId, { source = 'confirm' } = {}) {
     }
     card = (await readCard(card.id)) || card;
     logger.info('giftCards.issued', { giftCardId: card.id, source });
+    // Whoever bought it has paid this business: a customer on its record, by who brought them, as an order's buyer is
+    // (orderPayments.afterCaptured). A guest is none.
+    if (payment.payer_id) {
+      await require('../businessCustomers').recordBusinessContact({
+        businessUserId: card.business_user_id, userId: payment.payer_id, feature: 'catalog_order', wayIn: payment.metadata.way_in || 'business_page',
+        basis: payment.fee_basis || 'own', at: payment.captured_at,
+      });
+    }
     // The card company's fee as it was really charged, so the business's page and statement show its true share now
     // and not an estimate until the payout (as an order's and an invoice's payment do).
     // Asked once, by whoever wrote the card's first ledger line (the confirm and the webhooks arrive together), and not
@@ -675,12 +685,35 @@ async function onPurchaseRefunded(payment) {
     const card = await readCard(payment.metadata.gift_card_id);
     if (!card || card.purchase_payment_id !== payment.id || card.status === 'voided' || card.status === 'pending_payment') return true;
     const voided = await ledger({ card, kind: 'void', amountCents: null, paymentId: payment.id, key: `void:${payment.id}` });
+    if (voided.ok === true) await tellVoided(card, payment);
     if (voided.ok === true || voided.error === 'CARD_VOIDED') return true;
     logger.error('giftCards.not_voided', { giftCardId: card.id, error: voided.error });
     return false;
   } catch (err) {
     logger.warn('giftCards.refunded_card_not_voided', { paymentId: payment?.id, error: err.message });
     return false;
+  }
+}
+
+/** Its buyer reads that their money is on its way back, and whoever holds it that it can't be used any more: once each. Never throws. */
+async function tellVoided(card, payment) {
+  try {
+    const { createNotification } = require('../notificationService');
+    const name = (await businessCards([card.business_user_id])).get(card.business_user_id)?.name || 'A business';
+    const tell = (userId, words) => createNotification({ userId, type: 'payment_refunded', ...words, context: 'personal',
+      metadata: { gift_card_id: card.id, payment_id: payment.id, business_id: card.business_user_id }, idempotencyKey: `gift-card-voided:${card.id}:${userId}` });
+    const buyer = card.purchaser_user_id;
+    const mine = card.recipient_user_id === buyer;
+    if (buyer) {
+      await tell(buyer, { title: `Your ${money(card.initial_cents)} gift card for ${name} was refunded`, link: '/app/wallet',
+        body: `The money goes back to your card. ${mine ? 'The gift card' : 'It'} can’t be used any more. Your bank can take a few days to show it.` });
+    }
+    if (card.recipient_user_id && !mine) {
+      await tell(card.recipient_user_id, { title: `Your gift card for ${name} ended`, link: '/app/rewards',
+        body: `The one ending ${card.code_last4} was refunded to whoever bought it, so it can’t be used any more.` });
+    }
+  } catch (err) {
+    logger.warn('giftCards.void_not_told', { giftCardId: card.id, error: err.message });
   }
 }
 
@@ -788,7 +821,32 @@ async function mine(userId) {
     .in('status', ['active', 'depleted']).order('created_at', { ascending: false }).limit(200);
   if (error) throw unavailable();
   const cards = [...(data || [])].sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
-  return { gift_cards: await viewsOf(cards) };
+  const [views, held] = await Promise.all([viewsOf(cards), heldByOrders(cards)]);
+  return { gift_cards: views.map((view) => ({ ...view, held_note: heldNote(view, held.get(view.id)) })) };
+}
+
+/** What orders that nobody has accepted yet hold of these cards: Map of card id -> { unpaid, placed } in cents. Unread, it is left out. */
+async function heldByOrders(cards) {
+  const held = new Map();
+  try {
+    const rows = await shared.readByIds(cards.map((card) => card.id), (some) => supabaseAdmin.from('BusinessOrder').select('gift_card_id, gift_card_applied_cents, status')
+      .in('gift_card_id', some).in('status', ['pending_payment', 'placed']));
+    for (const row of rows) {
+      const sum = held.get(row.gift_card_id) || { unpaid: 0, placed: 0 };
+      sum[row.status === 'placed' ? 'placed' : 'unpaid'] += row.gift_card_applied_cents || 0;
+      held.set(row.gift_card_id, sum);
+    }
+  } catch (err) {
+    logger.warn('giftCards.held_unread', { error: err.message });
+  }
+  return held;
+}
+
+/** Why a balance is lower than what was spent, in words, or null: an order holds part of it, and may still give it back. */
+function heldNote(view, held) {
+  if (held?.placed > 0) return `${money(held.placed)} is set aside for an order ${view.business.name} hasn’t accepted yet.`;
+  if (held?.unpaid > 0) return `${money(held.unpaid)} is set aside for an order you didn’t finish paying. It’s back in about 15 minutes.`;
+  return null;
 }
 
 /**

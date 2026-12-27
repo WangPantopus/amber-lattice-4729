@@ -42,11 +42,12 @@ private struct ProvesLink: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .navigationDestination(item: shown(inCard: false)) { proving in
+            .navigationDestination(item: $proving[inCard: false]) { proving in
                 ProfileLinkProofView(model: model, link: proving.link)
                     .profileColumn()
+                    .pushedPage(proving)
             }
-            .sheet(item: shown(inCard: true)) { proving in
+            .sheet(item: $proving[inCard: true]) { proving in
                 NavigationStack {
                     ProfileLinkProofView(model: model, link: proving.link)
                         .toolbar {
@@ -60,12 +61,13 @@ private struct ProvesLink: ViewModifier {
                 .presentationDetentsFittingContentOnIPad([.large])
             }
     }
+}
 
-    private func shown(inCard: Bool) -> Binding<ProfileLinkProving?> {
-        Binding(
-            get: { proving?.inCard == inCard ? proving : nil },
-            set: { if $0 == nil, proving?.inCard == inCard { proving = nil } }
-        )
+private extension ProfileLinkProving? {
+    /// The one that opens this way. Not a binding made of closures, which would be another one at every pass.
+    subscript(inCard inCard: Bool) -> ProfileLinkProving? {
+        get { self?.inCard == inCard ? self : nil }
+        set { if newValue == nil, self?.inCard == inCard { self = nil } }
     }
 }
 

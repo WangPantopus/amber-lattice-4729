@@ -116,6 +116,7 @@ fun WaitingRoomRoute(
         onPrimary = viewModel::handlePrimary,
         onSecondary = viewModel::handleSecondary,
         onRetry = viewModel::refresh,
+        onMyHomes = viewModel::openMyHomes,
         onVerificationAction = viewModel::handleVerificationAction,
         approvalBusyKey = approvalBusyKey,
         approvalNotice = approvalNotice,
@@ -145,6 +146,7 @@ fun WaitingRoomScreen(
     onPrimary: (StatusCta) -> Unit = {},
     onSecondary: (StatusCta) -> Unit = {},
     onRetry: () -> Unit = {},
+    onMyHomes: () -> Unit = {},
     onVerificationAction: (HomeVerificationAction) -> Unit = {},
     approvalBusyKey: String? = null,
     approvalNotice: String? = null,
@@ -180,7 +182,13 @@ fun WaitingRoomScreen(
                 NoticeFrame(
                     notice = phase.notice,
                     modifier = Modifier.weight(1f),
-                    onCta = { if (phase.notice.isRetry) onRetry() else onBack() },
+                    onCta = {
+                        when {
+                            phase.notice.isRetry -> onRetry()
+                            phase.notice.opensMyHomes -> onMyHomes()
+                            else -> onBack()
+                        }
+                    },
                 )
             is WaitingRoomPhase.Approved ->
                 // A18.2 "You're the owner". `StatusWaitingScreen` carries its

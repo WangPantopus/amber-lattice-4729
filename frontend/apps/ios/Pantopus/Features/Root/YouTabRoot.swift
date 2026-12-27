@@ -77,6 +77,8 @@ public enum YouRoute: Hashable {
     case myBids
     /// T5.3.2 — My tasks V2. The "me.gigs" action tile pushes here.
     case myTasks
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
     /// Browse available neighbour gigs.
     case gigsFeed
     /// Search available neighbour gigs.
@@ -561,6 +563,7 @@ public struct YouTabRoot: View {
                     launchScopedDestination(for: route)
                         .readableColumn()
                         .environment(\.openBeside, openBeside(from: route))
+                        .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
                 .confirmationDialog(
@@ -745,7 +748,7 @@ public struct YouTabRoot: View {
         case .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
-             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage,
+             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage, .insights,
              .gigsFeed, .marketplace, .searchItems, .findItem, .selling, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
@@ -922,6 +925,12 @@ public struct YouTabRoot: View {
         Task { @MainActor in
             if !path.isEmpty { path.removeLast() }
         }
+    }
+
+    /// Pay & Wallet, where payouts are set up: it opens in the Place stack, and Back from it is this profile.
+    private func openWallet() {
+        rootTabs?.openPayAndWallet()
+        onClose?()
     }
 
     /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
@@ -1177,6 +1186,7 @@ public struct YouTabRoot: View {
         case .christmasCards:
             HolidayCardFlowView(
                 viewModel: HolidayCardFlowViewModel(fromName: MailPieceRecipient.personName),
+                asksForSent: true,
                 onSeeInSent: { cardId in
                     // Back to the Mailbox, which shows Sent and the card.
                     Task { @MainActor in
@@ -1288,6 +1298,7 @@ public struct YouTabRoot: View {
                 onClose: { Task { @MainActor in pop() } },
                 onEditProfile: { showsEditProfile = true },
                 onOpenVerificationHomes: { Task { @MainActor in path.append(.myHomes) } },
+                onOpenWallet: openWallet,
                 onOpenAudienceProfile: { Task { @MainActor in path.append(.audienceProfile) } },
                 onSignedOut: { Task { @MainActor in pop() } }
             )
@@ -1297,6 +1308,7 @@ public struct YouTabRoot: View {
                 onClose: { Task { @MainActor in pop() } },
                 onEditProfile: { showsEditProfile = true },
                 onOpenVerificationHomes: { Task { @MainActor in path.append(.myHomes) } },
+                onOpenWallet: openWallet,
                 onOpenAudienceProfile: { Task { @MainActor in path.append(.audienceProfile) } },
                 onSignedOut: { Task { @MainActor in pop() } }
             )
@@ -1661,6 +1673,8 @@ public struct YouTabRoot: View {
                 onOpenSaved: { path.append(.saved(category: "posts")) },
                 onOpenPost: { id in path.append(.pulsePost(postId: id)) }
             )
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case .myBids:
             MyBidsView(
                 viewModel: MyBidsViewModel(
@@ -2291,7 +2305,7 @@ public struct YouTabRoot: View {
         case let .propertyCorrection(homeId):
             PropertyCorrectionView(homeId: homeId) { pop() }
         case let .homePets(homeId):
-            PetsListView(homeId: homeId)
+            PetsListView(homeId: homeId).pushedPage(homeId)
         case let .homeCalendar(homeId):
             HomeCalendarView(
                 viewModel: HomeCalendarViewModel(
@@ -2369,6 +2383,7 @@ public struct YouTabRoot: View {
                     }
                 )
             )
+            .pushedPage(homeId)
         case let .addEmergencyInfo(homeId):
             AddEmergencyInfoFormView(
                 viewModel: AddEmergencyInfoFormViewModel(homeId: homeId) { _ in
@@ -2384,6 +2399,7 @@ public struct YouTabRoot: View {
                     if !path.isEmpty { path.removeLast() }
                 }
             }
+            .pushedPage([homeId, emergencyId])
         case let .homeDocs(homeId):
             DocumentsView(
                 viewModel: DocumentsViewModel(
@@ -2554,6 +2570,7 @@ public struct YouTabRoot: View {
             ProfilePieceEditor(start: start) { _ in
                 if !path.isEmpty { path.removeLast() }
             }
+            .pushedPage(start)
         case let .roleEditor(start):
             ProfileRoleEditor(start: start) {
                 if !path.isEmpty { path.removeLast() }
@@ -2585,6 +2602,7 @@ public struct YouTabRoot: View {
                     onVerifyResidency: { homeId in
                         Task { @MainActor in path.append(.residencyStatus(homeId: homeId)) }
                     },
+                    onSendResidencyDocument: { homeId in Task { @MainActor in path.append(.verifyResidency(homeId: homeId)) } },
                     onOpenWaitingRoom: { homeId in
                         Task { @MainActor in path.append(.waitingRoom(homeId: homeId)) }
                     }
@@ -2612,9 +2630,8 @@ public struct YouTabRoot: View {
             MyBusinessesView(
                 viewModel: MyBusinessesViewModel(
                     onOpenBusiness: { businessId in
-                        // B3.2 — an owned business opens its owner dashboard
-                        // (A10.7), not the public profile.
-                        Task { @MainActor in path.append(.businessOwner(businessId: businessId)) }
+                        // One front page for a business: Business Mode, as from the side menu.
+                        Task { @MainActor in rootTabs?.openBusinessMode(businessId) }
                     },
                     onRegister: {
                         Task { @MainActor in path.append(.createBusiness) }
@@ -2657,10 +2674,10 @@ public struct YouTabRoot: View {
                 claimCandidateId: candidateId,
                 onClose: { Task { @MainActor in pop() } },
                 onOpenBusiness: { businessId in
-                    // The claimed business's dashboard in the wizard's place: Back returns to the map.
+                    // The wizard goes (the map stays under it), and the claimed business opens in Business Mode.
                     Task { @MainActor in
                         pop()
-                        path.append(.businessOwner(businessId: businessId))
+                        rootTabs?.openBusinessMode(businessId)
                     }
                 },
                 onOpenDocumentUpload: { businessId in
@@ -2676,15 +2693,14 @@ public struct YouTabRoot: View {
             CreateBusinessWizardView(
                 onClose: { Task { @MainActor in pop() } },
                 onOpenBusiness: { businessId in
-                    // Replace the wizard with the owner dashboard so Back
-                    // returns to My Businesses, not the success step.
+                    // The wizard goes, and the business opens in Business Mode, where its orders, catalog and money are.
                     path.removeAll { route in
                         switch route {
                         case .createBusiness, .businessWaitlist: true
                         default: false
                         }
                     }
-                    path.append(.businessOwner(businessId: businessId))
+                    rootTabs?.openBusinessMode(businessId)
                 },
                 onOpenDocumentUpload: { businessId in
                     // The draft's dashboard, then its document upload (Legal & verification) over it.
@@ -2732,6 +2748,9 @@ public struct YouTabRoot: View {
                 onOpenAccessCodes: { accessHomeId, homeName in
                     Task { @MainActor in path.append(.accessCodes(homeId: accessHomeId, homeName: homeName)) }
                 },
+                onOpenGuestPasses: { id in
+                    Task { @MainActor in path.append(.guestPasses(homeId: id)) }
+                },
                 onOpenTasks: { tasksHomeId in
                     Task { @MainActor in path.append(.homeTasks(homeId: tasksHomeId)) }
                 },
@@ -2769,6 +2788,7 @@ public struct YouTabRoot: View {
                 onOpenRecord: { id in path.append(.homeRecord(homeId: id)) },
                 onOpenResidencyStatus: { id in path.append(.residencyStatus(homeId: id)) }
             )
+            .pushedPage(homeId)
         case let .homeRecord(homeId):
             HomeRecordView(
                 source: .home(homeId: homeId),
@@ -2878,6 +2898,7 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.transferOwnership(homeId: homeId)) }
                 }
             )
+            .pushedPage([homeId, currentUserId])
         case let .transferOwnership(homeId):
             let signedInUser: UserDTO? = {
                 if case let .signedIn(user) = auth.state { return user }

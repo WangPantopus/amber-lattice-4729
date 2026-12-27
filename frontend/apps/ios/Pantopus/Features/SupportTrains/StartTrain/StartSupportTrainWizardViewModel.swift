@@ -117,6 +117,18 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
         )
     }
 
+    /// The dates as shown before the launch: today's is left out once its hours are over, as the server skips it. The
+    /// request keeps the whole range, for the server knows the clock where the train is.
+    var slotsToShow: [StartSupportTrainSlot] {
+        let slots = generatedSlots
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm"
+        let now = format.string(from: Date())
+        let left = slots.filter { !(now.hasPrefix($0.dateKey) && $0.endTime <= now.suffix(5)) }
+        return left.isEmpty ? slots : left
+    }
+
     /// The train's dates as they stand: the whole schedule while it is being made and, once it is launched, the ones the
     /// server saved (`savedDateCount`). The ones it skips had already passed where the train is, so they are the first.
     var trainSlots: [StartSupportTrainSlot] {

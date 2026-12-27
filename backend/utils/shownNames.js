@@ -21,7 +21,7 @@ const logger = require('./logger');
 const { chosenUsernameOrNull } = require('./personalUsername');
 
 const WHOLE_ANYWAY = Object.freeze({
-  // Whoever decides about somebody who asks to join, rent or manage a home reads who it is.
+  // Whoever decides about somebody who asks to join, rent or manage a home, or has a place in it, reads who it is.
   askingForAHome: true,
   // A card or a letter keeps the name its sender signs with.
   signedMail: true,
@@ -204,7 +204,7 @@ function closeTo(a, b) {
  * they wrote for themself, a user name they chose, their tagline and the place they show. The last name counts only typed
  * whole, together with the first name: found by "Lena Ha", "Lena H." could be read out letter by letter.
  *
- * The search index asks the same of its own rows (person_search, supabase/migrations/20261229040100); this is asked again
+ * The search index asks the same of its own rows (person_search, supabase/migrations/20261229200400); this is asked again
  * of the rows as they are now, and where there is no index.
  *
  * @param {object} person - `account` (name, first_name, middle_name, last_name, username, account_type) and `profile`

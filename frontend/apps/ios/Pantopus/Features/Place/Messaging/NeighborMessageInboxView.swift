@@ -22,8 +22,8 @@ struct NeighborMessageInboxView: View {
     var body: some View {
         VStack(spacing: 0) {
             PlaceDetailHeader(
-                title: "Messages",
-                address: "From verified homes nearby",
+                title: "Notes from homes near you",
+                address: "Never who sent them",
                 onBack: onBack
             )
             content
@@ -81,8 +81,8 @@ struct NeighborMessageInboxView: View {
         } placeholder: {
             BesideListNote(
                 icon: .inbox,
-                title: "Messages",
-                line: "Pick a message to read it here.",
+                title: "Notes from homes near you",
+                line: "Pick one to read it here.",
                 identifier: "neighborInbox.besidePlaceholder"
             )
         }

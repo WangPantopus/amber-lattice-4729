@@ -28,6 +28,21 @@ object GigStopValidation {
             "safety_concern",
             BIGGER_THAN_DESCRIBED,
         )
+
+    /** The private reasons that can change a late fee. */
+    val private = setOf("emergency", "safety_concern")
+    private val financialStatuses =
+        setOf(
+            "none",
+            "release_pending",
+            "released",
+            "refund_pending",
+            "refunded",
+            "fee_pending",
+            "fee_charged",
+            "fee_review",
+            "needs_review",
+        )
     private val uuid = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 
     fun id(value: String?): Boolean = value != null && uuid.matches(value)
@@ -51,9 +66,11 @@ object GigStopValidation {
             (value.reason == null || value.reason in reasons) &&
             (value.reasonNoteHash == null || (value.reason == "other" && Regex("^[a-f0-9]{64}$").matches(value.reasonNoteHash))) &&
             (value.rollbackMode == null || (value.action == "reopen_bidding" && value.rollbackMode == "payment_setup_aborted")) &&
-            value.financialAction in setOf("none", "release", "refund", "fee") &&
-            // Only an owner cancel with a policy fee charges it from the hold.
-            (value.financialAction != "fee" || (value.action == "cancel" && value.terms.policyFeeCents > 0))
+            value.financialAction in setOf("none", "release", "refund", "fee") && fee(value)
+
+    /** Only an owner cancel with a policy fee charges it from the hold, and only that fee can be looked at. */
+    private fun fee(value: GigStopRequest): Boolean =
+        if (value.financialAction == "fee") value.action == "cancel" && value.terms.policyFeeCents > 0 else value.askAboutFee != true
 
     fun scope(
         actor: String,
@@ -98,27 +115,27 @@ object GigStopValidation {
         val saved = value.request
         check(
             request(saved, gigId) && value.requestId == requestId && saved.requestId == requestId && value.action == saved.action &&
-                (expected == null || saved == expected) && value.status in setOf("pending", "needs_review", "completed") &&
-                value.financialStatus in
-                setOf("none", "release_pending", "released", "refund_pending", "refunded", "fee_pending", "fee_charged", "needs_review") &&
+                (expected == null || saved == expected.copy(askAboutFee = null)) &&
+                value.status in setOf("pending", "needs_review", "completed") && value.financialStatus in financialStatuses &&
                 (!value.canRetry || saved.actorId == actorId),
         ) { "The task action is not confirmed. Check its original request." }
         if (value.status != "completed") {
             check(value.receipt == null) { "The task action receipt is inconsistent." }
             return
         }
-        completion(value, gigId, requestId)
+        completion(value, gigId, requestId, isTheirs = saved.actorId == actorId)
     }
 
     private fun completion(
         value: GigStopProgress,
         gigId: String,
         requestId: String,
+        isTheirs: Boolean,
     ) {
         val saved = value.request
         val financial =
             if (saved.financialAction == "fee") {
-                feeCompletion(value.receipt, saved)
+                feeCompletion(value.receipt, saved, isTheirs)
             } else {
                 mapOf("none" to "none", "release" to "released", "refund" to "refunded")[saved.financialAction]
             }
@@ -137,10 +154,14 @@ object GigStopValidation {
         ) { "Completion is not confirmed. Check the original request." }
     }
 
-    /** A fee request completes charged, or released with nothing charged when the hold was gone. */
+    /**
+     * A fee request completes charged, or released with nothing charged: the hold was gone, or a private reason waived the fee.
+     * Or somebody looks at the fee first, and the hold stays: whoever didn't ask for that reads nothing of a fee meanwhile.
+     */
     private fun feeCompletion(
         receipt: GigStopReceipt?,
         saved: GigStopRequest,
+        isTheirs: Boolean,
     ): String? {
         val fee = saved.terms.policyFeeCents
         return when {
@@ -148,7 +169,21 @@ object GigStopValidation {
             receipt.financialStatus == "fee_charged" && receipt.feeStatus == "charged" && receipt.feeCents == fee &&
                 receipt.releasedCents == saved.terms.amountCents - fee -> "fee_charged"
             receipt.financialStatus == "released" && receipt.feeStatus == "not_charged" && receipt.feeCents == 0 -> "released"
-            else -> null
+            else -> feeStillOpen(receipt, fee, isTheirs)
         }
     }
 }
+
+/** Before somebody has looked at it: whoever asked reads that it is open, and nobody else reads anything of a fee. */
+private fun feeStillOpen(
+    receipt: GigStopReceipt,
+    fee: Int,
+    isTheirs: Boolean,
+): String? =
+    if (isTheirs) {
+        "fee_review".takeIf {
+            receipt.financialStatus == it && receipt.feeStatus == "open" && receipt.feeCents == fee && receipt.releasedCents == 0
+        }
+    } else {
+        "none".takeIf { receipt.financialStatus == it && receipt.feeStatus == null }
+    }

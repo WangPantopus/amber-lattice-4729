@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BadgeCheck, ChevronDown, Settings2, X } from 'lucide-react';
+import Link from 'next/link';
+import { BadgeCheck, ChevronDown, ChevronRight, Settings2, Tag, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { mailCampaigns, type LocalOfferItem, type LocalOffersShelf as Shelf } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -10,6 +11,7 @@ import { mailboxKeys } from '@/lib/mailbox-queries';
 import type { MailboxHome } from '@/types/mailbox';
 import { BusinessMark } from './CouponTicket';
 import OfferSettingsSheet from './OfferSettingsSheet';
+import { useSavings } from './SavingsPage';
 import useOffersSeen from './useOffersSeen';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 
@@ -50,6 +52,7 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const seenRef = useOffersSeen();
+  const { data: savings } = useSavings(!collapsed);
 
   useEffect(() => {
     try { setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === '1'); } catch { /* storage off: it starts open */ }
@@ -188,8 +191,20 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
           </p>
         ) : null}
       </div>
+      {savings?.line ? <SavingsLine text={savings.line} /> : null}
       <OfferSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} homes={sheetHomes} />
     </section>
+  );
+}
+
+/** "You saved $86.40 this year", once something was saved: the way to the person's own savings. */
+function SavingsLine({ text }: { text: string }) {
+  return (
+    <Link href="/app/mailbox/home/offers/savings" className="mt-2.5 flex min-h-[48px] items-center gap-2.5 rounded-2xl border border-app-border bg-app-surface px-3.5 text-left text-sm font-semibold text-app-text hover:bg-app-hover" data-testid="savings-line">
+      <Tag className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{text}</span>
+      <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+    </Link>
   );
 }
 
@@ -200,6 +215,7 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
 export function LocalOffersOff({ shelf, homes }: { shelf?: Shelf; homes?: MailboxHome[] }) {
   const on = useFeatureFlag('business_mail_campaigns');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { data: savings } = useSavings(on || Boolean(shelf));
   const open = (shelf?.homes.map((home) => home.home_id) ?? (homes ?? []).filter((home) => home.mail_access === 'open').map((home) => home.home_id));
   if ((!on && !shelf) || open.length === 0) return null;
   const sheetHomes = open.map((id) => {
@@ -208,6 +224,7 @@ export function LocalOffersOff({ shelf, homes }: { shelf?: Shelf; homes?: Mailbo
   });
   return (
     <section aria-label="Local Offers" className="px-4 pt-5 text-center text-xs text-app-text-secondary" data-testid="local-offers-off">
+      {savings?.line ? <div className="mb-2"><SavingsLine text={savings.line} /></div> : null}
       {/* Never why: no shelf can also mean it couldn't be read, or that this person turned offers off for themselves. */}
       No local offers right now.{' '}
       <button type="button" onClick={() => setSettingsOpen(true)} className="min-h-[32px] font-semibold text-primary-600 hover:underline">Offer settings</button>

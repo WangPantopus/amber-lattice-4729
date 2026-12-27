@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.deals.talk.startingAt
+import java.time.LocalDate
 import java.time.LocalTime
 
 /** Of the seller's next days, before "More days". */
@@ -124,13 +125,17 @@ private fun WayChoice(
     }
 }
 
+/** One of the seller's next days, or another day and time; from when until when under it. */
 @Composable
-private fun WhenFields(
+@Suppress("LongParameterList")
+internal fun WhenFields(
     choices: ItemChoices,
     draft: ItemTermsDraft,
     onChange: (ItemTermsDraft) -> Unit,
     anyTime: Boolean,
     buyer: Boolean,
+    /** No later day can be chosen. */
+    last: LocalDate? = null,
 ) = DealGroup {
     val hours = choices.way(draft.way)?.hours.orEmpty()
     val chosen = hours.indexOfFirst { it.startsAt == draft.pick }
@@ -167,18 +172,20 @@ private fun WhenFields(
             modifier = Modifier.testTag("itemTerms.any"),
         )
     }
-    if (draft.pick != null && draft.pick != ItemTermsDraft.ANY) TimeRows(choices, draft, onChange, hours.getOrNull(chosen), buyer)
+    if (draft.pick != null && draft.pick != ItemTermsDraft.ANY) TimeRows(choices, draft, onChange, hours.getOrNull(chosen), buyer, last)
     choices.clock.otherClock()?.let { DealNote("Times are where it is: $it.") }
 }
 
 /** From when until when: also outside the seller's own hours, and then it says so. */
 @Composable
+@Suppress("LongParameterList")
 private fun TimeRows(
     choices: ItemChoices,
     draft: ItemTermsDraft,
     onChange: (ItemTermsDraft) -> Unit,
     theirs: ItemHoursDto?,
     buyer: Boolean,
+    last: LocalDate?,
 ) {
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val time = draft.time
@@ -215,6 +222,7 @@ private fun TimeRows(
                     picking = null
                 },
                 onDismiss = { picking = null },
+                latest = last,
                 confirmLabel = "Done",
             )
         FROM, TO ->
@@ -230,4 +238,4 @@ private fun TimeRows(
 }
 
 private fun LocalTime?.words(choices: ItemChoices): String =
-    this?.let { hourWords(java.time.LocalDate.now().atTime(it).atZone(choices.clock)) } ?: "Choose"
+    this?.let { hourWords(LocalDate.now().atTime(it).atZone(choices.clock)) } ?: "Choose"

@@ -52,6 +52,8 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     private let backCloses: Bool
     private let topBarAction: ContentDetailTopBarAction?
     private let topBarSecondaryAction: ContentDetailTopBarAction?
+    /// Before the other two, on the plain bar only (`scalesType` false).
+    private let topBarThirdAction: ContentDetailTopBarAction?
     private let onRefresh: (@Sendable () async -> Void)?
     private let scalesType: Bool
     private let scrollOverlay: AnyView?
@@ -81,6 +83,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
         backCloses: Bool = false,
         topBarAction: ContentDetailTopBarAction? = nil,
         topBarSecondaryAction: ContentDetailTopBarAction? = nil,
+        topBarThirdAction: ContentDetailTopBarAction? = nil,
         onRefresh: (@Sendable () async -> Void)? = nil,
         scalesType: Bool = false,
         scrollOverlay: AnyView? = nil,
@@ -95,6 +98,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
         self.backCloses = backCloses
         self.topBarAction = topBarAction
         self.topBarSecondaryAction = topBarSecondaryAction
+        self.topBarThirdAction = topBarThirdAction
         self.onRefresh = onRefresh
         self.scalesType = scalesType
         self.scrollOverlay = scrollOverlay
@@ -154,6 +158,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                         backCloses: backCloses,
                         action: topBarAction,
                         secondaryAction: topBarSecondaryAction,
+                        thirdAction: topBarThirdAction,
                         scalesType: scalesType
                     )
                 }
@@ -214,6 +219,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                     backCloses: backCloses,
                     action: topBarAction,
                     secondaryAction: topBarSecondaryAction,
+                    thirdAction: topBarThirdAction,
                     scalesType: scalesType
                 )
             }
@@ -286,6 +292,7 @@ public struct ContentDetailTopBar: View {
     let backCloses: Bool
     let action: ContentDetailTopBarAction?
     var secondaryAction: ContentDetailTopBarAction?
+    var thirdAction: ContentDetailTopBarAction?
     var scalesType: Bool
 
     public init(
@@ -294,6 +301,7 @@ public struct ContentDetailTopBar: View {
         backCloses: Bool = false,
         action: ContentDetailTopBarAction?,
         secondaryAction: ContentDetailTopBarAction? = nil,
+        thirdAction: ContentDetailTopBarAction? = nil,
         scalesType: Bool = false
     ) {
         self.title = title
@@ -301,6 +309,7 @@ public struct ContentDetailTopBar: View {
         self.backCloses = backCloses
         self.action = action
         self.secondaryAction = secondaryAction
+        self.thirdAction = thirdAction
         self.scalesType = scalesType
     }
 
@@ -327,11 +336,14 @@ public struct ContentDetailTopBar: View {
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
-            if secondaryAction != nil {
-                // Balance the second trailing button so the title stays centered.
-                Spacer().frame(width: 44, height: 44)
+            // Three buttons leave no room to balance them: the title stands beside Back.
+            if secondaryAction == nil || thirdAction == nil {
+                if secondaryAction != nil || thirdAction != nil {
+                    // Balance the second trailing button so the title stays centered.
+                    Spacer().frame(width: 44, height: 44)
+                }
+                Spacer()
             }
-            Spacer()
             if let title {
                 Text(title)
                     .pantopusTextStyle(.h3)
@@ -340,6 +352,14 @@ public struct ContentDetailTopBar: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
+            if let thirdAction {
+                control(thirdAction) {
+                    Icon(thirdAction.icon, size: 22, color: Theme.Color.appText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
+                }
+            }
             if let secondaryAction {
                 control(secondaryAction) {
                     Icon(secondaryAction.icon, size: 22, color: Theme.Color.appText)

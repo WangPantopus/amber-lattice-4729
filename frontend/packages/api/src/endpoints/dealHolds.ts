@@ -52,7 +52,7 @@ export interface HoldChoice {
 export interface HoldWords { text: string; text_key: string; text_version: number; button: string; /** What is left of the month they chose, when one purchase may not fit any more. */ line?: string | null }
 export interface HoldReceipt {
   offer_id: string; title: string; price: string; parts: string | null; free_until: string | null; card_until: string | null;
-  month: { text: string; line: string }; allowed: { text: string; text_version: number; given: string; verified: string; card: string };
+  /** None when nothing of it is held or was charged. */ month: { text: string; line: string } | null; allowed: { text: string; text_version: number; given: string; verified: string; card: string };
   confirmed: { key: string; label: string }[]; happened: { at: string; when: string; text: string }[];
 }
 

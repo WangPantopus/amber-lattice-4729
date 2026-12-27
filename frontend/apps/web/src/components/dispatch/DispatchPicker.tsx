@@ -165,8 +165,18 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
     router.push('/app/feed?compose=1');
   };
 
-  // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed businesses.
-  const taskFits = launchFeatures.openGigs && !answer.license_required && answer.suggested_route !== 'wave_d_storefront';
+  // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed businesses. Words that name no kind of
+  // work (`home_other`: "carry a couch upstairs") are asked of licensed businesses to be safe, and may well be a task.
+  const taskFits = launchFeatures.openGigs && (!answer.license_required || answer.classification?.category === 'home_other') && answer.suggested_route !== 'wave_d_storefront';
+  const postTaskRow = (
+    <div>
+      <p className="text-[13px] leading-[18px] text-app-text-secondary">Want to pay someone for it? Post a task and people nearby send offers.</p>
+      <button type="button" data-testid="dispatch.postTask" onClick={() => postTask()}
+        className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 text-[15px] font-semibold text-app-text hover:bg-app-hover">
+        Post a task
+      </button>
+    </div>
+  );
   const postTask = () => {
     try {
       // The scrubbed summary, not the words as typed: a task is public.
@@ -329,17 +339,9 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
             className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700">
             Write it on Pulse
           </button>
-          {taskFits ? (
-            <div className="mt-4 border-t border-app-border-subtle pt-3">
-              <p className="text-[13px] leading-[18px] text-app-text-secondary">Want to pay someone for it? Post a task and people nearby send offers.</p>
-              <button type="button" data-testid="dispatch.postTask" onClick={postTask}
-                className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 text-[15px] font-semibold text-app-text hover:bg-app-hover">
-                Post a task
-              </button>
-            </div>
-          ) : null}
+          {taskFits ? <div className="mt-4 border-t border-app-border-subtle pt-3">{postTaskRow}</div> : null}
         </section>
-      ) : null}
+      ) : canRoute && taskFits && !peopleAsk ? <section className="rounded-2xl border border-app bg-surface p-5 dark:bg-surface-dark">{postTaskRow}</section> : null}
 
       {problem ? <p role="alert" className="text-[13px] text-red-600 dark:text-red-400">{problem}</p> : null}
       {value.actions?.cancel ? (

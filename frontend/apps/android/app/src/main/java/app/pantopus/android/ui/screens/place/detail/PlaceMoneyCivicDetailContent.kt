@@ -73,6 +73,7 @@ import app.pantopus.android.ui.screens.place.components.placeCard
 import app.pantopus.android.ui.screens.place.otherMoneyCards
 import app.pantopus.android.ui.screens.place.ownerTools
 import app.pantopus.android.ui.screens.place.propertyTaxCheck
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealButton
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -187,6 +188,9 @@ private fun OwnerTools(
         taxCheck.source?.let { PlaceSourceNote(it) }
     } else {
         PlaceHowAppealsWork()
+    }
+    LocalPlaceDetailTaxAppeal.current?.let { open ->
+        TaxAppealButton(onClick = open, modifier = Modifier.padding(top = Spacing.s3))
     }
 }
 

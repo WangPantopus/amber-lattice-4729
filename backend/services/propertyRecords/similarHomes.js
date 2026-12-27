@@ -24,13 +24,19 @@
  * In some states boards don't count these values at all, only what similar homes sold for (data/appealPrograms.js
  * `evidence`). For a packet there, `{ sales: true }` also reads the houses like this one that sold (`sold`):
  *
- *   sold      a house like this one, by the same size, age and lot, in the neighborhood the county values this home in,
- *             since a street rarely has three. Only a sale the county's file doesn't mark as other than market value, of that
- *             house alone (facts.js `sale_market`), within a year of the day this home's value is for: the ten closest to it.
- *             Fewer than three don't point anywhere.
+ *   sold      a house like this one in the neighborhood the county values this home in, since a street rarely has three. Only a
+ *             sale the county's file doesn't mark as other than market value, of that house alone (facts.js `sale_market`), within
+ *             a year of the day this home's value is for. Like this one means more here than on the street: within 15% of its
+ *             living area, half its lot size, 10 years of its age and one grade of its quality, in the same condition, with as
+ *             many stories, a basement if it has one, finished if its own is, and within one bathroom (`closeTo`). The ten closest by all of that and by
+ *             the date (`howFar`), never by price. Fewer than three don't point anywhere.
+ *             A release from before December 2026 keeps only a sale's size, lot and age: then it is the ten nearest in time by
+ *             those (`close: false`), for a screen only. No packet is made from them.
+ *   strong    whether they are evidence enough to sell somebody a packet (`pointsLower`): stricter than pointing lower.
  *
- * The same rule holds for them: the PDF lists each by parcel number, sale date, price, living area and year built, and a
- * screen gets how many there are and how far the county's value of this home is from their typical price, never a price.
+ * A screen gets how many there are and how far the county's value of this home is from their typical price, never a price. The
+ * packet's PDF has each sale on the lines of the board's own worksheet, with its street address (the founder's decision of
+ * December 26, 2026), never an owner's name.
  *
  * Off until the founder turns it on for a live county, in that environment's switch file (router.js, `similar_homes`):
  * one command, no release, and off again the same way. It answers null rather than wait or fail.
@@ -52,6 +58,13 @@ const MAX_HOMES = 10;
 // values rest on the year before.
 const MIN_SALES = 3;
 const SALE_WITHIN_DAYS = 365;
+// A sale beside a home is evidence only as far as the houses are alike, and nobody adjusts these prices for what differs.
+const SALE_SIZE_WITHIN = 0.15;
+const SALE_AGE_WITHIN_YEARS = 10;
+const SALE_GRADES_WITHIN = 1;
+const SALE_BATHS_WITHIN = 1;
+// A board's petition asks what the owner paid when they bought within this many years (Washington's REV 64 0075, item 8).
+const OWN_SALE_YEARS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SIZE_WITHIN = 0.25;
 const AGE_WITHIN_YEARS = 15;
@@ -110,6 +123,25 @@ function similarTo(own, basis, query) {
 /** A home's parcel number as the PDF lists it, or null. */
 const parcelOf = (facts) => (typeof facts.parcel_number === 'string' && facts.parcel_number.trim() ? facts.parcel_number.trim() : null);
 
+/** The county's value of this home by itself, with nothing beside it: its own numbers only. */
+const ownFigures = (own, basis, state) => ({
+  state,
+  basis: basis.value,
+  value_year: own.facts.value_year || null,
+  yours_per_sqft: Math.round(own.facts[basis.value] / own.facts[basis.size]),
+  lots: Boolean(positive(own.facts.lot_sqft)),
+  yours: Math.round(own.facts[basis.value]),
+});
+
+/**
+ * The same with no street to set it beside, for what houses like it sold for: a board that goes by sales doesn't ask how many
+ * neighbors a home has. `homes: 0` and no `stance`, so nothing is said about its street.
+ */
+function withoutStreet(own, state) {
+  const basis = own.kind === 'property' && own.facts ? basisOf(own.facts, state) : null;
+  return basis ? { ...ownFigures(own, basis, state), homes: 0, pct: null, stance: null } : null;
+}
+
 /**
  * @param {object} own      This home's record in the release
  * @param {object[]} street The release's records on its street
@@ -138,17 +170,15 @@ function compare(own, street, query, state, { list = false } = {}) {
   if (pct > NEAR_PCT) stance = 'above';
   else if (pct < -NEAR_PCT) stance = 'below';
   return {
-    state,
-    basis: basis.value,
-    value_year: own.facts.value_year || null,
+    ...ownFigures(own, basis, state),
     homes: homes.length,
-    yours_per_sqft: Math.round(yours),
     typical_per_sqft: Math.round(typical),
-    lots: Boolean(positive(own.facts.lot_sqft)),
     low_per_sqft: Math.round(perSqft[0]),
     high_per_sqft: Math.round(perSqft[perSqft.length - 1]),
     pct,
     stance,
+    // What the typical figure comes to for a home its size: a number about this home, no neighbor's.
+    at_typical: Math.round(typical * own.facts[basis.size]),
     ...(list ? {
       list: homes.map(({ facts }) => ({
         parcel_number: parcelOf(facts),
@@ -161,6 +191,103 @@ function compare(own, street, query, state, { list = false } = {}) {
   };
 }
 
+// The county's words for quality, lowest first; each has a MINUS and a PLUS a step to either side ("FAIR PLUS" is next to "AVERAGE MINUS").
+const GRADES = ['LOW', 'FAIR', 'AVERAGE', 'GOOD', 'VERY GOOD', 'EXCELLENT'];
+function gradeOf(word) {
+  const [, name, side] = /^(.*?)(?: (MINUS|PLUS))?$/.exec(String(word || '').trim().toUpperCase());
+  const at = GRADES.indexOf(name);
+  return at < 0 ? null : at * 3 + (side === 'PLUS' ? 1 : side === 'MINUS' ? -1 : 0);
+}
+
+/** How many grades one house's quality is above (or below) another's; null where the words can't be set side by side. */
+function gradesApart(one, other) {
+  if (!one || !other) return null;
+  if (one === other) return 0;
+  const [a, b] = [gradeOf(one), gradeOf(other)];
+  return a === null || b === null ? null : a - b;
+}
+
+const amount = (value) => positive(value) || 0;
+const bathsOf = (facts) => positive(facts.bathrooms) || amount(facts.full_baths) + 0.75 * amount(facts.three_quarter_baths) + 0.5 * amount(facts.half_baths);
+const finishedOf = (facts) => amount(facts.basement_finished_sqft);
+const unfinishedOf = (facts) => Math.max(amount(facts.basement_sqft) - finishedOf(facts), 0);
+
+/** Whether a sold house is like this one on every line that moves a price and the county's file has. One it can't say for isn't. */
+function closeTo(own, basis) {
+  const like = likeThis(own, basis);
+  const mine = own.facts;
+  return (record) => {
+    if (!like(record)) return false;
+    const theirs = record.facts;
+    const grades = gradesApart(theirs.quality, mine.quality);
+    return !mine.percent_complete && !theirs.percent_complete
+      && Math.abs(theirs[basis.size] - mine[basis.size]) <= mine[basis.size] * SALE_SIZE_WITHIN
+      && Math.abs(theirs.year_built - mine.year_built) <= SALE_AGE_WITHIN_YEARS
+      && grades !== null && Math.abs(grades) <= SALE_GRADES_WITHIN
+      && Boolean(mine.condition) && theirs.condition === mine.condition
+      && (theirs.stories || null) === (mine.stories || null)
+      && Boolean(positive(theirs.basement_sqft)) === Boolean(positive(mine.basement_sqft))
+      && Boolean(finishedOf(theirs)) === Boolean(finishedOf(mine))
+      && Math.abs(bathsOf(theirs) - bathsOf(mine)) <= SALE_BATHS_WITHIN;
+  };
+}
+
+/**
+ * How far a sold house is from this one, all told, to say which are closest: each part is about 1 where the difference is one an
+ * owner would have to answer for. The price has no part in it.
+ */
+function howFar(own, record, basis, days) {
+  const [mine, theirs] = [own.facts, record.facts];
+  const size = mine[basis.size];
+  const lot = positive(mine.lot_sqft);
+  const year = (facts) => facts.effective_year_built || facts.year_built;
+  const differs = (name) => (Boolean(mine[name]) === Boolean(theirs[name]) ? 0 : 0.5);
+  return Math.abs(theirs[basis.size] - size) / (size * 0.1)
+    + (lot ? Math.abs(theirs.lot_sqft - lot) / (lot * 0.25) : 0)
+    + Math.abs(year(theirs) - year(mine)) / 7.5
+    + Math.abs(gradesApart(theirs.quality, mine.quality))
+    + Math.abs(bathsOf(theirs) - bathsOf(mine))
+    + Math.abs(amount(theirs.bedrooms) - amount(mine.bedrooms)) / 2
+    + (Math.abs(finishedOf(theirs) - finishedOf(mine)) + Math.abs(unfinishedOf(theirs) - unfinishedOf(mine)) / 2) / (size * 0.1)
+    + Math.abs(amount(theirs.garage_sqft) - amount(mine.garage_sqft)) / 400
+    + differs('other_structures') + differs('pool')
+    + (mine.subdivision && mine.subdivision === theirs.subdivision ? 0 : 0.5)
+    + days / SALE_WITHIN_DAYS;
+}
+
+// The lines of a board's worksheet, as the county's file has them, for the packet's PDF (services/appealPacket.js).
+const WORKSHEET_FACTS = ['parcel_number', 'address_on_record', 'lot_sqft', 'lot_acres', 'zoning', 'year_built', 'quality', 'condition', 'style', 'stories',
+  'basement_sqft', 'basement_finished_sqft', 'bedrooms', 'full_baths', 'three_quarter_baths', 'half_baths', 'garage', 'garage_sqft', 'carport_sqft',
+  'other_structures', 'pool'];
+
+function worksheetOf({ address, facts }, basis) {
+  const at = address ? Object.fromEntries(['number', 'pre', 'name', 'suffix', 'post', 'unit'].map((part) => [part, address[part] || ''])) : null;
+  return {
+    ...Object.fromEntries(WORKSHEET_FACTS.filter((name) => facts[name] !== undefined && facts[name] !== null).map((name) => [name, facts[name]])),
+    size_sqft: Math.round(facts[basis.size]),
+    // Its address in the index's own parts, so a home taken down at someone's request can be left out of a packet printed again.
+    at,
+  };
+}
+
+/**
+ * Whether these sales are evidence enough to sell a packet (the founder's rule of December 26, 2026: not enough evidence, no charge).
+ * The three closest each sold for less than the county's value of this home, both as they stand and for a house its size; their middle
+ * is more than 5% less both ways; at least two of them are of its grade or a better one, since a plainer house selling for less proves
+ * nothing; and all the close sales together say the same.
+ * Measured on Clark County's own file, on houses that sold in 2024, 2025 and 2026 with only other houses' sales to go by: see
+ * docs/product/appeal-packet-evidence.md.
+ */
+function strongEvidence(prices, value, pct) {
+  const three = prices.slice(0, MIN_SALES);
+  if (three.length < MIN_SALES) return false;
+  const under = (list) => median([...list].sort((a, b) => a - b)) < value * (1 - NEAR_PCT / 100);
+  return three.every(({ price, scaled }) => price < value && scaled < value)
+    && under(three.map(({ price }) => price)) && under(three.map(({ scaled }) => scaled))
+    && three.filter(({ grades }) => grades >= 0).length >= 2
+    && pct > NEAR_PCT;
+}
+
 /**
  * What houses like this one sold for near the day its county value is for (see the note above).
  * @param {object} own      This home's record in the release
@@ -169,38 +296,60 @@ function compare(own, street, query, state, { list = false } = {}) {
  * @param {string} valueDate  The day its value is for, YYYY-MM-DD
  * @param {object} [options]
  * @param {boolean} [options.list]  For the appeal packet's PDF only: also the sales themselves
- * @returns {object|null}  `points_lower`: whether enough of them say this home would sell for less than the county's value
+ * @returns {object|null}  `points_lower`: whether they are evidence enough that this home would sell for less than the county's value
  */
 function sold(own, sales, basis, valueDate, { list = false } = {}) {
   const day = Date.parse(valueDate);
   const daysOff = ({ facts }) => Math.abs(Date.parse(facts.sale_date) - day) / DAY_MS;
-  const homes = sales.filter(likeThis(own, basis))
-    .filter((record) => positive(record.facts.sale_price) && daysOff(record) <= SALE_WITHIN_DAYS)
-    .sort((a, b) => daysOff(a) - daysOff(b)).slice(0, MAX_HOMES);
+  // Whether this release has a worksheet's lines for its sales (scripts/property-index/lib/release.cjs SALE_FACTS).
+  const close = sales.some(({ facts }) => Boolean(facts.address_on_record));
+  const far = close ? (record) => howFar(own, record, basis, daysOff(record)) : daysOff;
+  const matched = sales.filter(close ? closeTo(own, basis) : likeThis(own, basis))
+    .filter((record) => positive(record.facts.sale_price) && daysOff(record) <= SALE_WITHIN_DAYS);
+  const homes = matched.sort((a, b) => far(a) - far(b)).slice(0, MAX_HOMES);
   if (!homes.length) return null;
+  const size = own.facts[basis.size];
+  const prices = homes.map(({ facts }) => ({
+    price: facts.sale_price, scaled: (facts.sale_price / facts[basis.size]) * size, grades: gradesApart(facts.quality, own.facts.quality),
+  }));
   const perSqft = homes.map(({ facts }) => facts.sale_price / facts[basis.size]).sort((a, b) => a - b);
   const value = own.facts[basis.value];
   const typical = median(perSqft);
-  const pct = Math.round(((value / own.facts[basis.size] - typical) / typical) * 100);
+  const pct = Math.round(((value / size - typical) / typical) * 100);
   // This home's own sale near that day says more than any other: at the county's value or more, the rest don't argue with it.
   const ownPrice = own.facts.sale_market && daysOff(own) <= SALE_WITHIN_DAYS ? positive(own.facts.sale_price) : null;
+  const boughtLately = own.facts.sale_market && positive(own.facts.sale_price) && day - Date.parse(own.facts.sale_date) <= OWN_SALE_YEARS * 366 * DAY_MS;
   return {
     homes: homes.length,
+    close,
     value_date: valueDate,
     typical_per_sqft: Math.round(typical),
     low_per_sqft: Math.round(perSqft[0]),
     high_per_sqft: Math.round(perSqft[perSqft.length - 1]),
     pct,
-    points_lower: homes.length >= MIN_SALES && pct > NEAR_PCT && !(ownPrice >= value),
+    points_lower: close && strongEvidence(prices, value, pct) && !(ownPrice >= value),
+    // Why they don't, for the words: too few of them, or this home's own sale says otherwise.
+    enough: homes.length >= MIN_SALES,
+    own_sale_at_value: ownPrice >= value,
     ...(list ? {
       neighborhood: own.facts.neighborhood,
-      list: homes.map(({ facts }) => ({
-        parcel_number: parcelOf(facts),
-        sale_date: facts.sale_date,
-        price: Math.round(facts.sale_price),
-        size_sqft: Math.round(facts[basis.size]),
-        year_built: facts.year_built,
-        per_sqft: Math.round(facts.sale_price / facts[basis.size]),
+      matched: matched.length,
+      own: {
+        ...worksheetOf(own, basis),
+        kind: own.home_type || null,
+        land_value: positive(own.facts.market_land_value),
+        building_value: positive(own.facts.market_building_value),
+        ...(boughtLately ? { sale_date: own.facts.sale_date, price: Math.round(own.facts.sale_price) } : {}),
+      },
+      list: homes.map((record, index) => ({
+        ...worksheetOf(record, basis),
+        // The ones a packet rests on: they stay those three when a kept packet is printed again without one that was taken down.
+        closest: index < MIN_SALES,
+        sale_date: record.facts.sale_date,
+        price: Math.round(record.facts.sale_price),
+        per_sqft: Math.round(record.facts.sale_price / record.facts[basis.size]),
+        // What its price per square foot comes to for a house this home's size.
+        scaled: Math.round(prices[index].scaled),
       })),
     } : {}),
   };
@@ -227,16 +376,17 @@ async function read(home, copy, options) {
     .map((record) => (withheld && record.facts ? { ...record, facts: Object.fromEntries(Object.entries(record.facts).filter(([name]) => !withheld.has(name))) } : record));
   const shown = showable(street);
   const mine = shown.find((record) => record.id === own.id);
-  const found = mine ? compare(mine, shown, query, state, options) : null;
+  const found = mine ? compare(mine, shown, query, state, options) || (options?.sales ? withoutStreet(mine, state) : null) : null;
   if (!found) return null;
+  // The day the county's value is for, which says when it could be questioned (data/appealPrograms.js filingDate).
+  const valueDate = found.value_year ? valueDateOf(mine.facts, fips, county.as_of) : null;
   let sales = null;
   // Only from a release that says which sales were at market value (scripts/property-index/lib/release.cjs writeSales).
-  if (options?.sales && county.market_sales && mine.facts.neighborhood && found.value_year) {
-    const valueDate = valueDateOf(mine.facts, fips, county.as_of);
+  if (options?.sales && county.market_sales && mine.facts.neighborhood && valueDate) {
     const near = await reader.recordsNear(fips, `${county.release}/sales`, `${mine.facts.neighborhood}\u0000${valueDate}`);
     sales = sold(mine, showable(near), basisOf(mine.facts, state), valueDate, options);
   }
-  return { ...found, ...(options?.sales ? { sales } : {}), publisher: county.publisher, as_of: county.as_of };
+  return { ...found, value_date: valueDate, ...(options?.sales ? { sales } : {}), publisher: county.publisher, as_of: county.as_of };
 }
 
 /**
@@ -245,7 +395,8 @@ async function read(home, copy, options) {
  * @param {object} home  The Home's row: address, address2, city, state, zipcode
  * @param {object|null} copy  Its served copy
  * @param {object} [options]  For the appeal packet only (see the note at the top)
- * @param {boolean} [options.sales]   also `sales`, what houses like it sold for; null where none did
+ * @param {boolean} [options.sales]   also `sales`, what houses like it sold for; null where none did. Then a home with too few like it
+ *                                    on its street has an answer too, with `homes: 0` and no `stance`
  * @param {boolean} [options.list]    also the houses and the sales themselves, for its PDF
  * @param {number} [options.waitMs]   how long its own page and PDF wait
  * @returns {Promise<object|null>}
@@ -312,4 +463,4 @@ function teaser(found) {
   return `We compared the county's value for this home with ${found.homes} similar homes on its street.`;
 }
 
-module.exports = { forHome, compare, sold, rows, note, card, teaser };
+module.exports = { forHome, compare, sold, gradesApart, rows, note, card, teaser, MIN_SALES };

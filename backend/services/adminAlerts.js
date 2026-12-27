@@ -490,20 +490,20 @@ async function notifyClaimsStillWaiting({ count, oldestDays }) {
   return deliver({ to, subject, text, html, label: 'claims-still-waiting' });
 }
 
-const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', message: 'message between homes', card: 'Christmas card' };
-const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other']);
+const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', listing: 'item for sale', train: 'Support Train', message: 'message between homes', card: 'Christmas card' };
+const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'scam', 'prohibited', 'counterfeit', 'other']);
 
 function reportsQueueUrl() {
   return `${appBaseUrl()}/app/admin/reports`;
 }
 
 /**
- * People who report someone, a post, a task or a neighbor message are told their report will be reviewed.
+ * People who report someone, a post, a task, an item or a neighbor message are told their report will be reviewed.
  * One email per new report with a link to the report queue. It carries only the kind, the reason category and
  * the report id: never the reporter, the reported person, the free-text details or the reported content.
  *
  * @param {object} params
- * @param {'user'|'post'|'gig'|'message'} params.kind
+ * @param {'user'|'post'|'gig'|'listing'|'train'|'message'} params.kind
  * @param {string} [params.reason]   A report reason category; anything else (free text) is left out.
  * @param {string} [params.reportId] The report row id (for a neighbor message, the flagged message id).
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
@@ -648,6 +648,15 @@ async function notifyOwnRefundSentBack({ refundId, cents, forWhat, who = 'buyer'
     html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
 <ul>${all.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
     label: 'own-refund-sent-back', meta: { refundId } });
+}
+
+/** Pantopus held a card in a way nobody had allowed: automatic holds are off for everybody, and only the founder turns them on again. */
+async function notifyHoldsStopped({ offerId, why }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers${offerId ? `?offer=${encodeURIComponent(offerId)}` : ''}`;
+  const line = 'A second check found an automatic hold on a card that nobody had allowed. Automatic holds are off for everybody now, and stay off until you turn them on again.';
+  return deliver({ to, subject: '[Pantopus] Automatic holds have stopped', text: [line, `What was wrong: ${why}.`, url].join('\n\n'), html: `<p>${escapeHtml(line)}</p><p>What was wrong: ${escapeHtml(why)}.</p><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'holds-stopped', meta: { offerId } });
 }
 
 /**
@@ -1028,7 +1037,7 @@ module.exports = {
   notifyReportToReview,
   notifyRefundSentBack,
   notifyOwnRefundSentBack,
-  notifyHandoverProblem,
+  notifyHandoverProblem, notifyHoldsStopped,
   notifyTaskFee,
   notifyGuestCardReported,
   notifyListingToReview,

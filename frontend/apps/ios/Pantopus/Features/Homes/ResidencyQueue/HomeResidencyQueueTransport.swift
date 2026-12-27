@@ -58,3 +58,20 @@ struct APIHomeResidencyQueueTransport: HomeResidencyQueueTransport {
         }
     }
 }
+
+extension HomeResidencyQueuePage {
+    /// Who is waiting to be let into this home, for the signed-in person.
+    @MainActor
+    static func waiting(homeId: String, api: APIClient) async throws -> [HomeResidencyQueueClaim] {
+        let opened = HomeClaimSessionScope(api: api)
+        guard case let .signedIn(user) = (api.authProvider ?? AuthManager.shared).state
+        else { throw HomeResidencyQueueError.sessionChanged }
+        let transport = APIHomeResidencyQueueTransport(api: api)
+        let identity = HomeResidencyQueueIdentity(homeId: homeId.lowercased(), actorId: user.id.lowercased())
+        let session = try await transport.session(actorId: identity.actorId)
+        guard opened.isCurrent else { throw HomeResidencyQueueError.sessionChanged }
+        let page = try await transport.list(identity: identity, session: session)
+        guard opened.isCurrent else { throw HomeResidencyQueueError.sessionChanged }
+        return page.claims
+    }
+}

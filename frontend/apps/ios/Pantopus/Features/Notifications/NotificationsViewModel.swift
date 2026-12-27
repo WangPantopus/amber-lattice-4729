@@ -165,6 +165,9 @@ public enum NotificationCategory: Sendable, Hashable {
     private static func heuristicCategory(for raw: String) -> NotificationCategory {
         // A storefront order, for its buyer (`order_ready`) or the business (`business_order_new`).
         if raw.hasPrefix("order_") || raw.hasPrefix("business_order_") { return .order }
+        // Crew Day: what the other side wrote reads as a reply, the rest of a visit as an order does.
+        if raw == "crew_day_message" || raw == "crew_day_question_new" { return .reply }
+        if raw.hasPrefix("crew_day_") { return .order }
         // Heuristic fallbacks for the noisier prefixes the backend emits today.
         if raw.contains("gig") { return .gig }
         if raw.contains("listing") { return .listing }
@@ -258,10 +261,18 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
 
     public var tabs: [ListOfRowsTab] {
         [
-            ListOfRowsTab(id: NotificationsTab.all, label: "All", count: notifications.count),
+            ListOfRowsTab(id: NotificationsTab.all, label: "All", count: holdsWholeList ? notifications.count : nil),
             ListOfRowsTab(id: NotificationsTab.unread, label: "Unread", count: unreadCount),
-            ListOfRowsTab(id: NotificationsTab.read, label: "Read", count: readCount)
+            ListOfRowsTab(id: NotificationsTab.read, label: "Read", count: holdsWholeList ? readCount : nil)
         ]
+    }
+
+    /// The server counts what is unread. How many there are in all, and read, is known once the last page is here.
+    private var holdsWholeList: Bool {
+        switch state {
+        case .loaded, .empty: selectedTab != NotificationsTab.unread && !hasMore
+        default: false
+        }
     }
 
     public var selectedTab: String = NotificationsTab.all {

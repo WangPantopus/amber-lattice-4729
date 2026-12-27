@@ -1,4 +1,4 @@
-// What a person saved to go on with later, on this device alone: a task that isn't posted, a bid that isn't sent. Nothing
+// What a person saved to go on with later, on this device alone: a task or a listing that isn't posted, a bid that isn't sent. Nothing
 // here ever starts, posts or sends anything. Each is kept under its owner's account, holds what only they may see (a limit,
 // their travel numbers), and goes when they sign out (lib/signOut.ts), when it is posted or sent, and after a month.
 
@@ -27,7 +27,7 @@ function write<T>(store: Storage, key: string, user: string, data: T): boolean {
   }
 }
 
-/** `name`: "task.quick", "task.full", or "bid.<task>". */
+/** `name`: "task.quick", "task.full", "bid.<task>", or "listing". */
 export const readDraft = <T>(name: string, user: string) => (typeof window === 'undefined' ? null : read<T>(localStorage, PREFIX + name, user));
 /** False when this browser refuses to keep it (a private window). */
 export const saveDraft = <T>(name: string, user: string, data: T): boolean => write(localStorage, PREFIX + name, user, data);
@@ -52,6 +52,7 @@ export function takeOver<T>(id: unknown, user: string): T | null {
 
 /** Someone is signed in: what another account left here (its session ran out, without signing out) goes now, not when a composer opens. */
 export function dropOthersDrafts(user: string): void {
+  try { localStorage.removeItem('pantopus_listing_draft'); } catch { /* storage refused */ }
   for (const store of ['localStorage', 'sessionStorage'] as const) {
     try {
       for (const key of Object.keys(window[store])) if (key.startsWith(PREFIX)) read(window[store], key, user);
@@ -61,6 +62,8 @@ export function dropOthersDrafts(user: string): void {
 
 /** Everything of this kind on this browser, whoever's it is: on signing out. */
 export function clearDealDrafts(): void {
+  // Until December 2026 a half-written listing was kept here for whoever used the browser.
+  try { localStorage.removeItem('pantopus_listing_draft'); } catch { /* storage refused */ }
   for (const store of ['localStorage', 'sessionStorage'] as const) {
     try {
       for (const key of Object.keys(window[store])) if (key.startsWith(PREFIX)) window[store].removeItem(key);

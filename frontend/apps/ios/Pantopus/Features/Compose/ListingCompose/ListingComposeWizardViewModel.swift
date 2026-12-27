@@ -72,6 +72,8 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// Drops whose photos are being made smaller.
     var dropsPreparing = 0
 
+    /// The phone closed the app, and the photos went with it: said until one is added again.
+    private(set) var photosGone: PhotosGone?
     /// How many times photos were chosen from the library that are still coming in.
     var picksLoading = 0
 
@@ -109,6 +111,10 @@ final class ListingComposeWizardViewModel: WizardModel {
     @ObservationIgnored var homeReading: Task<Void, Never>?
     /// The place was chosen here: editing leaves it alone otherwise.
     var hasChangedPlace = false
+    /// The place of the one that is being changed, as it is up.
+    var listed = ListingListedPlace()
+    /// Whether it is shown on the map was chosen here.
+    var hasChosenPin = false
 
     // MARK: - Init
 
@@ -150,6 +156,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         if restored.photos.isEmpty, !snapshot.photos.isEmpty,
            restored.step != ListingComposeStep.success.rawValue {
             restored.step = ListingComposeStep.photos.rawValue
+            photosGone = PhotosGone(isAll: true)
         }
         form = restored
         item.isPrivate = isPrivate
@@ -169,6 +176,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 ListingsEndpoints.detail(id: listingId)
             )
             if let block = response.listing.item { item.open(block, category: response.listing.category ?? "") }
+            listed = ListingListedPlace(response.listing)
             form = Self.project(from: response.listing, jumpToStep: jumpToStep)
         } catch {
             errorMessage = (error as? APIError)?.errorDescription
@@ -243,6 +251,7 @@ final class ListingComposeWizardViewModel: WizardModel {
     ) {
         guard form.photos.count < ListingComposeFormState.maxPhotos else { return }
         form.photos.append(ListingComposePhoto(token: token, localImageData: imageData))
+        photosGone = nil
     }
 
     /// Remove the photo with the given id.
@@ -336,10 +345,11 @@ final class ListingComposeWizardViewModel: WizardModel {
                 comparableCount: suggestion.comparableCount
             )
         }
-        if form.priceKind == nil {
+        // What such things cost is no word of theirs about what they would pay.
+        if form.priceKind == nil, !asksBudget {
             form.priceKind = (draft.isFree == true || form.category == .free) ? .free : .fixed
         }
-        if form.priceAmount.isEmpty, form.priceKind != .free {
+        if form.priceAmount.isEmpty, form.priceKind != .free, !asksBudget {
             if let median = response.priceSuggestion?.median {
                 form.priceAmount = Self.formatAmount(median)
             } else if let price = draft.price, price > 0 {
@@ -407,6 +417,11 @@ final class ListingComposeWizardViewModel: WizardModel {
             let keepsKind = category == .rentals ? kind != .freeStuff : category.itemKinds.contains(kind)
             if !keepsKind { form.backendCategory = nil }
         }
+        // An asking price is no budget, and a budget no asking price.
+        if category.isWanted != asksBudget {
+            form.priceKind = nil
+            form.priceAmount = ""
+        }
         form.category = category
         // Category implies price kind for Free and clears stale condition
         // when switching to Wanted (which asks, not offers).
@@ -470,8 +485,11 @@ final class ListingComposeWizardViewModel: WizardModel {
     }
 
     func setLocationKind(_ kind: ListingComposeLocationKind) {
-        if kind != form.locationKind { hasChangedPlace = true }
+        guard kind != form.locationKind else { return }
+        hasChangedPlace = true
         form.locationKind = kind
+        // Chosen for the other place, not for this one.
+        form.showsOnMap = false
     }
 
     func setLocationLabel(_ value: String) {
@@ -489,8 +507,16 @@ final class ListingComposeWizardViewModel: WizardModel {
         hasChangedPlace = true
     }
 
+    func setShowsOnMap(_ value: Bool) {
+        guard value != form.showsOnMap else { return }
+        form.showsOnMap = value
+        hasChosenPin = true
+    }
+
     func setAudience(_ audience: ListingAudience) {
         form.audience = audience
+        // A private match never has a pin, and a public one gets it only from its seller's own tap.
+        form.showsOnMap = false
     }
 
     /// The last page speaks of what went up, not of what the form says.
@@ -564,7 +590,7 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     private func submit() async {
         // Nothing goes up for everybody from a form that says "Private match".
-        guard !isPrivate, let category = form.category, let priceKind = form.priceKind else { return }
+        guard !isPrivate, let category = form.category, form.priceKind != nil || category.isWanted else { return }
         Analytics.track(.ctaListingComposeSubmit)
         errorMessage = nil
         defer {
@@ -581,10 +607,10 @@ final class ListingComposeWizardViewModel: WizardModel {
         guard await isNowherePrivately() else { return }
         await finishHomePoint()
 
-        let isFree = priceKind == .free || category == .free
+        let isFree = !category.isWanted && (form.priceKind == .free || category == .free)
         let listingType = category.listingType
         let condition = form.condition?.rawValue
-        let price: Double? = isFree ? nil : parsedPrice
+        let price: Double? = isFree || category.isWanted ? nil : parsedPrice
         // `mediaUrls` must be real URIs (`backend/routes/listings.js`
         // validates `Joi.string().uri()`). Locally captured photos
         // upload as multipart after the listing row exists.
@@ -596,7 +622,7 @@ final class ListingComposeWizardViewModel: WizardModel {
 
         switch mode {
         case .create:
-            let request = CreateListingRequest(
+            var request = CreateListingRequest(
                 title: trimmedTitle,
                 // After the camera nobody is asked for one, and the server refuses an empty one.
                 description: trimmedDescription.isEmpty ? nil : trimmedDescription,
@@ -621,6 +647,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 handoff: asksItem ? item.handoff : nil,
                 audience: DealPrivateFlags.shared.isOn ? form.audience.rawValue : nil
             )
+            request.budgetMax = budget
             do {
                 let response: CreateListingResponse = try await api.request(
                     ListingsEndpoints.create(request)
@@ -661,6 +688,8 @@ final class ListingComposeWizardViewModel: WizardModel {
                 handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
             request.clearsPoint = hasChangedPlace && !isPrivate && sentPoint == nil
+            request.asksBudget = category.isWanted
+            request.budgetMax = budget
             do {
                 let response: UpdateListingResponse = try await api.request(
                     ListingsEndpoints.update(id: listingId, body: request)
@@ -707,7 +736,8 @@ final class ListingComposeWizardViewModel: WizardModel {
 extension ListingComposeWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        isPrivate ? Self.stepNameList.filter { $0 != "Location" } : Self.stepNameList
+        let names = asksBudget ? Self.stepNameList.map { $0 == "Price" ? "Budget" : $0 } : Self.stepNameList
+        return isPrivate ? names.filter { $0 != "Location" } : names
     }
 
     private static let stepNameList = ["Photos", "Title and category", "Condition", "Price", "Location", "Review"]

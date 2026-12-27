@@ -236,6 +236,8 @@ data class ListingComposeFormState(
     val step: Int = ListingComposeStep.Photos.ordinal0,
     val entryMode: ListingComposeEntryMode = ListingComposeEntryMode.Snap,
     val photos: List<ListingComposePhoto> = emptyList(),
+    /** The phone ended the app, and what was picked or taken here went with it: said until they are added again. */
+    val photosGone: Boolean = false,
     val title: String = "",
     val category: ListingComposeCategory? = null,
     val condition: ListingComposeCondition? = null,
@@ -250,6 +252,10 @@ data class ListingComposeFormState(
     val meetPoint: PlacePoint? = null,
     /** While editing: the person chose another place. Until then what the listing has stays. */
     val placeChanged: Boolean = false,
+    /** "Show about where it is on the map": off until the seller turns it on. */
+    val showsArea: Boolean = false,
+    /** While editing: whether the listing shows it now; null: it has no point, or this one is new. */
+    val showedArea: Boolean? = null,
     /** Backend category (LISTING_CATEGORIES member): the "Kind of item"
      *  picked, from the AI draft, or the edited listing's own. Falls back
      *  to the wizard chip's `fallbackBackendCategory` at submit. */
@@ -265,8 +271,9 @@ data class ListingComposeFormState(
     /** While editing: what the listing said when the form was opened. Null where it says none of it. */
     val itemRead: ItemRead? = null,
 ) {
-    /** Given for nothing: it has no price, and nor has bringing it. */
-    val isFree: Boolean get() = priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free
+    /** Given for nothing: it has no price, and nor has bringing it. Something wanted is never given. */
+    val isFree: Boolean
+        get() = !asksBudget && (priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free)
 
     val currentStep: ListingComposeStep get() = ListingComposeStep.fromOrdinal(step)
 

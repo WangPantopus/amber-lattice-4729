@@ -16,6 +16,7 @@ import useMailAddressee from '@/components/mailbox/useMailAddressee';
 import CouponTicket, { BusinessMark, RatingText } from './CouponTicket';
 import { milesText } from './LocalOffersShelf';
 import OfferSettingsSheet from './OfferSettingsSheet';
+import { savingsKey } from './SavingsPage';
 import useOfferRead from './useOfferRead';
 import styles from './offers.module.css';
 
@@ -96,7 +97,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const read = useOfferRead(deliveryId, setOffer);
   const { homes } = useMailAddressee();
 
-  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'share' | 'stop' | 'release' | null>(null);
+  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'share' | 'say' | 'stop' | 'release' | null>(null);
   const [qr, setQr] = useState<mailCoupons.OfferQr | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const [qrProblem, setQrProblem] = useState('');
@@ -141,6 +142,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     if (!redeemed) return;
     setQrOpen(false);
     refreshLists();
+    void queryClient.invalidateQueries({ queryKey: savingsKey });
     void queryClient.invalidateQueries({ queryKey: mailboxKeys.vaultFolders() });
   }, [redeemed, refreshLists, queryClient]);
 
@@ -332,6 +334,20 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     } catch (error) {
       toast.error(apiError(error).message);
     } finally {
+      setBusy(null);
+    }
+  };
+
+  const say = async (what: mailCoupons.OfferSay) => {
+    setBusy('say');
+    try {
+      const answer = await mailCoupons.sayAboutOffer(deliveryId, what);
+      toast.success(answer.text);
+      if (answer.removed) { refreshLists(); router.replace(`/app/mailbox/${drawer}`); return; }
+      setOffer((was) => (was ? { ...was, feedback: answer.feedback } : was));
+      setBusy(null);
+    } catch (error) {
+      toast.error(apiError(error).message);
       setBusy(null);
     }
   };
@@ -580,6 +596,26 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           </button>
         ) : null}
       </div>
+
+      {offer.why ? (
+        <section className="space-y-2 rounded-2xl border border-app-border bg-app-surface p-4" aria-labelledby="offer-why" data-testid="offer-why">
+          <h2 id="offer-why" className="text-[11px] font-bold uppercase tracking-[0.06em] text-app-text-secondary">Why am I seeing this?</h2>
+          <p className="text-sm leading-6 text-app-text">{offer.why.text}</p>
+          <p className="text-sm leading-6 text-app-text-secondary">{offer.why.privacy}</p>
+        </section>
+      ) : null}
+      {offer.feedback_choices?.length ? (
+        <section className="space-y-2.5 rounded-2xl border border-app-border bg-app-surface p-4" aria-labelledby="offer-useful" data-testid="offer-useful">
+          <h2 id="offer-useful" className="text-[11px] font-bold uppercase tracking-[0.06em] text-app-text-secondary">Is this useful?</h2>
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="offer-useful">
+            {offer.feedback_choices.map((choice) => (
+              <button key={choice.key} type="button" onClick={() => void say(choice.key)} disabled={busy !== null} aria-pressed={offer.feedback === choice.key}
+                className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold disabled:opacity-50 ${offer.feedback === choice.key ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{choice.label}</button>
+            ))}
+          </div>
+          <p className="text-xs text-app-text-secondary">{businessName} never sees this.</p>
+        </section>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-app-border pt-3 text-sm">
         <button type="button" onClick={() => void stop()} disabled={busy !== null} className="min-h-[40px] text-app-text-secondary hover:text-red-600 disabled:opacity-50">

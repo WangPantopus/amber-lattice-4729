@@ -747,32 +747,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         _ draft: TransactionReviewDraft
     ) async -> TransactionReviewSubmitResult {
         guard let target = leaveReviewTarget else { return .failed("No review in progress.") }
-        let body = CreateTransactionReviewBody(
-            reviewedId: target.reviewedId,
-            context: target.context.wireValue,
-            listingId: target.listingId,
-            offerId: target.offerId,
-            tradeId: target.tradeId,
-            gigId: target.gigId,
-            rating: draft.rating,
-            comment: draft.comment,
-            communicationRating: draft.communicationRating,
-            accuracyRating: draft.accuracyRating,
-            punctualityRating: draft.punctualityRating
-        )
-        do {
-            _ = try await api.request(
-                TransactionReviewsEndpoints.create(body: body),
-                as: EmptyResponse.self
-            )
-            return .submitted
-        } catch let APIError.clientError(status, _) where status == 409 {
-            return .duplicate
-        } catch {
-            return .failed(
-                (error as? APIError)?.errorDescription ?? "Couldn't submit your review."
-            )
-        }
+        return await TransactionReviewSender.send(draft, about: target, api: api)
     }
 
     /// Send the counter offer. Reverts the optimistic update on failure
@@ -1031,7 +1006,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         } else {
             .icon(category.icon, gradient: category.gradient)
         }
-        let askPrice = formatHeaderPrice(listing.price, isFree: listing.isFree)
+        let askPrice = listing.isLookedFor ? WantedWords.card(listing.budget) : formatHeaderPrice(listing.price, isFree: listing.isFree)
         let meta = headerMeta(for: listing)
         let status = headerStatus(for: listing)
         return ListingContextConfig(

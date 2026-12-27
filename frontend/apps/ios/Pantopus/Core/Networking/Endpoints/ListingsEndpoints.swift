@@ -147,6 +147,12 @@ public enum ListingsEndpoints {
         Endpoint(method: .patch, path: "/api/listings/\(id)", body: body)
     }
 
+    /// `PATCH /api/listings/:id/status` — its seller puts it back on sale (`active`). Sent twice, it changes nothing more.
+    /// Route `backend/routes/listings.js:1789`.
+    public static func putBackOnSale(id: String) -> Endpoint {
+        Endpoint(method: .patch, path: "/api/listings/\(id)/status", body: ["status": "active"])
+    }
+
     /// `GET /api/listings/:id` — single-listing detail wrapper.
     public static func detail(id: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/listings/\(id)")
@@ -162,6 +168,23 @@ public enum ListingsEndpoints {
     /// changes nothing. Route `backend/routes/listings.js:1857`.
     public static func save(id: String, saved: Bool) -> Endpoint {
         Endpoint(method: .post, path: "/api/listings/\(id)/save", body: PostSaveStateRequest(saved: saved))
+    }
+
+    /// `POST /api/listings/:id/report` — to Pantopus, never to its seller; one open report for each person.
+    /// Route `backend/routes/listings.js:2067`.
+    public static func report(id: String, body: ReportListingBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(id)/report", body: body)
+    }
+}
+
+/// Body for `POST /api/listings/:id/report`. Details cap at 1000 chars server-side.
+public struct ReportListingBody: Encodable, Sendable {
+    public let reason: String
+    public let details: String?
+
+    public init(reason: String, details: String? = nil) {
+        self.reason = reason
+        self.details = details
     }
 }
 

@@ -282,6 +282,10 @@ data class ItemGoalDto(
     @Json(name = "private_line") val privateLine: String? = null,
     val household: HouseholdDto? = null,
     val offers: List<GoalOfferDto> = emptyList(),
+    /** What Pantopus may reserve and hold by itself; null where that isn't there for them. */
+    val permission: HoldPermissionDto? = null,
+    /** `handle` while such a permission stands; the search itself is saved as one of the two others. */
+    @Json(name = "chosen_level") val chosenLevel: String? = null,
     /** Something that repeats started this one. */
     val repeat: StartedByRepeatDto? = null,
     // A seller's.

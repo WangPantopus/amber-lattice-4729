@@ -181,7 +181,7 @@ internal fun PlanRepeatUntilDialog(
 }
 
 /** The days a date picker offers: [first] through [last]. */
-private fun betweenDates(
+internal fun betweenDates(
     first: LocalDate,
     last: LocalDate,
 ): SelectableDates =

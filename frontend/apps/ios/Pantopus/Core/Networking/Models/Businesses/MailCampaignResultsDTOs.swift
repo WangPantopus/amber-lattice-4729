@@ -70,11 +70,13 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
     public struct Tile: Decodable, Sendable, Hashable {
         public let label: String
         public let value: String
+        /// A line under it ("$2.70 of ads each").
+        public let sub: String?
         public let tone: String?
         public let isPrivate: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case label, value, tone
+            case label, value, sub, tone
             case isPrivate = "private"
         }
     }
@@ -97,10 +99,11 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
     }
 
     public struct Action: Decodable, Sendable, Hashable {
-        /// `draft`, `ordering_settings` or `scan_coupon`; no button is drawn for one this app doesn't know.
+        /// `draft`, `ordering_settings`, `scan_coupon`, `totals`, `remind`, `punch_card` or `new_draft`; no button is
+        /// drawn for one this app doesn't know.
         public let kind: String
         public let label: String
-        /// For `draft`: what the new draft changes.
+        /// For `draft`: what the new draft changes; for `new_draft`: the kind of discount it starts with.
         public let change: String?
     }
 
@@ -119,7 +122,7 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
         public let isStrong: Bool
         /// A bar's length, 0 to 1.
         public let fraction: Double
-        /// A bar's: `primary` or `accent`.
+        /// A bar's (`primary` or `accent`), or a line's (`success` or `error`).
         public let tone: String?
 
         private enum CodingKeys: String, CodingKey {
@@ -171,8 +174,17 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
         public let chosen: Bool
     }
 
+    /// Something the page asks once: what the business keeps of a full-price sale. `value` is nil until answered.
+    public struct Ask: Decodable, Sendable, Hashable {
+        public let kind: String
+        public let value: Int?
+        public let label: String
+        public let sub: String?
+    }
+
     public struct Section: Decodable, Sendable, Hashable, Identifiable {
-        /// `mailbox`, `interest`, `sales`, `paid`, `compare`, `when`, `expect`; any other is drawn the same way.
+        /// `mailbox`, `interest`, `sales`, `paid`, `profit`, `compare`, `people`, `when`, `expect`; any other is drawn the
+        /// same way.
         public let key: String
         public let icon: String
         public let title: String
@@ -188,13 +200,15 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
         public let choices: [Choice]
         /// How many of `choices` can be chosen.
         public let most: Int
+        public let ask: Ask?
+        public let action: Action?
 
         public var id: String {
             key
         }
 
         private enum CodingKeys: String, CodingKey {
-            case key, icon, title, summary, intro, rows, callout, note, table, choices, most
+            case key, icon, title, summary, intro, rows, callout, note, table, choices, most, ask, action
             case startsOpen = "open"
         }
 
@@ -212,6 +226,8 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
             table = try c.decodeIfPresent(Table.self, forKey: .table)
             choices = try (c.decodeIfPresent([Choice].self, forKey: .choices)) ?? []
             most = try (c.decodeIfPresent(Int.self, forKey: .most)) ?? 2
+            ask = try c.decodeIfPresent(Ask.self, forKey: .ask)
+            action = try c.decodeIfPresent(Action.self, forKey: .action)
         }
     }
 }

@@ -124,7 +124,7 @@ export const queryKeys = {
   savedPlaces: (userId: string | null) => ['place-entry', userId, 'saved'] as const,
   placeIntelligence: (homeId: string) =>
     ['place', 'intelligence', homeId] as const,
-  /** The civic_election section alone (Today's ballot card). */
+  /** The civic_election section alone (Today's ballot card, where Today doesn't read the home whole). */
   placeBallot: (homeId: string) =>
     ['place', 'intelligence', homeId, 'civic_election'] as const,
   placePulse: (homeId: string) =>

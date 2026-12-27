@@ -60,8 +60,10 @@ final class LocalOfferDetailViewModel {
     private(set) var isStopping = false
     /// The others at home are being told ("Share with household").
     var isSharing = false
+    /// What the home just said about it ("Useful") is being saved.
+    var isSaying = false
     /// Set once the business is stopped or the piece dismissed: the screen closes.
-    private(set) var closed = false
+    var closed = false
     var toast: ToastMessage?
     /// The checkout to present ("Order with 25% off") when the order target is the business's counter.
     var checkout: CounterPayTarget?

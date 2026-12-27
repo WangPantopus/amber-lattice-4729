@@ -315,7 +315,7 @@ struct PlanChangeRepeatsRow: View {
     var body: some View {
         PlanRepeatsRow(value: draft.rowValue, isNarrow: isNarrow) { showsRepeats = true }
             .onChange(of: start) { _, new in draft.follow(start: new) }
-            .navigationDestination(isPresented: $showsRepeats) {
+            .navigationDestination(item: $showsRepeats.asPage) { _ in
                 PlanRepeatsScreen(
                     draft: draft,
                     start: start,
@@ -324,6 +324,7 @@ struct PlanChangeRepeatsRow: View {
                     plan: card.title
                 ) { showsRepeats = false }
                     .readableColumn()
+                    .pushedPage([start, end])
             }
     }
 }

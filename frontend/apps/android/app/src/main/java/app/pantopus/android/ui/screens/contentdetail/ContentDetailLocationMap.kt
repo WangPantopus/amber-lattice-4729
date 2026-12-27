@@ -52,8 +52,10 @@ import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
 
+private const val USUAL_RADIUS = 500.0
+
 /**
- * Mini map for gig/task detail — privacy-aware pin or ~500m circle,
+ * Mini map for gig/task and listing detail — privacy-aware pin or a circle,
  * tappable to open a full-screen interactive explorer.
  */
 @Composable
@@ -178,7 +180,13 @@ private fun LocationMapCanvas(
     }
 
     val coordinate = remember(map.latitude, map.longitude) { LatLng(map.latitude, map.longitude) }
-    val zoom = if (map.isApproximate) 13f else 15f
+    val zoom =
+        when {
+            !map.isApproximate -> 15f
+            // The whole circle, also far in the north, where a map of the same zoom shows less.
+            map.radiusMeters > USUAL_RADIUS -> 12f
+            else -> 13f
+        }
     val cameraState =
         rememberCameraPositionState {
             position = CameraPosition.fromLatLngZoom(coordinate, zoom)
@@ -206,7 +214,7 @@ private fun LocationMapCanvas(
         if (map.isApproximate) {
             Circle(
                 center = coordinate,
-                radius = 500.0,
+                radius = map.radiusMeters,
                 fillColor = PantopusColors.primary600.copy(alpha = 0.14f),
                 strokeColor = PantopusColors.primary600.copy(alpha = 0.85f),
                 strokeWidth = 2f,

@@ -92,6 +92,7 @@ public struct GigComposeWizardView: View {
         @Bindable var bindable = viewModel
         // Each step starts at its top: the review would open halfway down after a long one.
         return WizardShell(model: viewModel, scrollResetID: viewModel.usesScope ? viewModel.currentStep : nil) {
+            if let gone = viewModel.photosGone { PhotosGoneNote(gone: gone) }
             stepContent
             if let info = viewModel.infoMessage {
                 GigComposeInfoBanner(message: info)
@@ -298,6 +299,7 @@ private struct FillGapsStep: View {
         if viewModel.form.isUrgent {
             UrgentModuleFields(viewModel: viewModel)
         }
+        if let words = viewModel.gapWords { DealNote(text: words).accessibilityIdentifier("composeGig_gap") }
     }
 
     private func handlePicked(_ items: [PhotosPickerItem]) {

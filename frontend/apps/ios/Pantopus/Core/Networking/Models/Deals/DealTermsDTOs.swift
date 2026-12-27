@@ -19,6 +19,32 @@ public enum DealLevel: String, Codable, Sendable, Hashable {
     case handle
 }
 
+/// One of the ways to be helped.
+public struct DealLevelDTO: Decodable, Sendable, Hashable {
+    public let id: String
+    public let title: String
+    public let line: String
+    /// One that isn't is only there with its reason, in gray.
+    public let offered: Bool
+    public let why: String?
+    /// Under the chosen one: "I also negotiate, starting at $45 an hour."
+    public let also: String?
+    public let chosen: Bool?
+    /// What has to be allowed on a page of its own after this sheet.
+    public let then: Then?
+
+    public struct Then: Decodable, Sendable, Hashable {
+        /// `hold_permission`.
+        public let kind: String
+        public let line: String
+    }
+
+    /// "Reserve one match for me", and one hold on a card.
+    public var asksForHold: Bool {
+        then?.kind == "hold_permission"
+    }
+}
+
 /// What Pantopus may ask the other person about.
 public enum DealQuestion: String, Codable, Sendable, CaseIterable, Hashable {
     case scope, supplies, time, duration

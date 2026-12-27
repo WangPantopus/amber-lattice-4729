@@ -327,13 +327,14 @@ class BusinessProfileViewModel
         }
 
         /**
-         * Wave F §4.1: a button on this page was tapped (Call, Directions, Message, Quote, Book). Fire-and-forget; never
+         * Wave F §4.1: a button on this page was tapped (Call, Directions, Message, Quote, Book), with where the page was
+         * opened from. Fire-and-forget; never
          * for the business's own team, whom the server would drop anyway.
          */
         fun tapped(event: BusinessBeaconEvent) {
             val loaded = _state.value as? BusinessProfileUiState.Loaded ?: return
             if (loaded.content.viewerOnTeam) return
-            beacons?.send(businessId, event, BusinessBeaconSource.BusinessPage)
+            beacons?.send(businessId, event, BusinessBeaconSource.pageSource(openedFrom) ?: BusinessBeaconSource.BusinessPage)
         }
 
         /**

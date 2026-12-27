@@ -20,6 +20,9 @@ const PRIVATE_PATHS = [
   '/pay/',
   // An order's page (Wave D): private to whoever placed it, and a guest's link is its key.
   '/order/',
+  // One home's Crew Day visit: the link is its key. The invitation itself (/crew-day/<code>) is shared and needs its
+  // link preview, so it stays crawlable and says noindex.
+  '/crew-day/visit/',
 ];
 
 export default function robots(): MetadataRoute.Robots {

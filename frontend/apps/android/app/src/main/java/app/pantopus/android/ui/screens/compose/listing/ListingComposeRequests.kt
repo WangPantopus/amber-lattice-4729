@@ -30,11 +30,12 @@ internal fun ListingComposeFormState.createRequest(
     latitude = point?.latitude,
     longitude = point?.longitude,
     locationName = meetName,
-    locationPrecision = NOBODY_IS_SHOWN.takeIf { point != null },
+    locationPrecision = precisionOf(point),
     // Beside their own hours, nothing is said for them about where.
     meetupPreference = if (asksItem) "flexible" else fulfillment.meetupPreference,
     deliveryAvailable = brings(asksItem),
     isWanted = category.isWanted,
+    budgetMax = budget,
     ingredients = submittedIngredients,
     bestByDate = submittedBestByDate,
     item = facts,
@@ -61,18 +62,17 @@ internal fun ListingComposeFormState.updateRequest(
     locationName = if (placeChanged) meetName.orEmpty() else locationLabel.takeIf { it.isNotEmpty() },
     latitude = point?.latitude.said().takeIf { placeChanged },
     longitude = point?.longitude.said().takeIf { placeChanged },
-    locationPrecision = NOBODY_IS_SHOWN.takeIf { placeChanged && point != null },
+    locationPrecision = changedPrecision(point),
     meetupPreference = if (asksItem) null else fulfillment.meetupPreference,
     deliveryAvailable = brings(asksItem),
     isWanted = category.isWanted,
+    // Emptied, it is said as 0: a budget that is left out stays as it was.
+    budgetMax = if (asksBudget) budget ?: 0.0 else null,
     ingredients = submittedIngredients,
     bestByDate = submittedBestByDate,
     item = change?.item,
     handoff = change?.handoff,
 )
-
-/** Others get no pin and no coordinates; a search nearby still finds it. */
-private const val NOBODY_IS_SHOWN = "neighborhood_only"
 
 /** The name of the meet point; what was typed before they chose their own address stays here. */
 private val ListingComposeFormState.meetName: String?
@@ -80,7 +80,7 @@ private val ListingComposeFormState.meetName: String?
 
 private fun Double?.said() = RawJson(this?.toString() ?: "null")
 
-private val ListingComposeFormState.submittedPrice: Double? get() = if (isFree) null else priceAmount.toDoubleOrNull()
+private val ListingComposeFormState.submittedPrice: Double? get() = if (isFree || asksBudget) null else priceAmount.toDoubleOrNull()
 
 /** Only hosted URLs belong in the body: local captures upload as multipart after the listing exists. */
 private val ListingComposeFormState.hostedPhotos: List<String> get() = photos.filter { it.isRemote }.map { it.token }

@@ -165,8 +165,35 @@ struct ListingComposePriceStep: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Pricing & fulfillment")
-        SubcopyBlock("Choose how to price it and how the buyer will receive it.")
+        if viewModel.asksBudget {
+            HeadlineBlock("Budget & fulfillment")
+            SubcopyBlock("Say the most you\u{2019}d pay, if you like, and how you\u{2019}d like to get it.")
+            FormFieldsBlock {
+                PantopusTextField(
+                    "Max budget (optional)",
+                    text: amountBinding,
+                    placeholder: "0.00",
+                    state: viewModel.isPriceValid ? .default : .error("Enter an amount, or leave it empty."),
+                    keyboardType: .decimalPad,
+                    identifier: "listingCompose_budget"
+                )
+            }
+            .id("listing.at.price")
+        } else {
+            HeadlineBlock("Pricing & fulfillment")
+            SubcopyBlock("Choose how to price it and how the buyer will receive it.")
+            pricing
+        }
+        if viewModel.isPrivate {
+            PrivateTermsFields(viewModel: viewModel)
+        } else if viewModel.asksItem {
+            ListingHandoffFields(model: viewModel.item)
+        } else {
+            fulfillment
+        }
+    }
+
+    @ViewBuilder private var pricing: some View {
         Text("Pricing")
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -197,13 +224,6 @@ struct ListingComposePriceStep: View {
                 ListingPriceSum(viewModel: viewModel)
             }
             .id("listing.at.price")
-        }
-        if viewModel.isPrivate {
-            PrivateTermsFields(viewModel: viewModel)
-        } else if viewModel.asksItem {
-            ListingHandoffFields(model: viewModel.item)
-        } else {
-            fulfillment
         }
     }
 
@@ -249,13 +269,15 @@ struct ListingComposeLocationStep: View {
     var body: some View {
         HeadlineBlock("Where will the handoff happen?")
         SubcopyBlock(
-            "Your exact address is only shared with the buyer after both sides commit."
+            viewModel.asksItem
+                ? "Your exact address isn\u{2019}t shown. You share it yourself, after you say yes."
+                : "Your exact address is only shared with the buyer after both sides commit."
         )
         ListingOptions {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in
                 ListingOptionRow(
                     label: kind.label,
-                    subtitle: viewModel.placeWords(kind),
+                    subtitle: viewModel.placeWords(kind, saysWhoShares: !viewModel.asksItem),
                     isSelected: viewModel.form.locationKind == kind,
                     identifier: "listingCompose_locationKind_\(kind.rawValue)"
                 ) {
@@ -268,5 +290,6 @@ struct ListingComposeLocationStep: View {
                 ListingMeetPointField(viewModel: viewModel, identifier: "listingCompose_locationLabel")
             }
         }
+        ListingPinChoice(viewModel: viewModel)
     }
 }

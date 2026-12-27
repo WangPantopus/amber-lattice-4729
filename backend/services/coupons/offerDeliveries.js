@@ -180,7 +180,9 @@ function isExpired(delivery) {
 async function offerView(loaded, redemption = null, viewer = null) {
   const { delivery, campaign } = loaded;
   const left = Date.parse(delivery.expires_at) - Date.now();
-  const facts = await ticketFacts(loaded, viewer);
+  const savings = require('../mailCampaigns/savings');
+  // Why it came is a nicety: the offer stands without it.
+  const [facts, why] = await Promise.all([ticketFacts(loaded, viewer), savings.whyFor(loaded).catch(() => null)]);
   return {
     delivery_id: delivery.id,
     campaign_id: campaign.id,
@@ -200,6 +202,10 @@ async function offerView(loaded, redemption = null, viewer = null) {
     hours: facts.hours,
     creative: creativeOf(loaded),
     redemption: redemption ? redemptionView(redemption, viewer) : null,
+    why,
+    // What this home said about it, and what it may say; nothing for a note, which came to one person.
+    feedback: delivery.feedback || null,
+    feedback_choices: delivery.home_id ? savings.CHOICES : [],
   };
 }
 

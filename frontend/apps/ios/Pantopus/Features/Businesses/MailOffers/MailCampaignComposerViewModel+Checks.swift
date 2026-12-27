@@ -42,7 +42,8 @@ extension MailCampaignComposerViewModel {
     var offerProblem: String? {
         if headline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a headline." }
         if isUploadingPhoto { return "Your photo is still uploading." }
-        if format == "postcard" { return ctaProblem }
+        if hasBlanks { return "Fill in the words in [brackets] first." }
+        if !isCoupon { return ctaProblem }
         return isCoupon ? couponProblem : nil
     }
 
@@ -94,7 +95,7 @@ extension MailCampaignComposerViewModel {
 
     /// Everything that can be typed or picked, as it stands.
     var answers: [String] {
-        let words = [headline, subline, bodyText, valueText, itemLabel, minPurchaseText, codePrefix, ctaLabel, ctaURL]
+        let words = [headline, subline, bodyText, valueText, itemLabel, minPurchaseText, codePrefix, ctaLabel, ctaURL, goal ?? ""]
         let terms = [
             format, discountType, redemptionMode, orderTargetKey ?? "", heroImageURL ?? "",
             writesOwnFinePrint ? finePrintText : "",

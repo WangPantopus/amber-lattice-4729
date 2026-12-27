@@ -4,11 +4,14 @@
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
+import { fetchBusinessFees } from '@/lib/site/businessFees';
 import { GUIDES } from '@/lib/site/guides';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import { TOPICS } from '@/lib/site/topics';
 
+// Written again within the hour: gift cards are named only while the server says they are on sale.
 export const dynamic = 'force-static';
+export const revalidate = 3600;
 
 const SITE_URL = 'https://pantopus.com';
 
@@ -20,6 +23,8 @@ const PILLAR_NOTES: Record<string, string> = {
   '/mail': 'A digital home mailbox delivered at 7:00 a.m. local time, with stamped letters, bills and hand-sealed Christmas cards.',
   '/plans': 'Group plans with friends, family and people nearby: find a date, share a bring list, invite by link; exact spot shows after yes.',
   '/support-train': 'Organize meals, takeout and groceries one day at a time for a household after a new baby, surgery or loss.',
+  '/gigs': 'Post a job (yard work, moving, cleaning, repairs, errands), compare bids and pay when it is done, or find odd jobs nearby and get paid. The card is held at the hire and charged when the poster confirms; only the chosen helper gets the address; licensed trades go to licensed businesses; 18 and older.',
+  '/marketplace': 'Buy, sell and give away used things nearby. Offers carry a price, a day and pickup or delivery; the card is held and charged only once the buyer confirms they have the item; a listing shows an area, never an address.',
   '/chat': 'Direct and group messages with real people, plan chats, Support Train chats and messages to verified homes on your block.',
 };
 
@@ -34,6 +39,7 @@ const SITE_PAGES: [string, string, string][] = [
   ['/news', 'Local news', 'Short, factual local news briefs built from local outlets and official sources, each linking to every original story, with state and city hubs.'],
   ['/businesses', 'Local businesses', 'Claim and verify your business, check official licenses and registrations in the Business File, publish a free public page at /b/<username>, bring in a menu or catalog, take orders for pickup now or at a chosen time up to 14 days ahead, and offer a punch card. A customer pays by card, or at pickup with a verified home or a verified phone number.'],
   ['/businesses/explore', 'Find a business', 'Local businesses with a published page on Pantopus, by place and kind, with hours, services, prices and reviews. Never a home-based business’s street.'],
+  ['/crew-day', 'Crew Day', 'A home-service crew serves up to eight homes on one street in one trip. Each home gets its own private price from a link, with no account, and pays after the work is done.'],
   ['/list-your-business', 'List your business', 'Make a free page for a business in about a minute.'],
   ['/cards', 'Cards to send', 'Birthday, thank-you, sympathy, Valentine’s, New Year, “We’ve moved” and Christmas cards, and one for any other occasion in your own words. Pick one or use your own picture, write on its back, seal it by hand and get a link to send yourself. Free, with no account for the sender or the reader.'],
   ['/cards/christmas', 'Christmas cards', 'Every Christmas card, in collections from the great paintings of the Nativity to Christmas with Santa. Sent until December 31; they can be looked at all year.'],
@@ -58,7 +64,10 @@ function noteForGuidePage(path: string, fallback?: string): string | undefined {
   return TOPIC_NOTES.get(path) ?? GUIDE_NOTES.get(path) ?? fallback;
 }
 
-function body(): string {
+const GIFT_CARDS = ' A business that takes card orders also sells its own gift cards, from $5 to $500: bought on its page, sent by email and spent at that one business only.';
+
+async function body(): Promise<string> {
+  const giftCards = (await fetchBusinessFees())?.gift_cards === true;
   const link = (path: string, label: string, note?: string) => `- [${label}](${SITE_URL}${path === '/' ? '' : path})${note ? `: ${note}` : ''}`;
   const lines = [
     '# Pantopus',
@@ -79,13 +88,15 @@ function body(): string {
     '- Support Train: organize meals and help for a household after a new baby, a surgery or a loss.',
     '- Plans: make plans with friends, family and the people nearby; the exact spot shows once the host says yes.',
     '- Moments: short photo and video posts pinned where they happened, gone in a day or two.',
+    ...(isLaunchCutPath('/gigs') ? [] : ['- Gigs: get a job done by someone nearby, or get paid for one; pay when it is done.']),
+    ...(isLaunchCutPath('/marketplace') ? [] : ['- Marketplace: buy, sell and give things away nearby; the card is charged once the buyer has the item.']),
     "- Messages: direct and group chats, a plan's chat and a Support Train's group chat.",
     '- Pantopus AI: one assistant that knows your place, your day, your mail and your plans; nothing happens without your yes.',
     '',
     '## Pages',
     '',
     // A switched-off feature's pages redirect home, so they are left out (as in the sitemap).
-    ...SITE_PAGES.filter(([path]) => !isLaunchCutPath(path)).map(([path, label, note]) => link(path, label, note)),
+    ...SITE_PAGES.filter(([path]) => !isLaunchCutPath(path)).map(([path, label, note]) => link(path, label, path === '/businesses' && giftCards ? note + GIFT_CARDS : note)),
   ];
   if (PILLAR_PAGES.length) {
     lines.push('', '## Parts of the app', '', ...PILLAR_PAGES.map((page) => link(page.path, page.label, PILLAR_NOTES[page.path] ?? page.share?.line)));
@@ -101,7 +112,7 @@ function body(): string {
     `- [Local News RSS feed](${SITE_URL}/news/feed.xml): RSS 2.0 feed of the latest Pantopus local news briefs (each place also publishes /news/<state>/<city>/feed.xml).`,
     `- [Guides RSS feed](${SITE_URL}/guides/feed.xml): RSS 2.0 feed of Pantopus guides.`,
     `- [Google News Sitemap](${SITE_URL}/news-sitemap.xml): Last 48 hours of local news briefs in Google News sitemap format.`,
-    `- [XML Sitemap](${SITE_URL}/sitemap.xml): Complete index of public pages, county and city property-record pages, cards, verified business pages and local news.`,
+    `- [XML Sitemap](${SITE_URL}/sitemap.xml): Complete index of public pages, county and city property-record pages, cards, verified business pages, local news, and open tasks and listings.`,
     '',
     '## Apps',
     '',
@@ -112,8 +123,8 @@ function body(): string {
   return lines.join('\n');
 }
 
-export function GET() {
-  return new Response(body(), {
+export async function GET() {
+  return new Response(await body(), {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'public, max-age=3600, s-maxage=86400',

@@ -55,6 +55,7 @@ import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.cardFrom
+import app.pantopus.android.ui.screens.deals.hold.SearchPermission
 import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -78,6 +79,8 @@ class ItemGoalRoutes(
     /** The seller's instructions. */
     val onEditSell: (thing: ThingRefDto) -> Unit,
     val onFindAnother: () -> Unit,
+    /** What Pantopus may reserve and hold for a search by itself. */
+    val onPermission: (dealId: String) -> Unit,
     /** The page of what started this one. */
     val onRepeating: (dealId: String) -> Unit,
 )
@@ -260,6 +263,14 @@ private fun BuyerPart(
     routes: ItemGoalRoutes,
     viewModel: ItemGoalViewModel,
 ) {
+    goal.permission?.let {
+        SearchPermission(
+            it,
+            ui.permissionSaid,
+            onOpen = { routes.onPermission(goal.id) },
+            onTakeBack = viewModel::takeBack.takeIf { online && ui.working == null },
+        )
+    }
     goal.proposal?.let { ProposalPart(it, routes) }
     goal.none?.let { none ->
         DealGroup(Modifier.testTag("goal.none")) {

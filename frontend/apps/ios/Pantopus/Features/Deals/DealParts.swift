@@ -63,6 +63,10 @@ extension String {
         replacingOccurrences(of: " · ", with: "\u{00A0}· ")
             .replacingOccurrences(of: " \u{00D7} ", with: "\u{00A0}\u{00D7}\u{00A0}")
             .replacingOccurrences(of: "\u{2013}", with: "\u{2060}\u{2013}\u{2060}")
+            // "8 AM–8 PM" breaks after the dash, never inside an hour.
+            .replacingOccurrences(of: " AM", with: "\u{00A0}AM")
+            .replacingOccurrences(of: " PM", with: "\u{00A0}PM")
+            .replacingOccurrences(of: "M\u{2060}\u{2013}\u{2060}", with: "M\u{2060}\u{2013}")
     }
 }
 
@@ -191,12 +195,16 @@ struct DealCard: View {
 
     let title: String
     var line: String?
+    /// The one sentence of it that nobody may miss, in bold after the line.
+    var strong: String?
     /// Where it leads, said as a button: "See the sale".
     var leads: String?
     var tone = Tone.plain
     /// Where it stands, under the title.
     var badge: DealBadge?
     var isChosen = false
+    /// A yes that is given here: an empty circle until then.
+    var isChoice = false
     /// A green check in its corner: everything asked for is there. Nil: a chosen one has the plain check.
     var isComplete: Bool?
     var opens = false
@@ -243,6 +251,11 @@ struct DealCard: View {
                         .scaledFont(14)
                         .foregroundStyle(tone == .plain ? Theme.Color.appTextSecondary : Theme.Color.appTextStrong)
                 }
+                if let strong {
+                    Text(strong)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                }
                 if let leads { Text(leads).scaledFont(15, weight: .semibold).foregroundStyle(Theme.Color.primaryInk).padding(.top, 2) }
             }
             .multilineTextAlignment(.leading)
@@ -251,8 +264,8 @@ struct DealCard: View {
             if isComplete ?? isChosen {
                 Icon(.check, size: 18, strokeWidth: 2.6, color: isComplete == nil ? Theme.Color.primaryInk : Theme.Color.success)
                     .accessibilityHidden(true)
-            } else if opens {
-                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: tone == .plain ? Theme.Color.appTextMuted : ink)
+            } else if opens || isChoice {
+                Icon(isChoice ? .circle : .chevronRight, size: 16, strokeWidth: 2.2, color: tone == .plain ? Theme.Color.appTextMuted : ink)
                     .padding(.top, 2)
                     .accessibilityHidden(true)
             }
@@ -481,18 +494,5 @@ struct DealUnread: View {
         if words == DealWords.gone { return nil }
         if isFull { return EmptyState.CTA(title: DealWords.seeRunning) { seesRunning = true } }
         return EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
-    }
-}
-
-extension View {
-    /// "Taken care of" over this screen, to stop something there. What is being written under it stays.
-    func showsWhatRuns(_ isShown: Binding<Bool>, onClosed: @escaping () async -> Void) -> some View {
-        sheet(isPresented: isShown, onDismiss: { Task { await onClosed() } }, content: {
-            NavigationStack {
-                AssistantRulesScreen { isShown.wrappedValue = false }
-                    .readableColumn()
-            }
-            .presentationSizingPageOnIPad()
-        })
     }
 }

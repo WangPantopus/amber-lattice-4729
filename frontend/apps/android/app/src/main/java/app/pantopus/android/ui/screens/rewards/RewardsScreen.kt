@@ -239,12 +239,13 @@ private fun GiftCardRow(
             listOfNotNull(
                 card.codeMasked ?: card.last4?.let { "Ending $it" },
                 card.fromName?.let { "From $it" },
-                "Used up".takeIf { card.balanceCents <= 0 },
+                "Used up".takeIf { card.balanceCents <= 0 && card.heldNote == null },
             ).joinToString(" · ")
         if (line.isNotEmpty()) Text(line, color = palette.textSecondary, fontSize = 13.sp)
         card.personalNote?.takeIf { it.isNotBlank() }?.let {
             Text("“$it”", color = palette.textStrong, fontSize = 13.5.sp, lineHeight = 19.sp)
         }
+        card.heldNote?.let { Text(it, color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp) }
     }
 }
 

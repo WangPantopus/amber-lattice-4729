@@ -1,0 +1,77 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { CalendarDays, ChevronRight, Plus } from 'lucide-react';
+import { crewDays } from '@pantopus/api';
+import { apiError } from '@/components/money/money';
+import { toast } from '@/components/ui/toast-store';
+import { Card, Chip, Problem, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import { takeClaim } from './visitExtras';
+
+export function VisitRow({ visit }: { visit: crewDays.CrewDayVisitCard }) {
+  return (
+    <Link href={`/app/crew-days/bookings/${visit.id}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{visit.title}</span>{visit.unread && <Chip tone="info">New message</Chip>}</span>
+        <span className="block text-sm leading-5 text-app-text-secondary">{[visit.crew_name, visit.visit_text].filter(Boolean).join(', ')}</span>
+        <span className={`mt-1 block text-sm font-semibold leading-5 ${visit.state.tone === 'warn' ? 'text-app-warning' : 'text-app-text-strong'}`}>{visit.state.title}{visit.state.who === 'you' && visit.state.deadline_line ? <span className="block font-medium text-app-text-secondary">{visit.state.deadline_line}</span> : null}</span>
+      </span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden />
+    </Link>
+  );
+}
+
+export function NearbyRow({ day }: { day: crewDays.CrewDayNearby }) {
+  return (
+    <Link href={`/crew-day/${day.code}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
+      <span className="min-w-0 flex-1"><span className="block font-semibold leading-6 text-app-text">{day.title}</span>
+        <span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.date_text].filter(Boolean).join(', ')}</span></span>
+      {day.price_from?.price_cents && <span className="flex-none text-right text-sm text-app-text-secondary">from <strong className="text-base text-app-text">{dollars(day.price_from.price_cents)}</strong></span>}
+      <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden />
+    </Link>
+  );
+}
+
+/** Your Crew Days: visits, days this person asked for, and days near their home that a crew chose to show. */
+export default function MyCrewDays() {
+  const [list, setList] = useState<Awaited<ReturnType<typeof crewDays.mine>> | null>(null);
+  const [problem, setProblem] = useState('');
+  const load = useCallback(() => { setProblem(''); crewDays.mine().then(setList).catch((error) => setProblem(apiError(error).message)); }, []);
+  useEffect(() => {
+    // A visit booked without an account, brought along by whoever just signed in.
+    const waiting = takeClaim();
+    if (!waiting) { load(); return; }
+    crewDays.claim(waiting).then(({ booking_id: id }) => { toast.success('Your visit is in your account.'); window.location.replace(`/app/crew-days/bookings/${id}`); })
+      .catch((error) => { toast.error(apiError(error).message); load(); });
+  }, [load]);
+  const section = (title: string, children: React.ReactNode) => <section className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{title}</h2>{children}</section>;
+  return (
+    <div className="mx-auto max-w-3xl space-y-7 px-4 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold tracking-tight text-app-text">Your Crew Days</h1>
+        <Link href="/app/crew-days/ask" className={`${secondaryButton} !w-auto`}><Plus className="h-4 w-4" aria-hidden />Ask for a day</Link></div>
+      {problem && <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card>}
+      {!list && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
+      {list && (
+        <>
+          {list.upcoming.length > 0 && section('Coming up', list.upcoming.map((visit) => <VisitRow key={visit.id} visit={visit} />))}
+          {list.requests.length > 0 && section('Days you asked for', list.requests.map((request) => (
+            <Card key={request.id}>
+              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}</p>
+                <p className="text-sm leading-5 text-app-text-secondary">{request.crew?.name ?? 'Any local crew'}</p></div><Chip tone={request.offer ? 'good' : request.status === 'no_crew' ? 'neutral' : 'info'}>{request.status_text}</Chip></div>
+              {request.answer_note && <p className="mt-2 text-sm leading-5 text-app-text-strong">{request.answer_note}</p>}
+              {request.offer ? <Link href={`/crew-day/${request.offer.code}`} className={`${primaryButton} mt-3`}>Check my price and share</Link>
+                : request.status === 'requested' && <button type="button" className={`${quietButton} -ml-3 mt-1`} onClick={() => void crewDays.withdrawRequest(request.id).then(load).catch((error) => toast.error(apiError(error).message))}>Take back this request</button>}
+            </Card>
+          )))}
+          {list.nearby.length > 0 && section('Coming near your home', list.nearby.map((day) => <NearbyRow key={day.id} day={day} />))}
+          {list.past.length > 0 && section('Past', list.past.map((visit) => <VisitRow key={visit.id} visit={visit} />))}
+          {!list.upcoming.length && !list.requests.length && !list.past.length && (
+            <Card className="text-center"><CalendarDays className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden /><p className="mt-3 font-semibold text-app-text">One crew, several homes, one trip</p>
+              <p className="mx-auto mt-1 max-w-md text-sm leading-5 text-app-text-secondary">Ask a crew you like to spend a day on your street. Each home gets its own price and pays only for its own work.</p>
+              <Link href="/app/crew-days/ask" className={`${primaryButton} mx-auto mt-4 max-w-xs`}>Ask for a day</Link></Card>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

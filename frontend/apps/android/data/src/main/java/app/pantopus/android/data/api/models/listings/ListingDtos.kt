@@ -41,9 +41,14 @@ data class ListingDto(
     @Json(name = "first_image") val firstImage: String? = null,
     val layer: String? = null,
     @Json(name = "listing_type") val listingType: String? = null,
+    /** Somebody looks for it, and what they would pay at most. The map's answer has the first alone. */
+    @Json(name = "is_wanted") val isWanted: Boolean? = null,
+    @Json(name = "budget_max") val budgetMax: Double? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
     @Json(name = "location_name") val locationName: String? = null,
+    /** What others get of its point: `neighborhood_only` and `none` nothing, the others at most one near it. */
+    @Json(name = "location_precision") val locationPrecision: String? = null,
     @Json(name = "distance_meters") val distanceMeters: Double? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "userHasSaved") val userHasSaved: Boolean? = null,
@@ -117,6 +122,18 @@ data class ListingsCategoriesResponse(
     val conditions: List<String>,
 )
 
+/** Body of `PATCH /api/listings/:id/status`. */
+@JsonClass(generateAdapter = true)
+data class ListingStatusRequest(
+    val status: String,
+)
+
+/** Its answer. What is true is read from the listing itself. */
+@JsonClass(generateAdapter = true)
+data class ListingStatusResponse(
+    val message: String? = null,
+)
+
 /** Save / unsave envelope from `POST /api/listings/:id/save`. */
 @JsonClass(generateAdapter = true)
 data class ListingSaveResponse(
@@ -156,6 +173,8 @@ data class CreateListingRequest(
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean = false,
     val isWanted: Boolean = false,
+    /** What they would pay at most for something wanted; left out, there is no budget. */
+    val budgetMax: Double? = null,
     /** An offer of food needs both; the server refuses it without them. */
     val ingredients: List<String>? = null,
     val bestByDate: String? = null,
@@ -199,6 +218,8 @@ data class UpdateListingRequest(
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean? = null,
     val isWanted: Boolean? = null,
+    /** For something wanted, in place of a price: 0 takes it away. */
+    val budgetMax: Double? = null,
     val ingredients: List<String>? = null,
     val bestByDate: String? = null,
     /** Only together with another category; otherwise they are saved on their own (`PUT …/item`). */
@@ -224,6 +245,20 @@ data class ListingMediaUploadResponse(
     val message: String? = null,
     @Json(name = "media_urls") val mediaUrls: List<String> = emptyList(),
     @Json(name = "media_types") val mediaTypes: List<String>? = null,
+)
+
+/** `POST /api/listings/:id/report` body. Details cap at 1000 characters. */
+@JsonClass(generateAdapter = true)
+data class ReportListingBody(
+    val reason: String,
+    val details: String? = null,
+)
+
+/** What a report answers; `alreadyReported`: this person's first one is still open. */
+@JsonClass(generateAdapter = true)
+data class ReportListingResponse(
+    val message: String? = null,
+    @Json(name = "already_reported") val alreadyReported: Boolean? = null,
 )
 
 /** `POST /api/listings/:id/message` body. */

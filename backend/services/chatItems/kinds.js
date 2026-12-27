@@ -7,6 +7,7 @@
  * An entry:
  *  - `label`, `plural`, `noun`, `icon`, `action`: how the card names it, the heading over several, "a plan" in a sentence, the
  *    icon every app draws for it, and what its button says;
+ *  - `also`: other names some of this kind go by, each { label, plural, noun }. `read` gives such a one its `label`;
  *  - `on()`: whether it exists here at all (launch-cut features stay behind their flags);
  *  - `read(ids, viewer)`: Map id → { title, detail, note, tone, image_url, starts_at, href } for the ones this viewer
  *    may open now. Leave the rest out: they read as "isn't available". `href` is the web path, which both apps open too;
@@ -25,8 +26,11 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { smallOnes } = require('../marketplace/listingPhotos');
 const { loadChatPeople } = require('../chatPeople');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
+const { ilikeContains, quoteFilterValue } = require('../../utils/escapeIlike');
+const { wantedText } = require('../../utils/wantedBudget');
 const { UUID, rowsBy, line, join, dollars, cents, picture } = require('./shape');
 
 const LIMIT = 30;
@@ -329,17 +333,19 @@ const task = {
 
 const listing = {
   kind: 'listing', label: 'For sale', plural: 'For sale', noun: 'a listing', icon: 'bag', action: 'See the listing', anyChat: true,
+  also: [{ label: 'Wanted', plural: 'Wanted', noun: 'a wanted post' }],
   on: () => isLaunchFeatureEnabled('marketplace'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
-      rowsBy('Listing', 'id, user_id, title, price, is_free, is_wanted, condition, status, media_urls, media_thumbnails', ids), viewer.blocked(),
+      rowsBy('Listing', 'id, user_id, title, price, is_free, is_wanted, budget_max, condition, status, taken_down_at, media_urls, media_thumbnails', ids), viewer.blocked(),
     ]);
-    return new Map([...rows].filter(([, row]) => !blocked.has(String(row.user_id)) && (row.status !== 'draft' || String(row.user_id) === viewer.id))
+    return new Map([...rows].filter(([, row]) => !blocked.has(String(row.user_id)) && ((row.status !== 'draft' && !row.taken_down_at) || String(row.user_id) === viewer.id))
       .map(([id, row]) => [id, card({
+        ...(row.is_wanted ? { label: 'Wanted' } : {}),
         title: line(row.title, 90),
-        detail: join(row.is_free ? 'Free' : dollars(row.price), words(row.condition)) || null,
+        detail: join(row.is_wanted ? wantedText(row) : row.is_free ? 'Free' : dollars(row.price), words(row.condition)) || null,
         ...(row.status === 'active' ? {} : { note: words(row.status), tone: 'warn' }),
-        image_url: picture(row.media_thumbnails?.[0], row.media_urls?.[0]),
+        image_url: picture(smallOnes(row.media_urls, row.media_thumbnails)[0], row.media_urls?.[0]),
         href: `/listing/${id}`,
       })]));
   },
@@ -347,7 +353,10 @@ const listing = {
   async mine(viewer, typed, otherId) {
     const active = () => {
       const query = supabaseAdmin.from('Listing').select('id').eq('status', 'active').order('created_at', { ascending: false }).limit(LIMIT);
-      return typed ? holdingWords(query, typed, ['title']) : query;
+      // "wanted" is in a title, or it is what the card of something looked for says.
+      return (typed || []).reduce((asked, word) => (word.length > 2 && 'wanted'.startsWith(word)
+        ? asked.or(`is_wanted.eq.true,title.ilike.${ilikeContains(word)},title.wfts(english).${quoteFilterValue(word)}`)
+        : holdingWords(asked, [word], ['title'])), query);
     };
     const lists = await Promise.all([idsOf(active().eq('user_id', viewer.id)), otherId ? idsOf(active().eq('user_id', otherId)) : [], typed ? idsOf(active()) : []]);
     return [...new Set(lists.flat())];

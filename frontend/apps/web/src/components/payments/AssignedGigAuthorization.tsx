@@ -6,11 +6,18 @@ import StripeProvider from './StripeProvider';
 import GigPaymentSetup from './GigPaymentSetup';
 import { termsFor, verifyProgress, type Progress, type Terms } from './assignedAuthorization';
 
-type Props = { gigId: string; actorId: string; payeeId: string | null; onAuthorized?: () => void };
+type Props = { gigId: string; actorId: string; payeeId: string | null; onAuthorized?: () => void;
+  /** The hold of a task under way ends soon, or is gone: the same amount is held again. */
+  again?: 'renew' | 'again';
+  /** The work is marked done: with the hold, the three days to answer begin again. */
+  done?: boolean };
+
+/** A renewal that didn't go through leaves the hold from before as it is. */
+const stays = (from: Progress | null) => (from?.holdUntil ? ` The one you have now stays, until ${from.holdUntil}.` : '');
 
 /** Assigned-gig recovery shares one exact payment snapshot across status, SDK
  * confirmation and receipt verification. Only an explicit continue can mutate. */
-export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAuthorized }: Props) {
+export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAuthorized, again, done = false }: Props) {
   const [terms, setTerms] = useState<Terms | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [checkout, setCheckout] = useState<Progress | null>(null);
@@ -25,6 +32,10 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
   const confirmed = useRef(new Set<string>());
   const serverSession = useRef<string | null>(null);
   const onReady = useRef(onAuthorized); onReady.current = onAuthorized;
+  // A hold that already stands when the panel opens is no news; the one placed here is.
+  const placed = useRef(false);
+  // The renewal this panel has started: the hold from before stands beside it until the new one is through.
+  const renewal = useRef<string | null>(null);
 
   function current(): boolean {
     const original = opening.current;
@@ -45,7 +56,7 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
     setProgress(verified);
     if (verified.authorizationReady && !confirmed.current.has(verified.authorizationAttemptId)) {
       confirmed.current.add(verified.authorizationAttemptId);
-      onReady.current?.();
+      if (!again || placed.current) onReady.current?.();
     }
   }
 
@@ -60,8 +71,13 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
         exact = termsFor(payment, gigId, payeeId);
         setTerms(exact);
       }
-      const result = verifyProgress(await api.payments.refreshPaymentStatus(gigId), gigId, actorId, exact, serverSession.current);
+      const result = verifyProgress(await api.payments.refreshPaymentStatus(gigId, ...(renewal.current ? [renewal.current] : [])), gigId, actorId, exact, serverSession.current);
       if (!current()) return;
+      if (afterSDK && renewal.current && result.authorizationAttemptId !== afterSDK.authorizationAttemptId) {
+        // Called off, confirmed or renewed elsewhere meanwhile: the new hold gives way, and the page shows how it stands.
+        renewal.current = null; acceptProgress(result, exact); setError(`The hold wasn’t renewed.${stays(result)}`);
+        return;
+      }
       if (afterSDK && (result.authorizationAttemptId !== afterSDK.authorizationAttemptId
         || result.paymentIntentId !== afterSDK.paymentIntentId)) {
         throw new Error('The payment operation changed. Reopen payment details to check the current authorization.');
@@ -75,14 +91,15 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
     }
   }
 
-  async function resume() {
-    if (!current() || !terms || !serverSession.current || !progress?.canRetry || working.current || checkout) return;
-    working.current = true; setBusy(true); setError('');
+  async function resume(renew = false) {
+    if (!current() || !terms || !serverSession.current || !(renew ? progress?.canRenew || renewal.current : progress?.canRetry) || working.current || checkout) return;
+    working.current = true; placed.current = true; setBusy(true); setError('');
     try {
       const result = verifyProgress(await api.payments.continueAuthorization(gigId, {
-        ...terms, expectedActorId: actorId, expectedSessionScope: serverSession.current,
+        ...terms, expectedActorId: actorId, expectedSessionScope: serverSession.current, ...(renew ? { renew } : {}),
       }), gigId, actorId, terms, serverSession.current);
       if (!current()) return;
+      renewal.current = renew && result.recoveryState === 'action_required' ? result.authorizationAttemptId : null;
       acceptProgress(result, terms);
       if (result.recoveryState === 'action_required') setCheckout(result);
     } catch (cause) {
@@ -95,7 +112,7 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
 
   async function prepareSDK(selected: Progress, snapshot: Terms): Promise<boolean> {
     if (!current() || working.current) return false;
-    const result = verifyProgress(await api.payments.refreshPaymentStatus(gigId), gigId, actorId, snapshot, serverSession.current);
+    const result = verifyProgress(await api.payments.refreshPaymentStatus(gigId, ...(renewal.current ? [renewal.current] : [])), gigId, actorId, snapshot, serverSession.current);
     if (!current()) return false;
     if (result.authorizationAttemptId !== selected.authorizationAttemptId || result.paymentIntentId !== selected.paymentIntentId) {
       throw new Error('The payment operation changed. Reopen payment details before authorizing.');
@@ -124,12 +141,21 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
     return <p role="status">Your session or assignment changed. Reopen payment details to continue.</p>;
   }
 
+  const amount = terms ? `$${(terms.expectedAmountCents / 100).toFixed(2)}` : 'the amount';
+  const renewing = again === 'renew' && Boolean(progress?.canRenew || renewal.current);
+  const againWords = !again || !progress ? null
+    : renewing ? `Work not done in time? ${amount} is held anew first, and only then is the hold you have now let go. Your bank may show both for a short time. Nothing is charged.`
+    : progress.authorizationReady ? `${amount} is held on your card, and charged once the work is confirmed.`
+    : progress.authorizationAvailableAt ? `You can hold ${amount} again from ${new Date(progress.authorizationAvailableAt).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.`
+    : progress.canRetry ? `Nothing is held at the moment. ${amount} is held on your card again, and charged once the work is confirmed.${done ? ' If you don’t answer or report a problem within three days, it counts as confirmed.' : ''}`
+    : null;
+
   return (
-    <section aria-label="Assigned payment authorization" className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
-      <h4 className="font-semibold text-amber-900">Payment authorization</h4>
-      {terms && <p>Task amount: ${(terms.expectedAmountCents / 100).toFixed(2)} USD.</p>}
+    <section aria-label={again ? 'Hold the money again' : 'Assigned payment authorization'} className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+      <h4 className="font-semibold text-amber-900">{!again ? 'Payment authorization' : again === 'renew' ? 'Renew the hold' : 'Hold the money again'}</h4>
+      {!again && terms && <p>Task amount: ${(terms.expectedAmountCents / 100).toFixed(2)} USD.</p>}
       <p className="text-sm text-amber-900">
-        {progress?.authorizationReady ? 'The payment hold is authorized. The worker can start.'
+        {againWords ?? (progress?.authorizationReady ? 'The payment hold is authorized. The worker can start.'
           : progress?.cancellationPending ? 'The authorization is being canceled. Check its status before continuing.'
           : progress?.authorizationAvailableAt ? `Authorization opens ${new Date(progress.authorizationAvailableAt).toLocaleString()}. No new hold will be created before then.`
           : progress?.recoveryState === 'needs_review' ? progress.canRetry
@@ -138,15 +164,19 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
           : progress?.recoveryState === 'pending' && progress.canRetry && progress.paymentIntentId === null
             ? 'You can authorize payment now. Complete it before the worker starts.'
           : progress?.recoveryState === 'pending' ? 'Authorization is pending. Check its status before continuing.'
-          : 'Complete the card authorization before the worker starts.'}
+          : 'Complete the card authorization before the worker starts.')}
       </p>
       {error && <p role="alert">{error}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${again && checkout ? 'hidden' : ''}`}>
         <button type="button" disabled={busy || checkout !== null} onClick={() => void check()}
           className="rounded-lg border px-3 py-2 disabled:opacity-50">{busy ? 'Checking…' : 'Check payment status'}</button>
-        {terms && progress?.canRetry && !progress.authorizationReady && (
+        {terms && renewing && (
+          <button type="button" disabled={busy || checkout !== null} onClick={() => void resume(true)}
+            className="rounded-lg bg-amber-700 text-white px-3 py-2 disabled:opacity-50">Renew the hold</button>
+        )}
+        {terms && progress?.canRetry && !progress.authorizationReady && !renewing && (
           <button type="button" disabled={busy || checkout !== null} onClick={() => void resume()}
-            className="rounded-lg bg-amber-700 text-white px-3 py-2 disabled:opacity-50">Continue authorization</button>
+            className="rounded-lg bg-amber-700 text-white px-3 py-2 disabled:opacity-50">{again ? `Hold ${amount} again` : 'Continue authorization'}</button>
         )}
       </div>
       {checkout?.clientSecret && terms && (
@@ -159,8 +189,8 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
               const selected = checkout; setCheckout(null);
               await check(terms, selected);
             }}
-            onClose={() => { if (current()) { setCheckout(null); setError('Authorization has not been confirmed. Check its status before continuing.'); } }}
-            onError={() => { if (current()) setError('Authorization has not been confirmed. You can retry the same payment or check its status.'); }} />
+            onClose={() => { if (current()) { setCheckout(null); setError(renewal.current ? `The hold wasn’t renewed.${stays(checkout)}` : 'Authorization has not been confirmed. Check its status before continuing.'); } }}
+            onError={() => { if (current()) setError(renewal.current ? `The hold wasn’t renewed.${stays(checkout)} You can try again.` : 'Authorization has not been confirmed. You can retry the same payment or check its status.'); }} />
         </StripeProvider>
       )}
     </section>

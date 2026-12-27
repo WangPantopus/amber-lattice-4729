@@ -36,6 +36,8 @@ public enum TasksRoute: Hashable {
     case editListing(listingId: String, jumpToStep: ListingComposeStep?)
     /// Feed-scope quick links + Support Train rows (RN `gigs.tsx:433-441`).
     case myTasks
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
     case supportTrains
     case supportTrainDetail(supportTrainId: String)
     case manageTrain(trainId: String)
@@ -113,6 +115,7 @@ public struct TasksTabRoot: View {
                 destination(for: route)
                     .readableColumn()
                     .environment(\.openBeside, openBeside(from: route))
+                    .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                     .modifier(OwnHeaderBar(drawsOwnHeader: !Self.usesSystemBar(route)))
             }
         }
@@ -224,6 +227,8 @@ public struct TasksTabRoot: View {
             listingOffersDestination(listingId: listingId, titleHint: titleHint)
         case let .editListing(listingId, jumpToStep):
             editListingDestination(listingId: listingId, jumpToStep: jumpToStep)
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case .myTasks:
             myTasksDestination()
         case .supportTrains:

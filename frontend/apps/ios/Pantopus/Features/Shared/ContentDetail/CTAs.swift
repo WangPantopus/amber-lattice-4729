@@ -46,9 +46,20 @@ public struct FABCreateCTA: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Create")
         .accessibilityIdentifier("homeDashboardFab")
-        .sheet(isPresented: $sheetVisible) {
+        .createSheet(isPresented: $sheetVisible, actions: actions, onSelect: onSelect)
+    }
+}
+
+extension View {
+    /// What the round + button opens, for a page whose + stands in its bar.
+    func createSheet(
+        isPresented: Binding<Bool>,
+        actions: [FABSheetAction],
+        onSelect: @escaping @MainActor (String) -> Void
+    ) -> some View {
+        sheet(isPresented: isPresented) {
             FABSheet(actions: actions) { id in
-                sheetVisible = false
+                isPresented.wrappedValue = false
                 onSelect(id)
             }
             .presentationDetentsFittingContentOnIPad([.fraction(0.35), .medium])

@@ -24,7 +24,8 @@ export default function GiftCardRow({ businessId, card, answer, checking, signed
   const [code, setCode] = useState('');
   const [short, setShort] = useState(false);
   const mine = useMyGiftCards({ enabled: signedIn });
-  const usable = (mine.data ?? []).filter((one) => one.business.id === businessId && one.status === 'active' && one.balance_cents > 0);
+  const here = (mine.data ?? []).filter((one) => one.business.id === businessId);
+  const usable = here.filter((one) => one.status === 'active' && one.balance_cents > 0);
 
   if (card) {
     const applied = answer?.applied === true;
@@ -57,6 +58,7 @@ export default function GiftCardRow({ businessId, card, answer, checking, signed
             className="h-9 shrink-0 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Use</button>
         </div>
       ))}
+      {here.filter((one) => one.held_note).map((one) => <p key={one.id} className="text-xs text-app-text-secondary" data-testid="bag-gift-card-held">Gift card ending {one.last4}: {one.held_note}</p>)}
       {typing ? (
         <form className="flex items-start gap-2" onSubmit={(event) => {
           event.preventDefault();

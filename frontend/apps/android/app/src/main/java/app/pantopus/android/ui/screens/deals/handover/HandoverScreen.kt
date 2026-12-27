@@ -64,6 +64,8 @@ class HandoverRoutes(
     val onMessage: (userId: String, name: String, title: String) -> Unit,
     /** Where a buyer looks at what the seller corrected; without it, the item's own page. */
     val onLookAgain: () -> Unit = onListing,
+    /** What the buyer allowed, and what happened, where Pantopus held their card by itself. */
+    val onReceipt: (offerId: String) -> Unit = {},
 )
 
 /**
@@ -112,7 +114,10 @@ fun HandoverScreen(
                 if (ui.code != null) KeptCode(ui.code) { showsCode = true }
             }
             !ui.isRead -> CareRowsPlaceholder(rows = 4)
-            offer?.reservation == null -> NothingHere(ui, routes.onListing)
+            offer?.reservation == null -> {
+                NothingHere(ui, routes.onListing)
+                ReceiptLink(offer) { offer?.id?.let(routes.onReceipt) }
+            }
             else ->
                 Kept(ui, offer, online, viewModel, routes) {
                     viewModel.lookForCode()
@@ -141,6 +146,7 @@ private fun Kept(
     onCode: () -> Unit,
 ) {
     val onMessage = ui.otherId?.let { person -> { routes.onMessage(person, offer.otherName(ui.isSeller), ui.title.orEmpty()) } }
+    ui.now?.time?.open?.let { SuggestedTime(ui, it, online, viewModel) }
     if (ui.isToPay) {
         Said(ui, online)
         HoldFirst(ui, online, viewModel)
@@ -152,7 +158,7 @@ private fun Kept(
     if (ui.isSeller) {
         SellerPart(ui, online, viewModel)
     } else {
-        BuyerPart(ui, online, viewModel, BuyerRoutes(onLookAgain = routes.onLookAgain, onCode = onCode, onMessage = onMessage))
+        BuyerPart(ui, online, viewModel, BuyerRoutes(routes.onLookAgain, onCode, onMessage) { routes.onReceipt(offer.id) })
     }
     if (onMessage != null && (ui.isSeller || !ui.isBeforeTheHold)) {
         CareTextAction(
@@ -281,11 +287,13 @@ private fun What(
     ui: HandoverUi,
     offer: KeptOfferDto,
 ) = DealGroup {
-    ui.title?.takeIf { ui.isSeller || ui.now != null }?.let { DealLabel(it) }
     // Nothing is owed and nobody is expected any more.
     if (ui.now?.state == HandoverNowDto.CANCELED) return@DealGroup
+    ui.title?.takeIf { ui.isSeller || ui.now != null }?.let { DealLabel(it) }
     val rows = offer.view?.rows.orEmpty().ifEmpty { listOf(LabeledValueDto("Payment total", dollars(offer.cents))) }
-    DealRows(rows, Modifier.testTag("handover.rows"))
+    // "With this one" is so only while a card is held for it.
+    val month = offer.receipt?.month?.takeUnless { ui.isBeforeTheHold }?.let { LabeledValueDto(it.line, it.text) }
+    DealRows(rows + listOfNotNull(month), Modifier.testTag("handover.rows"))
     // Once a card is held, the page says it with the payment's own fee.
     offer.view?.money?.rows?.takeIf { ui.isSeller && ui.isBeforeTheHold }?.let { DealRows(it, Modifier.testTag("handover.money")) }
     ui.clock?.let { DealNote("Times are where it is: $it.", Modifier.testTag("handover.clock")) }

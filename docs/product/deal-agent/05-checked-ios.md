@@ -318,3 +318,111 @@ thanks" has its space. Different on purpose, because the review or the contract 
 
 - On a big screen a form's button stands in the second column beside its first rows. Whoever has scrolled down to the quiet hours scrolls up to it, as in the other forms of the deal agent.
 - "Would you choose this again?" asks about one thing at a time; the next one comes when the page is read again.
+
+# Everything held against the design and the founder's review
+
+December 26, 2026. 150 pages were photographed as poster, helper, buyer, seller and housemate: on the iPhone, the main ones on the open Duo, the iPad
+and at the largest text. Two readers who had built none of it held them against [17-founder-review.md](./17-founder-review.md), drawings 11 to 64 and
+77 to 86, and the founder's design. Drawings 65 to 76 were compared before (phase 6). They found 75 points; each was checked in the code.
+
+## Repaired
+
+| Where | What was wrong |
+|---|---|
+| 39A, a private match | **With "Minimum after fees" it couldn't be put up at all:** the app read the server's sums in the wrong form. What is left under the price was missing for the same reason |
+| 85B, "Review task" from the chat | The day, the length and "Get bids" were lost on the way to the composer; "Continue" was gray without a word |
+| 80B, Compare bids | The picked bid stands first, "Also fits" or "Others" under it; the others are rows; "Everything you asked for" in place of the whole list; on a big screen the picked one is marked and its reason stands under it |
+| 1.4, badges | A bid's own page has its badge. On a listing "Pickup pending" is gone where the server's word stands, and its seller has a card with it after a yes |
+| 64, the iPad and the Duo | A reservation is two lines in the list and stands whole beside it |
+| 56A, 57B, after a reservation | Both pages say for a day that it ended and why, in the server's words (`ended_reservation`), also to whoever opens them only then |
+| 81B, 53B, a helper's task | "Pantopus reserved you for Maya until ..." is the first card on the page, right under who posted it; the hour that was promised; "Change it", and "Withdraw offer" in red |
+| 83A, 58B, reserved and not paid | Photo, price, day, the one button, then quiet rows: a message, other ways to pay, the release. A seller reads what they receive, and the way to "Mark it done" and "Withdraw acceptance" |
+| 84B, 37C, 48A, 53A, a goal's page | What happened before the rules; "You agreed on one, so I'm not looking for others."; whose search it is before what is looked for; a helper reads what is promised |
+| 80A, 1.5, sums and lines | When in bold, then what is confirmed; a seller reads what they receive under every price in the lists |
+| 77, 78, the sheets | "What I do and bring" written out; "Typical here" once; "New discussions a day"; each level with its line; the thing's photo in the seller's sheet |
+| 86, 43, 40A, 29B, 47, 59, 36, 11, 55A | The look back in tiles; a private match named by its thing, with its label; "Sell something" filled; "View offers (3)" and "Edit"; "Choose one first."; "No reason needed until ..."; what a change does; the words over the ticks; whose receipt it is |
+
+## Left, and why
+
+| Drawing | What differs | Why |
+|---|---|---|
+| 84A | No row "Offers I've accepted for you" | There is no list of them on the server. Each goal's page and "Done today" have them |
+| 84B | No large total and no "See the best one" on a goal's page | The best one itself stands there (80A); a poster has "Compare bids" |
+| 84A | "Coming up", not "Working for you" | The page of all standing tasks keeps its names |
+| 77B, 78A | "At the same price" and "Repeat this" stand outside "Adjust negotiation preferences" | Drawings 68 and 69 have them there; so on the website |
+| 80A | The rows under the best one keep "Review offer" as a quiet link | It has the hour that fits already; so on the website |
+| 55A | "Release reservation" asks once more | It ends something for another person |
+| 55B | While one is being paid only the others' own pages say why they wait | The same sentence under each of them said nothing new |
+| 57A | The bid itself stays further down the task's page | The parts that aren't drawn are today's |
+| 39C | "It's up" before the thing's own page | As after a public listing |
+| 26, 51 | Two columns on the open Duo where 51 draws one | The big-screen rules of the app |
+| 38A | "Who can see it" stands before the price, and is a row of the review | The choice decides which price rows there are |
+| 30A | "As long as it can be" in place of an hour | It says what the server does when nothing is chosen |
+
+## A second look
+
+One more fresh reader looked at the 86 changed pages: nineteen points. Repaired: the sum under the price on one offer's own page and on a seller's
+reserved page; why another bid can't be booked, in the list on a big screen; "Settled terms" on the card; what a private match is, once, and its name
+twice instead of three times; "To go on, choose where the job is."; the day in bold; "Change it" on a yes. Left: pictures in the look back (the server
+sends none); "You receive" under the price of one's own listing (29B doesn't draw it; the form and the comparison say it); the heading "Offers I've
+accepted for you" over a yes that waits (the review has the poster's part under it, and so does the page).
+
+## Not seen
+
+- A result with "$45 below asking" or a delivery, 63B, 44B and 45B, and a work search without a match: their code was read, no picture was taken.
+- The sheets of the handover (60, 61, 82) were read in the code this time; they were seen in phase 5.
+
+# A new time for a handover that both agree on
+
+December 26, 2026, contract 11.1 (`09-commitment-contract.md`). Switched off with `deal_reserve`, as everything about a handover.
+
+| Where | What it does |
+|---|---|
+| The page of a handover, both sides | "Suggest another time" is a row beside the others. The one that waits stands above everything else: "Yes, that works" and "No, keep …", or "Take it back" for whoever suggested it |
+| The form | The seller's own hours first, then "Another day or time", which offers nothing before the server's `from` or after its `until`. What the bank's hold allows stands above it. A refusal is said in the form, where the time was chosen |
+| The listing and the seller's page of an offer | The suggestion stands as a card of its own over "You agreed on …": the notice opens the listing |
+| After two changes, or five suggestions of one side | The server's note in place of the row |
+
+**After an answer only the agreed hour says which time counts.** Whoever takes a suggestion back, or says no, a moment after the other one's yes
+reads "Maya said yes first. Sun · 2–3 PM counts now."; whoever says yes to one that is gone reads that the time they had stands. A lost answer is
+recognised by the suggestion itself being gone, so nothing is sent twice and nobody reads an error about something that worked.
+
+**When the other one suggests while the form is open,** theirs stands on the page and one's own isn't sent; the page says so: "Maya suggested another
+time first. Yours wasn't sent." The page is read from its top whenever a suggestion comes, goes or is answered.
+
+**The buyer's code** for the old time is dropped before the new one is fetched, so an old one is never shown. Without a connection at that moment
+there is none for the new time until the phone was online once.
+
+**"Don't hand it over until this page says Paid."** is bold on the seller's card, too, not only on the page.
+
+**Seen** against the server of `claude/deal-time-and-fee`: on the iPhone as the buyer, a yes, a no, one's own, taken back, taken back too late, a yes
+whose answer was lost, the other one first, the note after two changes, and the listing; on the iPad as the seller, the listing, the offers, the page
+and the form, sideways and upright; on the open Duo the page and the form, sideways and upright, and the listing sideways; the listing, the page and
+the form at the largest text on the iPhone. All existing tests pass.
+
+**Seen later the same day,** on a sale by delivery whose card Pantopus had held by itself (dev's server with the new time, the late fee and the
+hold together): the suggestion over the held card, the yes, and "Delivered: Mon · 11 AM–noon" in the same purchase, on the closed and the open Duo.
+
+**Not seen:** a refusal said in the form.
+
+# The pin, the automatic hold and the late fee
+
+December 26, 2026. Each is off behind its own switch: the pin behind the Marketplace, the hold behind `deal_auto_hold`, the waiver of the fee behind
+`deal_fee_waiver`. Contracts 07, 09 section 10 and 09 section 11.2, rules in `13-spending-rules.md`.
+
+| Where | What it does |
+|---|---|
+| Both forms of a listing | "Show about where it is on the map", off until the seller turns it on, off again when the place or who can see the listing changes. Never for a private match |
+| A listing's page and the map | A circle near it, never the exact spot. Without the seller's yes no point at all. The map's "Items" tab reads listings again |
+| A buyer's search, "Handle everything" | "Reserve one match for me" and "Allow one automatic hold", two yeses with nothing chosen beforehand; the card, the amounts, the hours; the exact words, then the proof. "Take this back" on the search's page |
+| The purchase after it | As one held by hand, with the free half hour first and "See permission and receipt" under the way out |
+| Canceling a task, for everybody | Two lists: "The helper reads this" and "Only Pantopus sees this". Nothing is chosen beforehand |
+| The late fee | What a private reason does to it, before anything is sent; "Ask us to look at it" where it stays. The terms are read again with every such reason, so an old sum never goes out |
+
+**Seen** against local servers, with a stand-in for the card: on the iPhone all of it, on the iPad the pin's form and page, the permission, the
+seller's side of a hold and the late fee. On the open Duo the pin's step, both pages of the permission, the receipt, and canceling with a late fee up to the answer,
+sideways and upright. Answers were lost on purpose at the buyer's yes, at the seller's, at a pause, at taking it back and at a task's cancel request:
+nothing happened twice.
+
+**Not seen:** a face or a finger as the proof (the simulator proves it by password), a real card, the hosted address search, the card list, the hours
+and the words on the Duo, a listing's map there, and blocking or reporting from the cancel page.

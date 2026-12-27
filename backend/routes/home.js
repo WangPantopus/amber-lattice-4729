@@ -52,6 +52,7 @@ const householdDocuments = require('../services/householdDocuments');
 const { MAX_BYTES: DOCUMENT_MAX_BYTES } = require('../services/householdDocuments/pdfText');
 const countyLinks = require('../config/countyLinks');
 const appealPacket = require('../services/appealPacket');
+const { clientSurface } = require('../utils/clientSurface');
 const floorPlans = require('../services/propertyRecords/floorPlans');
 const addressReviewService = require('../services/addressValidation/addressReviewService');
 const { encodeGeohash } = require('../utils/geohash');
@@ -5902,14 +5903,15 @@ router.get('/:id/property-value', verifyToken, async (req, res) => {
 
 /**
  * The Home Money Check's appeal packet (services/appealPacket.js): for the Home's confirmed owner, where the county is
- * on the switch file's appeal_packet list and values the home above similar homes. Off everywhere until then. It is
- * bought once for a Home and a county value year, on the web.
+ * on the switch file's appeal_packet list and what its boards count points to a lower value. Off everywhere until then. It is
+ * bought once for a Home and a county value year. What a person sees of it is on Tax appeal (GET /api/tax-appeal).
  *
  * GET  /api/homes/:id/appeal-packet            what the packet holds, its price and whether this person has bought it;
- *                                              { available: false } to anyone else
- * POST /api/homes/:id/appeal-packet/checkout   a Stripe Checkout page for it ({ request_id })
- * POST /api/homes/:id/appeal-packet/confirm    back from that page ({ reference }): record it once Stripe says it was paid
- * GET  /api/homes/:id/appeal-packet/pdf        the packet, for the person who bought it
+ *                                              { available: false } to anyone else (websites before December 26, 2026)
+ * POST /api/homes/:id/appeal-packet/checkout   a Stripe Checkout page for it ({ request_id, notice_date? }): { url, reference }
+ * POST /api/homes/:id/appeal-packet/confirm    back from that page ({ reference }): record it once Stripe says it was paid.
+ *                                              `duplicate`: they had it already, and this payment was given back
+ * GET  /api/homes/:id/appeal-packet/pdf        the packet, for the person who bought it (?value_year=: which year's)
  */
 const appealPacketError = (res, err, homeId) => {
   if (err.code?.startsWith('APPEAL_PACKET_') && err.status) return res.status(err.status).json({ error: err.message, code: err.code });
@@ -5917,6 +5919,7 @@ const appealPacketError = (res, err, homeId) => {
   return res.status(503).json({ error: 'The packet could not be loaded. Please retry.', code: 'APPEAL_PACKET_UNAVAILABLE' });
 };
 const NO_APPEAL_PACKET = { error: 'There is no packet for this home.', code: 'APPEAL_PACKET_NONE' };
+const noticeDate = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow(null);
 
 router.get('/:id/appeal-packet', verifyToken, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
@@ -5929,12 +5932,12 @@ router.get('/:id/appeal-packet', verifyToken, async (req, res) => {
   }
 });
 
-router.post('/:id/appeal-packet/checkout', verifyToken, validate(Joi.object({ request_id: Joi.string().uuid().required() })), async (req, res) => {
+router.post('/:id/appeal-packet/checkout', verifyToken, validate(Joi.object({ request_id: Joi.string().uuid().required(), notice_date: noticeDate })), async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
-    const packet = await appealPacket.forOwner(req.params.id, req.user.id);
+    const packet = await appealPacket.forOwner(req.params.id, req.user.id, { noticeDate: req.body.notice_date });
     if (!packet.ok) return res.status(404).json(NO_APPEAL_PACKET);
-    return res.json(await appealPacket.checkout(packet, req.user.id, req.body.request_id));
+    return res.json(await appealPacket.checkout(packet, req.user.id, req.body.request_id, { surface: clientSurface(req), email: req.user.email }));
   } catch (err) {
     return appealPacketError(res, err, req.params.id);
   }
@@ -5946,8 +5949,9 @@ router.post('/:id/appeal-packet/confirm', verifyToken, validate(Joi.object({ ref
     const bought = await appealPacket.confirm(req.body.reference, req.user.id);
     if (bought.home_id !== req.params.id) return res.status(403).json({ error: 'This purchase is for another home.', code: 'APPEAL_PACKET_NOT_YOURS' });
     const packet = await appealPacket.forOwner(req.params.id, req.user.id);
-    if (!packet.ok) return res.json({ available: false });
-    return res.json({ ...appealPacket.summary(packet), purchased: await appealPacket.purchased(packet, req.user.id) });
+    const { duplicate } = bought;
+    if (!packet.ok) return res.json({ available: false, duplicate });
+    return res.json({ ...appealPacket.summary(packet), purchased: await appealPacket.purchased(packet, req.user.id), duplicate });
   } catch (err) {
     return appealPacketError(res, err, req.params.id);
   }
@@ -5956,12 +5960,11 @@ router.post('/:id/appeal-packet/confirm', verifyToken, validate(Joi.object({ ref
 router.get('/:id/appeal-packet/pdf', verifyToken, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
-    const packet = await appealPacket.forOwner(req.params.id, req.user.id, { list: true });
-    if (!packet.ok) return res.status(404).json(NO_APPEAL_PACKET);
-    if (!(await appealPacket.purchased(packet, req.user.id))) return res.status(402).json({ error: 'Buy the packet to download it.', code: 'APPEAL_PACKET_UNPAID' });
-    const file = await appealPacket.pdf(packet);
-    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${appealPacket.summary(packet).file_name}"`, 'Content-Length': String(file.length) });
-    return res.send(file);
+    const asked = typeof req.query.value_year === 'string' && /^\d{1,4}$/.test(req.query.value_year) ? Number(req.query.value_year) : null;
+    const packet = await appealPacket.pdfFor(req.params.id, req.user.id, asked);
+    if (!packet) return res.status(402).json({ error: 'Buy the packet to download it.', code: 'APPEAL_PACKET_UNPAID' });
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${packet.name}"`, 'Content-Length': String(packet.file.length) });
+    return res.send(packet.file);
   } catch (err) {
     return appealPacketError(res, err, req.params.id);
   }

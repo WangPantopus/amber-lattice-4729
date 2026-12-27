@@ -450,10 +450,10 @@ extension BusinessProfileViewModel {
     }
 
     /// Counts a tap on the page's Call, Directions, Message, Ask for a quote or Book for the business's funnel
-    /// (Wave F): fire-and-forget, never from the owner's preview.
+    /// (Wave F), with where the page was opened from: fire-and-forget, never from the owner's preview.
     public func beacon(_ event: BusinessPublicEvent) {
         guard !isPreview, case let .loaded(content) = state, !content.viewerOnTeam else { return }
-        BusinessBeacon.send(event, businessId: businessId, source: .businessPage, client: client)
+        BusinessBeacon.send(event, businessId: businessId, source: inquirySource() ?? .businessPage, client: client)
     }
 
     /// Where the page was opened from, taken once (the host's, a mark its opener left, else a direct link); none for

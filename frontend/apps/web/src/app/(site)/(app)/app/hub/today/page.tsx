@@ -1,6 +1,7 @@
 'use client';
 
 import TodayPlans from '@/components/plans/PlanFollowUp';
+import TodayCrewDays from '@/components/crew-day/TodayCrewDays';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -227,10 +228,6 @@ export default function HubTodayPage() {
     enabled: hasToken,
   });
 
-  // Ballot P0 (ballot_p0): read alongside the briefing, not after it; sends
-  // nothing for a viewer who does not have the flag.
-  const ballot = useBallotToday(hasToken);
-
   const today = query.data ? withoutLaunchCutTodayRows(query.data) : null;
   // No briefing yet, but a claim in review: say so, as the apps' Today does (a claim makes its Home
   // yours only once it's approved).
@@ -386,6 +383,10 @@ export default function HubTodayPage() {
   const placeIntel = placeHomeId ? placeRead ?? null : null;
   // Its parts carry this browser's clock (the hours, "as of" times, the sun): drawn once hydrated, like the page's times.
   const placeDay = hydrated ? placeIntel : null;
+  // Ballot P0 (ballot_p0): a part of that reading, once the briefing says it is about your main home; otherwise, or when
+  // it failed, the card reads its own section. Sends nothing for a viewer who does not have the flag.
+  const readsHome = query.data === undefined || (!!briefing && !areaView && location?.source === 'primary_home');
+  const ballot = useBallotToday(hasToken, readsHome && !(placeQuery.isError && !placeIntel) ? placeDay : undefined);
   // One Today's frame (1,200 px, two columns from 1,280 px) follows whether this briefing is about your main home, which
   // the first paint knows (the server's included), not when that home's day can be drawn: the page used to widen then
   // and move everything (CLS 0.34 at 1,440 px, 2026-12-03). Until the day is drawn (it waits for the page to come alive,
@@ -658,7 +659,7 @@ export default function HubTodayPage() {
     const first = !!oneNeed.undoing || oneNeed.lead?.group === 'soon';
     return (
       <FirstVisitPage top={topFor(false)} opening={opening} onChoose={openChoice.choose}
-        before={<><TodayPlans />{doorCards}{waits && first ? oneNeedCard : null}</>}
+        before={<><TodayPlans /><TodayCrewDays />{doorCards}{waits && first ? oneNeedCard : null}</>}
         after={(
           <>
             {waits && !first ? oneNeedCard : null}
@@ -721,7 +722,7 @@ export default function HubTodayPage() {
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
         <div className={showAround || loneStory || aroundPending ? 'hidden' : undefined} data-testid="todayAtHome">
-        {!loading && !showAround && <TodayPlans />}
+        {!loading && !showAround && <><TodayPlans /><TodayCrewDays /></>}
         {!loading && !showAround && doorFirst ? (
           <div className="mb-4">
             <TodayDoorCards

@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.deals.compare
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.DealCardDto
+import app.pantopus.android.data.api.models.deals.EndedReservationDto
 import app.pantopus.android.data.api.models.deals.HelperReservedDto
 import app.pantopus.android.data.api.models.deals.ReservationDto
 import app.pantopus.android.data.api.models.deals.ReservationReceiptDto
@@ -125,9 +127,37 @@ internal fun ReservedForMe(
     reserved.rows.forEach { DealRow(it.label, it.value) }
 }
 
-/** For whoever looks while it ends (56A): the card goes, and this says why. Nothing is said before the server has said it. */
+/** A reservation that is over (56A, 57B): an ordinary card in the server's words, also for whoever missed the notice. */
 @Composable
-internal fun EndedReservation(
+internal fun EndedReservationCard(
+    ended: EndedReservationDto?,
+    tag: String,
+    more: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    if (ended == null || ended.title.isBlank()) return
+    DealCard(ended.title, ended.line, Modifier.testTag(tag), live = true, more = more)
+}
+
+/** Over the poster's comparison: the server's words, and before a server has them this page's own for whoever looks while it ends. */
+@Composable
+internal fun EndedOverBids(
+    page: CompareBidsResponse,
+    ui: CompareUi,
+) {
+    if (page.reservation != null) return
+    val gone = ui.gone
+    if (page.endedReservation != null) {
+        EndedReservationCard(page.endedReservation, "compare.ended") {
+            gone?.let { ReceiptLink(it.bidId, page.nameFor(it.bidId, it.title), ui) }
+        }
+    } else if (gone != null) {
+        EndedReservation(gone, ui, page)
+    }
+}
+
+/** For whoever looks while it ends: the card goes, and this says why. Nothing is said before the server has said it. */
+@Composable
+private fun EndedReservation(
     gone: ReservationDto,
     ui: CompareUi,
     page: CompareBidsResponse,

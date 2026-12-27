@@ -10,6 +10,7 @@ const householdClaimConfig = require('../config/householdClaims');
 const { isOpenForReview } = require('./homeClaimRoutingService');
 const homeClaimIdentityService = require('./homeClaimIdentityService');
 const { REJECTION_COOLDOWN_DAYS } = require('../utils/homeSecurityPolicy');
+const { verifiedRows } = require('../utils/homePermissions');
 
 /**
  * Opaque handshake: mask internal claim states for the claimant.
@@ -53,6 +54,18 @@ function infoRequest(claim, documentTimes) {
 
 const REFUSED_SHOWN_DAYS = 30;
 
+/** Of these claims' homes, the ones where the person is known to live by now (a proof, not only a place in the household). */
+async function livesThere(userId, claims) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('*').eq('user_id', userId).eq('is_active', true)
+    .in('home_id', claims.map(claim => claim.home_id));
+  if (error) {
+    logger.warn('Failed to read where a refused claimant lives', { errorCode: error.code });
+    return new Set(claims.map(claim => claim.home_id)); // as before: not shown beside a home they have
+  }
+  const proven = await verifiedRows(data || []);
+  return new Set((data || []).filter(proven).map(row => row.home_id));
+}
+
 /**
  * Homes where the person's latest claim was refused: what they claimed, when, and the reason a Pantopus reviewer gave
  * (the one in the notice they got; a household owner's note never reaches them). So My Homes can say it and offer to
@@ -78,6 +91,7 @@ async function listRefusedClaims(userId) {
     .eq('platform_admin', true);
   if (receiptError) logger.warn('Failed to read why claims were refused', { errorCode: receiptError.code });
   const reasons = new Map((receipts || []).map(row => [row.claim_id, row.note?.trim() || null]));
+  const lives = await livesThere(userId, refused);
   return refused.map(claim => ({
     id: claim.id,
     home_id: claim.home_id,
@@ -85,6 +99,8 @@ async function listRefusedClaims(userId) {
     refused_at: claim.reviewed_at,
     reason: reasons.get(claim.id) || null,
     // A new claim here waits this long after a refusal (homeSecurityPolicy canSubmitOwnerClaim, canSubmitResidencyClaim).
+    // They added the home themself or were let in, and still have no proof: living there doesn't settle this one.
+    needs_proof: !lives.has(claim.home_id),
     can_claim_again_at: new Date(Date.parse(claim.updated_at) + REJECTION_COOLDOWN_DAYS * 86400000).toISOString(),
     home: claim.home ? {
       address: claim.home.address || null, address2: claim.home.address2 || null,

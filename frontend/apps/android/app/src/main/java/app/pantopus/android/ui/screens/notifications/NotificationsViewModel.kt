@@ -226,7 +226,7 @@ enum class NotificationCategory {
                 else ->
                     when {
                         lower.isEmpty() -> System
-                        lower.startsWith("order_") || lower.startsWith("business_order_") -> Order
+                        lower.startsWith("order_") || lower.startsWith("business_order_") || lower.startsWith("crew_day_") -> Order
                         "gig" in lower -> Gig
                         "listing" in lower -> Listing
                         // Mail notices (mail_new, home_mail_removed, …) have no
@@ -348,9 +348,9 @@ class NotificationsViewModel
         private val _tabs =
             MutableStateFlow(
                 listOf(
-                    ListOfRowsTab(id = NotificationsTab.ALL, label = "All", count = 0),
-                    ListOfRowsTab(id = NotificationsTab.UNREAD, label = "Unread", count = 0),
-                    ListOfRowsTab(id = NotificationsTab.READ, label = "Read", count = 0),
+                    ListOfRowsTab(id = NotificationsTab.ALL, label = "All"),
+                    ListOfRowsTab(id = NotificationsTab.UNREAD, label = "Unread"),
+                    ListOfRowsTab(id = NotificationsTab.READ, label = "Read"),
                 ),
             )
         val tabs: StateFlow<List<ListOfRowsTab>> = _tabs.asStateFlow()
@@ -858,12 +858,14 @@ class NotificationsViewModel
             }
 
         private fun applyState() {
+            // The server counts what is unread. How many there are in all, and read, is known once the last page is here.
+            val wholeList = _selectedTab.value != NotificationsTab.UNREAD && !hasMore
             _tabs.value =
                 listOf(
                     ListOfRowsTab(
                         id = NotificationsTab.ALL,
                         label = "All",
-                        count = notifications.size,
+                        count = notifications.size.takeIf { wholeList },
                     ),
                     ListOfRowsTab(
                         id = NotificationsTab.UNREAD,
@@ -873,7 +875,7 @@ class NotificationsViewModel
                     ListOfRowsTab(
                         id = NotificationsTab.READ,
                         label = "Read",
-                        count = notifications.count { it.isRead == true },
+                        count = notifications.count { it.isRead == true }.takeIf { wholeList },
                     ),
                 )
             val rows = displayedNotifications()

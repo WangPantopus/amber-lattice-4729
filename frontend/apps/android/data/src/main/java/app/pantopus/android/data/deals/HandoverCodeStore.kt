@@ -41,9 +41,11 @@ class HandoverCodeStore
             }
         }
 
+        /** [about]: the total and the terms it is for. */
         suspend fun keep(
             listingId: String,
             code: HandoverCodeDto,
+            about: String,
         ) {
             val key = key(listingId) ?: return
             withPrefs { prefs ->
@@ -52,8 +54,19 @@ class HandoverCodeStore
                     .putString(key, code.code)
                     .putString(key + FROM, code.showFrom)
                     .putString(key + WARNING, code.warning)
+                    .putString(key + ABOUT, about)
                     .commit()
             }
+        }
+
+        /** The terms are others now, as after a new time: the seller could type the old digits for nothing. */
+        suspend fun forgetOlder(
+            listingId: String,
+            about: String,
+        ) {
+            val key = key(listingId) ?: return
+            val kept = withPrefs { it.contains(key) && it.getString(key + ABOUT, null) != about }
+            if (kept == true) forget(listingId)
         }
 
         /** It is paid, called off or over: the code goes. */
@@ -61,7 +74,7 @@ class HandoverCodeStore
             val key = key(listingId) ?: return
             withPrefs { prefs ->
                 val edit = prefs.edit()
-                listOf("", FROM, WARNING).forEach { edit.remove(key + it) }
+                listOf("", FROM, WARNING, ABOUT).forEach { edit.remove(key + it) }
                 edit.commit()
             }
         }
@@ -70,6 +83,7 @@ class HandoverCodeStore
             private const val FILE = "secure_handover_codes"
             private const val FROM = ".from"
             private const val WARNING = ".warning"
+            private const val ABOUT = ".about"
 
             /** On signing out. */
             fun forgetAccounts(context: Context) {

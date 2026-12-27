@@ -69,7 +69,7 @@ struct PlacePulseView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlaceDetailHeader(title: "Today's Pulse", address: subtitle, onBack: onBack)
+            PlaceDetailHeader(title: "Your address today", address: subtitle, onBack: onBack)
             content
         }
         .background(Theme.Color.appBg)

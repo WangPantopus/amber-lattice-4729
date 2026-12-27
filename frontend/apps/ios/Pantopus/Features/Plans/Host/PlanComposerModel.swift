@@ -262,8 +262,12 @@ final class PlanComposerModel {
             } else {
                 try await api.request(PlansEndpoints.create(body))
             }
+            if let fromAgreed, let made = await PlanAgreedStart.made(fromAgreed, planId: reply.plan.id, api: api) {
+                PlansStoreReads.changed(planId: reply.plan.id)
+                postError = made
+                return false
+            }
             privacy.noteInvites(reply)
-            if let fromAgreed { await PlanAgreedStart.made(fromAgreed, planId: reply.plan.id, api: api) }
             posted = reply.plan
             PlansStoreReads.changed(planId: reply.plan.id)
             if body.repeatPattern != nil, !isBusiness { TakenCareResume.askAfterRepeating() }

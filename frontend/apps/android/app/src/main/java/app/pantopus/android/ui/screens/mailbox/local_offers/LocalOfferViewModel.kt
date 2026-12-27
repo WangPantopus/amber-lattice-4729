@@ -47,7 +47,7 @@ sealed interface OfferReadMark {
 }
 
 /** Which button is working. */
-enum class OfferAction { Save, Order, Qr, Share, Stop }
+enum class OfferAction { Save, Order, Qr, Share, Say, Stop }
 
 data class LocalOfferContent(
     val offer: LocalOfferDto,
@@ -115,7 +115,7 @@ sealed interface LocalOfferEvent {
         val isError: Boolean = false,
     ) : LocalOfferEvent
 
-    /** Offers from the business were stopped: the page closes. */
+    /** Offers from the business were stopped, or this one was not for them: the page closes. */
     data class Stopped(
         val text: String,
     ) : LocalOfferEvent
@@ -485,7 +485,9 @@ class LocalOfferViewModel
 
         private suspend fun refreshOffer() {
             val fresh = (offers.offer(deliveryId) as? NetworkResult.Success)?.data ?: return
+            val justUsed = fresh.isRedeemed && content()?.offer?.isRedeemed == false
             updateContent { it.copy(offer = fresh) }
+            if (justUsed) offers.noteOfferUsed()
         }
 
         /** "Stop offers from <business>": one tap. Its other unopened pieces leave the shelf at once. */
@@ -509,6 +511,22 @@ class LocalOfferViewModel
                 when (val result = offers.share(deliveryId)) {
                     is NetworkResult.Success -> _events.emit(LocalOfferEvent.Toast(result.data.text, isError = false))
                     is NetworkResult.Failure -> refuse(result.error, "Couldn't share this just now. Try again in a moment.")
+                }
+            }
+        }
+
+        /** "Is this useful?": what this home thinks of it, which the business never sees. "Not for me" takes it off the shelf. */
+        fun say(what: String) {
+            act(OfferAction.Say) {
+                when (val result = offers.sayAboutOffer(deliveryId, what)) {
+                    is NetworkResult.Success ->
+                        if (result.data.removed) {
+                            _events.emit(LocalOfferEvent.Stopped(result.data.text))
+                        } else {
+                            updateContent { it.copy(offer = it.offer.copy(feedback = result.data.feedback)) }
+                            _events.emit(LocalOfferEvent.Toast(result.data.text))
+                        }
+                    is NetworkResult.Failure -> refuse(result.error, "Couldn't save that just now. Please try again.")
                 }
             }
         }

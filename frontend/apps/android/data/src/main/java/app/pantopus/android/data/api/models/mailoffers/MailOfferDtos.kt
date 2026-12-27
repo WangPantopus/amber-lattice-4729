@@ -201,6 +201,12 @@ data class LocalOfferDto(
     val place: OfferPlaceDto? = null,
     @Json(name = "distance_miles") val distanceMiles: Double? = null,
     val hours: OfferHoursDto? = null,
+    /** "Why am I seeing this?", in the server's words. */
+    val why: OfferWhyDto? = null,
+    /** What this home said about it; the business never sees it. */
+    val feedback: String? = null,
+    /** What it may say; empty for a note. */
+    @Json(name = "feedback_choices") val feedbackChoices: List<OfferFeedbackChoiceDto> = emptyList(),
 ) {
     val isRedeemed: Boolean get() = status == "redeemed" || redemption?.status == "redeemed"
     val isExpired: Boolean get() = status == "expired" || redemption?.status == "expired"

@@ -28,7 +28,7 @@ const privately = () => require('./private/find');
 const KEEPS = ['sell_item', 'free_item', 'vehicle_sale', 'flash_sale'];
 const SHOWN = 20;
 const READ = 1000;
-const FIELDS = 'id, user_id, title, description, price, is_free, is_wanted, category, condition, status, listing_type, latitude, longitude, location_name, location_address, location_precision, reveal_policy, visibility_scope, radius_miles, expires_at, created_at, item_facts, handoff, facts_version, facts_changed';
+const FIELDS = 'id, user_id, title, description, price, is_free, is_wanted, category, condition, status, listing_type, latitude, longitude, location_name, location_address, location_precision, reveal_policy, visibility_scope, radius_miles, expires_at, created_at, sold_at, item_facts, handoff, facts_version, facts_changed';
 const OPEN = ['pending', 'countered', 'accepted'];
 
 /** Whether an item is the thing they look for, before anything about its price: the kind, or their words. */
@@ -179,9 +179,10 @@ function orderFor(priority, prefer, weigh = false) {
  * Rules alone: the same items and the same goal always give the same answer. `plain`: without what they let Pantopus remember, for whoever writes
  * to a seller: a preference never shapes an offer, and nor does what something is worth to them, which `weighed` has for what only they read. `others`: for the people the owner lives with (../household.js), as if the owner had asked nobody and
  * offered nothing. All of it is public; what is private stands beside it in `private` (private/find.js), or null
- * without that switch. `strict`: a job stops when that can't be read; a page does without.
+ * without that switch. `strict`: a job stops when that can't be read; a page does without. `fresh`: for whoever sends offers or begins discussions for them. All that fit, not only the
+ * twenty of a page, and without those that this person ever made an offer on or discussed: else twenty old ones would stand before a new one for good.
  */
-async function matchesFor(row, { now = Date.now(), plain = false, strict = true, others = false } = {}) {
+async function matchesFor(row, { now = Date.now(), plain = false, strict = true, others = false, fresh = false } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
   const beside = await privately().matchesFor(row, { now, home, mustsOf, strict, others }).catch((err) => {
@@ -193,7 +194,7 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
   const near = await nearby(row.user_id, home, terms, now);
   const ids = near.map(({ listing }) => listing.id);
   const [heard, own] = await Promise.all([others ? new Map() : questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
-  const offered = new Set(others ? [] : own.map((offer) => offer.listing_id));
+  const offered = fresh ? await hadBefore(row.user_id, ids) : new Set(others ? [] : own.map((offer) => offer.listing_id));
   const prefer = plain ? null : await require('../learn/use').tieOf(row, 'item_way');
   const all = near.filter(({ listing }) => !offered.has(listing.id));
   const judgeAll = (way, weigh) => all.map((one) => judge(one, home, terms, heard.get(one.listing.id), now, way, weigh));
@@ -206,7 +207,7 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
   const [first = null] = prefer ? inOrder(null, weigh) : [];
   // And without what something is worth to them (worthLine).
   const [cheapest = null] = weigh ? inOrder(prefer, false) : [];
-  return { compared: all.map((one) => one.listing.id), first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
+  return { compared: all.map((one) => one.listing.id), first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fresh ? fits : fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
 }
 /** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
 const AGREED = ['accepted', 'completed'];
@@ -241,13 +242,35 @@ function worthLine(found, terms, { all = false } = {}) {
   const more = best.total - without.total;
   return `${more ? `${words.dollars(more)} more` : 'The same price'}, and ${brought ? `it’s delivered${today ? ' today' : ''}` : 'you can pick it up today'}. You said ${delivery && today ? `delivery is worth ${words.dollars(delivery)} and today ${words.dollars(today)}` : `that’s worth ${words.dollars(delivery || today)}`}.`;
 }
+/** Which of these this person ever made an offer on, however it ended, or discussed with its seller: that is between the two of them. */
+async function hadBefore(userId, listingIds) {
+  const had = new Set();
+  // A hundred at a time: all of them in one address would be too long for it.
+  for (let i = 0; i < listingIds.length; i += 100) {
+    const some = listingIds.slice(i, i + 100);
+    const [offers, threads] = await Promise.all([
+      supabaseAdmin.from('ListingOffer').select('listing_id').eq('buyer_id', userId).in('listing_id', some),
+      supabaseAdmin.from('DealThread').select('subject_id').eq('subject_kind', 'listing').in('subject_id', some).or(`opener_id.eq.${userId},responder_id.eq.${userId}`),
+    ]);
+    if (offers.error || threads.error) throw new Error(`Earlier offers read failed: ${(offers.error || threads.error).message}`);
+    for (const one of offers.data) had.add(one.listing_id);
+    for (const one of threads.data) had.add(one.subject_id);
+  }
+  return had;
+}
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, buyer_id, seller_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, ending, ending_at, ending_note, handover, reversal, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
   if (error) throw new Error(`Own offers read failed: ${error.message}`);
   // One of several that repeat: what was agreed before its period belongs to the one before, also when it is collected now.
   const from = row.config?.period ? Date.parse(row.config.period.from) : 0;
-  return (data || []).filter((offer) => !(offer.responded_at && ['accepted', 'completed'].includes(offer.status) && Date.parse(offer.responded_at) < from) && isIt(offer.listing, terms) && !(offer.status === 'pending' && Date.parse(offer.expires_at) <= Date.now()));
+  // One whose seller sold it another way still reads "accepted", and is nobody's agreement any more. From the handover on they may have sold it to this very person, for
+  // cash (item_sold_at_the_door in the database).
+  const early = (at, offer) => Date.parse(at) < Date.parse(offer.terms?.window?.start) - 30 * 60 * 1000;
+  const elsewhere = (offer) => offer.status === 'accepted' && (offer.ending ? !['charging', 'charged'].includes(offer.ending) && early(offer.ending_at, offer)
+    // Never held on a card, and marked sold by its seller: nothing ended the offer then (item_sold_to_another).
+    : ['sold', 'traded'].includes(offer.listing.status) && early(offer.listing.sold_at, offer));
+  return (data || []).filter((offer) => !elsewhere(offer) && !(offer.responded_at && ['accepted', 'completed'].includes(offer.status) && Date.parse(offer.responded_at) < from) && isIt(offer.listing, terms) && !(offer.status === 'pending' && Date.parse(offer.expires_at) <= Date.now()));
 }
 
 // ─── In words ──────────────────────────────────────────────────────────────

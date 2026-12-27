@@ -33,9 +33,14 @@ public final class ListingDetailViewModel {
     public private(set) var myOffer: ListingOfferDTO?
     /// How this item changes hands with a card held, for its buyer or its seller (`deal_reserve`).
     private(set) var handover: ListingOfferDTO?
+    /// The seller's own: every offer on it, for how many wait and for the one they accepted (`deal_items`).
+    private(set) var received: [ListingOfferDTO] = []
     /// What the viewer discusses about this item, and whether that can begin (`deal_items`).
     private(set) var talks: ItemTalkList?
     private var checkoutReadFailed = false
+    /// The seller is asked before it goes back on sale, and it is on its way.
+    var asksToPutBack = false
+    private(set) var isPuttingBack = false
     @ObservationIgnored private var reads = 0
     private var isCheckingOut = false
 
@@ -75,17 +80,20 @@ public final class ListingDetailViewModel {
     }
 
     /// After a step of one's own, or back from a page over it: what is there stays until the answer comes.
-    func refresh() async {
+    /// False when it brought no answer of its own.
+    @discardableResult
+    func refresh() async -> Bool {
         await read(silently: rawListing != nil)
     }
 
-    private func read(silently: Bool = false) async {
+    @discardableResult
+    private func read(silently: Bool = false) async -> Bool {
         reads += 1
         let read = reads
         do {
             let detail: ListingDetailResponse = try await api.request(ListingsEndpoints.detail(id: listingId))
             // A read that started later says more.
-            guard read == reads else { return }
+            guard read == reads else { return false }
             rawListing = detail.listing
             isSaved = detail.listing.userHasSaved ?? false
             checkoutReadFailed = false
@@ -93,7 +101,7 @@ public final class ListingDetailViewModel {
             if !isOwnedByMe, !isSold || DealItemsFlags.shared.isOn, let viewerId = currentUserId() {
                 do {
                     let response: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
-                    guard read == reads else { return }
+                    guard read == reads else { return false }
                     // Their own offers stay until this answer is there: a sheet that is open over the page goes by them.
                     forgetOffers()
                     acceptedOffer = response.offers.first {
@@ -124,10 +132,12 @@ public final class ListingDetailViewModel {
             rebuild()
             await readOwnHandover(read)
             await readTalks(read)
+            return true
         } catch {
-            guard !silently, read == reads else { return }
+            guard !silently, read == reads else { return false }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load listing."
             state = .error(message: message)
+            return false
         }
     }
 
@@ -137,11 +147,12 @@ public final class ListingDetailViewModel {
 
     /// The seller's own listing: how it changes hands, and for two days what became of it.
     private func readOwnHandover(_ read: Int) async {
-        guard isOwnedByMe else { return }
-        guard DealItemsFlags.shared.isOn else { return handover = nil }
+        guard isOwnedByMe else { return received = [] }
+        guard DealItemsFlags.shared.isOn else { return (handover, received) = (nil, []) }
         let list = ListingOffersEndpoints.list(listingId: listingId)
         guard let response: ListingOffersResponse = try? await api.request(list), read == reads else { return }
-        handover = HandoverModel.underWay(in: response.offers)
+        (handover, received) = (HandoverModel.underWay(in: response.offers), response.offers)
+        rebuild()
     }
 
     /// Without an answer the page is as it was: nothing can begin, and nothing says so.
@@ -309,7 +320,8 @@ extension ListingDetailViewModel {
             viewerUserId: currentUserId(),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
-            talkStart: talks?.start
+            deal: dealLook,
+            isPuttingBack: isPuttingBack
         ))
     }
 
@@ -351,6 +363,40 @@ extension ListingDetailViewModel {
         case .canceled: return nil
         case let .declined(message), let .failed(message): return .error(message)
         }
+    }
+}
+
+// MARK: - Back on sale
+
+extension ListingDetailViewModel {
+    /// The seller's own, and nobody can find it: their page has the way back.
+    var isOffSale: Bool {
+        isOwnedByMe && rawListing.map(Self.isOffSale) == true
+    }
+
+    /// After the seller's yes. Whatever the answer was, the page then shows what is true. Nil where there is nothing to say of it.
+    func putBackOnSale() async -> ToastMessage? {
+        guard isOffSale, !isPuttingBack else { return nil }
+        isPuttingBack = true
+        rebuild()
+        var refused: APIError?
+        do {
+            try await api.request(ListingsEndpoints.putBackOnSale(id: listingId))
+        } catch {
+            refused = error as? APIError ?? .invalidResponse
+        }
+        let isRead = await refresh()
+        isPuttingBack = false
+        rebuild()
+        // An answer that got lost, or the no to the second of two taps: the page says whether it went through.
+        let isBack = refused == nil || isRead && rawListing?.status == "active"
+        if isBack { return ToastMessage(text: "It\u{2019}s back on sale.", kind: .success) }
+        // Sold meanwhile, for one: the page shows it.
+        if isRead, !isOffSale { return nil }
+        if let refused, refused.isPlainNo { return ToastMessage(text: refused.errorDescription ?? "", kind: .error) }
+        if isRead { return ToastMessage(text: "It isn\u{2019}t back on sale yet. Try again.", kind: .error) }
+        let unsure = "We couldn\u{2019}t confirm that it\u{2019}s back on sale. Check your connection and try again."
+        return ToastMessage(text: unsure, kind: .error)
     }
 }
 

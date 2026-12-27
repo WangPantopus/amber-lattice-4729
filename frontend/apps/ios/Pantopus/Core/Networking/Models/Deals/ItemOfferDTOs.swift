@@ -229,6 +229,12 @@ public struct ItemOfferView: Decodable, Sendable, Hashable {
     /// What the seller is left with. Theirs alone.
     public struct Money: Decodable, Sendable, Hashable {
         public let rows: [DealRowDTO]
+        public let youReceiveCents: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case rows
+            case youReceiveCents = "you_receive_cents"
+        }
     }
 
     /// Where the buyer's payment stands, for the seller of an accepted one.

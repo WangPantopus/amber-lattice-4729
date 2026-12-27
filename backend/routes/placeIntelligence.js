@@ -21,6 +21,7 @@ const router = express.Router();
 
 const verifyToken = require('../middleware/verifyToken');
 const { checkHomePermission } = require('../utils/homePermissions');
+const { clientSurface } = require('../utils/clientSurface');
 const placeIntelligenceService = require('../services/placeIntelligenceService');
 const { wantsRecordVocabulary } = require('../services/recordVocabulary');
 const featureFlagService = require('../services/featureFlagService');
@@ -95,6 +96,7 @@ router.get('/:id/intelligence', verifyToken, async (req, res) => {
       homeRead,
       claimant,
       ownershipPendingRead,
+      surface: clientSurface(req),
     });
     if (privateSetup && JSON.stringify(await homeListService.readAccessState(id, userId)) !== JSON.stringify(privateSetup)) {
       throw Object.assign(new Error('Home access changed while loading. Please retry.'), { code: 'HOME_LIST_ACCESS_CHANGED', statusCode: 503 });

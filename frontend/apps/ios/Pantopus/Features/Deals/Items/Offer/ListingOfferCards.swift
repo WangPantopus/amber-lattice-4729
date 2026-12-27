@@ -101,7 +101,7 @@ struct ListingOfferCards: View {
         guard let at = DealTimes.date(offer.updatedAt ?? offer.createdAt), Date().timeIntervalSince(at) < 7 * 24 * 3600 else { return nil }
         let total = price(offer).map { "\($0) " } ?? ""
         return switch offer.status {
-        case "declined": isForSale ? "The seller passed on your \(total)offer." : "This one went to someone else."
+        case "declined": isForSale ? "The seller passed on your \(total)offer." : "This isn\u{2019}t for sale any more."
         case "expired": "Your \(total)offer ran out."
         default: nil
         }
@@ -116,5 +116,47 @@ struct ListingOfferCards: View {
             .padding(.horizontal, Spacing.s5)
             .padding(.top, Spacing.s4)
             .padding(.bottom, Spacing.s2)
+    }
+}
+
+/// The seller's own listing after their yes: whom it is kept for, that it isn't paid, and the way to the rest.
+struct SoldCard: View {
+    let offer: ListingOfferDTO
+    let onOpen: () -> Void
+
+    var body: some View {
+        if let kept = offer.reservation, let title = kept.title {
+            DealCard(
+                title: title,
+                line: kept.line,
+                tone: .warning,
+                badge: offer.badge,
+                opens: true,
+                identifier: "listing.sold",
+                action: onOpen
+            )
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s4)
+        }
+    }
+}
+
+/// What a buyer discusses about this item, and that both like the same terms.
+struct ListingTalkCard: View {
+    let talk: ItemTalkItem
+    let onOpen: () -> Void
+
+    var body: some View {
+        GigTalkCard(
+            isLive: talk.isLive,
+            isSettled: talk.state == "agreed",
+            lead: talk.line,
+            line: talk.statusLine,
+            badge: talk.badge,
+            identifier: "listing.talk",
+            action: onOpen
+        )
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, Spacing.s4)
     }
 }

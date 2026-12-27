@@ -941,12 +941,21 @@ public struct Icon: View {
     }
 
     public var body: some View {
-        Image(systemName: icon.sfSymbolName)
-            .font(.system(size: size, weight: weight))
-            .foregroundStyle(color)
+        glyph
             .frame(width: size, height: size)
             .accessibilityLabel(accessibilityLabel ?? "")
             .accessibilityHidden(accessibilityLabel == nil)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if icon == .scale {
+            ScalesGlyph()
+                .stroke(color, style: StrokeStyle(lineWidth: strokeWidth * size / 24, lineCap: .round, lineJoin: .round))
+        } else {
+            Image(systemName: icon.sfSymbolName)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(color)
+        }
     }
 
     /// Map the numeric Lucide stroke width onto SF Symbol font weights.

@@ -174,7 +174,7 @@ struct FindWorkNegotiate: View {
     private var perDay: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealRow(
-                label: "At most a day",
+                label: "New discussions a day",
                 value: "\(model.terms.perDay)",
                 opens: true,
                 isOpen: model.open == .perDay,
@@ -182,7 +182,7 @@ struct FindWorkNegotiate: View {
             ) { onToggle(.perDay) }
             if model.open == .perDay {
                 DealStepper(
-                    label: "At most a day", value: $model.terms.perDay, range: 1...5, identifier: "findWork.perDay.stepper"
+                    label: "New discussions a day", value: $model.terms.perDay, range: 1...5, identifier: "findWork.perDay.stepper"
                 ) { "\($0) \($0 == 1 ? "discussion" : "discussions")" }
             }
         }

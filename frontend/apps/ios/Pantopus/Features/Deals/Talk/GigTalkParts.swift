@@ -232,6 +232,8 @@ struct GigTalkMoneyRows: View {
 /// The way to a discussion: under its bid, on the bid's own page, and on a helper's task.
 struct GigTalkCard: View {
     let isLive: Bool
+    /// Both like the same terms.
+    var isSettled = false
     /// "$85 on the table", in bold before the rest.
     var lead: String?
     let line: String
@@ -253,7 +255,7 @@ struct GigTalkCard: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isLive ? "Terms for discussion" : "Discussion ended")
+                    Text(isLive ? isSettled ? "Settled terms" : "Terms for discussion" : "Discussion ended")
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInkStrong)
                     DealBadgeLabel(badge: badge).padding(.vertical, 1)

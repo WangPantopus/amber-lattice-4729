@@ -28,6 +28,14 @@ struct PrivateLabel: View {
     }
 }
 
+extension DispatchDTO {
+    /// Something for sale or for free that only people it fits can see (`deal_private`).
+    @MainActor var isPrivateMatch: Bool {
+        DealPrivateFlags.shared.isOn && goods?.item != nil && goods?.item?.side != "want"
+            && ["item_sale", "item_free"].contains(routeMode ?? "")
+    }
+}
+
 /// The picture of a private thing in a row.
 struct PrivateThumbnail: View {
     let photo: PrivatePhoto?

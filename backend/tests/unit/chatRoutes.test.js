@@ -444,19 +444,13 @@ describe('POST /api/chat/messages', () => {
     expect(res.body.message.reply_to_id).toBe(MSG_ORIG);
   });
 
-  test('enforces pre-bid message limit (429) for gig rooms', async () => {
+  test("refuses someone who asks in a task's room before anybody is picked", async () => {
     seedTable('Gig', [{
       id: GIG_1,
       user_id: U2,
       accepted_by: null,
     }]);
     seedTable('GigBid', []);
-
-    seedTable('ChatMessage', [
-      { id: 'msg-1', room_id: ROOM_G, user_id: U1, message: 'Hi 1', type: 'text', deleted: false },
-      { id: 'msg-2', room_id: ROOM_G, user_id: U1, message: 'Hi 2', type: 'text', deleted: false },
-      { id: 'msg-3', room_id: ROOM_G, user_id: U1, message: 'Hi 3', type: 'text', deleted: false },
-    ]);
 
     const { app } = createApp();
 
@@ -465,13 +459,11 @@ describe('POST /api/chat/messages', () => {
       .set('Authorization', 'Bearer test-token')
       .send({
         roomId: ROOM_G,
-        messageText: 'Fourth message',
+        messageText: 'Is it still open?',
         messageType: 'text',
       });
 
-    expect(res.status).toBe(429);
-    expect(res.body.code).toBe('PRE_BID_LIMIT');
-    expect(res.body.messages_limit).toBe(3);
+    expect(res.status).toBe(403);
   });
 
   test('allows gig owner to send unlimited messages', async () => {
@@ -495,7 +487,7 @@ describe('POST /api/chat/messages', () => {
     expect(res.status).toBe(201);
   });
 
-  test('allows accepted worker to bypass pre-bid limit', async () => {
+  test('allows the accepted worker to write', async () => {
     seedTable('Gig', [{
       id: GIG_1,
       user_id: U2,

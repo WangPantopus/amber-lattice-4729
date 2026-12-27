@@ -47,6 +47,11 @@ async function readRow(userId) {
  * @returns {Promise<boolean>}
  */
 async function isAdult(userId) {
+  return (await ageKnown(userId)) === 'adult';
+}
+
+/** 'adult', 'young', or 'unsaid' while nothing says either: they are asked once ("Are you 18 or older?"). */
+async function ageKnown(userId) {
   const [status, young] = await Promise.all([
     require('../adultAttestation').adultStatus(userId).catch((err) => {
       logger.warn('dispatch.adult_check_failed', { error: err.message });
@@ -56,7 +61,8 @@ async function isAdult(userId) {
   ]);
   const { data: user, error } = await supabaseAdmin.from('User').select('date_of_birth').eq('id', userId).maybeSingle();
   if (error) throw unavailable();
-  return !status.ineligible && !young && Boolean(status.attestedAt || user?.date_of_birth);
+  if (status.ineligible || young) return 'young';
+  return status.attestedAt || user?.date_of_birth ? 'adult' : 'unsaid';
 }
 
 /**
@@ -256,4 +262,4 @@ async function write(user, body) {
   return read(user);
 }
 
-module.exports = { read, write, standing, isAdult, paidNeeds, monthKey, countThisMonth, LIMITS, MIN_RATE_CENTS, MAX_RATE_CENTS };
+module.exports = { read, write, standing, isAdult, ageKnown, paidNeeds, monthKey, countThisMonth, LIMITS, MIN_RATE_CENTS, MAX_RATE_CENTS };
