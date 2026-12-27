@@ -15,6 +15,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isFeatureEnabledOrThrow } = require('../featureFlagService');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { together } = require('../../utils/sharedReads');
 const { nextHouseholdPickup } = require('../addressCalendarService');
 const { actingForBusiness } = require('../businessActing');
 const { listReceived } = require('../businessMoney/receivedInvoices');
@@ -35,6 +36,8 @@ const chatItems = require('../chatItems');
 const orderHelp = require('../businessCommerce/orderHelp');
 const newTime = require('../scheduling/newTime');
 const planTell = require('../plans/planTell');
+const planService = require('../plans/planService');
+const { loadViewer } = require('../plans/planViewer');
 const tables = require('../tables');
 const away = require('../away');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
@@ -732,7 +735,7 @@ const canOpen = (item, names) => !names || (item.link ? names.has(linkKind(item.
  * @param {{ user: object, homeId?: string|null, opens?: string|null, kept?: string|null, deviceZone?: string|null, now?: Date }} ctx
  *   user: the signed-in person (req.user). kept: the id of the item the app keeps first on its screen.
  */
-async function needsYouToday({ user, homeId = null, opens = null, kept = null, deviceZone = null, now: at = new Date() }) {
+async function build({ user, homeId = null, opens = null, kept = null, deviceZone = null, now: at = new Date() }) {
   // Only apps with the simpler Today ask for this, and they draw every kind of plan: the four things the Plans routes hear
   // from them (`biz=1`, `more=1`, `guests=1`, `extras=1`). Without these, whole plans don't exist for the reader.
   const viewer = { id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true };
@@ -749,12 +752,15 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   ]);
   let homes = null;
   let listed_ = null;
+  let reader_ = null;
   let back = null;
   const names = openNames(opens);
+  // Who they are to Plans: for their own plans, and for a plan nearby as Today's idea.
+  const reader = () => (reader_ ||= loadViewer(viewer));
   const read = {
     userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true, names,
     homeId: isUuid(homeId) ? homeId.toLowerCase() : null, homes: () => (homes ||= homesOf(user.id, { orThrow: true })),
-    plans: () => (listed_ ||= old.myPlans(viewer)), binsBack: () => (back ||= binsBackItems(read)),
+    plans: () => (listed_ ||= reader().then(planService.listMine)), binsBack: () => (back ||= binsBackItems(read)),
   };
   const mail = isLaunchFeatureEnabled('mailbox');
   const sources = [
@@ -785,13 +791,14 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   ].filter(([, run]) => run);
   // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
   // the list partial. What waits at home does.
-  const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
-    Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
+  // It goes first: its reads follow one another the longest, and only so many of the request's are sent at a time.
+  const [taking, results, idea, weekFound, home, clockAtHome] = await Promise.all([
     withinTime(takingCare.summary(user.id, at, user)).catch((err) => {
       logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
       return null;
     }),
-    ideas ? withinTime(todaysIdea({ user: viewer, opens: names, now: at })).catch(() => null) : null,
+    Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
+    ideas ? withinTime(todaysIdea({ user: viewer, opens: names, now: at, reader })).catch(() => null) : null,
     weekly ? withinTime(weekItems(read, homeId, deviceZone, names)).catch((err) => {
       logger.warn('needs_you.week_failed', { userId: user.id, error: err.message });
       return [];
@@ -845,5 +852,8 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ...(trips ? { away: home.away, home_clock: clockAtHome } : {}),
   };
 }
+
+// Its sources ask the same things of the database at the same moment: those are read once, and not all at once.
+const needsYouToday = (ctx) => together(() => build(ctx));
 
 module.exports = { needsYouToday };

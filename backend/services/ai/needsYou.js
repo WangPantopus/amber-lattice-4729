@@ -382,5 +382,5 @@ async function runNeedsYou(ctx) {
 module.exports = {
   needsYou, needsYouDefinition, runNeedsYou, ORDER,
   // For the simpler Today's own view (needsYouToday.js), which reads the same sources.
-  sources: { myPlans, planItems, openTasks, otherHomes, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
+  sources: { planItems, openTasks, otherHomes, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
 };
