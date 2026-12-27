@@ -365,7 +365,7 @@ internal fun WordsToAllow(
 ) {
     DealHeading("Read this before you say yes")
     AllowedWords(words.text, Modifier.testTag("hold.words"))
-    words.line?.let { DealCard(it, null, Modifier.testTag("hold.words.line"), tone = DealTone.Warn) }
+    listOfNotNull(words.line, words.hoursLine).forEach { DealCard(it, null, Modifier.testTag("hold.words.line"), tone = DealTone.Warn) }
     DealNote("Next I ask you to prove that it’s you.")
     DealButtons(
         DealAction(words.button, onYes, enabled = online, busy = working, tag = "hold.yes"),

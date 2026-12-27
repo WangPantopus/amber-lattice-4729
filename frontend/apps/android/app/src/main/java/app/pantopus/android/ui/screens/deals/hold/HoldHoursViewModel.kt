@@ -198,7 +198,7 @@ class HoldHoursViewModel
         companion object {
             private const val TEXT_CHANGED = "TEXT_CHANGED"
             private const val FORBIDDEN = 403
-            private const val OVER = "This permission is over."
+            private const val OVER = "There’s nothing to change here any more. You can allow a new one."
             private const val CHANGED = "Your hours have changed. Look at them again first."
 
             private fun HoldHoursDto.sameAs(read: HoldHoursDto): Boolean = week.sameAs(read.week) && weekend.sameAs(read.weekend)

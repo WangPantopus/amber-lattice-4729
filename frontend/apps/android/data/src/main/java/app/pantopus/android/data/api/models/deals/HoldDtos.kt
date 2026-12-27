@@ -284,6 +284,8 @@ data class HoldWordsDto(
     val button: String = "",
     /** The month, for what they chose: less is left than that. For other hours, what "Any time" means. */
     val line: String? = null,
+    /** Beside [line], when they allow it: what "Any time" means, if they chose it. */
+    @Json(name = "hours_line") val hoursLine: String? = null,
 ) {
     override fun toString(): String = "HoldWords"
 }
