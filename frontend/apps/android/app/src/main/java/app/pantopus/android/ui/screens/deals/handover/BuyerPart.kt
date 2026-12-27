@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverCancelDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.HoldChangeDto
+import app.pantopus.android.data.api.models.deals.KeptCheckoutDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.KeptPayDto
@@ -419,7 +420,9 @@ private fun OtherWays(
     // Nobody knows, or a card is held and its page couldn't be read: nothing here may end the sale beside it.
     val asksBank = kept.state != KeptReservationDto.RESERVED
     // Once a card was tried only the seller can say that it was paid another way: the server refuses the buyer's word.
-    val byHand = !asksBank && ui.now == null && ui.offer?.checkout?.paymentStatus == null
+    val checkout = ui.offer?.checkout
+    // Nor while Pantopus is asking the bank by itself: no card was tried on this page then, and the server refuses it too.
+    val byHand = !asksBank && ui.now == null && checkout?.paymentStatus == null && checkout?.state != KeptCheckoutDto.PROCESSING
     val rows =
         listOfNotNull<@Composable () -> Unit>(
             onMessage?.let {
