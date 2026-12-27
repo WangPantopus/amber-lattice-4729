@@ -68,26 +68,17 @@ export default function NoShowModal({
         </ul>
       </div>
 
-      {/* Stats */}
-      {noShowCheck && (
+      {/* When it was agreed for, or since when nobody answers. Without an agreed time nobody is late. */}
+      {noShowCheck && ((noShowCheck.agreed_time !== false && noShowCheck.expected_start) || (noShowCheck.hours_since_accept ?? 0) > 0) ? (
         <div className="rounded-lg bg-app-surface-sunken p-4 mb-4 space-y-1">
-          {(noShowCheck.minutes_overdue ?? 0) > 0 && (
+          {noShowCheck.agreed_time !== false && noShowCheck.expected_start ? (
             <p className="text-sm text-app-text-secondary">
-              Worker is {noShowCheck.minutes_overdue} min overdue.
+              Agreed for {new Date(noShowCheck.expected_start).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
             </p>
-          )}
-          {(noShowCheck.hours_since_accept ?? 0) > 0 && (
-            <p className="text-sm text-app-text-secondary">
-              Accepted {noShowCheck.hours_since_accept}h ago with no response.
-            </p>
-          )}
-          {noShowCheck.expected_start && (
-            <p className="text-sm text-app-text-secondary">
-              Expected start: {new Date(noShowCheck.expected_start).toLocaleString()}
-            </p>
-          )}
+          ) : null}
+          {(noShowCheck.hours_since_accept ?? 0) > 0 ? <p className="text-sm text-app-text-secondary">Picked {noShowCheck.hours_since_accept} hours ago, no answer since.</p> : null}
         </div>
-      )}
+      ) : null}
 
       {/* Description input */}
       <div>
