@@ -476,7 +476,7 @@ final class MembersListViewModelTests: XCTestCase {
         // Every ROLE_RANK role below owner except the one they already hold; the server refuses promotion to owner.
         XCTAssertEqual(
             Set(target.assignableRoles),
-            [.manager, .member, .restrictedMember, .guest]
+            [.manager, .leaseResident, .member, .restrictedMember, .guest]
         )
         XCTAssertTrue(target.canRemove)
     }

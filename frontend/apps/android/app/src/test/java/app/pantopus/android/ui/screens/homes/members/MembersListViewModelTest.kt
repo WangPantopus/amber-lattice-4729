@@ -575,6 +575,7 @@ class MembersListViewModelTest {
             assertEquals(
                 setOf(
                     HomeAssignableRole.Manager,
+                    HomeAssignableRole.LeaseResident,
                     HomeAssignableRole.Member,
                     HomeAssignableRole.RestrictedMember,
                     HomeAssignableRole.Guest,

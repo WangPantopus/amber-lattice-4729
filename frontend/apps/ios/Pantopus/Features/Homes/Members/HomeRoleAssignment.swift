@@ -25,12 +25,13 @@
 import Foundation
 
 /// A role the backend accepts in the `role_base` field of the change-role
-/// body. Deliberately narrower than `MemberRole` — `lease_resident` is an
-/// occupancy *label*, not a `ROLE_RANK` key, so it is not assignable.
+/// body. Narrower than `MemberRole`: a service provider isn't made one here.
 public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
     case owner
     case admin
     case manager
+    /// Somebody who rents the home from its owner: without the household's documents.
+    case leaseResident = "lease_resident"
     case member
     case restrictedMember = "restricted_member"
     case guest
@@ -41,6 +42,7 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
         case .guest: 10
         case .restrictedMember: 20
         case .member: 30
+        case .leaseResident: 35
         case .manager: 40
         case .admin: 50
         case .owner: 60
@@ -68,13 +70,15 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
         case .owner: "Full control, including deleting the home."
         case .admin: "Everything except ownership: settings, members, door codes, repairs\(extras ? ", bills" : "")."
         case .manager: extras ? "Repairs, bills and the calendar, and what a member sees." : "Repairs, and what a member sees."
+        case .leaseResident:
+            "Rents the home. Tasks. Sees members, Wi-Fi\(extras ? ", the calendar, packages" : "") and emergency info, not documents."
         case .member: "Tasks. Sees members, documents\(extras ? ", emergency info and the calendar" : " and emergency info")."
         case .restrictedMember: "Limited view — no finance or sensitive info."
         case .guest: "Short-term, time-boxed access only."
         }
     }
 
-    /// Parse a wire `role_base`. Unknown values (e.g. `lease_resident`)
+    /// Parse a wire `role_base`. Unknown values (e.g. `service_provider`)
     /// return `nil` — they exist as occupancy roles but can't be assigned.
     public static func parse(_ raw: String?) -> HomeAssignableRole? {
         guard let raw, !raw.isEmpty else { return nil }

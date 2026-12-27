@@ -25,8 +25,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
  *      – an owner may not demote themselves (transfer instead)
  *      – the new role must itself pass `assertCanMutateTarget`
  *
- * Deliberately narrower than [MemberRole]: `lease_resident` is an
- * occupancy *label*, not a `ROLE_RANK` key, so it is not assignable.
+ * Narrower than [MemberRole]: a service provider isn't made one here.
  */
 enum class HomeAssignableRole(
     /** Wire value sent in the `role_base` field. */
@@ -53,6 +52,17 @@ enum class HomeAssignableRole(
             withExtras(
                 "Repairs, bills and the calendar, and what a member sees.",
                 "Repairs, and what a member sees.",
+            ),
+    ),
+
+    /** Somebody who rents the home from its owner: without the household's documents. */
+    LeaseResident(
+        wire = "lease_resident",
+        rank = 35,
+        summary =
+            withExtras(
+                "Rents the home. Tasks. Sees members, Wi-Fi, the calendar, packages and emergency info, not documents.",
+                "Rents the home. Tasks. Sees members, Wi-Fi and emergency info, not documents.",
             ),
     ),
     Member(
@@ -84,7 +94,7 @@ enum class HomeAssignableRole(
 
     companion object {
         /**
-         * Parse a wire `role_base`. Unknown values (e.g. `lease_resident`)
+         * Parse a wire `role_base`. Unknown values (e.g. `service_provider`)
          * return null — they exist as occupancy roles but can't be assigned.
          */
         fun parse(raw: String?): HomeAssignableRole? {
