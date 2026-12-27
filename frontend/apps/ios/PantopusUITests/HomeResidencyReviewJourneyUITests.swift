@@ -58,8 +58,8 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         try require(label("You let "))
         let proof = try await fixture("state")
         XCTAssertEqual((proof["commands"] as? [[String: Any]])?.count, 2)
+        // Done closes the page.
         try press("homeResidencyReview.acknowledge")
-        try require(element("homeResidencyReview.empty"))
         try await rejectionThroughMembers()
         try await heldPreflightAndRevokedRead()
     }
@@ -146,11 +146,9 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         _ = try await fixture("change", body: ["kind": "restore"])
         try press("homeResidencyReview.reload")
         try press("homeResidencyReview.acknowledge")
-        try require(element("homeResidencyReview.empty"))
     }
 
     private func heldPreflightAndRevokedRead() async throws {
-        try press("homeResidencyReview.close")
         try openClaim(applicant: 4)
         try prepare()
         _ = try await fixture("hold-read", body: [:])
@@ -174,7 +172,6 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         XCTAssertEqual((state["commands"] as? [[String: Any]])?.count, 6)
         XCTAssertEqual((state["receipts"] as? [[String: Any]])?.count, 3)
         try press("homeResidencyReview.acknowledge")
-        try press("homeResidencyReview.close")
         try openClaim(applicant: 5)
         _ = try await fixture("hold-read", body: [:])
         try press("homeResidencyReview.reload")
