@@ -693,6 +693,8 @@ private fun ConfirmOverlay(
     }
 }
 
+private const val NO_LOCK = "Set a screen lock in this phone's settings first. It confirms that it's you."
+
 /**
  * Trigger the platform BiometricPrompt with the strong-biometric class
  * plus device-credential (PIN / pattern / passcode) fallback. The
@@ -713,7 +715,9 @@ private fun launchBiometric(
                     errorCode: Int,
                     errString: CharSequence,
                 ) {
-                    onResult(false, errString.toString())
+                    // A phone with no lock at all: Android's own words name a face or a finger nobody set up.
+                    val noLock = errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL || errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS
+                    onResult(false, if (noLock) NO_LOCK else errString.toString())
                 }
 
                 override fun onAuthenticationFailed() {
