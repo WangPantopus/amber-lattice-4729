@@ -341,6 +341,8 @@ data class CrewDayRequestDto(
     @Json(name = "any_crew") val anyCrew: Boolean = false,
     /** To a crew: how far it is, and how many homes close by want the same. */
     val detail: String? = null,
+    /** To a crew setting up a day for it: who hears, and what they said. */
+    @Json(name = "setup_note") val setupNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

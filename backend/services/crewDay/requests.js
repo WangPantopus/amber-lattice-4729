@@ -216,13 +216,18 @@ async function waitingFor(businessUserId) {
     const others = new Set(everyone.filter((o) => o.service === r.service && o.service !== 'other' && !here.has(String(o.request_home_id))
       && rules.distanceMeters(pointOf(o), pointOf(r)) <= NEAR_EACH_OTHER_M).map((o) => String(o.request_home_id))).size;
     const months = [...new Set(asked.flatMap((o) => o.request_months || []))];
+    const notes = [...new Set(asked.map((o) => o.request_note).filter(Boolean))].join('\u201D \u201C') || null;
+    const told = here.size > 1 ? `${here.size} homes on ${r.street_label} asked for this. They get your invitation the moment the day opens.`
+      : `A home on ${r.street_label} asked for this. They get your invitation the moment the day opens.`;
     const detail = [meters === null ? 'Asked for you by name.' : `${crews.distanceText(meters).replace(/^a/, 'A')} from you. Open to any local crew.`,
       here.size > 1 ? `${here.size} homes here asked.` : null, others ? `${count(others, 'more home')} close by ${others === 1 ? 'wants' : 'want'} the same.` : null];
     return { id: r.id, title: r.title, service: r.service, service_label: (rules.SERVICES[r.service] || rules.SERVICES.other).label,
       street_label: r.street_label, city: r.city, state: r.state, months: months.includes('any') ? ['any'] : months.sort(), created_at: r.created_at,
       // Every app puts quotation marks around it.
-      note: [...new Set(asked.map((o) => o.request_note).filter(Boolean))].join('\u201D \u201C') || null,
+      note: notes,
       any_crew: meters !== null, homes: here.size, detail: detail.filter(Boolean).join(' '),
+      // While the crew sets up the day for it.
+      setup_note: [told, notes ? `They said: \u201C${notes}\u201D` : null].filter(Boolean).join(' '),
       // Where a day would start from: the street, to the nearest hundred meters or so, never the house.
       center: { latitude: Math.round(r.center_latitude * 1000) / 1000, longitude: Math.round(r.center_longitude * 1000) / 1000 } };
   });

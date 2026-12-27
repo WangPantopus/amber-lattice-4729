@@ -62,10 +62,13 @@ struct CrewDayListDTO: Decodable, Hashable {
         @Kept var anyCrew: Bool
         /// How far it is, and how many homes close by want the same.
         @KeptPart var detail: String?
+        /// Who hears, and what they said: read while the crew sets up a day for it.
+        @KeptPart var setupNote: String?
 
         private enum CodingKeys: String, CodingKey {
             case id, service, city, state, months, note, center, detail
             case anyCrew = "any_crew"
+            case setupNote = "setup_note"
             case serviceLabel = "service_label"
             case streetLabel = "street_label"
         }

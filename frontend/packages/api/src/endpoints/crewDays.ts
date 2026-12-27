@@ -188,7 +188,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
 /** A street this crew could take: it asked for them by name, or (`any_crew`) for any local crew. `detail` is the server's line. */
 export interface CrewDayStreet {
   id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; created_at: string;
-  any_crew: boolean; /** Homes on this street that asked. */ homes: number; detail: string; center: { latitude: number; longitude: number };
+  any_crew: boolean; /** Homes on this street that asked. */ homes: number; detail: string; /** Read while the crew sets up a day for it. */ setup_note: string; center: { latitude: number; longitude: number };
 }
 export interface CrewDayList {
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean }; fee_pct: number;
