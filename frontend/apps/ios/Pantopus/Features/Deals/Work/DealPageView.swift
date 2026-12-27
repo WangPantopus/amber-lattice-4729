@@ -40,7 +40,7 @@ struct DealPageView: View {
     @State private var isJobBeside = false
     @State private var breakdown: WeekendBreakdown?
     /// "Change hours", for the permission that stands.
-    @State private var hours: HoldHoursLink?
+    @State private var hours: HoursOfDeal?
     /// An offer or a question Pantopus would have sent, for the poster to send.
     @State private var beginning: GigTalkBeginning?
     @State private var begun: GigTalkBegun?
@@ -86,6 +86,7 @@ struct DealPageView: View {
         .wideColumnsScreen()
         .task { await readAndAsk() }
         .task { await GigRoom.hearReservations { await model.read() } }
+        .task { await GigRoom.hearItemOffers { if model.page?.item != nil { await model.read() } } }
         // Started again, or paused, from the list.
         .onChange(of: known) { Task { await model.read() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
@@ -418,7 +419,7 @@ private extension DealPageView {
             dealId: model.id,
             permission: permission,
             onOpen: { over = .hold },
-            onHours: { hours = $0 },
+            onHours: { hours = HoursOfDeal(id: model.id) },
             onSaid: { said($0, $1) }
         )
     }

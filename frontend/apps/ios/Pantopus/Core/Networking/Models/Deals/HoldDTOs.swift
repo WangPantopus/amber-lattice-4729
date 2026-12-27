@@ -46,6 +46,8 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
         /// Nil for a line that stands by itself.
         public let title: String?
         public let line: String
+        /// `hours`: what `about` says as well.
+        public let key: String?
     }
 
     /// Why this search can't have one.

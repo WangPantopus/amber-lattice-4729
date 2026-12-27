@@ -8,16 +8,19 @@
 
 import SwiftUI
 
+/// The search whose hours are being changed.
+struct HoursOfDeal: Identifiable, Hashable {
+    let id: String
+}
+
 extension View {
     /// The sheet for the hours of a permission that stands. It says what came of it once, and the page reads itself again.
-    func changesHoldHours(_ link: Binding<HoldHoursLink?>, onEnd: @escaping @MainActor (String, ToastKind) -> Void) -> some View {
-        sheet(item: link) { opened in
-            if let dealId = opened.dealId {
-                ChangeHoldHours(dealId: dealId, onClose: { link.wrappedValue = nil }, onEnd: { words, kind in
-                    link.wrappedValue = nil
-                    onEnd(words, kind)
-                })
-            }
+    func changesHoldHours(_ deal: Binding<HoursOfDeal?>, onEnd: @escaping @MainActor (String, ToastKind) -> Void) -> some View {
+        sheet(item: deal) { opened in
+            ChangeHoldHours(dealId: opened.id, onClose: { deal.wrappedValue = nil }, onEnd: { words, kind in
+                deal.wrappedValue = nil
+                onEnd(words, kind)
+            })
         }
     }
 }
@@ -25,11 +28,11 @@ extension View {
 /// "Change hours", right under what waits for them.
 struct ChangeHoursButton: View {
     let link: HoldHoursLink
-    let onHours: (HoldHoursLink) -> Void
+    let onHours: (HoursOfDeal) -> Void
 
     var body: some View {
-        if link.dealId != nil {
-            DealQuietButton(act: DealAct(title: link.label, identifier: "hold.changeHours") { onHours(link) }, isTight: true)
+        if let dealId = link.dealId {
+            DealQuietButton(act: DealAct(title: link.label, identifier: "hold.changeHours") { onHours(.init(id: dealId)) }, isTight: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

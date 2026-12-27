@@ -76,21 +76,15 @@ public struct HoldHoursWords: Decodable, Sendable, Hashable {
     }
 }
 
-/// "Change hours", and where it leads.
-public struct HoldHoursLink: Decodable, Sendable, Hashable, Identifiable {
+/// "Change hours".
+public struct HoldHoursLink: Decodable, Sendable, Hashable {
     public let label: String
-    public let path: String
+    /// The search it is about, said on an offer. The search's own page knows.
+    public let dealId: String?
 
-    public var id: String {
-        path
-    }
-
-    /// The search it is about. Nil for an address that isn't this one.
-    public var dealId: String? {
-        let (start, end) = ("/api/ai/deals/", "/hold-permission/hours")
-        guard path.hasPrefix(start), path.hasSuffix(end), path.count > start.count + end.count else { return nil }
-        let id = String(path.dropFirst(start.count).dropLast(end.count))
-        return UUID(uuidString: id) == nil ? nil : id
+    private enum CodingKeys: String, CodingKey {
+        case label
+        case dealId = "deal_id"
     }
 }
 

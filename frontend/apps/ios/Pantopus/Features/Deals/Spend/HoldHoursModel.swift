@@ -24,6 +24,11 @@ final class HoldHoursModel {
         case words, changing
     }
 
+    /// No permission stands, as opposed to a search or a switch that isn't there.
+    private enum HoursGone: Error {
+        case over
+    }
+
     /// Nothing is left to do here: said on the page behind, which reads again.
     struct End: Equatable {
         let words: String
@@ -64,16 +69,23 @@ final class HoldHoursModel {
         if now == nil { stage = .reading }
         do {
             try await take(fresh())
-        } catch APIError.notFound {
+        } catch HoursGone.over {
             end = End(words: Self.over, isChanged: false)
+        } catch APIError.notFound {
+            end = End(words: DealWords.gone, isChanged: false)
         } catch {
             guard !Task.isCancelled else { return }
             if now == nil { stage = .unread(DealWords.reading(error)) }
         }
     }
 
+    /// A 404 says by its code whether only the permission is over. Any other one is the switch, as everywhere.
     private func fresh() async throws -> HoldHoursNow {
-        try await api.request(DealEndpoints.holdHours(dealId: dealId))
+        let answer = try await api.requestDataResponse(DealEndpoints.holdHours(dealId: dealId), includingNotFound: true)
+        guard answer.response.statusCode == 404 else { return try JSONDecoder().decode(HoldHoursNow.self, from: answer.data) }
+        let code = String(data: answer.data, encoding: .utf8).flatMap { APIError.code(in: $0) }
+        if code == "PERMISSION_NOT_FOUND" { throw HoursGone.over }
+        throw APIError.notFound
     }
 
     private func take(_ fresh: HoldHoursNow) {
@@ -86,8 +98,8 @@ final class HoldHoursModel {
         return false
     }
 
-    /// Taken back, used, or ended with a pause or a change.
-    private static let over = "There\u{2019}s nothing to change here any more. You can allow a new one."
+    /// Taken back, or ended with a pause or a change.
+    private static let over = "This permission is over. You can allow a new one."
 
     func edited() {
         (refusal, refusedDay) = (nil, nil)
@@ -133,10 +145,10 @@ final class HoldHoursModel {
             let proof = try await prove()
             body.textKey = words.textKey
             body.verifiedBy = proof.verifiedBy
-            let answer: HoldPermissionResponse = try await api.request(
+            let _: HoldPermissionResponse = try await api.request(
                 DealEndpoints.changeHoldHours(dealId: dealId, body: body, stepUpToken: proof.token)
             )
-            isChanged(answer.permission?.hours?.text)
+            end = Self.changed
         } catch {
             if HoldProofWords.isAbout(error) {
                 refusal = HoldProofWords.said(error, nothingDone: "Your hours are as they were.")
@@ -146,10 +158,7 @@ final class HoldHoursModel {
         }
     }
 
-    private func isChanged(_ text: String?) {
-        let said = text ?? chosen.map { HoldClock.words($0.hours) } ?? ""
-        end = End(words: "Your hours are changed: \(said).", isChanged: true)
-    }
+    private static let changed = End(words: "Your hours are changed.", isChanged: true)
 
     /// The answer was lost, or it was a no. What stands now is read before anything is said.
     private func afterYes(_ error: any Error) async {
@@ -162,13 +171,18 @@ final class HoldHoursModel {
         do {
             let fresh = try await fresh()
             take(fresh)
-            // The hours they had were others, or there would have been nothing to change.
-            if fresh.hours.hours == chosen?.hours { return isChanged(nil) }
+            // The hours they had were others, or there would have been nothing to change. They stand here also when a card
+            // was held with them a moment later.
+            if fresh.hours.hours == chosen?.hours {
+                end = Self.changed
+                return
+            }
             refusal = isAboutProof ? "I couldn\u{2019}t tell that it\u{2019}s you. Try again."
                 : "That didn\u{2019}t go through. Your hours are as they were. Try again."
+        } catch HoursGone.over {
+            end = End(words: Self.over, isChanged: false)
         } catch APIError.notFound {
-            // Used, or over: the page behind shows which.
-            end = End(words: DealWords.unsure, isChanged: false)
+            end = End(words: DealWords.gone, isChanged: false)
         } catch {
             refusal = DealWords.unsure
         }
@@ -179,7 +193,10 @@ final class HoldHoursModel {
         let said = DealWords.words(for: error)
         let code = DealWords.code(of: error)
         // Tried again after a lost answer, they are theirs already.
-        if code == "HOURS_SAME", isUnsure, hours == chosen?.hours { return isChanged(nil) }
+        if code == "HOURS_SAME", isUnsure, hours == chosen?.hours {
+            end = Self.changed
+            return
+        }
         if code == "HOURS_INVALID" {
             step = .hours
             (refusal, refusedDay) = (said, HoldPermissionModel.field(of: error, "day"))
@@ -191,8 +208,11 @@ final class HoldHoursModel {
         }
         do {
             try await take(fresh())
-        } catch APIError.notFound {
+        } catch HoursGone.over {
             end = End(words: Self.isGone(error) ? Self.over : said, isChanged: false)
+            return
+        } catch APIError.notFound {
+            end = End(words: DealWords.gone, isChanged: false)
             return
         } catch {
             refusal = said

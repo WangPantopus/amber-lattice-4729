@@ -24,7 +24,7 @@ struct MyItemOfferSheet: View {
     /// Pantopus may hold the card at other hours now, or not any more: the offer is read again.
     let onHours: (String, ToastKind) -> Void
     let onClose: () -> Void
-    @State private var changing: HoldHoursLink?
+    @State private var changing: HoursOfDeal?
 
     private var outdated: ItemOfferView.Outdated? {
         offer.view?.outdated

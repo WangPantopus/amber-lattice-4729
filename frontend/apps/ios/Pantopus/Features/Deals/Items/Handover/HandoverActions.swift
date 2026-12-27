@@ -13,7 +13,7 @@ struct HandoverActions: View {
     let offer: ListingOfferDTO
     let now: HandoverNow
     let places: HandoverPlaces
-    let onHours: (HoldHoursLink) -> Void
+    let onHours: (HoursOfDeal) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -204,7 +204,7 @@ struct HandoverHold: View {
     var beforeHold: String?
     /// Pantopus waits for their hours.
     let change: HoldHoursLink?
-    let onHours: (HoldHoursLink) -> Void
+    let onHours: (HoursOfDeal) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {

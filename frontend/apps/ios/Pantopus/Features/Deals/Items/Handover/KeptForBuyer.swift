@@ -14,7 +14,7 @@ struct KeptForBuyerLead: View {
     /// The card's form can be opened now.
     let canPay: Bool
     let onHandover: () -> Void
-    let onHours: (HoldHoursLink) -> Void
+    let onHours: (HoursOfDeal) -> Void
 
     var body: some View {
         if let now = kept.now {

@@ -30,7 +30,7 @@ struct HoldPermissionCard: View {
     /// Nil on its own page.
     var onOpen: (() -> Void)?
     /// "Change hours".
-    let onHours: (HoldHoursLink) -> Void
+    let onHours: () -> Void
     /// Taken back, or why it couldn't be. The page is read again either way.
     let onSaid: (String, ToastKind) -> Void
     @State private var asks = false
@@ -63,10 +63,15 @@ struct HoldPermissionCard: View {
     /// When it may be held, and the way to other hours.
     private func standing(_ hours: HoldHoursStanding) -> some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            if let change = hours.change, change.dealId != nil {
-                DealRow(label: "Hours", value: hours.text, note: change.label, opens: true, identifier: "deal.permission.hours") {
-                    onHours(change)
-                }
+            if let change = hours.change {
+                DealRow(
+                    label: "Hours",
+                    value: hours.text,
+                    note: change.label,
+                    opens: true,
+                    identifier: "deal.permission.hours",
+                    action: onHours
+                )
             } else {
                 DealRow(label: "Hours", value: hours.text, identifier: "deal.permission.hours")
             }

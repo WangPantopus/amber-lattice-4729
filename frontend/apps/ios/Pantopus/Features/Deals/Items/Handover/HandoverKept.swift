@@ -20,7 +20,7 @@ struct HandoverKept: View {
     let offer: ListingOfferDTO
     let kept: ItemReservation
     let places: HandoverPlaces
-    let onHours: (HoldHoursLink) -> Void
+    let onHours: (HoursOfDeal) -> Void
     @State private var showsOther = false
 
     /// "$230 · Delivered Saturday": the server's title, with the amount as the largest thing.

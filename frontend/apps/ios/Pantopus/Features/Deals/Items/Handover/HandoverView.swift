@@ -57,7 +57,7 @@ struct HandoverView: View {
     /// Under another page it doesn't read.
     @State private var screen = ScreenOnTop()
     /// "Change hours", where Pantopus waits for them.
-    @State private var changing: HoldHoursLink?
+    @State private var changing: HoursOfDeal?
 
     init(model: HandoverModel, places: HandoverPlaces) {
         _model = State(initialValue: model)
@@ -104,6 +104,7 @@ struct HandoverView: View {
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
+        .task { await GigRoom.hearItemOffers { if model.busy == nil { await model.read() } } }
         .watched(by: screen)
         .task(id: phase == .active ? model.rhythm : nil) {
             if phase == .active { await model.follow(model.rhythm) { screen.isOnTop } }

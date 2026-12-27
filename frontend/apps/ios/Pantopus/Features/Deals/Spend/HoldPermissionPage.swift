@@ -12,7 +12,7 @@ import SwiftUI
 struct HoldPermissionPage: View {
     @State private var model: HoldPermissionModel
     /// "Change hours", for what stands already.
-    @State private var changing: HoldHoursLink?
+    @State private var changing: HoursOfDeal?
     private let onBack: @MainActor () -> Void
     /// Allowed, as the server says it.
     private let onAllowed: @MainActor (HoldPermission) -> Void
@@ -95,7 +95,9 @@ struct HoldPermissionPage: View {
             if let sheet = model.sheet {
                 switch model.step {
                 case .reserve:
-                    HoldReserveStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack) { changing = $0 }
+                    HoldReserveStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack) {
+                        changing = HoursOfDeal(id: model.dealId)
+                    }
                 case .payment: HoldPaymentStep(model: model, sheet: sheet)
                 case .hours: hours(sheet.hold.hours)
                 case .words:
@@ -146,7 +148,7 @@ private struct HoldReserveStep: View {
     let sheet: HoldPermissionSheet
     let onAsk: @MainActor () -> Void
     let onTakenBack: @MainActor (String) -> Void
-    let onHours: @MainActor (HoldHoursLink) -> Void
+    let onHours: @MainActor () -> Void
 
     var body: some View {
         WideColumns {
@@ -245,7 +247,10 @@ private struct HoldPaymentStep: View {
                         identifier: "hold.allowOne"
                     ) { model.holds.toggle() }
                 }
-                ForEach(hold.notes.filter { $0.title != nil }, id: \.self) { HoldNote(words: $0) }
+                // The one about the hours stands beside their row already.
+                ForEach(hold.notes.filter { $0.title != nil && !($0.key == "hours" && hold.hours.about != nil) }, id: \.self) {
+                    HoldNote(words: $0)
+                }
                 if let line = model.card?.line { DealNote(text: line).accessibilityIdentifier("hold.card.line") }
                 ForEach(hold.notes.filter { $0.title == nil }, id: \.self) { DealNote(text: $0.line) }
                 if hold.blocked == nil, let line = model.monthLine { HoldMonthNote(line: line) }
