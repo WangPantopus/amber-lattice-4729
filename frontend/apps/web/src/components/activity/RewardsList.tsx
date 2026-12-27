@@ -63,7 +63,8 @@ function Money({ card }: { card: GiftCard }) {
   return (
     <li data-testid={`gift-card-${card.id}`} className={empty ? 'opacity-70' : ''}>
       <Shop shop={card.business} right={<span className="shrink-0 text-base font-bold tabular-nums text-app-text">{card.balance_text}</span>}>
-        <p className="text-sm text-app-text-secondary">{empty ? 'All used' : `Left of ${card.initial_text}`} · {card.code_masked}</p>
+        <p className="text-sm text-app-text-secondary">{empty ? (card.held_note ? null : 'All used · ') : `Left of ${card.initial_text} · `}{card.code_masked}</p>
+        {card.held_note && <p className="mt-1 text-sm text-app-text">{card.held_note}</p>}
         {(card.personal_note || card.from_name) && (
           <p className="mt-2 break-words text-sm text-app-text">{card.personal_note && `“${card.personal_note}”`}{card.from_name && <span className="text-app-text-secondary">{card.personal_note ? ' ' : ''}From {card.from_name}</span>}</p>
         )}
