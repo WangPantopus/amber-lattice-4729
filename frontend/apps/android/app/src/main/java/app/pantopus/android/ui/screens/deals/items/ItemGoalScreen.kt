@@ -81,6 +81,8 @@ class ItemGoalRoutes(
     val onFindAnother: () -> Unit,
     /** What Pantopus may reserve and hold for a search by itself. */
     val onPermission: (dealId: String) -> Unit,
+    /** In which hours. */
+    val onHours: (dealId: String) -> Unit,
     /** The page of what started this one. */
     val onRepeating: (dealId: String) -> Unit,
 )
@@ -268,6 +270,7 @@ private fun BuyerPart(
             it,
             ui.permissionSaid,
             onOpen = { routes.onPermission(goal.id) },
+            onHours = { routes.onHours(goal.id) },
             onTakeBack = viewModel::takeBack.takeIf { online && ui.working == null },
         )
     }

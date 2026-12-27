@@ -66,6 +66,8 @@ class HandoverRoutes(
     val onLookAgain: () -> Unit = onListing,
     /** What the buyer allowed, and what happened, where Pantopus held their card by itself. */
     val onReceipt: (offerId: String) -> Unit = {},
+    /** In which hours Pantopus may hold a buyer's card for this search. */
+    val onHours: (dealId: String) -> Unit = {},
 )
 
 /**
@@ -149,7 +151,7 @@ private fun Kept(
     ui.now?.time?.open?.let { SuggestedTime(ui, it, online, viewModel) }
     if (ui.isToPay) {
         Said(ui, online)
-        HoldFirst(ui, online, viewModel)
+        HoldFirst(ui, online, viewModel, routes.onHours)
     } else {
         Top(ui, offer)
         Said(ui, online)
@@ -158,7 +160,8 @@ private fun Kept(
     if (ui.isSeller) {
         SellerPart(ui, online, viewModel)
     } else {
-        BuyerPart(ui, online, viewModel, BuyerRoutes(routes.onLookAgain, onCode, onMessage) { routes.onReceipt(offer.id) })
+        val ways = BuyerRoutes(routes.onLookAgain, onCode, onMessage, onReceipt = { routes.onReceipt(offer.id) }, routes.onHours)
+        BuyerPart(ui, online, viewModel, ways)
     }
     if (onMessage != null && (ui.isSeller || !ui.isBeforeTheHold)) {
         CareTextAction(

@@ -27,6 +27,7 @@ internal fun SearchPermission(
     /** What became of taking it back, where it was pressed. */
     said: String?,
     onOpen: () -> Unit,
+    onHours: () -> Unit,
     /** Null while it can't be sent, or is on its way. */
     onTakeBack: (() -> Unit)?,
 ) = DealGroup(Modifier.testTag("goal.permission")) {
@@ -39,6 +40,7 @@ internal fun SearchPermission(
         tone = if (permission.stands) DealTone.Good else DealTone.Info,
         onClick = onOpen,
     )
+    AllowedHours(permission.hours, "goal.permission.hours", onHours)
     said?.let { DealSaid(it, Modifier.testTag("goal.permission.said")) }
     if (back != null) {
         CareTextAction(back.label, { asks = true }, Modifier.testTag("goal.permission.takeBack"), enabled = onTakeBack != null)
