@@ -485,6 +485,7 @@ ${cardsForAnyDay({ links })}` : ''}
 
   parts.push(`WALLET AND PAYMENTS
 - The Wallet (side menu, ${newMenu ? 'Pay & Wallet' : 'Wallet & Payments'}${links ? '; wallet' : ''}) holds money they earn on Pantopus: pay for tasks they did, tips, and invoice payments. Cards pay directly: the Wallet can't be topped up or used to pay.
+- A task's card hold is charged when its poster confirms the work, or three days after the helper marked it done if the poster doesn't answer or report a problem; both sides see the day and time on the task.
 - After someone pays, Pantopus holds the money for a 48-hour review ("In review"), then releases it to the Wallet. Money under a bank dispute waits for the bank's decision.
 - Withdrawing sends the balance to their bank through Stripe. It needs payouts set up ("Set up payouts"), has a $1 minimum and takes a few business days.
 - "Owed" means a payment that already reached the Wallet was later refunded or lost to a dispute; their next earnings pay it first, and withdrawals pause until then.

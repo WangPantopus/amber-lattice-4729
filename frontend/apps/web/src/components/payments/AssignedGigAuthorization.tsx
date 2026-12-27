@@ -132,9 +132,9 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
   const renewing = again === 'renew' && Boolean(progress?.canRenew);
   const againWords = !again || !progress ? null
     : renewing ? `Work not done in time? The hold you have now is let go first, then ${amount} is held again. Nothing is charged.`
-    : progress.authorizationReady ? `${amount} is held on your card. It’s charged only when you confirm the work.`
+    : progress.authorizationReady ? `${amount} is held on your card, and charged once the work is confirmed.`
     : progress.authorizationAvailableAt ? `You can hold ${amount} again from ${new Date(progress.authorizationAvailableAt).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.`
-    : progress.canRetry ? `Nothing is held at the moment. ${amount} is held on your card again, and charged only when you confirm the work.`
+    : progress.canRetry ? `Nothing is held at the moment. ${amount} is held on your card again, and charged once the work is confirmed.`
     : null;
 
   return (

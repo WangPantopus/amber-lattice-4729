@@ -449,6 +449,11 @@ export async function confirmGigCompletion(
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
 }
 
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+}
+
 /**
  * Reject a bid (poster only)
  */

@@ -1,8 +1,10 @@
 // ============================================================
 // JOB: Remind to confirm
-// A helper has marked a task done and its poster hasn't confirmed. The poster is reminded after one day, after three,
-// and a day before the hold on their card ends, when the helper hears too. Each is sent once for each time the task
-// was marked done, and none after the confirmation. Nothing is charged or confirmed here.
+// A helper has marked a task done and its poster hasn't answered. Each reminder names the day and the time from which it
+// counts as confirmed, and the amount (services/gigConfirm.js): one after a day, and a last one within a day and a half
+// of that time, without which nothing is charged. A task that never counts by itself (its hold ends too soon, or it was
+// done before the rule) is brought up after one day, after three, and a day before the hold on the card ends, when the
+// helper hears too. Each is sent once for each time the task was marked done; none after an answer.
 // Runs at 9:20 AM and 2:20 PM Pacific, so that no push goes out at night anywhere in the country.
 // ============================================================
 
@@ -12,20 +14,26 @@ const { createNotification } = require('../services/notificationService');
 const { getTeamMembersWithPermissions } = require('../utils/businessPermissions');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const { DAY_MS, holdEnds, lastDay } = require('../services/gigHold');
+const { silenceWords } = require('../services/gigConfirm');
 
 // Long enough for the third day and for the end of a week's hold; a task left for longer isn't brought up again.
 const LOOK_BACK_MS = 10 * DAY_MS;
 // The runs are up to 19 hours apart: this leaves the poster most of a day at least.
-const HOLD_ENDS_SOON_MS = 36 * 60 * 60 * 1000;
+const LAST_CALL_MS = 36 * 60 * 60 * 1000;
 const JUST_DONE_MS = 2 * 60 * 60 * 1000;
 const PAGE = 200;
+const GIG = 'id, title, price, user_id, accepted_by, payment_id, worker_completed_at, confirm_by, confirm_told_at';
 
 /** Which reminder is due: the furthest one, so a person never gets two at once. */
 function stageOf(gig, payment, now) {
   const since = now - Date.parse(gig.worker_completed_at);
   const ends = holdEnds(payment);
   if (gig.payment_id && !(ends > now)) return null; // charged already, or nothing is held any more
-  if (ends && ends - now <= HOLD_ENDS_SOON_MS && since >= JUST_DONE_MS) return 'hold_ends';
+  if (gig.confirm_by) {
+    if (Date.parse(gig.confirm_by) - now <= LAST_CALL_MS) return gig.confirm_told_at ? null : 'last';
+    return since >= DAY_MS ? 'first_day' : null;
+  }
+  if (ends && ends - now <= LAST_CALL_MS && since >= JUST_DONE_MS) return 'hold_ends';
   if (since >= 3 * DAY_MS) return 'third_day';
   return since >= DAY_MS ? 'first_day' : null;
 }
@@ -40,18 +48,21 @@ async function posters(ownerId, helperId) {
 async function remind(gig, payment, stage, now) {
   const helper = await loadTaskPersonName(gig.accepted_by, 'Your helper', gig.user_id);
   const ends = holdEnds(payment);
-  const last = stage === 'hold_ends';
-  const key = `gig-confirm:${gig.id}:${Date.parse(gig.worker_completed_at)}:${stage}`;
+  const last = ['hold_ends', 'last'].includes(stage);
+  // Three new days (the money was held again) have their own reminders.
+  const key = `gig-confirm:${gig.id}:${Date.parse(gig.worker_completed_at)}:${stage}${gig.confirm_by ? `:${Date.parse(gig.confirm_by)}` : ''}`;
   const shared = { icon: '⏰', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: stage } };
-  const paid = ends ? ` The hold on your card lasts until ${lastDay(ends, now)}.` : '';
+  const words = gig.confirm_by ? `Confirm it, or tell us if something is wrong. ${silenceWords(gig)}`
+    : ends ? `The hold on your card lasts until ${lastDay(ends, now)}. ${last ? `Confirm by then, or ${helper} can’t be paid from it.` : `Confirm it, so ${helper} gets paid.`}`
+      : 'Confirm it to close the task.';
   for (const userId of await posters(gig.user_id, gig.accepted_by)) {
     await createNotification({ ...shared, userId, idempotencyKey: `${key}:${userId}`,
-      // Money that is about to be lost reaches a person who turned task notices off.
+      // Money that is about to move, or to be lost, reaches a person who turned task notices off.
       type: last ? 'payment_auth_expiring' : 'gig_reminder',
-      title: `Did ${helper} finish “${gig.title || 'your task'}”?`,
-      body: `${helper} marked it done.${paid} ${last ? `Confirm by then, or ${helper} can’t be paid from it.` : ends ? `Confirm it, so ${helper} gets paid.` : 'Confirm it to close the task.'}` });
+      title: `${stage === 'last' ? 'Last reminder: did' : 'Did'} ${helper} finish “${gig.title || 'your task'}”?`,
+      body: `${helper} marked it done. ${words}` });
   }
-  if (last) {
+  if (stage === 'hold_ends') {
     const poster = await loadTaskPersonName(gig.user_id, 'The poster', gig.accepted_by);
     await createNotification({ ...shared, userId: gig.accepted_by, idempotencyKey: `${key}:${gig.accepted_by}`,
       type: 'payment_auth_expiring',
@@ -60,12 +71,19 @@ async function remind(gig, payment, stage, now) {
   }
 }
 
+/** The last reminder before a task counts as confirmed, written down on it: nothing is charged without. */
+async function remindLast(gig, now = Date.now()) {
+  await remind(gig, null, 'last', now);
+  const { error } = await supabaseAdmin.from('Gig').update({ confirm_told_at: new Date(now).toISOString() })
+    .eq('id', gig.id).eq('worker_completed_at', gig.worker_completed_at).eq('confirm_by', gig.confirm_by).is('confirm_told_at', null);
+  if (error) throw new Error(`The reminder could not be written down: ${error.message}`);
+}
+
 async function remindToConfirm(now = Date.now()) {
   let sent = 0;
   for (let from = 0; ; from += PAGE) {
-    const { data: gigs, error } = await supabaseAdmin.from('Gig')
-      .select('id, title, user_id, accepted_by, payment_id, worker_completed_at')
-      .eq('status', 'completed').is('owner_confirmed_at', null).not('accepted_by', 'is', null)
+    const { data: gigs, error } = await supabaseAdmin.from('Gig').select(GIG)
+      .eq('status', 'completed').is('owner_confirmed_at', null).is('completion_problem_at', null).not('accepted_by', 'is', null)
       .gte('worker_completed_at', new Date(now - LOOK_BACK_MS).toISOString())
       .order('worker_completed_at', { ascending: true }).order('id').range(from, from + PAGE - 1);
     if (error) throw new Error(`The tasks could not be read: ${error.message}`);
@@ -80,7 +98,8 @@ async function remindToConfirm(now = Date.now()) {
       const stage = stageOf(gig, payment, now);
       if (!stage) continue;
       try {
-        await remind(gig, payment, stage, now);
+        if (stage === 'last') await remindLast(gig, now);
+        else await remind(gig, payment, stage, now);
         sent += 1;
       } catch (err) {
         logger.error('[remindToConfirm] A reminder was not sent', { gigId: gig.id, error: err.message });
@@ -92,4 +111,4 @@ async function remindToConfirm(now = Date.now()) {
   return { tasks: sent };
 }
 
-module.exports = Object.assign(remindToConfirm, { posters });
+module.exports = Object.assign(remindToConfirm, { posters, remindLast });
