@@ -11,11 +11,12 @@ import {
   Square,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
+import EndTask from './EndTask';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
-import AssignedGigAuthorization from '@/components/payments/AssignedGigAuthorization';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
 import GigStopDialog from './GigStopDialog';
@@ -36,6 +37,12 @@ interface CompletionGigData {
   completion_checklist?: Array<{ item: string; done: boolean }>;
   worker_completed_at?: string | null;
   owner_confirmed_at?: string | null;
+  confirm_note?: string | null;
+  completion_problem_at?: string | null;
+  /** Ending it by agreement, once work has started. */
+  ending?: api.gigs.GigEnding | null;
+  /** The reader blocked the other side: their way out of the task. */
+  blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   [key: string]: unknown;
 }
 
@@ -101,6 +108,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const workerBlockedByPaymentAuth = iAmWorkerAssigned && isPaidGig && paymentLifecycleStatus !== 'authorized';
 
   const [stopAction, setStopAction] = useState<GigStopAction | null>(null);
+  /** Counts the presses on "End this task", which opens its card. */
+  const [endingAsked, setEndingAsked] = useState(0);
 
   // No-show
   const [noShowCheck, setNoShowCheck] = useState<Record<string, any> | null>(null);
@@ -215,7 +224,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
     checkNoShowEligibility();
   }, [gigId, gigStatus, currentUserId]);
 
+  const canSuggestEnding = Boolean(gig?.ending?.can.includes('ask'));
   const openCancelModal = () => {
+    // Work has started: it ends by agreement, on its own card.
+    if (gig?.ending) { setEndingAsked((n) => n + 1); return; }
     if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : 'cancel');
   };
 
@@ -372,7 +384,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       setTipRecoveryRequestId(undefined);
       setShowTipModal(true);
     } catch (err: unknown) {
-      if (current()) toast.error(getErrorMessage(err));
+      if (!current()) return;
+      const ended = (err as { data?: { code?: string } })?.data?.code === 'HOLD_ENDED';
+      toast.error(ended ? 'The hold on your card has ended, so nothing was charged. Hold the amount again, then confirm the work.' : getErrorMessage(err));
+      if (ended) { setShowConfirmModal(false); onStatusChange?.(); }
     } finally {
       if (current()) { completionAttempt.current = null; setSubmittingConfirm(false); }
     }
@@ -388,6 +403,16 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
   return (
     <>
+      {gig?.blocked && (
+        <section aria-label="You blocked the other side" className="rounded-xl border border-amber-200 bg-amber-50 p-5 space-y-3">
+          <p className="text-sm text-amber-900">{gig.blocked.line}</p>
+          {gig.blocked.step !== 'open' && (
+            <button type="button" className="rounded-lg bg-amber-700 px-3 py-2 text-sm font-medium text-white hover:bg-amber-800"
+              onClick={() => (gig.blocked?.step === 'leave' ? setStopAction('worker_release') : openCancelModal())}>{gig.blocked.label}</button>
+          )}
+        </section>
+      )}
+
       {/* Owner panel */}
       {isOwner && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
@@ -408,11 +433,11 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
                 Reopen Bidding
               </button>
             )}
-            {canCancel && <button
+            {(gig?.ending ? canSuggestEnding : canCancel) && <button
               onClick={openCancelModal}
               className="w-full bg-app-surface text-red-600 py-2 rounded-lg hover:bg-red-50 font-medium"
             >
-              Close Gig
+              {gig?.ending ? 'End this task' : 'Close Gig'}
             </button>}
           </div>
           {/* Poster report worker no-show */}
@@ -430,17 +455,14 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </div>
       )}
 
-      {isOwner && currentUserId && gigStatus === 'assigned'
-        && ['authorization_failed', 'authorize_pending', 'ready_to_authorize', 'canceled'].includes(gig?.payment_status ?? '') && (
-        <AssignedGigAuthorization key={`${currentUserId}:${gigId}`} actorId={currentUserId}
-          gigId={gigId} payeeId={acceptedBy} onAuthorized={onStatusChange} />
-      )}
+      {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
 
       {/* Owner confirm completion panel */}
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
           <h3 className="text-lg font-semibold text-blue-900 mb-2">Review & Confirm</h3>
-          <p className="text-sm text-blue-800 mb-3">The worker marked this gig completed. Review their work and confirm.</p>
+          <p className="text-sm text-blue-800 mb-3">Your helper marked this done. Look at the work, then confirm it or tell us if something is wrong.</p>
+          {gig?.confirm_note && <p className="text-sm font-medium text-blue-900 mb-3">{gig.confirm_note}</p>}
 
           {completionPhotos.length > 0 && (
             <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
@@ -474,6 +496,9 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           >
             Review & Confirm
           </button>
+          <div className="mt-3">
+            <AskSupportAboutTask gigId={gigId} problem again={Boolean(gig?.completion_problem_at)} onSent={onStatusChange} />
+          </div>
         </div>
       )}
 
@@ -527,6 +552,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               </div>
             ) : null}
           </div>
+          {iAmWorkerCompleted && gig?.confirm_note && <p className="mt-3 text-sm text-green-900">{gig.confirm_note}</p>}
           {workerBlockedByPaymentAuth && (
             <p className="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
               Waiting for requester payment authorization before you can start.
@@ -535,12 +561,12 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           {iAmWorkerAssigned && <button type="button" onClick={() => setStopAction('worker_release')}
             className="w-full mt-3 text-sm text-amber-700 hover:underline">Can’t make it? Leave assignment</button>}
           {/* Worker cancel option */}
-          {(iAmWorkerAssigned || iAmWorkerInProgress) && (
+          {(gig?.ending ? canSuggestEnding : iAmWorkerAssigned || iAmWorkerInProgress) && (
             <button
               onClick={openCancelModal}
               className="w-full mt-3 text-sm text-red-600 hover:text-red-800 hover:underline"
             >
-              Need to cancel?
+              {gig?.ending ? 'End this task' : 'Need to cancel?'}
             </button>
           )}
           {/* Worker report poster no-show */}
@@ -614,7 +640,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                 <p className="text-xs text-blue-700">
-                  <strong>Tip:</strong> Adding photos and a note helps the poster confirm faster and can lead to better reviews.
+                  Photos and a note help the poster confirm faster. If they don’t answer or report a problem within three days, your work counts as confirmed.
                 </p>
               </div>
             </div>

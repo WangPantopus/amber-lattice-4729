@@ -884,6 +884,7 @@ export default function GigDetailsPage() {
                 isOwner={isMyGig}
                 isWorker={iAmWorker}
                 paymentStatusFromGig={paymentStatusFromGig}
+                gigStatus={gigStatus}
                 onRefundReturned={setRefundReturned}
               />
             </ErrorBoundary>

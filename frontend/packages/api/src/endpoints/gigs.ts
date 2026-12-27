@@ -449,6 +449,31 @@ export async function confirmGigCompletion(
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
 }
 
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+}
+
+/** Ending a task that has started: what the reader can do about it, and the server's words for it. */
+export interface GigEnding {
+  state: 'none' | 'goes_on' | 'asked' | 'with_support' | 'agreed';
+  /** Whether the reader's own side suggested it. */
+  mine?: boolean;
+  line: string | null;
+  /** How it works, before somebody suggests it. */
+  rule?: string;
+  reasons?: { key: string; label: string }[];
+  answer_by?: string | null;
+  can: ('ask' | 'agree' | 'decline' | 'withdraw')[];
+}
+/** Suggests ending a started task to the other side; the held money goes back when they agree. */
+export async function suggestEnding(gigId: string, data: { reason: string; note?: string }): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
+  return post(`/api/gigs/${gigId}/ending`, data);
+}
+export async function answerEnding(gigId: string, answer: 'agree' | 'decline' | 'withdraw'): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
+  return post(`/api/gigs/${gigId}/ending/answer`, { answer });
+}
+
 /**
  * Reject a bid (poster only)
  */

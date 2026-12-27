@@ -121,7 +121,10 @@ router.post('/:userId/block', verifyToken, async (req, res) => {
         has_reason: !!reason,
       },
     });
-    res.json({ success: true });
+    // A task the two still have together: whoever blocked is offered the way out of it. The block stands whatever happens here.
+    const tasks = await require('../services/blockedTasks').after(blockerId, blockedId)
+      .catch((err) => { logger.error('block.tasks_not_offered', { error: err.message }); return []; });
+    res.json({ success: true, ...(tasks.length ? { tasks } : {}) });
   } catch (err) {
     if (err.code === 'BLOCK_INCOMPLETE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Block user error', { error: err.message });

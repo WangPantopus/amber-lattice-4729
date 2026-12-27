@@ -101,7 +101,7 @@ export async function reviewClaim(
 
 // ── Report review queue ─────────────────────────────────────
 
-export type ReportKind = 'user' | 'post' | 'reply' | 'gig' | 'listing' | 'message';
+export type ReportKind = 'user' | 'post' | 'reply' | 'gig' | 'listing' | 'train' | 'message';
 export type ReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed';
 
 export interface ReportPerson {
@@ -121,7 +121,7 @@ export interface AdminReport {
   target_id: string;
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
-   * moderation_state, post }), task ({ title, status, poster }) or item for sale ({ title, excerpt, status, seller }). A post or reply under a made-up name has
+   * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
    * `made_up_name` and no author.
    */
   target: (ReportPerson & Record<string, unknown>) | {
@@ -225,6 +225,11 @@ export async function removeReportedReply(reportId: string): Promise<{
 /** Take a reported item off sale for good and close every open report on it; its seller is told. 409 while its buyer's card is being charged. */
 export async function removeReportedListing(reportId: string): Promise<{ removed: boolean; listing_id: string; reports_closed: number }> {
   return post(`/api/admin/reports/listing/${reportId}/remove`, {});
+}
+
+/** Take a reported Support Train down for good: whoever signed up is told they aren't needed, its organizer that it was taken down. Every open report on it closes. */
+export async function removeReportedTrain(reportId: string): Promise<{ removed: boolean; support_train_id: string; reports_closed: number }> {
+  return post(`/api/admin/reports/train/${reportId}/remove`, {});
 }
 
 /** Take a reported post down (moderation) and close every open report on it. */
@@ -1049,6 +1054,30 @@ export interface TaskFeeRow {
 export async function getTaskFees(requestId?: string | null): Promise<{ fees: TaskFeeRow[] }> {
   return get('/api/admin/payment-ops/task-fees', requestId ? { request: requestId } : undefined);
 }
+/** A task that waits for a decision: the two don't agree on ending it, or its poster reported a problem with finished work. */
+export interface TaskEndingRow {
+  id: string;
+  title: string;
+  price_text: string | null;
+  held: boolean;
+  hold_ends_at: string | null;
+  done_at: string | null;
+  helper_note: string | null;
+  problem_at: string | null;
+  suggested_by: 'owner' | 'worker' | null;
+  why: 'declined' | 'no_answer' | null;
+  said: string | null;
+  poster: { id: string; name: string };
+  helper: { id: string; name: string };
+}
+export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: TaskEndingRow[] }> {
+  return get('/api/admin/payment-ops/task-endings', taskId ? { task: taskId } : undefined);
+}
+/** `note`: the sentence both sides read. `over`: it has ended, or the work was charged and confirmed. */
+export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
+  return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
+}
+
 export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {
   return post(`/api/admin/payment-ops/task-fees/${encodeURIComponent(id)}`, { what, note });
 }

@@ -133,6 +133,10 @@ const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
 const autoRemindWorker = require('./autoRemindWorker');
 const remindToConfirm = require('./remindToConfirm');
+const remindAboutHolds = require('./remindAboutHolds');
+const confirmByTime = require('./confirmByTime');
+const { sweep: gigEndings } = require('../services/gigEnding');
+const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
 const lapseGigOffers = require('./lapseGigOffers');
@@ -972,11 +976,41 @@ function startJobs(options = {}) {
   });
 
   // ─── Remind to confirm ───
-  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, after
-  // three, and a day before the hold on their card ends.
+  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, and a last
+  // time before it counts as confirmed.
   scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
     scheduled: true,
     timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Confirm by time ───
+  // Every 15 minutes at :08/:23/:38/:53. Work marked done whose poster was reminded and never answered counts as
+  // confirmed three days later, and is charged.
+  scheduleCron('8,23,38,53 * * * *', wrapJob('confirmByTime', () => confirmByTime()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Task endings ───
+  // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => gigEndings()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Remind about holds ───
+  // 9:25 AM and 2:25 PM Pacific. A task's card hold ends before the work has started, or is gone: its poster is asked
+  // to renew it or to hold the amount again, and the helper hears when the money isn't held.
+  scheduleCron('25 9,14 * * *', wrapJob('remindAboutHolds', () => remindAboutHolds()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Settle hold renewals ───
+  // Every 15 minutes. A renewed hold took over and the old one is still to be let go, or a renewal wasn't finished.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('settleHoldRenewals', () => settleHoldRenewals()), {
+    scheduled: true,
   });
 
   // ─── Support Train Reminders ───

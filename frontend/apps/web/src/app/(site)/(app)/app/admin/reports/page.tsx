@@ -15,7 +15,7 @@ type AdminReport = api.admin.AdminReport;
 type ReportStatus = api.admin.ReportStatus;
 type ReportPerson = api.admin.ReportPerson;
 
-const KIND_LABELS: Record<string, string> = { user: 'Person', post: 'Post', reply: 'Reply', gig: 'Task', listing: 'Item for sale', message: 'Message between homes' };
+const KIND_LABELS: Record<string, string> = { user: 'Person', post: 'Post', reply: 'Reply', gig: 'Task', listing: 'Item for sale', train: 'Support Train', message: 'Message between homes' };
 const REASON_LABELS: Record<string, string> = {
   spam: 'Spam',
   harassment: 'Harassment',
@@ -47,6 +47,7 @@ function targetHref(report: AdminReport): string | null {
     return post && !post.missing ? `/app/feed/post/${post.id}` : null;
   }
   if (report.kind === 'gig') return `/app/gigs/${report.target_id}`;
+  if (report.kind === 'train') return (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/support-trains/${report.target_id}`;
   if (report.kind === 'listing') return (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/marketplace/${report.target_id}`;
   const username = (report.target as ReportPerson | null)?.username;
   return username ? `/${username}` : null;
@@ -95,7 +96,7 @@ function TargetSummary({ report }: { report: AdminReport }) {
   const by = report.kind === 'gig' ? t.poster : report.kind === 'listing' ? t.seller : t.author;
   return (
     <div className="space-y-1">
-      {t.title && <p className="text-sm font-medium text-app-text">{report.kind === 'listing' ? t.title : String(t.title).replace(/_/g, ' ')}</p>}
+      {t.title && <p className="text-sm font-medium text-app-text">{['listing', 'train'].includes(report.kind) ? t.title : String(t.title).replace(/_/g, ' ')}</p>}
       {t.excerpt && <p className="text-sm text-app-text-secondary line-clamp-3">{t.excerpt}</p>}
       <p className="text-xs text-app-text-muted">
         {report.kind === 'message' ? 'Sent by ' : 'Posted by '}{writerLabel(t, by)}
@@ -216,6 +217,27 @@ export default function AdminReportsPage() {
       toast.success(result.removed ? 'Item taken down' : 'The item was already gone; report closed');
     } catch (err: any) {
       toast.error(err?.message || 'Failed to take the item down');
+    } finally {
+      fetchReports();
+      setActing(null);
+    }
+  };
+
+  const removeTrain = async (report: AdminReport) => {
+    if (acting) return;
+    const confirmed = await confirmStore.open({
+      title: 'Take this Support Train down?',
+      description: `It ends for good, and only its organizer, the person it is for and whoever signed up still see it. Those with a day ahead read that they aren’t needed, and every open report on it is closed.${(report.target as { gifts?: boolean } | null)?.gifts ? ' Money that was given stays given: it goes back only through Refunds.' : ''}`,
+      confirmLabel: 'Take it down',
+      variant: 'destructive',
+    });
+    if (!confirmed) return;
+    setActing(`${report.kind}:${report.id}`);
+    try {
+      const result = await api.admin.removeReportedTrain(report.id);
+      toast.success(result.removed ? 'Support Train taken down' : 'It was already gone; report closed');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to take it down');
     } finally {
       fetchReports();
       setActing(null);
@@ -345,6 +367,15 @@ export default function AdminReportsPage() {
                         {report.kind === 'listing' && report.target && (report.target as { status?: string }).status !== 'taken down' && (
                           <button
                             onClick={() => removeListing(report)}
+                            disabled={acting === key}
+                            className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition"
+                          >
+                            Take it down
+                          </button>
+                        )}
+                        {report.kind === 'train' && report.target && (report.target as { status?: string }).status !== 'taken down' && (
+                          <button
+                            onClick={() => removeTrain(report)}
                             disabled={acting === key}
                             className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition"
                           >
