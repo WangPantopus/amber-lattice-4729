@@ -620,10 +620,10 @@ async function sweep(now = Date.now()) {
 /**
  * For the page of an offer that a seller has said yes to, while nothing is held for it: when Pantopus holds the card, or why it doesn't. { waits, line, also }, or null when there is
  * nothing to say. The same as the notice said, which may be deleted, but the hours as they are now: they may have been changed since. `also`: that they can do it themself, for a page that has
- * no button for it beside this. `change_hours`: the way to other hours, while it waits for them. `waits` is also true in the seconds in which the bank is being asked: there is nothing for them to do.
+ * no button for it beside this. `change_hours`: the way to other hours, while it waits for them. `waits` is also true in the seconds in which the bank is being asked (`asking`): there is nothing for them to do, and nothing for them to hold beside it.
  */
 async function pageLine(offer) {
-  if ((await askedAmong([offer.id])).has(offer.id)) return { waits: true, line: 'I’m asking your bank now. Nothing is held until it says yes.', also: '', change_hours: null };
+  if ((await askedAmong([offer.id])).has(offer.id)) return { waits: true, asking: true, line: 'I’m asking your bank now. Nothing is held until it says yes.', also: '', change_hours: null };
   const told = offer.rule_told || {};
   const said = told.ask || told.changed;
   if (said) return said.line ? { waits: false, line: `${said.line} So I don’t hold your card for it. Reserve it yourself, or release it if you don’t want it.` } : null;

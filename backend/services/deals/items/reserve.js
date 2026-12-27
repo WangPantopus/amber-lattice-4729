@@ -18,7 +18,7 @@ const offers = require('./offers');
 const HELD_LINE = 'Not paid yet. Their card is held, and you’re paid when they confirm that they have it. Don’t hand it over until this page says Paid.';
 const CHECKING_LINE = 'Checking payment. Don’t hand it over yet.';
 
-/** `state`: where the payment stands, from the buyer's checkout. `heldAt`: since when their card is held. `name`: the buyer's first name, for either of them. `byItself`: what Pantopus does about the card, { waits, line, change_hours } (spend/hold.js, pageLine). Null when nothing is held for them. */
+/** `state`: where the payment stands, from the buyer's checkout. `heldAt`: since when their card is held. `name`: the buyer's first name, for either of them. `byItself`: what Pantopus does about the card, { waits, asking, line, change_hours } (spend/hold.js, pageLine). Null when nothing is held for them. */
 function view(listing, offer, { reader, state = null, name = null, heldAt = null, byItself = null, now: ms = Date.now() }) {
   // Sold for cash, or put away: the offer still reads accepted, and nothing is held any more.
   if (offer.status !== 'accepted' || !offer.accepted_until || listing.status !== 'pending_pickup') return null;
@@ -45,10 +45,11 @@ function view(listing, offer, { reader, state = null, name = null, heldAt = null
   if (reader === 'seller') return { state: held ? 'held' : checking ? 'checking' : 'reserved', until: ends, title: `Reserved for ${name || 'the buyer'}${over ? '' : ` until ${until}`}`, line: seller };
   return {
     state: held ? 'held' : checking ? 'checking' : 'reserved', until: ends, title: free ? `${listing.title} · reserved` : `${listing.title} · ${price} reserved`,
-    lead: held ? 'You can cancel until you confirm that you have it' : checking ? 'Checking payment' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : checking ? 'This page changes by itself as soon as we know.' : free ? 'There’s nothing to pay.' : byHand ? 'It’s too small to pay by card. Agree with the seller on cash or another way.' : 'Nothing is held on your card.',
+    lead: held ? 'You can cancel until you confirm that you have it' : checking ? 'Checking payment' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : checking ? 'This page changes by itself as soon as we know.' : free ? 'There’s nothing to pay.' : byHand ? 'It’s too small to pay by card. Agree with the seller on cash or another way.' : byItself?.asking ? byItself.line : 'Nothing is held on your card.',
     what_happens: checking ? null : held ? { title: 'What happens next', line: 'You’re charged when you confirm that you have it, never because time passed.' } : { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: 'The seller can sell it to someone else. Nothing is charged.' },
-    // The one step that is missing (58A). Any other way to pay is a quiet row, and says what is missing then.
-    pay: held || checking || free || byHand ? null : {
+    // The one step that is missing (58A). Any other way to pay is a quiet row, and says what is missing then. None while Pantopus asks the bank for it: whoever pays from an older page then is
+    // refused (routes/pays.js, assertNotBeingHeld).
+    pay: held || checking || free || byHand || byItself?.asking ? null : {
       title: byItself?.waits ? 'Reserved' : 'Reserved · Payment needed', line: byItself?.waits ? `You can also hold it on your card yourself, before ${before}.` : `Hold it on your card before ${before}.`, button: `Hold ${price} on my card`, note: 'You’re charged only when you confirm that you have it.',
       other: { label: 'Other ways to pay', line: 'You can agree on cash or another way with the seller in Messages. Then there’s no card hold and no code, and Pantopus can’t help if something is wrong.' },
     },
