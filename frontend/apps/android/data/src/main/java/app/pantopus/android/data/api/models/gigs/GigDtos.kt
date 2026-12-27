@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.deals.BidScopeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.GigRequirementDto
@@ -105,6 +106,8 @@ data class GigDto(
     val ending: GigEndingDto? = null,
     /** Before the start: a new time that was suggested, or the way to suggest one. */
     @Json(name = "new_time") val newTime: GigNewTimeDto? = null,
+    /** The picked helper alone, on a paid task: they can't be paid out yet. */
+    @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
     /** The reader blocked the other side of the task: their way out of it. */
     val blocked: GigBlockedDto? = null,
     @Json(name = "delivery_proof_required") val deliveryProofRequired: Boolean? = null,

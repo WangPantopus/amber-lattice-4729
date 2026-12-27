@@ -52,6 +52,7 @@ object WalletMapper {
             lifetimeWithdrawn = balance.wallet.lifetimeWithdrawals?.let(::centsToCurrency),
             frozen = balance.wallet.frozen,
             hasBalance = balance.wallet.balance > 0L,
+            payoutSetup = balance.payoutSetup,
         )
     }
 
@@ -85,6 +86,17 @@ object WalletMapper {
      */
     fun payoutAccount(account: ConnectAccountDto?): WalletPayoutAccount? {
         if (account == null) return null
+        if (account.payoutsOnly && account.payoutsEnabled) {
+            return WalletPayoutAccount(
+                headline = "Your bank account is added",
+                bodyText =
+                    "What you earn with tasks is paid out to it. " +
+                        "To sell things or send requests for money, Stripe asks a few more questions.",
+                actionLabel = "Manage",
+                warn = false,
+                moreLabel = "Answer them",
+            )
+        }
         if (account.chargesEnabled && account.payoutsEnabled) {
             return WalletPayoutAccount(
                 headline = "Stripe account connected",
@@ -108,9 +120,9 @@ object WalletMapper {
         }
         if (account.stripeAccountId.isNullOrEmpty()) return null
         return WalletPayoutAccount(
-            headline = "Account verification in progress",
-            bodyText = "Stripe is verifying your identity. This usually takes 1–2 business days.",
-            actionLabel = "Continue setup",
+            headline = "Stripe is checking your details",
+            bodyText = "This usually takes 1–2 business days.",
+            actionLabel = "Go on",
             warn = true,
         )
     }

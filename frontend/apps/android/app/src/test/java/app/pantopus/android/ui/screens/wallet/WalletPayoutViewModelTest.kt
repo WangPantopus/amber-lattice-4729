@@ -140,7 +140,7 @@ class WalletPayoutViewModelTest {
             val vm = vm()
             vm.load()
             val content = (vm.state.value as WalletUiState.Populated).content
-            assertEquals("Continue setup", content.payoutAccount?.actionLabel)
+            assertEquals("Go on", content.payoutAccount?.actionLabel)
             assertEquals(true, content.payoutAccount?.warn)
             assertFalse(content.payoutsEnabled)
         }

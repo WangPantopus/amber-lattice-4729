@@ -84,7 +84,7 @@ object PaymentsMapper {
      */
     fun payouts(account: ConnectAccountDto?): PaymentsPayouts {
         if (account == null || account.stripeAccountId.isNullOrEmpty()) return notConnectedPayouts
-        if (!account.chargesEnabled || !account.payoutsEnabled) return verifyingPayouts
+        if (!account.isReady) return verifyingPayouts
         val connectedOn = connectedDate(account.createdAt)?.let { "Connected $it" }
         return PaymentsPayouts(
             stripe =
@@ -122,8 +122,8 @@ object PaymentsMapper {
                     id = "payouts.stripe",
                     leadingBrand = PaymentMethodBrand.Stripe,
                     label = "Stripe Connect",
-                    subtext = "Account verification in progress",
-                    trailing = PaymentsRowTrailing.CtaChip("Continue setup", PaymentsChipTone.Primary),
+                    subtext = "Stripe is checking your details",
+                    trailing = PaymentsRowTrailing.CtaChip("Go on", PaymentsChipTone.Primary),
                 ),
             payoutMethod =
                 PaymentsPayoutRow(

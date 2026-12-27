@@ -37,6 +37,44 @@ data class ConnectAccountDto(
      * data; it dates the "Connected …" row on A14.6 Payments.
      */
     @Json(name = "created_at") val createdAt: String? = null,
+    /** Set up on a task or in the wallet: it is paid out to a bank account, and card payments were never asked for. */
+    @Json(name = "payouts_only") val payoutsOnly: Boolean = false,
+) {
+    /** What is earned can be paid out, and nothing more is asked for that. */
+    val isReady: Boolean get() = payoutsEnabled && (chargesEnabled || payoutsOnly)
+}
+
+/**
+ * Where somebody's bank account stands, in the server's words (`backend/services/payoutSetup.js`): on the task they were picked
+ * for, and in the wallet while money waits there. Nobody else gets it, and nobody who can be paid out.
+ */
+@JsonClass(generateAdapter = true)
+data class PayoutSetupDto(
+    /** start, unfinished, more_needed, checking or refused. */
+    val state: String,
+    val title: String,
+    val line: String,
+    val button: String? = null,
+    /** setup opens Stripe's page, support writes to us. */
+    val action: String? = null,
+)
+
+// POST /api/payments/payout-setup: Stripe's page, for a phone code and a bank account.
+@JsonClass(generateAdapter = true)
+data class PayoutSetupRequest(
+    @Json(name = "gig_id") val gigId: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PayoutSetupLinkResponse(
+    val url: String,
+)
+
+// GET /api/payments/payout-setup: how things stand now, asked of Stripe itself.
+@JsonClass(generateAdapter = true)
+data class PayoutSetupStatusResponse(
+    val ready: Boolean,
+    @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
 )
 
 // GET /api/payments/connect/account — backend/routes/pays.js:243

@@ -69,6 +69,7 @@ import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.core.security.rememberSensitiveActionGuard
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.wallet.WalletWithdrawalRecoveryDto
 import app.pantopus.android.ui.components.BalanceHero
 import app.pantopus.android.ui.components.BalanceHeroSplitCell
@@ -85,6 +86,7 @@ import app.pantopus.android.ui.screens.wallet.components.HoldBanner
 import app.pantopus.android.ui.screens.wallet.components.InvoicesRow
 import app.pantopus.android.ui.screens.wallet.components.LifetimeTotalsCard
 import app.pantopus.android.ui.screens.wallet.components.PayoutAccountCard
+import app.pantopus.android.ui.screens.wallet.components.PayoutSetupCard
 import app.pantopus.android.ui.screens.wallet.components.PayoutMethodCard
 import app.pantopus.android.ui.screens.wallet.components.PendingReleaseCard
 import app.pantopus.android.ui.screens.wallet.components.TaxDocsRow
@@ -235,6 +237,12 @@ fun WalletScreen(
                             modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
                         )
                     },
+                    payoutCard = { setup ->
+                        PayoutSetupCard(setup, modifier = Modifier.padding(bottom = Spacing.s3)) { isReady ->
+                            if (isReady) toastController.success("Your bank account is added.")
+                            viewModel.onReturnFromConnect()
+                        }
+                    },
                 )
             }
             PayoutResultMarker(action)
@@ -281,7 +289,7 @@ fun WalletScreen(
     }
 }
 
-private fun openStripeHostedUrl(
+internal fun openStripeHostedUrl(
     context: Context,
     url: String,
 ) {
@@ -547,6 +555,8 @@ internal fun WalletScreenContent(
     mailRewards: @Composable () -> Unit = {},
     /** Pay & Wallet's top, first in the scroll whatever the balance's state. */
     top: @Composable () -> Unit = {},
+    /** "Add your bank account", above the balance. */
+    payoutCard: @Composable (PayoutSetupDto) -> Unit = {},
 ) {
     val content =
         when (state) {
@@ -578,6 +588,7 @@ internal fun WalletScreenContent(
                             onSeeAllActivity = onSeeAllActivity,
                             onOpenInvoices = onOpenInvoices,
                             mailRewards = mailRewards,
+                            payoutCard = payoutCard,
                         )
                         // The withdraw bar lies over the end of the scroll, and grows with the text.
                         val bar = with(LocalDensity.current) { barHeight.toDp() }
@@ -595,7 +606,8 @@ internal fun WalletScreenContent(
                     else -> LoadingBody()
                 }
             }
-            if (content != null) {
+            // With "Add your bank account" on the page, its own button is the next step.
+            if (content != null && !content.waitsForBankAccount) {
                 WalletBottomBar(
                     content = content,
                     modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height },
@@ -694,6 +706,7 @@ private fun WalletBody(
     onSeeAllActivity: () -> Unit,
     onOpenInvoices: () -> Unit,
     mailRewards: @Composable () -> Unit,
+    payoutCard: @Composable (PayoutSetupDto) -> Unit,
 ) {
     Column(
         modifier =
@@ -709,6 +722,7 @@ private fun WalletBody(
             )
             Spacer(Modifier.height(Spacing.s3))
         }
+        content.payoutSetup?.takeIf { content.waitsForBankAccount }?.let { payoutCard(it) }
         Hero(content)
         mailRewards()
         // Invoices businesses sent you: the way back to one once its notification is gone.
@@ -754,7 +768,7 @@ private fun WalletBody(
                 onManage = onManagePayout,
                 onReverify = onReverifyPayout,
             )
-        } else if (content.payoutAccount != null) {
+        } else if (content.payoutAccount != null && content.payoutSetup == null) {
             // Live path: Stripe gives us no bank detail for an Express
             // account, so the connected *account* is what we render — and
             // it carries the only reachable "Open Stripe Dashboard".
@@ -763,6 +777,7 @@ private fun WalletBody(
             PayoutAccountCard(
                 account = account,
                 onAction = { if (account.warn) onReverifyPayout() else onManagePayout() },
+                onMore = onReverifyPayout,
             )
         }
         content.taxDocs?.let { docs ->
@@ -926,7 +941,7 @@ private fun WalletBottomBar(
             // Block 3C — withdraw is gated behind Stripe Connect payouts.
             SetupPayoutsCta(onClick = onSetupPayouts)
             Text(
-                text = "Set up payouts to withdraw your earnings.",
+                text = "Add your bank account to withdraw your earnings.",
                 color = PantopusColors.appTextSecondary,
                 fontSize = 10.5.sp,
                 textAlign = TextAlign.Center,
