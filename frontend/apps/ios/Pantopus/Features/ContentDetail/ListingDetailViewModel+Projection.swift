@@ -46,7 +46,8 @@ extension ListingDetailViewModel {
         viewerUserId: String? = nil,
         checkoutButton: ContentDetailDockButton? = nil,
         myOffer: ListingOfferDTO? = nil,
-        deal: ListingDealLook = ListingDealLook()
+        deal: ListingDealLook = ListingDealLook(),
+        isPuttingBack: Bool = false
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -57,6 +58,13 @@ extension ListingDetailViewModel {
         let sold = isSold(listing)
         // An accepted offer or trade holds the listing for that buyer until the handoff.
         let onHold = !sold && listing.status == "pending_pickup"
+        let buttons = isViewerOwner && isOffSale(listing) ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
+            isViewerOwner: isViewerOwner,
+            onHold: onHold,
+            checkoutButton: checkoutButton,
+            myOffer: myOffer,
+            deal: deal
+        )
         return ContentDetailContent(
             kind: .listing,
             cover: cover(for: listing, sold: sold),
@@ -76,18 +84,17 @@ extension ListingDetailViewModel {
             counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
             modules: modules(for: listing, isViewerOwner: isViewerOwner),
             trustCapsules: [],
-            dock: sold ? soldDock : dock(
-                isViewerOwner: isViewerOwner,
-                onHold: onHold,
-                checkoutButton: checkoutButton,
-                myOffer: myOffer,
-                deal: deal
-            )
+            dock: sold ? soldDock : buttons
         )
     }
 
     static func isSold(_ listing: ListingDTO) -> Bool {
         (listing.soldAt != nil) || listing.status == "sold"
+    }
+
+    /// Put away: by its seller, by a sale that ended so, or because its time ran out. A private match is a draft, so it isn't one.
+    static func isOffSale(_ listing: ListingDTO) -> Bool {
+        !isSold(listing) && listing.status == "archived"
     }
 
     /// Condition · pickup · distance pill row rendered directly under the
@@ -202,6 +209,25 @@ extension ListingDetailViewModel {
         primary: ContentDetailDockButton(label: "Find similar", icon: .search)
     )
 
+    /// Its seller's while it is off sale: the way back comes first, and their offers stay within reach.
+    private static func offSaleDock(isPuttingBack: Bool, deal: ListingDealLook) -> ContentDetailDock {
+        ContentDetailDock(
+            secondary: ownersSecond(deal),
+            primary: isPuttingBack
+                ? ContentDetailDockButton(label: "Putting it back…", icon: .clock, enabled: false)
+                : ContentDetailDockButton(label: "Put it back on sale"),
+            quiet: ContentDetailDockButton(label: offersLabel(deal))
+        )
+    }
+
+    private static func ownersSecond(_ deal: ListingDealLook) -> ContentDetailDockButton {
+        deal.waiting == nil ? ContentDetailDockButton(label: "Message", icon: .send) : ContentDetailDockButton(label: "Edit", icon: .pencil)
+    }
+
+    private static func offersLabel(_ deal: ListingDealLook) -> String {
+        deal.waiting.map { $0 > 0 ? "View offers (\($0))" : "View offers" } ?? "View offers"
+    }
+
     private static func dock(
         isViewerOwner: Bool,
         onHold: Bool,
@@ -224,7 +250,7 @@ extension ListingDetailViewModel {
         }
         // The buyer's open offer replaces "Make offer": "Your offer $20" (free-listing interest has no amount).
         let primaryLabel: String = if isViewerOwner {
-            deal.waiting.map { $0 > 0 ? "View offers (\($0))" : "View offers" } ?? "View offers"
+            offersLabel(deal)
         } else if deal.isSettled {
             "See the settled terms"
         } else if let amount = myOffer?.amount, amount > 0 {
@@ -235,8 +261,7 @@ extension ListingDetailViewModel {
             "Make offer"
         }
         return ContentDetailDock(
-            secondary: deal.waiting == nil
-                ? ContentDetailDockButton(label: "Message", icon: .send) : ContentDetailDockButton(label: "Edit", icon: .pencil),
+            secondary: ownersSecond(deal),
             primary: ContentDetailDockButton(label: primaryLabel, icon: nil),
             // "Suggest terms first": a discussion before any offer.
             quiet: isViewerOwner || myOffer != nil ? nil : deal.start.map { ContentDetailDockButton(label: $0.label, icon: nil) },
