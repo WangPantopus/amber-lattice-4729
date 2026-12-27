@@ -16,6 +16,8 @@ const { DAY_MS, holdEnds } = require('../services/gigHold');
 const { posters, remindLast, AFTER_LAST_MS } = require('./remindToConfirm');
 
 const BATCH = 100;
+// A run looks at this many due tasks at most; far above real use.
+const MOST = 5000;
 const HOUR_MS = 60 * 60 * 1000;
 // How long back a confirmation is looked for whose poster wasn't told yet (a run that stopped halfway).
 const TELL_BACK_MS = 2 * 24 * 60 * 60 * 1000;
@@ -90,13 +92,27 @@ async function tellPosters(now) {
   }
 }
 
+/** Every due task once, page by page: one that can't be confirmed (its hold is gone) never stands in the way of those behind it. */
+async function* dueTasks(now) {
+  let after = null;
+  for (let seen = 0; seen < MOST; seen += BATCH) {
+    let query = supabaseAdmin.from('Gig').select('*')
+      .eq('status', 'completed').is('owner_confirmed_at', null).is('completion_problem_at', null)
+      .lte('confirm_by', new Date(now).toISOString()).order('id', { ascending: true }).limit(BATCH);
+    if (after) query = query.gt('id', after);
+    const { data: gigs, error } = await query;
+    if (error) throw new Error(`The tasks could not be read: ${error.message}`);
+    yield* gigs || [];
+    if ((gigs || []).length < BATCH) return;
+    after = gigs[gigs.length - 1].id;
+  }
+}
+
 async function confirmByTime(now = Date.now()) {
-  const { data: gigs, error } = await supabaseAdmin.from('Gig').select('*')
-    .eq('status', 'completed').is('owner_confirmed_at', null).is('completion_problem_at', null)
-    .lte('confirm_by', new Date(now).toISOString()).order('confirm_by', { ascending: true }).limit(BATCH);
-  if (error) throw new Error(`The tasks could not be read: ${error.message}`);
   let confirmed = 0;
-  for (const gig of gigs || []) {
+  let due = 0;
+  for await (const gig of dueTasks(now)) {
+    due += 1;
     if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) continue; // they talk about ending it
     try {
       if (!gig.confirm_told_at) await giveNewTime(gig, now);
@@ -107,7 +123,7 @@ async function confirmByTime(now = Date.now()) {
   }
   await tellPosters(now);
   if (confirmed) logger.info('[confirmByTime] Counted as confirmed', { tasks: confirmed });
-  return { due: gigs?.length || 0, confirmed };
+  return { due, confirmed };
 }
 
 module.exports = confirmByTime;

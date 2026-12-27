@@ -2,13 +2,13 @@
 
 /**
  * Two people who have a task together, and one of them blocks the other (the founder's rule of December 27, 2026): their
- * messages stop at once (direct_message_block_admission), and whoever blocked is offered a way out of the task. Before the
+ * messages stop at once (direct_message_block_admission), so do notes on the task (wordsPass), and whoever blocked is offered a way out of the task. Before the
  * start the poster calls it off with its usual terms, or the helper lets it go; after the start it ends by agreement
  * (services/gigEnding.js). The other side isn't told of the block. Nothing happens to the task by itself.
  */
 
 const db = require('../config/supabaseAdmin');
-const { hasBlocked } = require('./blockService');
+const { hasBlocked, isBlocked } = require('./blockService');
 const { hasStarted, isOpen } = require('./gigEnding');
 
 const COLUMNS = 'id, title, status, user_id, accepted_by, worker_completed_at, owner_confirmed_at, ending';
@@ -51,4 +51,12 @@ async function onTask(gig, readerId) {
   return wayOut(gig, readerId, await require('../utils/listingCreatorIdentity').loadTaskPersonName(other, 'them', readerId));
 }
 
-module.exports = { after, onTask };
+/**
+ * Whether what one of the two writes about their task may reach the other. Across a block what they do still counts (running
+ * late, a change, ending it), their own words don't; support reads them. Not known counts as no.
+ */
+async function wordsPass(gig) {
+  try { return !(await isBlocked(gig.user_id, gig.accepted_by)); } catch { return false; }
+}
+
+module.exports = { after, onTask, wordsPass };

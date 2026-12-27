@@ -5678,7 +5678,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     const updatePayload = {
       worker_ack_status: status,
       worker_ack_eta_minutes: status === 'running_late' ? (eta_minutes || null) : null,
-      worker_ack_note: note ? String(note).slice(0, 1000) : null,
+      worker_ack_note: note && (await require('../services/blockedTasks').wordsPass(gig)) ? String(note).slice(0, 1000) : null,
       worker_ack_updated_at: nowIso,
     };
 
@@ -6043,7 +6043,8 @@ router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheCloc
 async function endingView(gig, readerId) {
   const side = String(gig.accepted_by) === String(readerId) ? 'worker' : 'owner';
   const other = await loadTaskPersonName(...(side === 'worker' ? [gig.user_id, 'The poster', gig.accepted_by] : [gig.accepted_by, 'Your helper', gig.user_id]));
-  return require('../services/gigEnding').viewFor(gig, { side, other });
+  const quiet = Boolean(gig.ending?.note) && !(await require('../services/blockedTasks').wordsPass(gig));
+  return require('../services/gigEnding').viewFor(gig, { side, other, quiet });
 }
 const endingRoute = (act) => async (req, res) => {
   try {
@@ -6201,7 +6202,7 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
         type: 'gig_rescheduled',
         title: 'Task rescheduled',
         // Pacific Time, named, as every other notice about a task writes it (services/gigConfirm.js).
-        body: `“${gig.title}” was moved to ${require('../services/gigConfirm').timeWords(newStart)}${note ? `. ${note}` : ''}`,
+        body: `“${gig.title}” was moved to ${require('../services/gigConfirm').timeWords(newStart)}${note && (await require('../services/blockedTasks').wordsPass(gig)) ? `. ${note}` : ''}`,
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, scheduled_start: newStart.toISOString() },
       }).catch(() => {});
@@ -6274,7 +6275,10 @@ router.get('/:gigId/change-orders', verifyToken, async (req, res) => {
     }
 
     await hydrateTaskPeople(orders, ['requester', 'reviewer']);
-    res.json({ change_orders: (orders || []).map(serializeGigChangeOrderForViewer) });
+    // Across a block the change itself stands there, the other's words don't.
+    const quiet = orders?.length ? !(await require('../services/blockedTasks').wordsPass(gig)) : false;
+    res.json({ change_orders: (orders || []).map((order) => serializeGigChangeOrderForViewer(
+      quiet && String(order.requested_by) !== String(userId) ? { ...order, description: 'A change to this task' } : order)) });
   } catch (err) {
     logger.error('Change orders fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch change orders' });
@@ -6467,7 +6471,8 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
         title: newPrice
           ? `${requesterName} asks for ${gigPriceRules.money(Number(gig.price) + safeAmountChange)}`
           : `Change request on "${gigTitle}"`,
-        body: newPrice ? `"${gigTitle}" is bigger than described: ${description.trim().slice(0, 140)}` : `${requesterName} requested a ${changeLabel}: "${description.trim().slice(0, 80)}${description.length > 80 ? '…' : ''}"`,
+        body: !(await require('../services/blockedTasks').wordsPass(gig)) ? (newPrice ? `"${gigTitle}" is bigger than described.` : `${requesterName} requested a ${changeLabel}.`)
+          : newPrice ? `"${gigTitle}" is bigger than described: ${description.trim().slice(0, 140)}` : `${requesterName} requested a ${changeLabel}: "${description.trim().slice(0, 80)}${description.length > 80 ? '…' : ''}"`,
         icon: '📝',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, change_order_id: order?.id, change_type: type },
