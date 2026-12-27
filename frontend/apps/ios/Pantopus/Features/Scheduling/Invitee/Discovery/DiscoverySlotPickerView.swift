@@ -112,6 +112,7 @@ struct DiscoverySlotPickerView: View {
                     availableDays: viewModel.availableDays,
                     selectedSlotStart: viewModel.selectedSlotStart,
                     dstHint: viewModel.dstHint,
+                    opensDaysWithNoTimes: true,
                     onSelectDate: { viewModel.selectDate($0) },
                     onSelectSlot: { viewModel.selectSlot($0) },
                     onChangeMonth: { delta in Task { await viewModel.changeMonth(delta) } },

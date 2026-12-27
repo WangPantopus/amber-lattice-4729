@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.mailbox.MailLetterWay
 import app.pantopus.android.data.api.models.mailbox.v2.MailEnclosure
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
@@ -70,6 +72,7 @@ import app.pantopus.android.ui.screens.shared.mail_item_detail.MailTopBarConfig
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.util.Locale
 
@@ -327,8 +330,34 @@ private fun LetterSheet(
         content.bodyParagraphs.ifEmpty { listOfNotNull(content.excerpt?.takeIf { it.isNotBlank() }) }.forEach { paragraph ->
             Text(paragraph, fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 25.sp, color = PantopusColors.appText)
         }
+        LetterWays(letter.ways)
         letter.enclosures.forEach { enclosure ->
             EnclosureSlip(enclosure, opening = enclosureInFlight == enclosure.id, onOpen = { onOpenEnclosure(enclosure) })
+        }
+    }
+}
+
+/** The buttons under Pantopus's own letter. Each opens a page in the app, as a notification's link does. */
+@Composable
+private fun LetterWays(ways: List<MailLetterWay>) {
+    ways.forEachIndexed { index, way ->
+        val suggested = index == 0 && ways.size > 1
+        val shape = RoundedCornerShape(Radii.md)
+        val base = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+        Box(
+            modifier =
+                (if (suggested) base.background(PantopusColors.business) else base.border(1.dp, PantopusColors.mailSheetRule, shape))
+                    .clickable(role = Role.Button) { DeepLinkRouter.handle(way.href) }
+                    .padding(horizontal = Spacing.s3, vertical = 10.dp)
+                    .testTag("mailLetterAction.$index"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                way.label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (suggested) PantopusColors.appTextInverse else PantopusColors.appText,
+            )
         }
     }
 }

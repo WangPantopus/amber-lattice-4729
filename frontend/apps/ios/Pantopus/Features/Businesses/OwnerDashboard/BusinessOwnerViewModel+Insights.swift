@@ -34,10 +34,10 @@ extension BusinessOwnerViewModel {
                 id: "actions",
                 icon: .handPointer,
                 value: taps.map { formatCount($0.total) } ?? "\u{2014}",
-                label: "Actions",
+                label: "Button taps",
                 trend: BusinessTrendPill(taps?.trend),
-                spoken: taps.map { tileSpoken("\(BusinessInsightsFormat.count($0.total, "action tap")) in \(week.phrase)", $0.trend) }
-                    ?? "Actions aren\u{2019}t available right now"
+                spoken: taps.map { tileSpoken("\(BusinessInsightsFormat.count($0.total, "button tap")) in \(week.phrase)", $0.trend) }
+                    ?? "Button taps aren\u{2019}t available right now"
             ),
             OwnerInsightTile(
                 id: "customers",
@@ -69,18 +69,22 @@ extension BusinessOwnerViewModel {
             ))
         }
         if let revenue = insights.visibleRevenue {
-            let money = BusinessInsightsFormat.money(revenue.grossCents)
+            // What customers paid, at pickup too; an older server counts the card payments alone.
+            let money = BusinessInsightsFormat.money(revenue.salesCents ?? revenue.grossCents)
+            let count = revenue.salesCount.map { BusinessInsightsFormat.count($0, "sale") }
+                ?? revenue.paidTransactions.map { BusinessInsightsFormat.count($0, "payment") }
             let back = (revenue.refundedCents ?? 0) > 0 ? "\(BusinessInsightsFormat.money(revenue.refundedCents ?? 0)) given back" : nil
-            let payments = [revenue.paidTransactions.map { BusinessInsightsFormat.count($0, "payment") }, back].compactMap { $0 }
+            let payments = [count, back].compactMap { $0 }
+            let trend = revenue.salesCount == nil ? revenue.trend : revenue.salesTrend
             let paid = ([money + " paid by customers in " + week.phrase] + payments).joined(separator: ", ")
             tiles.append(OwnerInsightTile(
                 id: "revenue",
                 icon: .dollarSign,
                 value: money,
                 label: "Paid by customers",
-                trend: BusinessTrendPill(revenue.trend),
+                trend: BusinessTrendPill(trend),
                 note: payments.isEmpty ? nil : payments.joined(separator: " \u{00B7} "),
-                spoken: tileSpoken(paid, revenue.trend)
+                spoken: tileSpoken(paid, trend)
             ))
         }
         if let customers = insights.customers, let rate = customers.repeatRate {

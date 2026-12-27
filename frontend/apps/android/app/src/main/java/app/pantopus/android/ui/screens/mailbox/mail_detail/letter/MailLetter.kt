@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.InvoiceRefund
 import app.pantopus.android.data.api.models.mailbox.CardReplyFace
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.MailDetail
+import app.pantopus.android.data.api.models.mailbox.MailLetterWay
 import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardSendThankYou
@@ -118,6 +119,8 @@ data class MailLetter(
     /** "October 25, 2026": the day it was posted. */
     val dated: String?,
     val enclosures: List<MailEnclosure>,
+    /** Where Pantopus's own letter says to go next; the first is what it suggests. */
+    val ways: List<MailLetterWay> = emptyList(),
     /** A bundle opens to its pieces. */
     val isBundle: Boolean,
     /** "Pay $184.00" while a business invoice bill is owed; null otherwise. */
@@ -179,6 +182,7 @@ data class MailLetter(
                 toLine = envelope.toLine,
                 dated = posted?.format(dayFormat),
                 enclosures = detail.enclosures.orEmpty(),
+                ways = detail.letterActions.orEmpty(),
                 isBundle = kind == MailKind.Bundle,
                 payLabel = owed?.totalCents?.let { "Pay ${MailPieceMapper.money(it, owed.currency)}" },
                 invoiceId = owed?.id,
