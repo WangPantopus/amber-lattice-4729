@@ -28,7 +28,7 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
                 when (result) {
                     is PaymentSheetResult.Completed -> CrewDayCardResult.Done
                     is PaymentSheetResult.Canceled -> CrewDayCardResult.Left
-                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(result.error.localizedMessage)
+                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error))
                 },
             )
         }
