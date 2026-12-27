@@ -28,6 +28,7 @@
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
 //   - closedReportsCleanup       → daily at 4:50 AM UTC (the words kept in reports, 90 days after those were closed)
 //   - homeRolesNotice            → daily at 18:20 UTC (owners are told once what the roles in their home may open since December 2026)
+//   - payoutSetupReminders       → daily at 17:40 UTC (paid tasks: add your bank account, three days after the last word, then weekly four times, then monthly)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
 //   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)
@@ -125,6 +126,7 @@ const cardNotice = require('../services/cardNotice');
 const mailDeletedPurge = require('./mailDeletedPurge');
 const closedReportsCleanup = require('./closedReportsCleanup');
 const homeRolesNotice = require('./homeRolesNotice');
+const payoutSetupReminders = require('./payoutSetupReminders');
 // Home intelligence jobs
 const nfipTractWarm = require('./nfipTractWarm');
 const rateWatchEvaluate = require('./rateWatchEvaluate');
@@ -868,6 +870,13 @@ function startJobs(options = {}) {
   // ─── Home Roles Notice ───
   // Runs daily at 18:20 UTC, for a week after the roles' new rights arrived.
   scheduleCron('20 18 * * *', wrapJob('homeRolesNotice', homeRolesNotice), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Payout Setup Reminders ───
+  // Runs daily at 17:40 UTC. Each person hears of it once a week at most.
+  scheduleCron('40 17 * * *', wrapJob('payoutSetupReminders', () => payoutSetupReminders()), {
     scheduled: true,
     timezone: 'UTC',
   });

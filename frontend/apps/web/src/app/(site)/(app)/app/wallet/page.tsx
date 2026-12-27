@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useEffect } from "react";
+import { Suspense, useCallback, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -20,6 +20,7 @@ import {
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import { useQueryClient } from "@tanstack/react-query";
+import PayoutSetupCard from "@/components/payments/PayoutSetupCard";
 import WalletBalanceCard from "@/components/wallet/WalletBalanceCard";
 import WalletTransactionList from "@/components/wallet/WalletTransactionList";
 import WithdrawModal from "@/components/wallet/WithdrawModal";
@@ -73,6 +74,12 @@ function WalletContent() {
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [payoutSetup, setPayoutSetup] = useState<api.payments.PayoutSetup | null>(null);
+  // One function for good: the card reads the wallet again whenever this changes.
+  const walletLoaded = useCallback((wallet: { balance: number }, setup?: api.payments.PayoutSetup | null) => {
+    setWalletBalance(wallet.balance);
+    setPayoutSetup(setup ?? null);
+  }, []);
   const [picking, setPicking] = useState<PayMode | null>(null);
   const [scanning, setScanning] = useState(false);
   const queryClient = useQueryClient();
@@ -155,12 +162,15 @@ function WalletContent() {
       {/* Wave 4 sole-proprietor prompt: shown after 2+ received service payments when user has no business page */}
       <WalletBusinessUpgradeCard />
 
+      {/* Money waits here, or a paid task is ahead, and there is no bank account yet. */}
+      <PayoutSetupCard setup={payoutSetup} className="mb-6" onReady={() => setRefreshKey((key) => key + 1)} />
+
       {/* Balance card */}
       <div className="mb-6">
         <WalletBalanceCard
           key={refreshKey}
           showActions
-          onLoad={(wallet) => setWalletBalance(wallet.balance)}
+          onLoad={walletLoaded}
           onWithdraw={() => setShowWithdraw(true)}
         />
       </div>
