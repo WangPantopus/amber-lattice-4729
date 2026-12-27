@@ -215,6 +215,8 @@ async function isPushEnabled(userId) {
 const GIG_NEEDS_PERSON = new Set([
   'payment_auth_failed', 'payment_action_required', 'payment_setup_failed', 'payment_auth_expiring',
   'payout_failed', 'payout_reversed',
+  // Somebody suggests ending a task under way, and an answer is waited for (services/gigEnding.js).
+  'gig_ending',
   'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
 ]);
 const GIG_TYPES = new Set([

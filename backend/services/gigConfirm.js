@@ -24,6 +24,8 @@ const isWaiting = (gig) => gig?.status === 'completed' && Boolean(gig.worker_com
 /** What happens without an answer, for the poster: "If you don’t answer or report a problem by …" */
 function silenceWords(gig) {
   const price = priceOf(gig);
+  // Support has decided about this finished work: a new report doesn't stop the time.
+  if (gig.ending?.state === 'goes_on' && gig.ending.done) return `Support looked at it, and the work stands. It counts as confirmed on ${timeWords(gig.confirm_by)}${price ? `, and ${price} is charged to your card then` : ''}. You can confirm it before.`;
   return `If you don’t answer or report a problem by ${timeWords(gig.confirm_by)}, it counts as confirmed${price ? ` and ${price} is charged to your card` : ''}.`;
 }
 
@@ -39,7 +41,8 @@ function confirmNote(gig, { worker, other }) {
     return worker ? `${other} reported a problem with this work. Support looks at it${paid ? ', and nothing is charged until it’s settled' : ''}.`
       : `You reported a problem, so nothing is ${paid ? 'charged' : 'confirmed'} by itself. Support writes to you. If it’s settled, you can still confirm the work.`;
   }
-  if (!gig.confirm_by) return null;
+  // A suggestion to end the task is open: it has its own line (services/gigEnding.js), and nothing is confirmed by itself.
+  if (!gig.confirm_by || ['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) return null;
   return worker ? `Waiting for ${other} to confirm. If no answer comes by ${timeWords(gig.confirm_by)}, your work counts as confirmed${paid ? ' and your payment starts' : ''}.`
     : silenceWords(gig);
 }

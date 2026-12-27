@@ -75,6 +75,7 @@ async function confirmByTime(now = Date.now()) {
   if (error) throw new Error(`The tasks could not be read: ${error.message}`);
   let confirmed = 0;
   for (const gig of gigs || []) {
+    if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) continue; // they talk about ending it
     try {
       if (!gig.confirm_told_at) await giveNewTime(gig, now);
       else if (await confirmOne(gig)) confirmed += 1;
