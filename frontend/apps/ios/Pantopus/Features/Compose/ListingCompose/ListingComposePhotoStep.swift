@@ -16,6 +16,7 @@ struct ListingComposePhotosStep: View {
     let removeDialogs: @MainActor (ListingComposePhoto) -> AnyView
 
     var body: some View {
+        if let gone = viewModel.photosGone { PhotosGoneNote(gone: gone) }
         if viewModel.isCameraCaptureStep {
             ListingComposeCameraStep(viewModel: viewModel)
         } else {
@@ -113,7 +114,8 @@ private struct ListingComposeCameraStep: View {
             handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         .onAppear {
-            guard viewModel.form.photos.isEmpty, !didAutoOpenCamera, canUseCamera else { return }
+            // That their photos are gone is read before the camera covers it.
+            guard viewModel.form.photos.isEmpty, viewModel.photosGone == nil, !didAutoOpenCamera, canUseCamera else { return }
             didAutoOpenCamera = true
             openCamera()
         }

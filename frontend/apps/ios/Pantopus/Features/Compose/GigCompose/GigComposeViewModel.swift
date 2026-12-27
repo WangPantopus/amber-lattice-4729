@@ -150,6 +150,8 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// Transient (raw bytes can't ride `@SceneStorage`); uploaded URLs
     /// are mirrored into `form.photoIds` so they survive restore.
     private(set) var attachments: [GigComposeAttachment] = []
+    /// The phone closed the app before all of them were up: said until one is added again.
+    private(set) var photosGone: PhotosGone?
 
     /// "What must the job include?" is being read before its step opens.
     private(set) var isReadingIncludes = false
@@ -256,6 +258,10 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
         // It went on with a saved draft before the system closed the app: posting it still takes that one along.
         queuedDraftId = draftId
         seedAttachmentsFromPhotoIds()
+        if snapshot.photosWaiting != nil {
+            form.photosWaiting = nil
+            photosGone = PhotosGone(isAll: attachments.isEmpty)
+        }
     }
 
     /// Rehydrate the attachment grid from restored `photoIds`. Only real
@@ -598,6 +604,8 @@ extension GigComposeViewModel {
         guard attachments.count < GigComposeLimits.maxPhotos, !data.isEmpty else { return }
         let attachment = GigComposeAttachment(id: UUID().uuidString, imageData: data, status: .uploading)
         attachments.append(attachment)
+        photosGone = nil
+        syncPhotoIds()
         startUpload(attachmentId: attachment.id)
     }
 
@@ -649,6 +657,8 @@ extension GigComposeViewModel {
     /// uploads finish out of order.
     private func syncPhotoIds() {
         form.photoIds = attachments.compactMap(\.uploadedURL)
+        let waiting = attachments.count - form.photoIds.count
+        form.photosWaiting = waiting > 0 ? waiting : nil
     }
 
     #if DEBUG
@@ -1147,6 +1157,7 @@ extension GigComposeViewModel {
         // Only how to begin was chosen so far, or the card wouldn't be there.
         form = .empty
         restore(from: draft.form)
+        photosGone?.isDraft = true
         queuedDraftId = draft.id
         if form.requirementsCategory != nil { Task { await readIncludes(ticks: false) } }
     }
