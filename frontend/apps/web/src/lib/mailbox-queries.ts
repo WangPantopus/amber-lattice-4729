@@ -27,6 +27,7 @@ import * as api from '@/lib/mailbox-api';
 import { MailboxApiError } from '@/lib/mailbox-api';
 import { businesses as businessesApi, mailboxV2P2 as mailboxV2P2Api } from '@pantopus/api';
 import type { AssetFullDetail } from '@/lib/mailbox-api';
+import { queryKeys } from '@/lib/query-keys';
 import type { CardExchange, CardReplyBody, CardReplySummary, CardSignature, DeletedMail, HolidayCards, HolidayCardArrivalsFor, HolidayCardList, HolidayCardListPreview, HolidayCardPreview, SentHolidayCard, SentPiece, SentPieceDetail, RecipientSearchResult } from '@pantopus/api';
 
 import type {
@@ -473,7 +474,6 @@ export function useMailSearch(query: string) {
   });
 }
 
-/** Whether the person owns a business: the Biz drawer is for business owners. */
 /** Which of the Mailbox's other pages have something in them; a page it doesn't speak of counts as having some. */
 export function useMailboxPages() {
   return useQuery<Partial<Record<api.MailboxPageKey, boolean>>, MailboxApiError>({
@@ -483,9 +483,10 @@ export function useMailboxPages() {
   });
 }
 
+/** Whether the person owns a business: the Biz drawer is for business owners. From the switcher's own read (shared key). */
 export function useOwnsBusiness() {
   return useQuery<{ businesses: { role_base: string }[] }, unknown, boolean>({
-    queryKey: [...mailboxKeys.all, 'owns-business'],
+    queryKey: queryKeys.myBusinesses(),
     queryFn: () => businessesApi.getMyBusinesses(),
     select: (reply) => (reply?.businesses ?? []).some((membership) => membership.role_base === 'owner'),
     staleTime: STALE_5M,
