@@ -93,6 +93,7 @@ struct EventTypeListView: View {
                         onCopyLink: { viewModel.copyLink(target) },
                         onDuplicate: { Task { await viewModel.duplicate(target) } },
                         onShare: { viewModel.share(target) },
+                        onWaitlist: { viewModel.openWaitlist(target) },
                         onToggle: { Task { await viewModel.toggleHidden(target) } },
                         onDelete: { viewModel.deleteTarget = target },
                         onDismiss: { viewModel.menuTarget = nil }
@@ -815,6 +816,7 @@ private struct EventTypeOverflowMenu: View {
     let onCopyLink: () -> Void
     let onDuplicate: () -> Void
     let onShare: () -> Void
+    let onWaitlist: () -> Void
     let onToggle: () -> Void
     let onDelete: () -> Void
     let onDismiss: () -> Void
@@ -835,10 +837,15 @@ private struct EventTypeOverflowMenu: View {
         let copyLink = MenuItem(icon: .link, label: "Copy booking link", isDanger: false, isSeparated: false, action: onCopyLink)
         let share = MenuItem(icon: .share2, label: "Share", isDanger: false, isSeparated: false, action: onShare)
         guard canEdit else { return [copyLink, share] }
+        // One with several seats keeps a waitlist for when it is full.
+        let waitlist = (eventType.seatCap ?? 1) > 1
+            ? [MenuItem(icon: .users, label: "Waitlist", isDanger: false, isSeparated: false, action: onWaitlist)]
+            : []
         return [
             copyLink,
             MenuItem(icon: .copy, label: "Duplicate", isDanger: false, isSeparated: false, action: onDuplicate),
-            share,
+            share
+        ] + waitlist + [
             MenuItem(icon: toggleIcon, label: toggleLabel, isDanger: false, isSeparated: false, action: onToggle),
             MenuItem(icon: .trash2, label: "Delete", isDanger: true, isSeparated: true, action: onDelete)
         ]

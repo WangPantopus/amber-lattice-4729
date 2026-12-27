@@ -27,6 +27,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { loadChatPeople } = require('../chatPeople');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
+const { wantedText } = require('../../utils/wantedBudget');
 const { UUID, rowsBy, line, join, dollars, cents, picture } = require('./shape');
 
 const LIMIT = 30;
@@ -332,12 +333,12 @@ const listing = {
   on: () => isLaunchFeatureEnabled('marketplace'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
-      rowsBy('Listing', 'id, user_id, title, price, is_free, is_wanted, condition, status, media_urls, media_thumbnails', ids), viewer.blocked(),
+      rowsBy('Listing', 'id, user_id, title, price, is_free, is_wanted, budget_max, condition, status, media_urls, media_thumbnails', ids), viewer.blocked(),
     ]);
     return new Map([...rows].filter(([, row]) => !blocked.has(String(row.user_id)) && (row.status !== 'draft' || String(row.user_id) === viewer.id))
       .map(([id, row]) => [id, card({
         title: line(row.title, 90),
-        detail: join(row.is_free ? 'Free' : dollars(row.price), words(row.condition)) || null,
+        detail: join(row.is_wanted ? wantedText(row) : row.is_free ? 'Free' : dollars(row.price), words(row.condition)) || null,
         ...(row.status === 'active' ? {} : { note: words(row.status), tone: 'warn' }),
         image_url: picture(row.media_thumbnails?.[0], row.media_urls?.[0]),
         href: `/listing/${id}`,

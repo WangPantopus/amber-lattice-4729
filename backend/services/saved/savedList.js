@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { inWords } = require('../../utils/inWords');
+const { wantedText } = require('../../utils/wantedBudget');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const blockService = require('../blockService');
 const { searchWords } = require('../marketplace/savedSearchWords');
@@ -257,7 +258,7 @@ const SOLD_OUT = 'Sold out';
 
 async function itemRows(keys, user, blocked) {
   const items = (await readIn(keys.map((key) => key.id), (some) => supabaseAdmin.from('Listing')
-    .select('id, title, price, is_free, condition, category, status, media_urls, media_types, location_name, user_id').in('id', some), 'items'))
+    .select('id, title, price, is_free, is_wanted, budget_max, condition, category, status, media_urls, media_types, location_name, user_id').in('id', some), 'items'))
     .filter((item) => !blocked.has(String(item.user_id)) && (['active', 'sold', 'pending_pickup'].includes(item.status) || item.user_id === user.id));
   const byId = new Map(items.map((item) => [item.id, item]));
   return (key) => {
@@ -266,7 +267,7 @@ async function itemRows(keys, user, blocked) {
     const at = (item.media_urls || []).findIndex((_, i) => !item.media_types?.[i] || String(item.media_types[i]).startsWith('image'));
     return {
       title: clip(item.title, 140) || 'An item',
-      subtitle: joined(item.is_free ? 'Free' : dollars(item.price), inWords(item.condition)),
+      subtitle: joined(item.is_wanted ? wantedText(item) : item.is_free ? 'Free' : dollars(item.price), inWords(item.condition)),
       status: ITEM_STATUS[item.status] || null,
       image_url: at >= 0 ? item.media_urls[at] : null,
       link: `/app/marketplace/${item.id}`,

@@ -415,7 +415,7 @@ extension ReinventedPulseList {
 
     static func emptyTitle(_ reach: String) -> String {
         switch reach {
-        case "close": "Nothing from your circle right now"
+        case "close": "Nothing from your connections right now"
         case "explore": "Nothing from elsewhere yet today"
         default: "Quiet around here right now"
         }

@@ -17,7 +17,8 @@ extension UniversalSearchView {
 
     /// The screens they ask for, on "All".
     var goToPlaces: [GoToPlace] {
-        onGoTo != nil && viewModel.activeTab == .all ? goTo.places : []
+        // This is where people are found: "find people" asks for no other screen here.
+        onGoTo != nil && viewModel.activeTab == .all ? goTo.places.filter { $0.key != "find_people" } : []
     }
 
     /// There while the rest is still being looked for, and when it finds nothing.

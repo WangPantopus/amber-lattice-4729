@@ -3,8 +3,7 @@
 //  Pantopus
 //
 //  §1C-b — Context-aware navigation drawer (LAUNCHER variant / Option A).
-//  Design: docs/design/new/Navigation Drawer - Launcher.html
-//          (+ nav-drawer-launcher-frames.jsx)
+//  Design: docs/design/new/Navigation Drawer - Launcher.html (+ nav-drawer-launcher-frames.jsx)
 //
 //  The drawer is a thin launcher: its context pill drops down the switcher
 //  (founder, 2026-12-03, the original design's "Switcher expanded" frame in
@@ -273,15 +272,15 @@ extension NavigationDrawerViewModel {
         }
     }
 
-    /// Back on the kept Home or Business after a relaunch, with its current
-    /// name; one the person no longer has goes back to Personal.
+    /// Back on the kept Business after a relaunch, by its current name; one the person no longer has: Personal.
     private func restoreOrDropContext() {
         guard let contextKey, let kept = defaults.string(forKey: contextKey) else { return }
         let parts = kept.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
         let (kind, id) = (parts[0], parts[1])
         if kind == "home", homesLoaded {
-            if let target = homes.first(where: { $0.id == id }) {
+            // Kept for as long as the Home's pages are open; a launch starts on Personal.
+            if case .home = context, let target = homes.first(where: { $0.id == id }) {
                 context = .home(id: target.id, title: target.title, subtitle: target.subtitle)
             } else {
                 context = .personal(name: personalName)
@@ -483,6 +482,7 @@ extension NavigationDrawerViewModel {
             NavigationDrawerSection(id: "your-stuff", overline: "Your Stuff", items: [
                 item(.radio, "My Beacon", .myBeacon),
                 item(.tag, "My Listings", .myListings),
+                item(.calendarClock, "Scheduling", .scheduling),
                 item(.fileText, "My Pulse", .myPulse),
                 item(.utensils, "Support Trains", .supportTrains),
                 item(.listChecks, "My Tasks", .myTasks),

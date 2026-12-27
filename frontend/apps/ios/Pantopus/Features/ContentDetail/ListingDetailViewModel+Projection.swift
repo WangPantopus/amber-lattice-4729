@@ -35,6 +35,18 @@ extension ListingDetailViewModel {
         received.first { $0.status == "accepted" }
     }
 
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    var listedFacts: [String?]? {
+        rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
+    }
+
+    /// The main button writes to whoever looks for it.
+    var takesOnlyMessages: Bool {
+        !isOwnedByMe && myOffer == nil && !hasCheckoutAction && rawListing.map(Self.takesOnlyMessages) == true
+    }
+
     /// Terms both like, that this buyer hasn't sent yet.
     var settledTalk: String? {
         guard ownOffer == nil, let talk = talks?.talks.first, talk.isLive, talk.state == "agreed" else { return nil }
@@ -58,9 +70,10 @@ extension ListingDetailViewModel {
         let sold = isSold(listing)
         // An accepted offer or trade holds the listing for that buyer until the handoff.
         let onHold = !sold && listing.status == "pending_pickup"
-        let buttons = isViewerOwner && isOffSale(listing) ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
+        let isGone = isOffSale(listing)
+        let buttons = isViewerOwner && isGone ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
             isViewerOwner: isViewerOwner,
-            onHold: onHold,
+            instead: insteadOfAnOffer(on: listing, myOffer: myOffer),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
             deal: deal
@@ -70,6 +83,7 @@ extension ListingDetailViewModel {
             cover: cover(for: listing, sold: sold),
             statusPill: sold
                 ? ContentDetailPill(label: "Sold", icon: .alertCircle, tone: .error)
+                : isGone && !isViewerOwner ? ContentDetailPill(label: "Archived", icon: .file, tone: .neutral)
                 : onHold && !deal.hasBadge ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
             hero: ContentDetailHero(
                 title: listing.title ?? "Listing",
@@ -209,6 +223,27 @@ extension ListingDetailViewModel {
         primary: ContentDetailDockButton(label: "Find similar", icon: .search)
     )
 
+    /// Somebody looks for it: there is nothing to buy, and a message is the way to them.
+    static func takesOnlyMessages(_ listing: ListingDTO) -> Bool {
+        listing.listingType == "wanted_request" && listing.status == "active"
+    }
+
+    /// What other people have where "Make offer" was, once the server takes no offers for it: held for somebody, off sale, or
+    /// looked for. Their own offer that isn't over keeps its button.
+    private static func insteadOfAnOffer(on listing: ListingDTO, myOffer: ListingOfferDTO?) -> ContentDetailDock? {
+        let message = ContentDetailDockButton(label: "Message", icon: .send)
+        if listing.status == "pending_pickup" {
+            return ContentDetailDock(
+                secondary: message,
+                primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)
+            )
+        }
+        guard myOffer == nil else { return nil }
+        if takesOnlyMessages(listing) { return ContentDetailDock(primary: message) }
+        guard isOffSale(listing) else { return nil }
+        return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: "Not for sale any more", enabled: false))
+    }
+
     /// Its seller's while it is off sale: the way back comes first, and their offers stay within reach.
     private static func offSaleDock(isPuttingBack: Bool, deal: ListingDealLook) -> ContentDetailDock {
         ContentDetailDock(
@@ -230,7 +265,7 @@ extension ListingDetailViewModel {
 
     private static func dock(
         isViewerOwner: Bool,
-        onHold: Bool,
+        instead: ContentDetailDock?,
         checkoutButton: ContentDetailDockButton?,
         myOffer: ListingOfferDTO?,
         deal: ListingDealLook
@@ -241,13 +276,8 @@ extension ListingDetailViewModel {
                 primary: checkoutButton
             )
         }
-        // A held listing takes no new offers (the server refuses them); its seller still reaches the offers.
-        if onHold, !isViewerOwner {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Message", icon: .send),
-                primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)
-            )
-        }
+        // It takes no new offers (the server refuses them); its seller still reaches the ones it had.
+        if let instead, !isViewerOwner { return instead }
         // The buyer's open offer replaces "Make offer": "Your offer $20" (free-listing interest has no amount).
         let primaryLabel: String = if isViewerOwner {
             offersLabel(deal)

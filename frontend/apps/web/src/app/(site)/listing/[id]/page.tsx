@@ -20,6 +20,10 @@ import {
 import OpenInAppButton from '@/components/public-share/OpenInAppButton';
 import PublicShareMedia from '@/components/public-share/PublicShareMedia';
 
+/** What somebody looking for something would pay at most, as on the page in the app. */
+const budgetLine = (listing: { is_wanted?: boolean | null; budget_max?: number | string | null }) =>
+  listing.is_wanted && Number(listing.budget_max) > 0 ? `Budget up to $${Number(listing.budget_max).toFixed(0)}` : null;
+
 export async function generateMetadata({
   params,
 }: {
@@ -40,7 +44,10 @@ export async function generateMetadata({
     listing.media_urls,
     listing.media_thumbnails
   );
-  const priceLine = listing.is_free
+  const budget = budgetLine(listing);
+  const priceLine = listing.is_wanted
+    ? `Wanted. ${budget ? `${budget}. ` : ''}`
+    : listing.is_free
     ? 'Free. '
     : formatMoney(listing.price)
       ? `Price ${formatMoney(listing.price)}. `
@@ -82,7 +89,7 @@ export default async function PublicListingPage({
     listing.media_urls,
     listing.media_thumbnails
   );
-  const price = listing.is_free ? 'Free' : formatMoney(listing.price) || 'Price on request';
+  const price = listing.is_wanted ? 'WANTED' : listing.is_free ? 'Free' : formatMoney(listing.price) || 'Price on request';
   const location = formatLocationLine(listing.location_name, listing.city, listing.state);
   const category = listing.category || listing.subcategory || null;
   const condition = listing.condition || null;
@@ -164,10 +171,11 @@ export default async function PublicListingPage({
             </div>
 
             <div className="rounded-3xl border border-app bg-surface p-6 shadow-sm">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-app-text-secondary">
+              {listing.is_wanted ? null : <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-app-text-secondary">
                 Price
-              </p>
-              <p className="mt-2 text-2xl font-semibold text-app">{price}</p>
+              </p>}
+              <p className="text-2xl font-semibold text-app">{price}</p>
+              {budgetLine(listing) ? <p className="mt-1 text-lg text-app-text-secondary">{budgetLine(listing)}</p> : null}
               {listing.quantity != null ? (
                 <p className="mt-3 text-sm text-app-text-secondary">
                   Quantity available: {listing.quantity}

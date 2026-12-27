@@ -360,7 +360,7 @@ struct ReinventedPulseFiltersCard: View {
             }
             .frame(
                 width: ReinventedPulseWindowArea.filtersWidth,
-                height: max(min(height - top - ReinventedPulseWindowArea.margin, 640), 320)
+                height: max(min(height - top - ReinventedPulseWindowArea.margin, 712), 320)
             )
             .background(shape.fill(.regularMaterial))
             .clipShape(shape)

@@ -26,6 +26,7 @@ const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../uti
 const { hasBlocked } = require('../services/blockService');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const { isKnownMadeUpUsername } = require('../utils/personalUsername');
+const { withBudget } = require('../utils/wantedBudget');
 const { readablePosts, postScopeAccess } = require('../services/pulse/readAccess');
 
 router.use(requireIdentityFirewallEnabled);
@@ -379,7 +380,7 @@ function serializeProfileListing(listing, profile, viewerUserId) {
   const safe = serializeLocalOwnedRecord(listing, profile, 'author', viewerUserId);
   const place = applyLocationPrivacy({ ...listing, location_precision: safe.location_precision }, viewerUserId);
   const { reveal_policy: _policy, ...shown } = safe;
-  return { ...shown, latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
+  return { ...withBudget(shown), latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
 }
 
 // How neighbors see you: the name and photo a person shows on posts, comments, chats, tasks and notices. The rest of

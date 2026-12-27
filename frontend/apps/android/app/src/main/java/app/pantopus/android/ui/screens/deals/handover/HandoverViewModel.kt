@@ -44,7 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import javax.inject.Inject
 
-/** Why a step didn't happen, and which: a wrong code is said at its field. */
+/** Why a step didn't happen, and which: a wrong code is said at its field. Or that it arrived, where the page alone wouldn't say so. */
 data class HandoverSaid(
     val what: String,
     val words: String,
@@ -294,6 +294,7 @@ class HandoverViewModel
                 // Whoever leaves the page meanwhile has still sent it.
                 withContext(NonCancellable) {
                     val before = _ui.value.offer.mark
+                    val title = _ui.value.now?.title
                     val went = handover.send(listingId, offerId, step)
                     // The seller may have typed it, or the bank said no: another code counts from here on.
                     if (went != HandoverWent.Went && step is HandoverStep.Confirm) usedUp += 1
@@ -310,6 +311,7 @@ class HandoverViewModel
                             went is HandoverWent.Refused && !moved -> went.words
                             !done -> DealWords.UNHEARD
                             now == null -> UNREAD
+                            step.isToldUnder(title, now) -> TOLD
                             else -> null
                         }
                     _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(what, line) }) }
@@ -449,6 +451,7 @@ class HandoverViewModel
             private const val HOLD_LOOKS = 8
             private const val HOLD_LOOK_EVERY = 1_500L
             private const val UNREAD = "That arrived, but I couldn’t read this page again. Pull down to see how it stands."
+            private const val TOLD = "You’ve told us what’s wrong."
             private val REFUSED = 400..499
 
             /** Only these say that there is no code: a sign-in that ran out or too many tries say nothing about it. */
@@ -460,6 +463,12 @@ class HandoverViewModel
 /** What stands on the page, in short: when it differs, the page is another one. */
 internal val KeptOfferDto?.mark: String?
     get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
+
+/** The server has what the buyer said is wrong, and the page keeps the title it had: by itself it wouldn't say so. */
+private fun HandoverStep.isToldUnder(
+    title: String?,
+    now: KeptOfferDto,
+): Boolean = this is HandoverStep.Problem && now.reservation?.now?.let { it.problem == null && it.title == title } == true
 
 /** Its answer got lost, and the page has it. */
 private fun HandoverStep.NewTime.arrived(
