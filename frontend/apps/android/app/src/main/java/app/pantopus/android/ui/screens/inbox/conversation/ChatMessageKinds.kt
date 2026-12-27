@@ -50,7 +50,7 @@ internal fun ChatBubbleScope.BubbleBody(body: ChatBubbleBody) {
             ChatLocationCardView(
                 card = body.card,
                 isOutgoing = isOut,
-                onOpen = { onOpenLocation(body.card.latitude, body.card.longitude) },
+                onOpen = { onOpenLocation(body.card) },
             )
         is ChatBubbleBody.GigOfferCard ->
             ChatGigOfferCardView(

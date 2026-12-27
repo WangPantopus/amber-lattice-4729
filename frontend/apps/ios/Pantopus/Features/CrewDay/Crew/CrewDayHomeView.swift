@@ -12,7 +12,6 @@ struct CrewDayHomeView: View {
     @State private var model: CrewDayHomeModel
     @State private var showsMore = false
     @Environment(\.besideList) private var besideList
-    @Environment(\.openURL) private var openURL
     private let onBack: @MainActor () -> Void
 
     init(homeId: String, reports: Bool = false, onBack: @escaping @MainActor () -> Void) {
@@ -96,8 +95,10 @@ struct CrewDayHomeView: View {
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
             if let line = home.state.line { CrewDayWords(text: line) }
             if let address = home.address {
-                CrewDayIconButton(title: "Directions", icon: .navigation) { directions(address) }
-                    .accessibilityIdentifier("crewDay.home.directions")
+                MapsAsk { ask in
+                    CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
+                        .accessibilityIdentifier("crewDay.home.directions")
+                }
             } else if ["reserved", "ready", "waiting"].contains(home.state.group), home.priceCents != nil {
                 CrewDaySecretLine(icon: .mapPin, text: "The address opens to the people on the route at 5 PM the evening before.")
             }
@@ -109,10 +110,6 @@ struct CrewDayHomeView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func directions(_ address: CrewDayAddressDTO) {
-        if let url = CrewDayDirections.url(address) { openURL(url) }
     }
 
     /// On the day, one next step is large and the rest wait behind More.
@@ -138,15 +135,6 @@ struct CrewDayHomeView: View {
         var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
         if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true)) }
         return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
-    }
-}
-
-enum CrewDayDirections {
-    /// Apple Maps, driving there.
-    static func url(_ address: CrewDayAddressDTO) -> URL? {
-        var link = URLComponents(string: "https://maps.apple.com/")
-        link?.queryItems = [URLQueryItem(name: "daddr", value: address.whole), URLQueryItem(name: "dirflg", value: "d")]
-        return link?.url
     }
 }
 

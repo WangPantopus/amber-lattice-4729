@@ -104,12 +104,11 @@ export default function BidPanel({
       ) {
         toast.warning(
           React.createElement('span', null,
-            'To bid on paid gigs, set up payouts first. ',
+            'Add your bank account first. ',
             React.createElement('a', {
               href: '/app/settings/payments',
               className: 'underline font-semibold hover:opacity-80',
-            }, 'Go to Wallet'),
-            ' to complete Stripe setup.'
+            }, 'Open payments')
           ),
           8000,
         );

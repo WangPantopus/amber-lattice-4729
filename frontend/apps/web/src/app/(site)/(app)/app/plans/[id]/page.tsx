@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, MessageCircle, Users } from 'lucide-react';
 import { blocks, plans } from '@pantopus/api';
+import MapsButton from '@/components/map/MapsMenu';
 import InsightsLink from '@/components/insights/InsightsLink';
 import SavePlanButton from '@/components/saved/SavePlanButton';
 import { KindGlyph, kindColors } from '@/components/plans/planKind';
@@ -248,17 +249,12 @@ export default function PlanPage() {
             <p className="font-medium">{plan.place.name}</p>
             {plan.place.address && <p className="text-sm">{plan.place.address}</p>}
             {plan.place.latitude != null && plan.place.longitude != null && (
-              <a
+              <MapsButton
                 className="inline-block text-sm font-semibold text-primary-700"
-                href={
-                  'https://www.google.com/maps/dir/?api=1&destination=' +
-                  encodeURIComponent(plan.place.latitude + ',' + plan.place.longitude)
-                }
-                target="_blank"
-                rel="noreferrer"
+                place={{ latitude: plan.place.latitude, longitude: plan.place.longitude, name: plan.place.name }}
               >
                 Get directions
-              </a>
+              </MapsButton>
             )}
             {plan.place.link && /^https?:\/\//i.test(plan.place.link) && (
               <a

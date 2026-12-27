@@ -15,7 +15,6 @@ struct CrewDayNextStop: View {
     /// Opens the home; true for its "Report done".
     let onOpen: @MainActor (Bool) -> Void
     @State private var minutes = 20
-    @Environment(\.openURL) private var openURL
 
     /// One large step that changes as the visit goes: on our way, start, report.
     private var next: CrewDayActionDTO? {
@@ -50,10 +49,10 @@ struct CrewDayNextStop: View {
             }
             FittingColumns(minimum: 150, spacing: Spacing.s2) {
                 if let address = home.address {
-                    CrewDayIconButton(title: "Directions", icon: .navigation) {
-                        if let url = CrewDayDirections.url(address) { openURL(url) }
+                    MapsAsk { ask in
+                        CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
+                            .accessibilityIdentifier("crewDay.next.directions")
                     }
-                    .accessibilityIdentifier("crewDay.next.directions")
                 }
                 CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(false) }
                     .accessibilityIdentifier("crewDay.next.open")

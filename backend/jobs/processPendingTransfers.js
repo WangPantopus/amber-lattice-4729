@@ -706,7 +706,7 @@ async function processPendingTransfers() {
         const businessPayee = (await businessMoney.isBusinessAccount(payment.payee_id)) === true;
         const sentToPayoutAccount = businessPayee ? await sendBusinessWalletToPayoutAccount(payment.payee_id) : 0;
         // Money that went straight to what the payee owed isn't withdrawable; its own notice says where it went.
-        const withdrawLine = paidTowardDebt > 0 ? '' : ' You can withdraw to your bank anytime.';
+        const withdrawLine = paidTowardDebt > 0 || businessPayee ? '' : await require('../services/payoutSetup').lineAfterIncome(payment.payee_id);
 
         // Booking payments have no gig. Keep their notices on invitee-accessible
         // booking pages instead of producing a /gigs/null destination. An invoice's notices point at the invoice

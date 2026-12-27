@@ -134,11 +134,10 @@ struct ContentDetailLocationMapView: View {
                     withAnimation { cameraPosition = Self.cameraPosition(for: map) }
                 }
                 if !map.isApproximate {
-                    cardButton("Directions", icon: .navigation, identifier: "contentDetailLocationMapDirections") {
-                        BusinessMapOpen.directions(
-                            to: CLLocationCoordinate2D(latitude: map.latitude, longitude: map.longitude),
-                            name: "Task location"
-                        )
+                    MapsAsk { ask in
+                        cardButton("Directions", icon: .navigation, identifier: "contentDetailLocationMapDirections") {
+                            ask(.point(latitude: map.latitude, longitude: map.longitude, name: "Task location"))
+                        }
                     }
                 }
             }
@@ -227,7 +226,7 @@ struct ContentDetailLocationMapView: View {
     }
 }
 
-private struct ContentDetailMapPin: View {
+struct ContentDetailMapPin: View {
     let color: Color
 
     var body: some View {

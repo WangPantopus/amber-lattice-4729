@@ -137,7 +137,7 @@ In this order. **Wait** keeps the permission, unless it would be too late by the
 | The helper is an adult | `gigEligibility.takeRefusal` | As today: they aren't recommended (`compare.unavailable`) |
 | Neither has blocked the other | `UserBlock` itself. `blockService` remembers an answer for a minute, which is too long here | As today: not recommended |
 | **The helper has a verified home (proposed).** The same rule as for Need now, "sends someone over at once" (`gigPriceRules.needNowRefusal`). A business isn't booked by itself | `homes.verifiedHomeIds` | Ask `HOME_NOT_VERIFIED` |
-| The helper can be paid | `StripeAccount.payouts_enabled` | Ask `NOT_SURE` |
+| Stripe hasn't refused to pay the helper out. No setup is needed: they add their bank account once they are booked | `gigEligibility.payeeRefusal`; an answer that can't be read books nobody and is asked again, asked again in the database as in `send_bid_by_rule` | Ask `NOT_SURE` |
 | **The helper is free then:** no other booked work and no promise at these hours | `deal_gig_hours` of every task they have (`assigned`, `in_progress`), `DealClaim` `slot`; `accept.assertStands` for a yes that Pantopus sent | Ask `NOT_SURE` |
 | **The helper hasn't left this task before,** and its poster hasn't let them go from it | `GigStopRequest` (`worker_release`, `reopen_bidding`) of this task | Ask `NOT_SURE` |
 | **The helper isn't resting (proposed):** two booked tasks left less than a day before they began within 30 days, or one reported no-show that counted (7600), means 30 days in which nobody books them by itself | `GigStopRequest`, `GigIncident` | Ask `NOT_SURE` |
@@ -150,8 +150,8 @@ In this order. **Wait** keeps the permission, unless it would be too late by the
 | No other automatic hold is open | `AgentAttempt` | Ask `ONE_OPEN` |
 | The card is the one they allowed | `itemHold.isStill` | Ask `CARD_CHANGED` |
 
-- **`NOT_SURE` tells the poster nothing about the helper:** "I couldn’t book Alex by myself." Not that they have other work, left another task or can't be paid yet.
-- `payouts_enabled` is stricter than today, where a bid needs only an account that was begun. By hand it stays as it is.
+- **`NOT_SURE` tells the poster nothing about the helper:** "I couldn’t book Alex by myself." Not that they have other work, left another task or can't be paid.
+- **A helper without a payout setup is booked like everybody else** (the founder, December 27, 2026, for every paid task). What they earn waits in their wallet until they have added their bank account. The hold and the charge don't need it. The page and the poster say nothing about it.
 - What the database can't ask (age, licence, verified home, words) the server asks right before the first step and again before the second (section 6).
 
 **The reasons, as the poster reads them** in front of "I reserved Alex until 6:05 PM. Pay $85 to book." or, without a reservation, "Book Alex yourself if it still fits.":
@@ -211,6 +211,7 @@ Pantopus says "I" to the person it works for, and is named to the other one.
 | **Poster** | **I booked Alex: Leaf cleanup** · Saturday, 10–11 AM. $85 is held on your Visa ending in 4242, and you haven’t been charged. Cancel free until 5:02 PM. | Badge "Booked". "I booked Alex for you", when and for how much, "Cancel free until 5:02 PM", **Cancel this booking**, "Why I chose this one ›", "See permission and receipt" |
 | **Helper** | **Pantopus booked you for Maya: Leaf cleanup** · Saturday, 10–11 AM, $85. The money is held. Wait until 4:32 PM before you prepare or leave: Maya may still look at it. Can’t make it? You can leave it for free. | Badge "Booked". "$85 is held. Wait until 4:32 PM before you prepare or leave: Maya may still look at it. The address comes then." After that, today's page |
 
+- **A helper who can't be paid out yet** also reads what everybody reads who is picked: "Add your bank account, so you can get your $72.25." The sum is what they get after the fee. The notice has it from `materialize_paid_gig_acceptance` and the task's page from `payout_setup`, as for a pick by hand. It never holds up the booking or the work.
 - The two times differ on purpose. 4:32 PM is the first half hour, for everybody. 5:02 PM is until when Maya cancels the whole task without a fee, which the task's own policy can make longer.
 - **The database writes these words** where it writes "You were picked!" today (`materialize_paid_gig_acceptance`), in the same step as the booking, so that a lost notice can be sent again. Its `address_unlocked` is `false` here.
 - **The first message in the task's chat** is written in the poster's name today: "Offer accepted for …". Maya didn't write it. Here it is a system line: "Pantopus booked Alex for Maya: Leaf cleanup, $85." The room itself is right as it is: it begins with the pick, whoever picked (7585).
@@ -480,7 +481,7 @@ Read all of this page, and [13](./13-spending-rules.md) as it is with WangPantop
 | S17 | Never less than two hours before the work, or before the card can hold until 48 hours after it. The instruction lives long enough for that |
 | S18 | Never on an answer from before the last change of the task, words and photos too. A raised price in the same edit, a page that was open since before, and an app that sends no key: reserved, not booked |
 | S19 | Never without agreed hours, and never when the helper wrote something that asks for an answer, in the bid or since |
-| S20 | Never a helper without a verified home, one who can't be paid, has other work then, left this task before, or rests |
+| S20 | Never a helper without a verified home, one whom Stripe has refused to pay out, one who has other work then, left this task before, or rests |
 | S21 | What can't be booked by itself is reserved for two hours as today, with the reason in `reservation.line`. The reason says nothing private about the helper |
 | S22 | A stop that comes before the booking wins, at any moment, and nobody hears of a booking. Canceling the task in that moment cancels it. Both ways to withdraw work, `DELETE …/bids/:b` and `…/my-bid` |
 | S23 | A hold and a booking are never apart for more than ten minutes. One hold for a permission, one booking for a task, whatever two phones and two servers do. The booking ends the instruction in the same step |
@@ -489,7 +490,7 @@ Read all of this page, and [13](./13-spending-rules.md) as it is with WangPantop
 
 | # | What must be so |
 |---|---|
-| S24 | Both hear it in the step that books, each in their words, with `address_unlocked: false`, and the chat begins with a system line. The helper reads who booked them and that the money is held, never a limit, hours or a permission |
+| S24 | Both hear it in the step that books, each in their words, with `address_unlocked: false`, and the chat begins with a system line. The helper reads who booked them and that the money is held, never a limit, hours or a permission. Without a payout setup they read "Add your bank account, so you can get your $72.25." too |
 | S25 | `automatic_booking` is for the task's two people alone, "Why I chose this one", the receipt and the month for the poster alone |
 | S26 | Before `address_from` the helper gets no address, exact point, access notes, special instructions, private answers, postcode or home from any answer, list, map, chat, notice or calendar, and `POST /update-location` answers no minutes |
 | S27 | The work can't be started earlier than half an hour before the agreed time |
@@ -593,7 +594,7 @@ Under `ui/screens/` of `frontend/apps/android/app`; the models are in the module
 
 Played on a local server with a real database and Stripe's test cards, each as both people. The numbers are what each one proves.
 
-1. **Friday, 4 PM.** Three offers; $85 from Alex has everything, $70 from Sam leaves out haul-away. Alex is booked. Maya reads it on the other phone, after a restart, with notices off. Alex reads the area, half an hour later the address, and can't start on Friday. Alex comes, does it, Maya confirms, $85 is charged once, the money goes the usual way. (S2, S9, S14, S24 to S27, A6, A9, A12)
+1. **Friday, 4 PM.** Three offers; $85 from Alex has everything, $70 from Sam leaves out haul-away. Alex is booked. Maya reads it on the other phone, after a restart, with notices off. Alex reads the area, half an hour later the address, and can't start on Friday. Alex comes, does it, Maya confirms, $85 is charged once, the money goes the usual way. The same with an Alex who has no payout setup: booked, asked for their bank account, and the money waits in the wallet. (S2, S9, S14, S24 to S27, A6, A9, A12)
 2. **Maya changes her mind.** After 20 minutes: free, no question, the others still stand. After two hours, canceling the task: 5% on the sheet and 5% at Stripe. The same with "strict" at 20 and 40 minutes, and with "flexible". (S7, S28, S29, A9, A10)
 3. **Alex can't come,** after 5 minutes, half an hour after reading the access notes, and three hours before the work. The hold is gone at Stripe each time, Maya reads that nobody is booked, and Sam is neither booked nor reserved. Only the last one counts as late, and not when Maya hadn't opened the booking. (S20, S23, S29)
 4. **The task changed.** Alex offers; Maya adds "and the gutters" to the description; then she allows it. Alex isn't booked but reserved, with why. Alex confirms again, she allows it again: booked. The same with a photo, the day, the list; with a raised price in the same edit; with an offer from a page that was open since before the change; and from an app that sends no key. (S13, S18, S21, A13)

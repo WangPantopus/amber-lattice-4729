@@ -22,6 +22,8 @@ enum NavigationMenuAction: Equatable {
     case identityCenter
     /// The notices, from the bell on Today; Back returns there.
     case notifications
+    /// One of the four links under Today's Ask bar ("Buy something"); Back returns there.
+    case start(HubRoute)
     /// "Send a Christmas card" from a chat, a person's page, Today or the menu; with an id, to that person, and with a draft,
     /// the one the assistant wrote. Back returns there.
     case christmasCard(toUserId: String?, toName: String?, draft: AIChristmasCardDraft? = nil)

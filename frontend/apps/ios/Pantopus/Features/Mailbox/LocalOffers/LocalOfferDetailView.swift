@@ -371,9 +371,11 @@ private extension LocalOfferDetailView {
                     enabled: !viewModel.isInVault && !viewModel.isClipping
                 ) { Task { await viewModel.clip(saveToVault: true) } }
             }
-            quietAction(icon: .navigation, title: "Directions", identifier: "localOfferDetail.directions") {
-                viewModel.tapped(.directions)
-                LocalOfferDirections.open(businessName: offer.business.name, place: offer.place)
+            MapsAsk { ask in
+                quietAction(icon: .navigation, title: "Directions", identifier: "localOfferDetail.directions") {
+                    viewModel.tapped(.directions)
+                    ask(LocalOfferDirections.place(businessName: offer.business.name, place: offer.place))
+                }
             }
             if offer.creative.format != "customer_note", !offer.isExpired, !offer.isRedeemed, viewModel.homeId != nil {
                 quietAction(

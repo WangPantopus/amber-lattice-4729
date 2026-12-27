@@ -173,18 +173,16 @@ enum IdeaActs {
             title: action.label,
             style: isQuiet ? .quiet : action.style == "filled" ? .filled : .outlined,
             icon: action.known == .useLocation ? .navigation : nil,
-            isBusy: isBusy
+            isBusy: isBusy,
+            maps: action.mapsPlace
         )
     }
 }
 
-/// The phone's own maps at the destination, and only that: where the person is never goes along.
-enum IdeaDirections {
-    @MainActor
-    static func open(_ action: IdeaActionDTO) {
-        guard let latitude = action.latitude, let longitude = action.longitude else { return }
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)))
-        item.name = action.name
-        item.openInMaps()
+extension IdeaActionDTO {
+    /// A maps app at the destination, and only that: where the person is never goes along.
+    var mapsPlace: MapsPlace? {
+        guard known == .directions, let latitude, let longitude else { return nil }
+        return .point(latitude: latitude, longitude: longitude, name: name, showsWay: false)
     }
 }

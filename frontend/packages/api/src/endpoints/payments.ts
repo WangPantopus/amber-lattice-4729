@@ -55,6 +55,29 @@ export async function getStripeAccount(): Promise<{
 }
 
 /**
+ * Where somebody's bank account stands, for what they earn with tasks: the sentence, the line under it and the button, as every app
+ * shows them. `action`: `setup` opens Stripe's page (openPayoutSetup), `support` is a refusal by Stripe. Null once they can be paid.
+ */
+export interface PayoutSetup {
+  state: 'start' | 'unfinished' | 'more_needed' | 'checking' | 'refused';
+  title: string;
+  line: string;
+  button: string | null;
+  action: 'setup' | 'support' | null;
+  amount_cents: number | null;
+}
+
+/** Stripe's page for the bank account. With `gigId` it leads back to that task, else to the wallet. */
+export async function openPayoutSetup(gigId?: string): Promise<{ url: string; expires_at: number | null }> {
+  return post('/api/payments/payout-setup', gigId ? { gig_id: gigId } : {});
+}
+
+/** Back from Stripe: how things stand now, asked of Stripe itself. */
+export async function readPayoutSetup(gigId?: string): Promise<{ ready: boolean; payout_setup: PayoutSetup | null }> {
+  return get('/api/payments/payout-setup', gigId ? { gig_id: gigId } : undefined);
+}
+
+/**
  * Refresh Stripe account link (if expired or continuing onboarding)
  */
 export async function refreshStripeAccountLink(): Promise<{ 

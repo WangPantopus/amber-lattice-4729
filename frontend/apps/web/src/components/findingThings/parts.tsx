@@ -15,6 +15,7 @@ import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, SOFT_BUTTON, TEXT_BUTTON, type Look
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { handToAsk, WORDS } from '@/lib/findingThings';
+import type { MapsPlace } from '@/lib/mapsApps';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import type { Ideas, Trouble } from './useIdeas';
 
@@ -25,10 +26,9 @@ const LOOK_OF: Record<string, Look> = {
 export const ideaLook = (look: string): Look => LOOK_OF[look] ?? { ...LOOKS.people, icon: MapPin };
 
 /** Directions to the place, and nothing about where the person is. */
-function mapsHref(action: IdeaAction): string | null {
-  const point = action.latitude != null && action.longitude != null ? `${action.latitude},${action.longitude}` : null;
-  const to = action.address ? [action.name, action.address].filter(Boolean).join(', ') : point;
-  return to ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}` : null;
+function mapsPlace(action: IdeaAction): MapsPlace | null {
+  if (action.address) return { words: [action.name, action.address].filter(Boolean).join(', ') };
+  return action.latitude != null && action.longitude != null ? { latitude: action.latitude, longitude: action.longitude, name: action.name } : null;
 }
 
 /** A shop's page with the bag Pantopus suggested, as the server wrote it. Any other address is no button at all. */
@@ -46,7 +46,7 @@ export function useIdeaButtons(handlers: Handlers): (actions: IdeaAction[] | und
   const does = (action: IdeaAction): Partial<DecisionButton> | null => {
     const page = (href: string | null, outside = false) => (href ? { href, outside } : null);
     switch (action.kind) {
-      case 'directions': return page(mapsHref(action), true);
+      case 'directions': { const maps = mapsPlace(action); return maps && { maps }; }
       case 'checkout': case 'choose': case 'order_from': return page(shopPath(action.link));
       case 'open': return page(webPathForAppLink(action.link));
       case 'web': return page(safeHttpUrl(action.url), true);

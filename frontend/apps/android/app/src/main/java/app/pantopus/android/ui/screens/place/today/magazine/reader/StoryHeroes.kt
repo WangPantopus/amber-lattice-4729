@@ -2,10 +2,7 @@
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +67,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.pantopus.android.R
 import app.pantopus.android.core.routing.ExternalLinks
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
 import app.pantopus.android.ui.screens.place.today.magazine.EditorialSerif
@@ -504,24 +503,15 @@ private fun MapButton(
     )
 }
 
-/** Directions to the spot: Google Maps (app or web), or any map app through `geo:`. */
+/** Directions to the spot, in the maps app the person picks. */
 internal fun openDirections(
     context: Context,
     lat: Double,
     lng: Double,
     label: String?,
 ) {
-    val maps = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng")
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, maps).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-        val query = Uri.encode("$lat,$lng" + (label?.let { "($it)" } ?: ""))
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$query")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-            // No map app and no browser: the map stays as it is.
-        }
-    }
+    // No maps app and no browser: the map stays as it is.
+    context.openInMapsApp(MapsPlace.point(lat, lng, label))
 }
 
 /** The stat hero's colours for its accent: its ink, its wash and its edge. */

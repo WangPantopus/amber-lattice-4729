@@ -78,6 +78,8 @@ struct NeedsYouActLabel: Identifiable {
     /// It can't be tapped now.
     var rests = false
     var identifier = "card.act"
+    /// Where it leads outside Pantopus: the button asks which maps app.
+    var maps: MapsPlace?
     let action: () -> Void
 
     var id: String {
@@ -107,8 +109,22 @@ struct NeedsYouActs: View {
         VStack(spacing: 10) { ForEach(acts) { button($0, oneLine: false) } }
     }
 
+    @ViewBuilder
     private func button(_ act: NeedsYouActLabel, oneLine: Bool) -> some View {
-        Button(action: act.action) {
+        if let maps = act.maps {
+            MapsAsk { ask in
+                face(act, oneLine: oneLine) {
+                    act.action()
+                    ask(maps)
+                }
+            }
+        } else {
+            face(act, oneLine: oneLine, action: act.action)
+        }
+    }
+
+    private func face(_ act: NeedsYouActLabel, oneLine: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Text(act.title)
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(act.isMain ? Theme.Color.appTextInverse : Theme.Color.appText)

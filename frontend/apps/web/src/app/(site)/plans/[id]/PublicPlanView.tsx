@@ -855,7 +855,6 @@ export default async function PublicPlanView({ params, searchParams, at = 'plans
               // The store for this device (/get chooses it). The plan's own link isn't carried through the install:
               // a guest has no account for the app to open it with.
               storeHref={IOS_APP_STORE_URL || ANDROID_PLAY_STORE_URL ? '/get' : null}
-              mapsBase={platform === 'ios' ? 'apple' : 'google'}
               // The calendar's link: the guest's page, which no app opens (contract 6.9).
               pageUrl={planLinkUrl(id)}
             />

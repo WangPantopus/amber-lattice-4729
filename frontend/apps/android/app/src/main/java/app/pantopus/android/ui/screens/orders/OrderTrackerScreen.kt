@@ -2,10 +2,7 @@
 
 package app.pantopus.android.ui.screens.orders
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.OrderBusinessDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
@@ -542,10 +541,6 @@ private fun Context.openDirections(business: OrderBusinessDto) {
     val to =
         business.locationAddress?.takeIf { it.isNotBlank() }
             ?: "${business.latitude},${business.longitude}"
-    val uri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(to)}")
-    try {
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
-    } catch (_: ActivityNotFoundException) {
-        // A phone with neither Maps nor a browser: the address is on the page.
-    }
+    // A phone with neither a maps app nor a browser: the address is on the page.
+    openInMapsApp(MapsPlace.words(to))
 }
