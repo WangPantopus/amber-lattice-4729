@@ -1,5 +1,5 @@
-// Recovery for assigned payments created before bid-acceptance receipts existed, and for every task whose hold has ended
-// or is about to: its poster holds the same amount again (services/gigHold.js says when).
+// Recovery for assigned payments created before bid-acceptance receipts existed, and for a task whose hold has ended
+// (services/gigHold.js says when): its poster holds the same amount again. One that still stands: services/gigHoldRenewal.js.
 // Provider reads may reconcile an outcome; only a durable lease permits mutation.
 const db = require('../config/supabaseAdmin');
 const { getStripeClient } = require('../stripe/getStripeClient');
@@ -111,7 +111,7 @@ async function tellHeldAgain(data) {
     icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'held_again' }, idempotencyKey: `gig-held-again:${payment.id}:${attempt.intent_id}` });
 }
 
-async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms, renew = false }) {
+async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms }) {
   const args = { p_gig_id: gigId, p_actor_id: actorId || null, p_scheduler: scheduler };
   let data = await rpc('begin_legacy_gig_authorization', { ...args, p_replace: false });
   const checkExpected = () => {
@@ -140,19 +140,13 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
       tellHeldAgain(data).catch((err) => logger.warn('The helper was not told of a new hold', { gigId, error: err.message }));
     }
   };
-  // The old hold goes first and is read back as gone: only then can another be made.
-  const letGo = async () => {
-    await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-hold-renew:${data.attempt.id}` });
-    intent = await stripe.paymentIntents.retrieve(intent.id);
-  };
   const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged });
   // Its day has passed and Stripe hasn't ended it yet: it can't be charged any more, and it stands in the way of the next.
-  if (mode === 'resume' && intent?.status === 'requires_capture' && Date.parse(data.payment.authorization_expires_at) <= Date.now()) await letGo();
-  if (intent) await record();
-  if (renew && mode === 'resume' && intent?.status === 'requires_capture' && canRenew(data.gig, data.payment)) {
-    await letGo();
-    await record();
+  if (mode === 'resume' && intent?.status === 'requires_capture' && Date.parse(data.payment.authorization_expires_at) <= Date.now()) {
+    await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-hold-over:${data.attempt.id}` });
+    intent = await stripe.paymentIntents.retrieve(intent.id);
   }
+  if (intent) await record();
   if (mode === 'cancel') {
     if (!scheduler) throw conflict('Automatic cancellation is not available through this action.');
     if (SDK_STATES.has(intent?.status) || (data.attempt.cancel_requested && intent?.status === 'requires_capture')) {
@@ -217,4 +211,4 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
   return publicResult();
 }
 
-module.exports = { recover };
+module.exports = { recover, discover, proof, response };

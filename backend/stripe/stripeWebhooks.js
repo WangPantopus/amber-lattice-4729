@@ -1113,6 +1113,12 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   const payment = await findPaymentByPI(paymentIntent.id);
   // A card that Pantopus asked for by itself, and that nobody wrote down (services/deals/spend/hold.js).
   if (!payment && paymentIntent.metadata?.agent_attempt_id) return require('../services/deals/spend/hold').turnedUp(paymentIntent);
+  // A task's hold was renewed, and the page that did it may be closed.
+  if (!payment && paymentIntent.metadata?.renews_hold) {
+    const gigId = await require('../services/gigHoldRenewal').turnedUp(paymentIntent);
+    if (gigId) req?.app.get('io')?.to(`gig:${gigId}`).emit('gig:payment-update', { gigId, eventType: 'payment-update', timestamp: Date.now() });
+    return;
+  }
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {
