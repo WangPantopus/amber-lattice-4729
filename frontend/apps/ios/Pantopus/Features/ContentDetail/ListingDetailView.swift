@@ -417,6 +417,7 @@ private extension ListingDetailView {
     }
 
     @ViewBuilder var offerCards: some View {
+        ListingReviewCard(listing: viewModel)
         if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
             ListingOfferCards(
                 offer: viewModel.ownOffer,
