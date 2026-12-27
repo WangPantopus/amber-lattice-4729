@@ -226,7 +226,7 @@ enum class NotificationCategory {
                 else ->
                     when {
                         lower.isEmpty() -> System
-                        lower.startsWith("order_") || lower.startsWith("business_order_") -> Order
+                        lower.startsWith("order_") || lower.startsWith("business_order_") || lower.startsWith("crew_day_") -> Order
                         "gig" in lower -> Gig
                         "listing" in lower -> Listing
                         // Mail notices (mail_new, home_mail_removed, …) have no

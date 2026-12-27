@@ -108,8 +108,11 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   const levels = (back.read?.levels ?? []).filter((one) => !repeating || one.id !== 'handle');
   const level = repeating && draft.level === 'handle' ? 'negotiate' : draft.level;
   const ends = saved?.permission && saved.permission.state !== 'none' ? saved.permission : null;
-  /** "Handle everything" stands for both yeses on the next page; it needs a first offer to negotiate with. Once one is agreed on there is nothing left to allow. */
-  const allows = level === 'handle' && !saved?.agreed ? levels.find((one) => one.id === 'handle')?.then ?? null : null;
+  /** "Handle everything" stands for both yeses on the next page; it needs a first offer to negotiate with. Once one is agreed on there is nothing left to allow, and the server's line says what becomes of that one. */
+  const next = level === 'handle' ? levels.find((one) => one.id === 'handle')?.then ?? null : null;
+  const allows = !!next && !saved?.agreed;
+  /** Beside the button where saving is what changes it, and else under the choice: once. */
+  const nextAtButton = !!next && !!ends && !!saved?.agreed;
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
   const first = useFirstOffer(draft.aim, negotiating && back.read && back.settled ? back.read.suggested?.target_cents ?? null : undefined, false, (aim) => change({ aim }));
   const openOffer = negotiating && first.asked;
@@ -139,7 +142,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       savedChanged(client);
       if (whose === 'home' && rule.home_shared === false) toast.info('I’m looking. This is just yours: nobody else lives at this home on Pantopus.');
       else toast.success(repeating ? (saved ? 'Saved. It goes on with these.' : 'It repeats from now on. You say yes to each one.') : saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You confirm before anything is bought.' : 'I’m looking. You choose and make every offer.');
-      onDone(rule.id, !!allows);
+      onDone(rule.id, allows);
     } catch (error) {
       const code = codeOf(error);
       if (hasRunOut(error)) back.again();
@@ -215,7 +218,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         <div className="px-3.5 empty:hidden"><ClockNote zone={zone} where="at your home" /></div>
       </Goal>
       {levels.length > 1 ? <><h2 id="find-item-level" className="sr-only">What can I do for you?</h2><Levels id="find-item-level" levels={levels} value={level} onChange={(next) => change({ level: next })} /></> : null}
-      {allows ? <Note testId="findItem.then">{allows.line}</Note> : null}
+      {next && !nextAtButton ? <Note testId="findItem.then">{next.line}</Note> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
         <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} tag={from.tag('limit_cents')} note="Only you see it." hint={hint(wrong.limit ?? said('limit_cents'))}>
@@ -271,7 +274,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {tried && back.read && !back.read.card_id && !others.length ? <InfoCard tone="warn" title={problems[0]?.line ?? 'Something above isn’t right yet.'} status testId="findItem.problem" /> : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findItem.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
-      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. ${saved?.agreed ? 'What the seller has said yes to stays reserved for you: then you reserve it yourself, or release it.' : `An offer I sent with it is withdrawn, unless its seller says yes first. ${level === 'handle' ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`}`} testId="findItem.endsPermission" /> : null}
+      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. ${nextAtButton ? next.line : saved?.agreed ? 'What the seller has said yes to stays reserved for you: then you reserve it yourself, or release it.' : `An offer I sent with it is withdrawn, unless its seller says yes first. ${level === 'handle' ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`}`} testId="findItem.endsPermission" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
         <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : repeating ? 'Start repeating' : 'Start looking'}</button>
@@ -317,7 +320,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
       const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : kept?.terms ?? (asked?.terms as dealItems.BuyerTerms | undefined) ?? handed ?? {}, now ? { id: now.id, revision: now.revision } : null, undefined, repeated);
       const clock = first.terms.zone ?? null;
-      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: { ...findDraft(first.terms, !!now, first.terms.zone ?? null), ...(now?.permission && now.permission.state !== 'none' ? { level: 'handle' as const } : {}) }, saved: now ? { id: now.id, revision: now.revision, permission: now.permission, agreed: now.offers.some((offer) => offer.status === 'accepted') } : null });
+      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: { ...findDraft(first.terms, !!now, first.terms.zone ?? null), ...(now?.permission && now.permission.state !== 'none' ? { level: 'handle' as const } : {}) }, saved: now ? { id: now.id, revision: now.revision, permission: now.permission, agreed: now.offers.some((offer) => ['accepted', 'completed'].includes(offer.status)) } : null });
     })().catch((error) => {
       if (!current) return;
       // It runs already: that one is what they mean.

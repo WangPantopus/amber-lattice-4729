@@ -52,6 +52,7 @@ import app.pantopus.android.ui.screens.deals.handover.CodeHere
 import app.pantopus.android.ui.screens.deals.items.inDollars
 import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -149,6 +150,7 @@ fun ListingDetailScreen(
     val overflowItems =
         viewModel.listingSnapshot()?.let { listing ->
             listOfNotNull(
+                insightsItem(listing.id)?.takeIf { viewModel.isOwnedByMe() },
                 ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
                     SendInChat.open("listing", listing.id)
                 }.takeIf { LaunchFeatures.marketplace },
@@ -273,6 +275,11 @@ fun ListingDetailScreen(
         }
     }
 }
+
+/** "View insights" on the seller's own listing, while listings are on. */
+private fun insightsItem(listingId: String): ContentDetailOverflowItem? =
+    ContentDetailOverflowItem(label = "View insights", testTag = "listingDetailInsights") { OwnInsights.open("listing/$listingId") }
+        .takeIf { LaunchFeatures.marketplace }
 
 /** What the offer's form left to say once it closed. */
 @Composable

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.WithdrawBidReason
 import app.pantopus.android.data.deals.DealSwitches
@@ -40,6 +41,7 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.insights.InsightsRow
 import app.pantopus.android.ui.screens.shared.activity_filter_sheet.ActivityFilterSheet
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 import app.pantopus.android.ui.theme.PantopusColors
@@ -115,6 +117,9 @@ fun MyBidsScreen(
             fab = fab,
             banner = banner,
             onBack = onBack,
+            customHeader = {
+                if (LaunchFeatures.openGigs) InsightsRow(line = "What you earned, and the offers people took", path = "tasks?view=did")
+            },
         )
 
         toast?.let { payload -> MyBidsToastOverlay(payload) }

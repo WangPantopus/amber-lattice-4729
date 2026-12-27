@@ -83,6 +83,7 @@ import app.pantopus.android.ui.screens.feed.pulse.pulseEventDetails
 import app.pantopus.android.ui.screens.feed.pulse.pulseStory
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.pennames.PenNameCardSheet
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import app.pantopus.android.ui.screens.pennames.PenNameCopy
@@ -491,6 +492,12 @@ fun PulsePostDetailScreen(
                         label = if (pinned) ProfilePinCopy.UNPIN else ProfilePinCopy.PIN,
                         testTag = "pulsePostDetail-profilePin",
                     ) { viewModel.toggleProfilePin() }
+                }
+                if (viewModel.isOwner && loaded != null) {
+                    OverflowAction(label = "View insights", testTag = "pulsePostDetail-insights") {
+                        viewModel.dismissOverflowMenu()
+                        OwnInsights.open("${if (viewModel.isPlanPost) "plan" else "post"}/${loaded.post.id}")
+                    }
                 }
                 if (viewModel.isOwner && viewModel.isPlanPost) {
                     // A plan's own post changes or is cancelled from its plan, which tells everyone.

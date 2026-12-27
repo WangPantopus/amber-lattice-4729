@@ -63,7 +63,7 @@ async function forGoal(given, now = Date.now()) {
   if (error || !owner) throw new Error('Owner read failed');
   if (!(await autoHoldOnOrThrow(owner))) return null;
   const find = require('../items/find');
-  const found = await find.matchesFor(row, { now, plain: true });
+  const found = await find.matchesFor(row, { now, plain: true, fresh: true });
   // They have one, or an offer of theirs waits for an answer: nothing is offered beside it.
   if (find.agreedIn(found) || find.waitsIn(found)) return null;
   const threads = await require('../items/talk/run').goalThreads(row);
@@ -93,10 +93,10 @@ async function atFullPrice(row, owner, found, now, { most, card }) {
   for (const item of [...found.fits].sort(find.ORDERS[config.priority] || find.ORDERS.best_value)) {
     // Not all of their words are in it: shown to them, and left to them.
     if (item.unsaid?.length || !item.slot || had.has(item.listing.id)) continue;
-    // The two have discussed it: that stays between them.
-    if (await talkStore.ofPair(item.listing.id, row.user_id)) continue;
     const full = fullPrice(item, config, now);
     if (full?.decision.why !== 'at_aim' || !covers(row, item.listing, { terms: full.whole }, now, most)) continue;
+    // The two have discussed it: that stays between them.
+    if (await talkStore.ofPair(item.listing.id, row.user_id)) continue;
     const { whole } = full;
     if (card && !(await canBePaid(item.listing.user_id, whole.total_cents))) continue;
     const offer = await send(row, owner, item.listing, { terms: { facts_version: item.listing.facts_version, item_cents: whole.item_cents, handoff: whole.handoff, starts_at: whole.window.start, ends_at: whole.window.end, loading: whole.loading } });

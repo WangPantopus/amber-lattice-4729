@@ -24,6 +24,7 @@ public struct GigDetailView: View {
     @State private var deals = GigDealPages()
     @State private var deliveryTarget: DeliveryProofTarget?
     @State private var showTipSheet = false
+    @State private var insights: InsightsPath?
     @State private var refundTarget: GigRefundViewModel?
     @State private var stopTarget: GigStopViewModel?
     @State private var stopLifetime: GigStopViewModel?
@@ -116,6 +117,8 @@ public struct GigDetailView: View {
                 scrollFooter: { lifecycleFooter }
             )
         }
+        // The task is right under it, with its offers and its Edit.
+        .opensInsights($insights, own: ["see_offers": { _ in }, "edit_task": { _ in }])
         .safeAreaInset(edge: .bottom) {
             if viewModel.stopRecovery.available {
                 Button("Task action status") { presentSavedStop() }
@@ -814,6 +817,14 @@ public struct GigDetailView: View {
                 showReportSheet = true
             }
         ]
+        if LaunchFeatures.openGigs, let path = viewModel.insightsPath {
+            items.insert(
+                ContentDetailOverflowItem(label: "View insights", icon: .barChart3, identifier: "gigDetail.insights") {
+                    insights = InsightsPath(path: path)
+                },
+                at: 0
+            )
+        }
         // Launch cut #4 (Open gigs): advertising a task, in the feed or a chat, is hidden.
         if !LaunchFeatures.openGigs { items.removeAll { ["gigDetail.shareToFeed", "gigDetail.sendInChat"].contains($0.identifier) } }
         if viewModel.canShareLiveStatus {

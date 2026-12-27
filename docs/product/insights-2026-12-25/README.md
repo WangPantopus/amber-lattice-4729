@@ -221,14 +221,16 @@ How it was built, and what changed on the way: [mail-intelligence-build.md](mail
 
 ### 3. People and their money
 
-- [ ] The monthly summary counts every kind of payment, in the person's time zone (today: only finished tasks, in UTC).
-- [ ] Periods in Pay & Wallet; the web shows money there and never on the public profile; Year in Mail stops saying $0;
-      Earn has its own wallet filter.
-- [ ] Seller totals really cover 30 days (`marketplace.js` adds up all time); task views; `bid-stats` gets a screen.
-- [ ] Post opens and saves for the author; a Moment's totals stay after it ends, without names; plan views.
-- [ ] A plan's page counts yes, maybe, no, no answer and waiting for the host's OK. **How many came** isn't known on a free plan
+Built on the server and all three apps; how, and the decisions made on the way, are in [people-money-build.md](people-money-build.md).
+
+- [x] The monthly summary counts every kind of payment, in the person's time zone (before: only finished tasks, in UTC).
+- [x] Periods in Pay & Wallet; the web shows money there and never on the public profile; Year in Mail stops saying $0;
+      Earn has its own wallet filter. The phones' own-profile month card no longer shows or shares amounts either.
+- [x] Seller totals really cover 30 days (`marketplace.js` added up all time); task views; `bid-stats` gets a screen.
+- [x] Post opens and saves for the author; a Moment's totals stay after it ends, without names; plan views.
+- [x] A plan's page counts yes, maybe, no, no answer and waiting for the host's OK. **How many came** isn't known on a free plan
       (only a paid one has `checked_in_at`; others have the people who said how it went), so the host is asked once, in one tap.
-- [ ] One listing and all your listings are two pages. Listings wait for `marketplace`, and tasks for `open_gigs`.
+- [x] One listing and all your listings are two pages. Listings wait for `marketplace`, and tasks for `open_gigs`.
 
 ### 4. Business Insights
 

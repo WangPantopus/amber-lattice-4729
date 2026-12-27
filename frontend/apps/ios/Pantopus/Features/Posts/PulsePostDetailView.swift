@@ -26,6 +26,7 @@ public struct PulsePostDetailView: View {
     @State private var showsFollowSettings = false
     @State private var showsReadScopeConfirm = false
     @State private var showsWhy = false
+    @State private var insights: InsightsPath?
     @State private var privateMessage: PulsePrivateMessageDestination?
     /// A chat with a business, from the "Message for a quote" chip on its reply.
     @State private var businessChat: MomentsViewerProfile?
@@ -72,6 +73,7 @@ public struct PulsePostDetailView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return baseContent
+            .opensInsights($insights, own: ["edit_post": { _ in onEdit(viewModel.postId) }])
             .alert("Close this question?", isPresented: $bindable.showsCloseAskConfirm) {
                 Button("Close", role: .destructive) {
                     Task { await viewModel.closeAsk() }
@@ -594,6 +596,10 @@ extension PulsePostDetailView {
     /// (the server refuses both for a plan's post).
     @ViewBuilder
     private var authorOptions: some View {
+        Button("View insights") {
+            insights = InsightsPath(path: "\(viewModel.isPlanPost ? "plan" : "post")/\(viewModel.postId)")
+        }
+        .accessibilityIdentifier("pulsePostInsights")
         if viewModel.canNarrowAudience {
             Button("Who can read") { showsReadScopeConfirm = true }
                 .accessibilityIdentifier("pulseConversationReadScope")

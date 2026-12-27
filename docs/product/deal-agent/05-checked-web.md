@@ -262,6 +262,14 @@ On December 26 at noon against the hold's last version on the server (88ff58de28
 - A search deleted while a seller had said yes: the seller hears once that it was canceled, and reads "Canceled" on the listing, on the handover and among the offers. **Among the offers the badge was missing, and is there now.**
 - Another time for the handover of something with a hold: suggested and answered from both sides, taken back, taken back while the yes was on its way, and no third change.
 
+On December 26 in the afternoon against the server's second part of the hold (pull request 7526), in Chrome at the width of a phone, as buyer and seller. The bank's refusal came from a stand-in, and the days were moved in the database.
+
+- "I have it", and nothing was charged, a day later: the open page comes along by itself, says so, and keeps both "Something is wrong" and the button to confirm once more. Confirmed again, it is paid on both sides. The seller reads that they weren't paid, and why.
+- What is wrong, told from there: **the new sentence stood out of sight, and when only the answer got lost the page said that it couldn't confirm, although it had gone through. Both are repaired.**
+- At the bank's end it isn't back on sale: the seller reads that, and puts it back with "Status".
+- The month's sentence ends the line of the permission, on the search's page.
+- A search that is changed after a seller has said yes: **the form left out what becomes of that one with "Handle everything". It says it now, once, in the server's words:** beside the button while something allowed ends with it, and else under the choice. A search that a repeating one started has no "Handle everything".
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.

@@ -58,6 +58,8 @@ object StripePaymentSheets {
         customerId: String?,
         ephemeralKey: String?,
         publishableKey: String? = null,
+        /** What the sheet's own button does, in place of Stripe's "Pay" or "Set up". */
+        buttonLabel: String? = null,
     ): PaymentSheet.Configuration {
         configurePublishableKey(context, publishableKey)
         val customer =
@@ -70,6 +72,7 @@ object StripePaymentSheets {
             merchantDisplayName = MERCHANT_DISPLAY_NAME,
             customer = customer,
             googlePay = googlePayConfiguration(context),
+            primaryButtonLabel = buttonLabel,
         )
     }
 
