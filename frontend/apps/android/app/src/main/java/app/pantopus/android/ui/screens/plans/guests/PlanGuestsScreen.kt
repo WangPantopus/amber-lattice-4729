@@ -18,12 +18,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -357,6 +361,35 @@ private fun GuestRow(
         }
         val mark = row.chipIn
         if (chipIn && mark?.who != null) ChipInMark(row.name, paid = mark.paid, working = chipWorking, onMarkPaid = onMarkPaid)
+        if (removable) GuestOptions(row, onRemove)
+    }
+}
+
+/** What a long press on the row offers, where it can be seen: as on the plan's page and on the iPhone. */
+@Composable
+private fun GuestOptions(
+    row: PlanGuestRow,
+    onRemove: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        PlanRoundButton(
+            icon = PantopusIcon.MoreHorizontal,
+            label = "Options for ${PlanFormat.firstName(row.name)}",
+            onClick = { open = true },
+            glass = false,
+            modifier = Modifier.testTag("planGuestOptions"),
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val words = if (row.removal == PlanGuestRemoval.Request) "Remove from plan" else "Take back invitation"
+            DropdownMenuItem(
+                text = { Text(words, color = PantopusColors.error) },
+                onClick = {
+                    open = false
+                    onRemove()
+                },
+            )
+        }
     }
 }
 

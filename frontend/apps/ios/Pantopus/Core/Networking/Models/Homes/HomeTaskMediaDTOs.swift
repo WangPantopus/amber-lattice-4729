@@ -11,10 +11,30 @@ struct HomeTaskMediaDTO: Decodable, Hashable, Identifiable {
     let state: String
     let available: Bool
     let cleanupPending: Bool?
+    let createdAt: String?
     private enum CodingKeys: String, CodingKey {
         case id, state, available
         case homeId = "home_id", taskId = "task_id", uploadedBy = "uploaded_by"
         case fileName = "file_name", mimeType = "mime_type", fileSize = "file_size", cleanupPending = "cleanup_pending"
+        case createdAt = "created_at"
+    }
+
+    /// A stored file is named after its upload (task-attachment-<id>.png), which says nothing to a person: "Photo, Dec 26, 7:34 AM".
+    var shownName: String {
+        guard fileName.lowercased().hasPrefix("task-attachment-") else { return fileName }
+        let kind = switch mimeType ?? "" {
+        case let mime where mime.hasPrefix("image/"): "Photo"
+        case "application/pdf": "PDF"
+        case let mime where mime.hasPrefix("text/"): "Text file"
+        default: "File"
+        }
+        guard let createdAt, let added = Self.date(createdAt) else { return kind }
+        return "\(kind), \(added.formatted(.dateTime.month(.abbreviated).day().hour().minute()))"
+    }
+
+    private static func date(_ iso: String) -> Date? {
+        (try? Date(iso, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))
+            ?? (try? Date(iso, strategy: .iso8601))
     }
 
     func matches(home: String, task: String) -> Bool {

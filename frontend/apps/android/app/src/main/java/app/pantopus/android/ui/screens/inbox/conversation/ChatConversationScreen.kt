@@ -1341,13 +1341,16 @@ private fun composerPlaceholder(
         else -> {
             when (c) {
                 is ChatCounterparty.Ai -> "Ask Pantopus AI…"
-                is ChatCounterparty.Group -> "Message ${c.displayName.firstWord()}…"
-                is ChatCounterparty.Person -> "Message ${c.displayName.firstWord()}…"
+                is ChatCounterparty.Group -> "Message ${c.wholeName()}…"
+                is ChatCounterparty.Person -> "Message ${c.wholeName()}…"
             }
         }
     }
 
 internal fun String.firstWord(): String = split(" ").firstOrNull() ?: this
+
+/** The other side as a sentence names it: whole, for "The Corner Bakery" isn't "The"; "Hal W." without its point. */
+internal fun ChatCounterparty.wholeName(): String = displayName.trim().removeSuffix(".")
 
 private fun incomingInitialsFor(
     conversationMode: ChatConversationMode,

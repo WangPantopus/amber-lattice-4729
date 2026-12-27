@@ -77,6 +77,8 @@ data class TransferOwnershipUiState(
     val biometricErrorMessage: String? = null,
     val toast: TransferToast? = null,
     val shouldDismiss: Boolean = false,
+    /** Done, not waiting for another owner: the owners' pages are no longer this person's. */
+    val handedOver: Boolean = false,
     val biometryLabel: String = "Fingerprint",
 ) {
     val confirmationPhrase: String get() = TRANSFER_CONFIRMATION_PHRASE
@@ -136,7 +138,7 @@ data class TransferOwnershipUiState(
             }
 
     val ctaLabel: String
-        get() = if (recipientIsValid) "Transfer ownership to $recipientShortName" else "Initiate transfer"
+        get() = if (recipientIsValid) "Transfer ownership to $recipientShortName" else "Transfer ownership"
 
     /**
      * Mirrors RN's confirm-dialog body (`owners/transfer.tsx:32`) plus
@@ -145,8 +147,8 @@ data class TransferOwnershipUiState(
     val warningCopy: String
         get() =
             buildString {
-                append("The new owner must verify ownership before the transfer completes. ")
-                append("Your owner record is revoked as soon as this is initiated.")
+                append("You stop being an owner at once and stay a household member. ")
+                append("The new owner has to show that they own the home before they become its owner.")
                 if (approver.isNotEmpty()) append(" $approver must approve before it takes effect.")
             }
 
@@ -375,6 +377,7 @@ class TransferOwnershipViewModel
                                 sheetPhase = ConfirmSheetPhase.Dismissing,
                                 toast = TransferToast(text = result.data.message, isError = false),
                                 shouldDismiss = true,
+                                handedOver = !result.data.requiresQuorum,
                             )
                         }
                     }

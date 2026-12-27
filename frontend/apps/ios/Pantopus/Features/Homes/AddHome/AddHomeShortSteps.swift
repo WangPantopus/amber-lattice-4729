@@ -176,7 +176,7 @@ struct AddHomeShortFindStep: View {
     }
 
     private var checkedLabel: some View {
-        Text("Checked address", style: .overline)
+        Text(viewModel.validatedAddressId == nil ? "Your address" : "Checked address", style: .overline)
             .foregroundStyle(Theme.Color.appTextSecondary)
     }
 

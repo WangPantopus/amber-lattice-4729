@@ -834,7 +834,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 + "until you confirm they live here."
         }
         return review.setAside
-            ? "Claimed this home before you verified your address. They see only the overview and tasks "
+            ? "Joined this home before you verified your address. They see only the overview and tasks "
             + "until you confirm they live here."
             : "Claimed this home. A verified resident confirmed they live here."
     }

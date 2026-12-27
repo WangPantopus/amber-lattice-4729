@@ -700,10 +700,10 @@ public struct ChatConversationView: View {
             return "Message \(first)… (uses 1 of \(entitlement.messageLimit))"
         }
         switch viewModel.counterparty {
-        case let .person(name, _, _, _, _): return "Message \(firstWord(name))…"
+        case let .person(name, _, _, _, _): return "Message \(wholeName(name))…"
         // A group chat people started: its name's first word says little ("Message The…").
         case .group where viewModel.group != nil: return "Message the group…"
-        case let .group(name, _): return "Message \(firstWord(name))…"
+        case let .group(name, _): return "Message \(wholeName(name))…"
         case .ai: return "Ask Pantopus AI…"
         }
     }
@@ -780,6 +780,12 @@ public struct ChatConversationView: View {
 
     private func firstWord(_ raw: String) -> String {
         raw.split(separator: " ").first.map(String.init) ?? raw
+    }
+
+    /// The other side as a sentence names it: whole, for "The Corner Bakery" isn't "The"; "Hal W." without its point.
+    private func wholeName(_ raw: String) -> String {
+        let name = raw.trimmingCharacters(in: .whitespaces)
+        return name.hasSuffix(".") ? String(name.dropLast()) : name
     }
 
     /// Camera capture → JPEG (~0.8) → the same queued-attachment path the
@@ -1033,8 +1039,8 @@ public struct ChatConversationView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .padding(.top, 16)
             Text(
-                locality.map { "This is the start of your conversation with \(firstWord(name)) from \($0)." }
-                    ?? "This is the start of your conversation with \(firstWord(name))."
+                locality.map { "This is the start of your conversation with \(wholeName(name)) from \($0)." }
+                    ?? "This is the start of your conversation with \(wholeName(name))."
             )
             .font(.system(size: 13))
             .lineSpacing(5)

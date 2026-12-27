@@ -1867,7 +1867,7 @@ class PulseComposeViewModel
                     createdAwaitingMedia = null
                     if (created?.fromPulse != true) _toast.value = PulseComposeToast(toastText, isError = toastError)
                     _shouldDismiss.value = true
-                    if (created != null) postsRefresh.notifyPostCreated(created) else postsRefresh.notifyPostsDidChange()
+                    if (created != null) postsRefresh.notifyPostCreated(created) else postsRefresh.notifyPostEdited()
                     Analytics.track(
                         AnalyticsEvent.FormPulseComposeSubmit(
                             intent = _activeIntent.value.key,

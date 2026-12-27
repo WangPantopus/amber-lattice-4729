@@ -303,6 +303,7 @@ extension PulsePostDetailView {
         )
         // "Pulse, reinvented": what was placed on the first photo is drawn in today's viewer (off: today's screen).
         .modifier(ReinventedPostScreenCover(post: detail.post))
+        .environment(\.isOwnPost, viewModel.isOwner)
         .task(id: viewModel.threadReplyVoiceState) { await viewModel.loadReplyPostAs() }
     }
 }

@@ -220,22 +220,18 @@ public struct FaceIDConfirmSheet: View {
         let coOwnerClause = coOwnerNames.isEmpty
             ? ""
             : "\(coOwnerNames) must approve before it takes effect. "
-        return "you grant \(recipientName) ownership of \(homeAddress) and forfeit your own "
-            + "owner record. They must verify ownership before the transfer completes. "
+        return "You stop being an owner of \(homeAddress) at once and stay a household member. "
+            + "\(recipientName) becomes its owner once they have shown that they own it. "
             + coOwnerClause
-            + "The request will be recorded in this home's history after confirmation."
+            + "This home's history keeps it."
     }
 
     private var legal: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            (Text("By confirming with \(biometryLabel): ")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                + Text(legalGrantCopy)
+            Text(legalGrantCopy)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            )
-            .lineSpacing(2)
+                .lineSpacing(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Spacing.s2 + 2)

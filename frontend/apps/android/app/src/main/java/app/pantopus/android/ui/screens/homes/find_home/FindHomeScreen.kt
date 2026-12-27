@@ -67,7 +67,7 @@ fun FindHomeScreen(
     onBack: () -> Unit,
     onOpenClaimOwnership: (String) -> Unit,
     onOpenHome: (String) -> Unit,
-    onOpenAddHome: () -> Unit,
+    onOpenAddHome: (typed: String) -> Unit,
     onOpenInviteToken: (String) -> Unit,
     viewModel: FindHomeViewModel = hiltViewModel(),
 ) {
@@ -90,9 +90,9 @@ fun FindHomeScreen(
                 viewModel.acknowledgeEvent()
                 onOpenHome(event.homeId)
             }
-            FindHomeOutboundEvent.OpenAddHome -> {
+            is FindHomeOutboundEvent.OpenAddHome -> {
                 viewModel.acknowledgeEvent()
-                onOpenAddHome()
+                onOpenAddHome(event.typed)
             }
             is FindHomeOutboundEvent.OpenInviteToken -> {
                 viewModel.acknowledgeEvent()

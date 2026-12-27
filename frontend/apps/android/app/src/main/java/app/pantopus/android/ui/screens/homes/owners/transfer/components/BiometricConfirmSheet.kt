@@ -93,7 +93,6 @@ fun BiometricConfirmSheet(
         DiffCard(parties = parties, modifier = Modifier.padding(horizontal = Spacing.s4))
         Spacer(modifier = Modifier.heightIn(min = Spacing.s3 + 2.dp))
         LegalBlock(
-            biometryLabel = biometryLabel,
             recipientName = recipientName,
             homeAddress = homeAddress,
             coOwnerNames = coOwnerNames,
@@ -253,7 +252,6 @@ private fun Percentage(party: ConfirmSheetParty) {
 
 @Composable
 private fun LegalBlock(
-    biometryLabel: String,
     recipientName: String,
     homeAddress: String,
     coOwnerNames: String,
@@ -261,13 +259,12 @@ private fun LegalBlock(
 ) {
     val text =
         buildString {
-            append("By confirming with $biometryLabel: ")
-            append("you grant $recipientName ownership of $homeAddress and forfeit your own ")
-            append("owner record. They must verify ownership before the transfer completes. ")
+            append("You stop being an owner of $homeAddress at once and stay a household member. ")
+            append("$recipientName becomes its owner once they have shown that they own it. ")
             if (coOwnerNames.isNotEmpty()) {
                 append("$coOwnerNames must approve before it takes effect. ")
             }
-            append("The transfer will be recorded in this home's history.")
+            append("This home's history keeps it.")
         }
     Text(
         text = text,
