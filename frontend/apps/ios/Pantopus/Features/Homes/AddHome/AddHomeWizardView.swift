@@ -292,7 +292,7 @@ private struct AddressClaimedModal: View {
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .accessibilityIdentifier("addHomeClaimedAddressLabel")
-            Text("If you live here too, ask to join. The people who live there decide.")
+            Text("If you live there too, ask to join. The people there decide.")
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

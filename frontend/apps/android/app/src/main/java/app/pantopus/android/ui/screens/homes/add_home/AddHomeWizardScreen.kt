@@ -338,7 +338,7 @@ internal fun AddressClaimedModal(
                         .testTag("addHomeClaimedAddressLabel"),
             )
             Text(
-                text = "If you live here too, ask to join. The people who live there decide.",
+                text = "If you live there too, ask to join. The people there decide.",
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,
                 textAlign = TextAlign.Center,
