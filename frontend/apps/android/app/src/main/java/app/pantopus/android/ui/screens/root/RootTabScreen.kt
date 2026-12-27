@@ -839,6 +839,9 @@ private const val VACATION_AWAY_KEY = "more"
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
+    /** A name or an address in a route: a page reads "+" as it stands, so a space goes as "%20". */
+    private fun words(text: String): String = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+
     const val MY_HOMES = "homes/my-homes"
     const val MY_CLAIMS = "homes/my-claims"
     const val ADD_HOME = "homes/add"
@@ -1077,10 +1080,7 @@ private object ChildRoutes {
             buildList {
                 if (eventId != null) add("$ADD_EVENT_EVENT_ID_KEY=${java.net.URLEncoder.encode(eventId, "UTF-8")}")
                 if (prefilledCategory != null) {
-                    add(
-                        "$ADD_EVENT_PREFILLED_CATEGORY_KEY=" +
-                            words(prefilledCategory),
-                    )
+                    add("$ADD_EVENT_PREFILLED_CATEGORY_KEY=${words(prefilledCategory)}")
                 }
             }
         return if (params.isEmpty()) base else "$base?${params.joinToString("&")}"
@@ -2279,8 +2279,7 @@ private object ChildRoutes {
         link: GigChecklistLink,
     ): String = composeGig(category) + "&$COMPOSE_GIG_CHECKLIST_HOME_KEY=${link.homeId}&$COMPOSE_GIG_CHECKLIST_ITEM_KEY=${link.itemId}"
 
-    fun quickPostGig(category: String): String =
-        "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${words(category)}"
+    fun quickPostGig(category: String): String = "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${words(category)}"
 
     /** P4 — open the quick-post V1 screen as the owner's gig editor. */
     fun editGig(gigId: String): String = "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}"
