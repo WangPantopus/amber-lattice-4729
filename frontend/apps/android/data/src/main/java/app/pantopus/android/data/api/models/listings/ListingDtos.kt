@@ -247,6 +247,20 @@ data class ListingMediaUploadResponse(
     @Json(name = "media_types") val mediaTypes: List<String>? = null,
 )
 
+/** `POST /api/listings/:id/report` body. Details cap at 1000 characters. */
+@JsonClass(generateAdapter = true)
+data class ReportListingBody(
+    val reason: String,
+    val details: String? = null,
+)
+
+/** What a report answers; `alreadyReported`: this person's first one is still open. */
+@JsonClass(generateAdapter = true)
+data class ReportListingResponse(
+    val message: String? = null,
+    @Json(name = "already_reported") val alreadyReported: Boolean? = null,
+)
+
 /** `POST /api/listings/:id/message` body. */
 @JsonClass(generateAdapter = true)
 data class MessageListingBody(

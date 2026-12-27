@@ -164,7 +164,7 @@ export default function ClaimEvidencePage() {
     try {
       await uploadSession.assertCurrent();
       let claimId = savedClaim.current || existingClaimId;
-      let claimCreateErr: { statusCode?: number; data?: { code?: string } } | null = null;
+      let claimCreateErr: { statusCode?: number; data?: { code?: string; error?: string } } | null = null;
       let routingClassification: string | undefined;
 
       if (!claimId) {
@@ -178,7 +178,7 @@ export default function ClaimEvidencePage() {
           savedClaim.current = claimId;
           routingClassification = claimRes.claim?.routing_classification || undefined;
         } catch (claimErr: unknown) {
-          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string } };
+          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string; error?: string } };
           console.warn('[Evidence] Failed to create claim:', claimErr);
         }
       }
@@ -205,6 +205,7 @@ export default function ClaimEvidencePage() {
         toast.error(
           blockedByOther
             ? 'Another household member\'s ownership verification is already in progress, so you can\'t upload on this screen. Use Find homes to request to join, or Support if this seems wrong.'
+            : code === 'CLAIM_TOO_SOON' && claimCreateErr?.data?.error ? claimCreateErr.data.error
             : 'Could not create or find your ownership claim. Please try again.'
         );
         setSubmitting(false);

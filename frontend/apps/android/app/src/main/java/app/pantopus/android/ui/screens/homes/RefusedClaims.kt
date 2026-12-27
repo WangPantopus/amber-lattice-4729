@@ -45,14 +45,15 @@ internal fun RefusedClaimDto.waits(now: Instant = Instant.now()): String? =
 internal fun RefusedClaimDto.allWords(): String =
     listOfNotNull(words, reason?.trim()?.takeIf { it.isNotEmpty() }?.let { "\u201C$it\u201D" }, waits()).joinToString(" ")
 
-/** The refused claims still worth showing: not one for a Home the person owns by now, or lives in by now. */
+/** The refused claims still worth showing: not one for a Home the person owns by now, or is known to live in by now. */
 internal fun refusedClaims(
     refused: List<RefusedClaimDto>,
     homes: List<MyHome>,
 ): List<RefusedClaimDto> =
     refused.filter { claim ->
         homes.none {
-            it.id == claim.homeId && (it.ownershipStatus == "verified" || (claim.isResident && it.accessKind == "shared"))
+            val livesThere = claim.isResident && it.accessKind == "shared" && claim.needsProof != true
+            it.id == claim.homeId && (it.ownershipStatus == "verified" || livesThere)
         }
     }
 

@@ -169,6 +169,23 @@ public enum ListingsEndpoints {
     public static func save(id: String, saved: Bool) -> Endpoint {
         Endpoint(method: .post, path: "/api/listings/\(id)/save", body: PostSaveStateRequest(saved: saved))
     }
+
+    /// `POST /api/listings/:id/report` — to Pantopus, never to its seller; one open report for each person.
+    /// Route `backend/routes/listings.js:2067`.
+    public static func report(id: String, body: ReportListingBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(id)/report", body: body)
+    }
+}
+
+/// Body for `POST /api/listings/:id/report`. Details cap at 1000 chars server-side.
+public struct ReportListingBody: Encodable, Sendable {
+    public let reason: String
+    public let details: String?
+
+    public init(reason: String, details: String? = nil) {
+        self.reason = reason
+        self.details = details
+    }
 }
 
 /// Body for `POST /api/listings/:id/message`. Either field can be nil
