@@ -389,18 +389,24 @@ export async function abortAccept(
   return post<{ bid: GigBid; message: string }>(`/api/gigs/${gigId}/bids/${bidId}/abort-accept`);
 }
 
+export interface GigChatRoom {
+  roomId: string;
+  topicId?: string | null;
+  gigOwnerId?: string;
+  /** Their own direct conversation with the poster: for everyone but the poster and the picked helper. */
+  isDirect?: boolean;
+  asBusinessUserId?: string;
+  workerName?: string;
+}
+
 /**
- * Get (or create) the gig chat room for this gig.
- * Access: gig owner OR accepted worker.
+ * Get (or create) the conversation about this gig: the task's room for its poster and the picked helper (409
+ * `NOBODY_PICKED` for the poster before that), and for anyone else their own direct room with the poster.
  * The owner and staff of the business that posted it also get `asBusinessUserId` (open the room as the business)
- * and, once it is assigned, `workerName`.
+ * and `workerName`.
  */
-export async function getGigChatRoom(
-  gigId: string
-): Promise<{ roomId: string; topicId?: string; gigOwnerId?: string; asBusinessUserId?: string; workerName?: string }> {
-  return get<{ roomId: string; topicId?: string; gigOwnerId?: string; asBusinessUserId?: string; workerName?: string }>(
-    `/api/gigs/${gigId}/chat-room`
-  );
+export async function getGigChatRoom(gigId: string): Promise<GigChatRoom> {
+  return get<GigChatRoom>(`/api/gigs/${gigId}/chat-room`);
 }
 
 /**

@@ -1,15 +1,14 @@
 /**
- * Who may use an assigned task's gig chat room.
+ * Who may use a task's gig chat room.
  *
- * A gig room belongs to its task. Once the task has an accepted worker, the room is the
- * owner's and that worker's conversation. Anyone else who still holds a ChatParticipant row
- * (someone who asked a pre-bid question while the task was open, or tapped "Send Message"
- * before GET /api/gigs/:gigId/chat-room stopped adding them) must not read, send, list or
- * receive it. The owner side is the owner, or a team member allowed to post as a business
- * owner (getGigOwnerMessagingContext, the rule chat already uses for business-owned tasks).
+ * A gig room belongs to its task: it is the conversation of the owner and the accepted worker. Before
+ * somebody is picked it is the owner's alone: each person who asks about the task writes to the owner in a
+ * direct conversation of their own (GET /api/gigs/:gigId/chat-room), so nobody reads what another asker
+ * wrote. Anyone else who still holds a ChatParticipant row (askers used to share the room while the task was
+ * open) must not read, send, list or receive it. The owner side is the owner, or a team member allowed to
+ * post as a business owner (getGigOwnerMessagingContext, the rule chat already uses for business-owned tasks).
  *
- * Unchanged: non-gig rooms, and gig rooms of tasks with no accepted worker (pre-bid).
- * A failed task lookup refuses rather than allows.
+ * Unchanged: non-gig rooms. A failed task lookup refuses rather than allows.
  *
  * Shared by routes/chats.js and socket/chatSocketio.js so the REST routes and the socket
  * apply one rule.
@@ -64,8 +63,8 @@ async function closedGigRoomIds(rooms, actorUserId, identityIds = []) {
 
   for (const room of gigRooms) {
     const gig = gigById.get(String(room.gig_id));
-    if (!gig || !gig.accepted_by) continue;
-    if (identities.has(String(gig.accepted_by)) || identities.has(String(gig.user_id))) continue;
+    if (!gig) continue;
+    if ((gig.accepted_by && identities.has(String(gig.accepted_by))) || identities.has(String(gig.user_id))) continue;
     const ownerKey = String(gig.user_id);
     if (!ownerActorByOwner.has(ownerKey)) {
       const { isOwnerActor } = await getGigOwnerMessagingContext(gig.user_id, actorUserId);
@@ -96,7 +95,7 @@ async function isGigRoomClosedTo(roomId, actorUserId, identityIds = []) {
 
 /**
  * Members among `members` ({ room_id, user_id }) of the given `rooms` that member lists leave out,
- * as `${room_id}:${user_id}` keys: in an assigned task's room, everyone but the owner and the
+ * as `${room_id}:${user_id}` keys: in a task's room, everyone but the owner and the
  * worker. A leftover member is a stranger there, and a business owner's staff act through the
  * business's own row (services/chatBusinessAccess), so the worker never sees who answers for it.
  */
@@ -113,13 +112,13 @@ async function hiddenGigRoomMembers(rooms, members) {
   if (error || !Array.isArray(gigs)) throw gigRoomAccessUnavailable();
 
   const gigById = new Map(gigs.map((g) => [String(g.id), g]));
-  const assignedGigByRoom = new Map();
+  const gigByRoom = new Map();
   for (const room of gigRooms) {
     const gig = gigById.get(String(room.gig_id));
-    if (gig && gig.accepted_by) assignedGigByRoom.set(String(room.id), gig);
+    if (gig) gigByRoom.set(String(room.id), gig);
   }
   for (const m of members) {
-    const gig = assignedGigByRoom.get(String(m.room_id));
+    const gig = gigByRoom.get(String(m.room_id));
     if (!gig || !m.user_id) continue;
     const uid = String(m.user_id);
     if (uid !== String(gig.accepted_by) && uid !== String(gig.user_id)) hidden.add(`${m.room_id}:${uid}`);
@@ -136,7 +135,7 @@ async function gigRoomRecipients(room, userIds) {
     .eq('id', room.gig_id)
     .maybeSingle();
   if (error) throw gigRoomAccessUnavailable();
-  if (!gig || !gig.accepted_by) return userIds;
+  if (!gig) return userIds;
   const open = [];
   for (const id of userIds) {
     if (String(id) === String(gig.accepted_by) || String(id) === String(gig.user_id)) {
