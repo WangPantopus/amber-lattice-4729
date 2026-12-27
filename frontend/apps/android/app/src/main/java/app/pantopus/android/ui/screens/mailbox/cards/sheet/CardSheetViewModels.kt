@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.mailbox.CardSheetList
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
+import app.pantopus.android.ui.screens.mailbox.cards.saidName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -138,7 +139,7 @@ class CardPageViewModel
 
         private fun open(page: CardPage) {
             val picture = going.picture?.takeIf(SLUG::matches)?.let { "?picture=$it" }.orEmpty()
-            val door = CardPageScript.door("$site/cards/$slug$picture", cards.account().orEmpty(), going)
+            val door = CardPageScript.door("$site/cards/$slug$picture", cards.account().orEmpty(), going, saidName(cards.accountName()))
             page.view.loadDataWithBaseURL("$site/cards/", door, "text/html", "utf-8", null)
         }
 

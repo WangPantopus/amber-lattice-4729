@@ -207,7 +207,13 @@ sealed interface ChatCounterparty {
         val verified: Boolean = false,
         val online: Boolean = false,
         val avatarUrl: String? = null,
-    ) : ChatCounterparty
+        /** One person's chat with a business, which goes by its whole name. */
+        val isBusiness: Boolean = false,
+    ) : ChatCounterparty {
+        /** What a sentence calls them: a person by the first name, a business whole ("Message Test Larch Café…"). */
+        val called: String
+            get() = if (isBusiness) displayName else displayName.firstWord()
+    }
 
     data class Group(
         override val displayName: String,

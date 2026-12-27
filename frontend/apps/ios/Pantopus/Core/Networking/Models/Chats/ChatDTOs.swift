@@ -870,8 +870,13 @@ public struct ChatChangesResponse: Decodable, Sendable {
     public let untilCursors: [String: Int64]
     public let readReceipts: [ChatRealtimeRead]?
     public let messageReadReceipts: [ChatMessageReadReceipt]?
-    /// A chat with one person: what this person reads where the message box is while they block the other one.
-    public var blockRefusal: ChatSendRefusal?
+    /// A chat with one person: whether this person blocks the other one. Nil when the server couldn't tell.
+    public var block: ChatBlock?
+}
+
+/// What somebody who blocks the other person reads where the message box is; nil while they don't.
+public struct ChatBlock: Decodable, Sendable {
+    public let refusal: ChatSendRefusal?
 }
 
 public struct ChatMessageReadReceipt: Decodable, Sendable {

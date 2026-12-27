@@ -354,7 +354,13 @@ async function onCaptured(payment) {
   }
   if (order.status === 'placed' || order.status === 'pending_payment') {
     // Charged, and the accept that charged it never saved the order: it is accepted now, as that accept meant.
-    await orders().finishAccept(order, { source: 'webhook' });
+    try {
+      await orders().finishAccept(order, { source: 'webhook' });
+    } catch (err) {
+      // Its gift card ended meanwhile: the order ended, and what was charged goes back with it.
+      if (err.code !== 'GIFT_CARD_ENDED') throw err;
+      return 'ended';
+    }
   } else {
     await afterCaptured(order);
     // A second try at what followed the accept (the gift card's part, the stamp), each once whatever comes twice.

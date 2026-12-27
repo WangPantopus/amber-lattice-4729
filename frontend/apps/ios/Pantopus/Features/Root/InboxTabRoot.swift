@@ -151,9 +151,9 @@ public struct InboxTabRoot: View {
     }
 
     /// A chat link (`/chat/:roomId`, what chat pushes carry) names only the
-    /// room. A direct room with exactly one other person, who the viewer has
-    /// not blocked, opens that person's thread as the Messages list does, so
-    /// its details keep Report and Block. A room the list shows under its own
+    /// room. A direct room with exactly one other person opens that person's
+    /// thread as the Messages list does, so its details keep Report and Block;
+    /// for somebody they blocked, the thread says so. A room the list shows under its own
     /// name (a Support Train's, a group's) opens under that name. Anything
     /// else, or a failed read, opens the room exactly as before.
     static func linkedConversation(roomId: String, viewerId: String) async -> InboxConversationDestination {
@@ -185,9 +185,7 @@ public struct InboxTabRoot: View {
         let others = (detail.room.participants ?? []).filter { $0.userId != viewerId }
         guard others.count == 1,
               let otherId = others.first?.userId, !otherId.isEmpty,
-              let name = others.first?.user?.displayName, !name.isEmpty,
-              let blocks = try? await APIClient.shared.request(BlocksEndpoints.blocked, as: UserBlocksResponse.self),
-              !blocks.blocked.contains(where: { $0.userId == otherId })
+              let name = others.first?.user?.displayName, !name.isEmpty
         else { return room }
         let initials = name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
         return InboxConversationDestination(

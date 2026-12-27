@@ -79,7 +79,7 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
     public let avatarURL: String?
     public let identityChip: ConversationIdentityChip?
     public let verified: Bool
-    public let preview: String
+    public var preview: String
     public let timeLabel: String
     public let unread: Int
     public let pinned: Bool

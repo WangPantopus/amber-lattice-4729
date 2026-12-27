@@ -48,6 +48,9 @@ public final class ChatListViewModel {
     private var mutedKeys: Set<String> = []
     private var badgeTask: Task<Void, Never>?
     private var messageTask: Task<Void, Never>?
+    private var unsentTask: Task<Void, Never>?
+    /// What still waits on this phone to go out, by the chat's key: its last line in the list until it has.
+    private var unsent: [String: String] = [:]
     /// When the list's latest read that answered was sent. A new screen for
     /// the list (a fold or a turn), or the list back on screen, reads again
     /// only if a change signal named Messages since (`load()`).
@@ -211,6 +214,8 @@ public final class ChatListViewModel {
         fetchGeneration += 1
         badgeTask?.cancel()
         messageTask?.cancel()
+        unsentTask?.cancel()
+        unsentTask = nil
         badgeTask = nil
         messageTask = nil
         preferencesTask?.cancel()
@@ -514,6 +519,36 @@ public final class ChatListViewModel {
                 }
             }
         }
+        listenForUnsent()
+    }
+
+    private func listenForUnsent() {
+        guard unsentTask == nil else { return }
+        unsentTask = Task { [weak self] in
+            for await _ in ChatOutbox.shared.events() {
+                guard let self, !Task.isCancelled else { return }
+                let lines = Self.unsentLines(ChatOutbox.shared.messages, isOnline: NetworkMonitor.shared.isOnline)
+                if lines != unsent { unsent = lines }
+            }
+        }
+    }
+
+    /// The newest waiting message of each chat, in the person's own name.
+    private static func unsentLines(_ messages: [ChatOutboxMessage], isOnline: Bool) -> [String: String] {
+        var lines: [String: String] = [:]
+        for message in messages.sorted(by: { $0.queuedAt < $1.queuedAt }) where message.businessUserId == nil {
+            guard let line = message.unsentLine(isOnline: isOnline) else { continue }
+            lines["\(message.destination.rawValue):\(message.targetId)"] = line
+        }
+        return lines
+    }
+
+    /// The row as it shows: a message that still waits stands where the last one does.
+    func shown(_ row: ConversationRowContent) -> ConversationRowContent {
+        guard !unsent.isEmpty, let line = unsent[row.storageKey] ?? row.windowRoomId.flatMap({ unsent["room:\($0)"] }) else { return row }
+        var row = row
+        row.preview = line
+        return row
     }
 
     private func handleMessage(_ event: ChatMessageEvent) {
