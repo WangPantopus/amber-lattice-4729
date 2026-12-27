@@ -80,8 +80,8 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
     public let identityChip: ConversationIdentityChip?
     public let verified: Bool
     public var preview: String
-    public let timeLabel: String
-    public let unread: Int
+    public var timeLabel: String
+    public var unread: Int
     public let pinned: Bool
     /// Topic kinds — drives filtering (gigs / market).
     public let topicKinds: Set<String>
@@ -96,9 +96,13 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
     /// Stable key for mute/hide persistence — `person:<id>` or `room:<id>`.
     public let storageKey: String
     /// Whether the user muted notifications for this conversation.
-    public let isMuted: Bool
+    public var isMuted: Bool
+    /// A chat with a business, which goes by its whole name.
+    public var isBusiness = false
+    /// Every room a chat with one person stands for: a message waiting in one of them (from an order, a task) is this row's.
+    public var roomIds: [String] = []
     /// The last message replied to a Moment (board N3).
-    public let momentReply: ConversationMomentReply?
+    public var momentReply: ConversationMomentReply?
 
     public init(
         id: String,

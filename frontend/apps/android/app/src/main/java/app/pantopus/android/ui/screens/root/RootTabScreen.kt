@@ -2316,10 +2316,10 @@ private object ChildRoutes {
                 ConversationRowVariant.Dm -> "person"
             }
         val identity =
-            when (row.identityChip) {
-                ConversationIdentityChip.Business -> "business"
-                ConversationIdentityChip.Home -> "home"
-                null -> ""
+            when {
+                row.isBusiness || row.identityChip == ConversationIdentityChip.Business -> "business"
+                row.identityChip == ConversationIdentityChip.Home -> "home"
+                else -> ""
             }
 
         fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
