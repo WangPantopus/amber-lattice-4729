@@ -19,6 +19,7 @@ import { joinedText } from '@/components/profile/public/ProfileHeader';
 import { useOwnLocalProfile, usePrivacySettings } from '@/lib/me';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { useMyHomeCenter } from '@/lib/myHomes';
+import { IDENTITY_PATH } from '@/components/verify/wayBack';
 
 // The same field-error treatment as the sign-up form.
 const inputErrorClass = ' border-red-300 dark:border-red-700 bg-red-50/40 dark:bg-red-950/20';
@@ -134,6 +135,11 @@ export default function EditProfilePage() {
     return match?.name || '';
   }, [form.state]);
 
+  // From "The name on your ID doesn’t fit": once the name is saved, the check reads it again.
+  const [after] = useState(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('then') === 'identity-check' ? IDENTITY_PATH : null));
+  const [sent, setSent] = useState(false);
+  useEffect(() => { if (after && sent && !saving && !dirty) router.push(after); }, [after, sent, saving, dirty, router]);
+
   // Leaving with unsaved changes asks first (the browser's own dialog).
   useEffect(() => {
     if (!dirty || saving) return;
@@ -208,7 +214,7 @@ export default function EditProfilePage() {
       document.getElementById('profile-neighbor-name')?.focus();
       return;
     }
-    void saveProfile(undefined, { neighborName: neighborNameChanged ? trimmedNeighborName : undefined });
+    void saveProfile(undefined, { neighborName: neighborNameChanged ? trimmedNeighborName : undefined }).then(() => setSent(true));
   };
 
   // How neighbors see you, as you type: the name and photo neighbors see, your username, what's true about you
@@ -232,7 +238,7 @@ export default function EditProfilePage() {
         <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center h-12 -mx-2">
           <button
             type="button"
-            onClick={() => void leave('/app/profile')}
+            onClick={() => void leave(after ?? '/app/profile')}
             aria-label="Close"
             className="w-11 h-11 rounded-full flex items-center justify-center text-app hover-bg-app"
           >

@@ -13,6 +13,7 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
+import VerifyCard from '@/components/verify/VerifyCard';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH, useDealPrivate } from '@/lib/takenCareOf';
 import ClockNote from './ClockNote';
@@ -24,7 +25,7 @@ import Schedule from './learn/Schedule';
 import WouldOffer from './WouldOffer';
 import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
-import { FIND_WORK_PATH } from './paths';
+import { FIND_WORK_PATH, dealPath } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
 import Trail, { ProgressLine, StartedBy } from './Trail';
 import { weekendLabel } from './learn/PlanWeekend';
@@ -172,6 +173,7 @@ export default function DealView({ id, titled = false, busy = false, job = null,
       {deal.terms.plan?.weekend_of ? <p className="px-1 text-[17px] font-bold leading-6 text-app-text" data-testid="deal.weekend">{weekendLabel(deal.terms.plan.weekend_of)}</p> : null}
       <StartedBy repeat={deal.repeat} />
       <ProgressLine progress={deal.progress} />
+      {helper && !over && deal.blocked?.needs?.length ? <VerifyCard title="Handle everything" blocked={deal.blocked} back={dealPath(deal.id)} /> : null}
       <ClockNote zone={deal.terms.zone} />
       {talking}
       {wide ? <>{terms}{found}</> : <>{found}{terms}</>}

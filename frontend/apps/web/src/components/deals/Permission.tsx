@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type { deals } from '@pantopus/api';
+import VerifyCard from '@/components/verify/VerifyCard';
 import { Caption, Choice, Note } from './parts';
 
 /** The pause in typing before the terms are read back: the routes have a limit of their own. */
@@ -41,12 +42,17 @@ export default function Permission({ words, more, ends, mark }: { words: Allowed
 }
 
 /** The ways to be helped, and exactly one of them chosen. One that isn't offered is there only with its reason, in gray. */
-export function Levels({ id, levels, value, onChange }: { id: string; levels: deals.LevelChoice[]; value: deals.Level; onChange: (level: deals.Level) => void }) {
-  const shown = levels.filter((level) => level.offered || level.why);
+export function Levels({ id, levels, value, onChange, verify }: { /** Where somebody who has to be verified first comes back to. */ verify?: { back: string; onLeave?: () => void }; id: string; levels: deals.LevelChoice[]; value: deals.Level; onChange: (level: deals.Level) => void }) {
+  // One that needs both people verified has a way to get there in its place, and is no choice yet.
+  const first = verify ? levels.filter((level) => !level.offered && level.blocked?.needs?.length) : [];
+  const shown = levels.filter((level) => (level.offered || level.why) && !first.includes(level));
   return (
+    <>
     <div role="radiogroup" aria-labelledby={id} className="space-y-2.5" data-testid="levels">
       {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? value === level.id && level.also ? <>{level.line} <span className="block">{level.also}</span></> : level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}
     </div>
+    {first.map((level) => <VerifyCard key={level.id} title={level.title} blocked={level.blocked as deals.Blocked} chosen={value === level.id} back={verify?.back ?? ''} onLeave={verify?.onLeave} />)}
+    </>
   );
 }
 

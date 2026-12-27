@@ -22,6 +22,7 @@ import SellSheet from './items/SellSheet';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
 import { InfoCard, Lines, SheetButtons } from './parts';
+import VerifyCard from '@/components/verify/VerifyCard';
 import { dealPath } from './paths';
 import Permission from './Permission';
 import { WhatYouGet } from './sheet';
@@ -100,7 +101,7 @@ function ResumeBody({ id, dealId, role, onStarted, onClose, onEdit }: { id: stri
             <Lines rows={preview.summary} testId="resume.summary" />
             <WhatYouGet lines={preview.get} />
             <Permission words={preview} ends={preview.ends_line} mark={(line) => !!preview.terms.auto && /^(?:Say yes|Accept) /.test(line)} />
-            {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
+            {preview.problems.map((problem) => (problem.blocked?.needs?.length ? <VerifyCard key={problem.line} blocked={problem.blocked} chosen back={dealPath(dealId)} /> : <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />))}
           </>
         )}
       <SheetButtons after>

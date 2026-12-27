@@ -27,7 +27,10 @@ import { NO_REPEAT, repeatDraft, repeatTerms, repeatWrong, type RepeatDraft } fr
 import SuggestionCard from './learn/SuggestionCard';
 import UsedHere from './learn/Uses';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, Stepper, centsOf, toProblem } from './parts';
-import { dealPath } from './paths';
+import { useMe } from '@/lib/me';
+import { forgetWayBack } from '@/components/verify/wayBack';
+import { dropDraft, readDraft, saveDraft } from './drafts';
+import { FIND_WORK_PATH, dealPath } from './paths';
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
 import { takeAsked } from './asked';
 import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from './sheet';
@@ -102,14 +105,23 @@ const number = (text: string, most: number) => /^\d+$/.test(text) && Number(text
 /** Which of the server's fields each of the form's own is. */
 const FIELD_OF = { categories: 'categories', radius: 'radius_miles', windows: 'windows', rate: 'min_net_cents_per_hour' };
 
-function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat, repeated, saved, home, levels, most, onDone, onReload }: { /** Filled in by what they said in the assistant. */ said?: string[]; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: (dealLearning.RepeatTerms & { zone?: string }) | null; /** How many jobs "Handle everything" may be for. */ most: number; onReload: () => void; levels: deals.LevelChoice[] | null; start: Search; saved: { id: string; revision: number; until: string | null } | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
+/** What somebody had typed when they left to get verified: on this device alone, and once. */
+interface KeptSearch { revision: number; search: Search; again: RepeatDraft }
+const keptName = (id: string | null) => `work.${id ?? 'new'}`;
+
+function SearchForm({ user, start: read, said: filled, uses, suggestion, repeat: firstRepeat, repeated, saved, home, levels, most, onDone, onReload }: { user: string | null; /** Filled in by what they said in the assistant. */ said?: string[]; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: (dealLearning.RepeatTerms & { zone?: string }) | null; /** How many jobs "Handle everything" may be for. */ most: number; onReload: () => void; levels: deals.LevelChoice[] | null; start: Search; saved: { id: string; revision: number; until: string | null } | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
+  const name = keptName(saved?.id ?? null);
+  const revision = saved?.revision ?? 0;
+  const [kept] = useState(() => { const was = user ? readDraft<KeptSearch>(name, user)?.data : null; return was?.revision === revision ? was : null; });
+  useEffect(() => { dropDraft(name); forgetWayBack(); }, [name]);
+  const start = kept?.search ?? read;
   const [typedNow, setSearch] = useState(start);
   // With its switch off there is only the one way to be helped.
   const negotiation = useNegotiation().on;
   const learning = useLearning().on;
-  const [again, setAgain] = useState(firstRepeat);
+  const [again, setAgain] = useState(kept?.again ?? firstRepeat);
   const repeating = learning && again.on;
   // It repeats: such a yes as "Handle everything" is for one search, so it falls back to the one before it.
   const level: deals.Level = !negotiation && typedNow.level === 'negotiate' ? 'assist' : repeating && typedNow.level === 'handle' ? (typedNow.aim.trim() ? 'negotiate' : 'assist') : typedNow.level;
@@ -208,6 +220,7 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
   const insideWrong = !!(wrong.trip ?? wrong.perMile ?? wrong.buffer ?? wrong.setup ?? wrong.least) || (!asking && !!(wrong.aim ?? (negotiating ? live('target_cents_per_hour', !!search.aim.trim()) : undefined))) || (handling && !!live('trip_minutes', false));
   const shownSuggestion = learning ? back.read?.suggestion ?? suggestion : null;
   const payout = [...problems, ...(back.read?.problems ?? [])].some((problem) => problem.code === 'payout_onboarding_required');
+  const unverified = !!back.read?.problems.some((problem) => problem.field === 'auto' && problem.blocked?.needs?.length);
   const offered = (back.read?.levels ?? levels ?? []).filter((one) => (negotiation || one.id !== 'negotiate') && !(repeating && one.id === 'handle'));
   return (
     <form className="space-y-4" data-testid="findWork" onSubmit={(event) => { event.preventDefault(); void find(); }}>
@@ -222,7 +235,7 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
         </button>
         {said('windows', 'until') ? <p role="alert" className="px-3.5 py-2 text-[14px] font-semibold text-app-warning" data-testid="findWork.whenProblem">{said('windows', 'until')}</p> : null}
       </Goal>
-      {offered.length > 1 ? <><h2 id="find-work-level" className="sr-only">What can I do for you?</h2><Levels id="find-work-level" levels={offered} value={level} onChange={(next) => change({ level: next })} /></> : null}
+      {offered.length > 1 ? <><h2 id="find-work-level" className="sr-only">What can I do for you?</h2><Levels id="find-work-level" levels={offered} value={level} onChange={(next) => change({ level: next })} verify={{ back: saved ? `${dealPath(saved.id)}/edit` : FIND_WORK_PATH, onLeave: () => { if (user) saveDraft<KeptSearch>(name, user, { revision, search: typedNow, again }); } }} /></> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
         <FieldRow label="Minimum net rate" tag={from.tag('min_net_cents_per_hour')} note="After the fee, travel and costs. Only you see it." hint={wrong.rate ?? (handling && live('min_net_cents_per_hour', false) ? <span data-problem>{live('min_net_cents_per_hour', false)}</span> : undefined)}>
@@ -259,7 +272,8 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
       </Adjust>
       {learning && (!saved || repeating) ? <RepeatFields role="helper" draft={again} always={!!saved} onChange={(part) => { setFailure(null); setProblems([]); setAgain((now) => ({ ...now, ...part })); }} problems={[...problems, ...(back.read?.problems ?? [])]} /> : null}
       {shownSuggestion ? <SuggestionCard key={shownSuggestion.seen} suggestion={shownSuggestion} onStale={back.again} onAnswered={(answer) => { const kind = shownSuggestion.id.split(':').pop(); if (answer !== 'no' && kind && !search.categories.includes(kind)) change({ categories: [...search.categories, kind] }); }} /> : null}
-      {handling && live('auto', true) ? <InfoCard tone="warn" title={String(live('auto', true))} status testId="findWork.autoProblem">{payout ? <Link href="/app/settings/payments" className={TEXT_BUTTON}>Open your Wallet</Link> : null}</InfoCard> : null}
+      {/* Without both verified, the card in the place of the choice says it. */}
+      {handling && live('auto', true) && !unverified ? <InfoCard tone="warn" title={String(live('auto', true))} status testId="findWork.autoProblem">{payout ? <Link href="/app/settings/payments" className={TEXT_BUTTON}>Open your Wallet</Link> : null}</InfoCard> : null}
       {back.read ? (
         <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}>
           <WhatYouGet lines={back.read.get} />
@@ -284,6 +298,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   const wantsRepeat = useSearchParams().get('repeat') === '1';
   const allowed = useDealPage(useDealAgent(), pathname, '/app/gigs');
   const [read, setRead] = useState<{ start: Search; said?: string[]; saved: { id: string; revision: number; until: string | null } | null; home: boolean; levels: deals.LevelChoice[] | null; most: number; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null } | null>(null);
+  const me = useMe();
   const [failed, setFailed] = useState(false);
   /** As many as there can be: one has to end before a search can be written. */
   const [full, setFull] = useState<string | null>(null);
@@ -314,7 +329,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   }, [allowed, id, wantsRepeat, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Find work with Pantopus'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findWork.screen">
-      {read ? <SearchForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => { setRead(null); setRound((n) => n + 1); }} />
+      {read && !me.isLoading ? <SearchForm key={read.saved?.revision ?? 0} {...read} user={me.data?.id ?? null} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => { setRead(null); setRound((n) => n + 1); }} />
         : full ? <InfoCard tone="plain" title={full} status testId="findWork.full"><Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link></InfoCard>
         : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findWork.error" />
           : <RowsWaiting rows={4} label="Loading" />}
