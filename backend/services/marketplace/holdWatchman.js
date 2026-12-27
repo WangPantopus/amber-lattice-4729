@@ -280,18 +280,23 @@ async function insist(name, args, times) {
 /** Off for everybody, in a step of its own: it waits for the holds that are being written in this moment, and for nothing of any sale. */
 const turnOff = (paymentId, why) => insist('stop_item_holds_for', { p_payment_id: paymentId, p_why: why }, 30);
 
-/** It stops for everybody, and this one is let go or looked at. The switch comes first, then the email, and what waits for the sale's own rows last. */
+/** What becomes of the purchase, with the email beside it (`telling`): neither waits for the other. */
+async function finishWith(telling, payment, seen) {
+  try { return await finishStop(payment, seen); } finally {
+    // It may be out before there was a place to note it for this one.
+    if (await telling) await noteTold(payment.id).catch((err) => logger.warn('marketplace.stop_told_not_noted', { paymentId: payment.id, error: err.message }));
+  }
+}
+/** It stops for everybody, and this one is let go or looked at. The switch comes first. */
 async function stop(payment, { offer, faults }) {
   await turnOff(payment.id, faults.join(', '));
   logger.error('marketplace.automatic_hold_not_allowed', { paymentId: payment.id, faults });
-  const told = await tellFounder(payment, payment.metadata?.offer_id || offer?.id || null, faults.map((key) => FAULTS[key]).join('. '));
-  return finishStop(payment, { offer, why: faults.join(', '), told });
+  const telling = tellFounder(payment, payment.metadata?.offer_id || offer?.id || null, faults.map((key) => FAULTS[key]).join('. '));
+  return finishWith(telling, payment, { offer, why: faults.join(', ') });
 }
 /** What becomes of the purchase that it stopped for. As long as somebody else has the sale's rows it is tried again, here for a while and then every two minutes (`settleStops`). */
-async function finishStop(payment, { offer, why, told, again = false }) {
+async function finishStop(payment, { offer, why, again = false }) {
   const done = await insist('mark_item_hold_stopped', { p_attempt_id: numberOf(payment), p_payment_id: payment.id, p_why: why }, 3);
-  // The email went out before there was a place to note it for this one.
-  if (told) await noteTold(payment.id).catch((err) => logger.warn('marketplace.stop_told_not_noted', { paymentId: payment.id, error: err.message }));
   // Decided under the sale's own lock, at this moment: the buyer's yes in the same second is either before it, or waits (mark_item_hold_stopped).
   const goes = done.go;
   // Neither to let go nor for a person: it ended in that very moment, by its buyer or its seller.
@@ -350,7 +355,7 @@ async function settleStops() {
       if (!payment) { await insist('hold_stop_settled', { p_payment_id: id }, 3); continue; }
       const [offer] = payment.metadata?.offer_id ? await rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer') : [];
       // The email may have failed when it stopped: it isn't said to have gone out before it has.
-      await finishStop(payment, { offer, why, told: Boolean(told) || await tellFounder(payment, offer?.id || null, why.split(', ').map((key) => FAULTS[key] || key).join('. ')), again: true });
+      await finishWith(told ? true : tellFounder(payment, offer?.id || null, why.split(', ').map((key) => FAULTS[key] || key).join('. ')), payment, { offer, why, again: true });
       done += 1;
     } catch (err) { logger.error('marketplace.stop_not_finished', { paymentId: id, error: err.message }); }
   }
