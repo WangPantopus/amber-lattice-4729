@@ -685,8 +685,10 @@ const bidAmountSchema = gigAmountSchema.custom((value, helpers) => value > 0 ? v
   .messages({ 'any.invalid': '{{#label}} must be between $0.50 and $999,999.99, with at most two decimal places.' });
 // What the task's page gave a helper as `read_key`, sent back unchanged with what they answer: which version of the task they had read (21-hiring-hold-contract.md, section 5.3).
 const readKey = Joi.string().hex().length(32).allow(null);
-// Every answer of theirs says it anew, an app from before says nothing, and nothing else ever writes it.
+// A new offer from an app that says nothing has none, and nothing but their own answer ever writes it.
 const readBy = (body) => ({ read_key: body?.read_key || null, read_at: new Date().toISOString() });
+// A change of it, or a yes to a counter, from a page that didn't show the task leaves both as they are: what they had read is what they had read, and a task that changed since has another key.
+const readAgainBy = (body) => (body?.read_key ? readBy(body) : {});
 /** An offer's row for an answer: what its helper had read is between their app and the server. */
 const withoutRead = ({ read_key: _key, read_at: _at, ...bid } = {}) => bid;
 const bidFields = {
@@ -4392,7 +4394,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
       .update({
         ...edit.fields,
         ...answered,
-        ...readBy(req.body),
+        ...readAgainBy(req.body),
         bid_amount: bidAmount,
         message: message || null,
         proposed_time: proposed_time || answered.proposed_time || null,
@@ -5095,7 +5097,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
         ...(alsoAsked.length ? jobScope.withIncluded(gig, bid, alsoAsked) : { counter_include: null }),
         counter_status: 'accepted',
         status: 'pending', // Back to pending (counter resolved)
-        ...readBy(req.body),
+        ...readAgainBy(req.body),
         updated_at: nowIso,
       })
       .eq('id', bidId)
@@ -7811,7 +7813,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     const edit = await gigPriceRules.offerEdit(gig, userId, existing, { amount: bid_amount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
 
-    const patch = { ...edit.fields, ...readBy(req.body) };
+    const patch = { ...edit.fields, ...readAgainBy(req.body) };
     if (bid_amount !== undefined) patch.bid_amount = bid_amount;
     if (message !== undefined) patch.message = message;
     if (proposed_time !== undefined) patch.proposed_time = proposed_time;

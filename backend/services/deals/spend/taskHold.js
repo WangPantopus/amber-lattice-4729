@@ -166,7 +166,10 @@ async function consider(row, bid, { owner, why, now = Date.now() }) {
   const done = await askDatabase(watch.id, bid, {
     helper_name: more.name, poster_name: firstOf(await loadTaskPersonName(gig.user_id, 'Your neighbor')), why, when: `${words.longDay(words.at(agreed.start, watch.permission.zone), at)}, ${words.range(words.at(agreed.start, watch.permission.zone), words.at(agreed.end, watch.permission.zone))}`,
   });
-  if (done.ok) return { waits: true, did: await send(done.attempt) };
+  if (done.ok) {
+    tellPoster(done.attempt);
+    return { waits: true, did: await send(done.attempt) };
+  }
   // Its hours, or the card's time, are a minute away; or somebody is doing it already.
   if (['HOURS', 'CARD_TOO_SHORT', 'SENT', 'OFFER_CHANGED'].includes(done.code)) return { waits: true };
   // Other hours took its place in this very moment: the new one is asked next.
@@ -174,10 +177,13 @@ async function consider(row, bid, { owner, why, now = Date.now() }) {
   if (ENDS.has(done.code)) return over(row, gig, watch, done.code);
   return ask(done.code, done);
 }
+/** Every change of it, for the poster's own open pages: the helper reads what the task and their offer say, and never that a permission or the bank is behind it. */
+const tellPoster = ({ user_id: userId, terms_snapshot: { gig_id: gigId } }) => require('../../notificationService').emitGigChangedTo(userId, gigId, 'status-change');
 const firstOf = (name) => String(name).split(/\s+/)[0];
 /** Used up, and nobody is reserved by it. A lost home is said, and "Handle everything" ends with it: whoever moved out isn't asked to pay for work there. */
 async function over(row, gig, watch, code) {
   await endPermission(watch.id, 'expired');
+  tellPoster({ user_id: row.user_id, terms_snapshot: { gig_id: gig.id } });
   logger.info('deals.booking_over', { ruleId: row.id, code });
   if (code === 'HOME_LOST') return { stop: 'home' };
   return code === 'SWITCH_OFF' || code === 'MANDATE_OFF' ? null : { waits: true };
@@ -277,6 +283,7 @@ async function after({ booked, attempt, why }) {
   if (attempt.processor_payment_state === 'authorized') await letItGo(attempt);
   await sayWhyNot(attempt, why);
   await grant(attempt);
+  tellPoster(attempt);
   return 'asked';
 }
 /** Held, and it may not stay. Stripe's yes to letting it go frees the money and the offer; until then sweep tries again. */
@@ -351,6 +358,7 @@ async function recover(attempt, now) {
 /** Stripe hasn't said for a while. Said once: they can't pay anybody by hand meanwhile either. */
 async function tellUnknown(attempt) {
   if (!(await note(attempt, 'unknown'))) return;
+  tellPoster(attempt);
   const { gig_id: gigId, title } = attempt.terms_snapshot;
   await standing.notify(attempt.user_id, { title: `Still checking the payment: ${title}`, body: unknownLine(attempt), link: `pantopus://gigs/${gigId}/bids`, key: `task-hold:${attempt.id}:unknown`, ruleId: (await rowOf(attempt))?.id, kind: REFUSED_RUN });
 }

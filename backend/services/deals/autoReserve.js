@@ -124,11 +124,14 @@ async function consider(row, now = Date.now()) {
   return kept;
 }
 
+/** The poster's own open pages, wherever a booking's state is drawn (spend/taskHold.js). */
+const tellPoster = (row) => require('../notificationService').emitGigChangedTo(row.user_id, row.config.gig_id, 'status-change');
 /** Nobody was booked by itself, and there is no time for a reservation: why, and that it is theirs to do. Once for an offer. */
 async function askThem(row, gig, bid, refused) {
   const name = compare.firstName(bid);
   await standing.notify(row.user_id, { title: `${name} isn’t booked yet: ${gig.title}`, body: `${refused.line} Book ${name} yourself if it still fits.`, link: `pantopus://gigs/${gig.id}/bids`, key: `deal:${row.id}:not-booked:${bid.id}`, ruleId: row.id, kind: 'deal_not_booked' });
   reserve.changed(gig.id);
+  tellPoster(row);
 }
 /** After the bank was asked and nobody was booked (spend/taskHold.js): the same offer is reserved for two hours as today, with why, or they are asked. */
 async function instead(row, bidId, refused, now = Date.now()) {
@@ -169,6 +172,7 @@ async function keep(row, gig, bid, { end, owner, why, refused = null }) {
   await standing.recordRun({ ...row, kind: reserve.RESERVED_RUN }, { ok: true, name: reserve.RESERVED_RUN, summary: `Reserved ${name} for ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, until: data.claim.reserved_until, why, line: `I reserved ${name} for ${price}, as you allowed. You pay to book.` } });
   // Last: a page that opens again finds the reason too.
   reserve.changed(gig.id);
+  tellPoster(row);
   return data.claim;
 }
 

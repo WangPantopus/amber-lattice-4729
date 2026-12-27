@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const gigBidList = require('../../gigBidList');
+const badges = require('../badge');
 const compare = require('../compare');
 const dealStore = require('../store');
 const words = require('../words');
@@ -20,7 +21,6 @@ const { isOnForSomebody } = require('../../featureFlagService');
 
 const { did } = hold;
 const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
 const near = (value, zone, now) => words.near(words.at(value, zone), words.at(now, zone));
 const cardOf = ({ brand, last4 }) => `${BRANDS[String(brand).toLowerCase()] || 'card'} ending in ${last4}`;
 
@@ -32,12 +32,16 @@ async function pickFor(row, gig, now) {
   const prefer = await require('../learn/use').tieOf(row, 'task_time');
   return compare.pick(gig, bids, { ...row.config, must_all: true }, { now, out: await compare.unavailable(gig, bids), prefer }).bid;
 }
-/** What the poster reads while a permission stands and nobody is booked: { line, change_hours }, or null. */
+/** What the poster reads while a permission stands and nobody is booked: { line, change_hours, asking }, or null. `asking`: the bank is being asked right now, by Pantopus and not by a payment of theirs. */
 async function before(row, now = Date.now()) {
+  const said = await waitingFor(row, now);
+  return said && { asking: false, ...said };
+}
+async function waitingFor(row, now) {
   const asked = await permission.openAttempt(row);
   if (asked && !asked.held) {
     const attempt = await hold.readAttempt(asked.id);
-    return { line: now - Date.parse(attempt.reserved_at) > 10 * 60 * 1000 ? hold.unknownLine(attempt) : `I’m booking ${asked.name}. This takes a moment.`, change_hours: null };
+    return { line: now - Date.parse(attempt.reserved_at) > 10 * 60 * 1000 ? hold.unknownLine(attempt) : `I’m booking ${asked.name}. This takes a moment.`, change_hours: null, asking: true };
   }
   const watch = asked ? null : await permission.standing(row);
   if (!watch) return null;
@@ -46,7 +50,7 @@ async function before(row, now = Date.now()) {
   const { zone, per_purchase_cents: most } = watch.permission;
   const bid = await pickFor(row, gig, now);
   const plan = hold.planOf(row, gig, watch, bid, now);
-  const change = { label: 'Change hours', method: 'GET', path: shared.hoursPath(row.id) };
+  const change = { label: 'Change hours', method: 'GET', path: shared.hoursPath(row.id), deal_id: row.id };
   const until = Date.parse(row.config.until);
   if (!Number.isFinite(plan.at) || plan.late) return { line: bid ? `I can’t book ${compare.firstName(bid)} by myself: ${plan.for === 'card' ? 'this card can be held only when it’s too late for the work' : 'your hours begin too late for the work'}. Book them yourself if they fit.` : 'There’s no time left in which I could book somebody by myself.', change_hours: plan.for === 'hours' ? change : null };
   const from = near(plan.at, zone, now);
@@ -106,11 +110,16 @@ function startLine(from, zone, now) {
 const freeLine = (attempt, free, zone, now) => `Canceling the whole task is free until ${isFlexible(attempt) ? 'the work starts' : near(free, zone, now)}.`;
 const FREE = 'Free until the work starts.';
 const LATE = (who) => `This is a late cancellation. After two in 30 days ${who === 'poster' ? 'I stop booking for you by myself' : 'nobody books you automatically'} for 30 days.`;
-/** Whether leaving now would count as late (note_gig_stop_late in the database says the same as it is written). */
-function isLate(side, attempt, hours, now) {
-  const booked = did(attempt, 'booked');
-  if (side === 'poster') return isFlexible(attempt) ? hours.start - now < DAY : now >= Date.parse(booked.free_until);
-  return hours.start - now < DAY && now >= Date.parse(booked.address_from) + HOUR && Boolean(did(attempt, 'seen'));
+/** What somebody reads before the tap when leaving now would count as late, or null: the database's own answer, which it writes down with the request too (gig_stop_is_late). */
+async function lateLine(gigId, actorId, action, reason = null) {
+  const { data, error } = await supabaseAdmin.rpc('gig_stop_is_late', { p_gig_id: gigId, p_actor_id: actorId, p_action: action, p_reason: reason });
+  if (error) throw hold.failed('gig_stop_is_late', error);
+  return data ? LATE(action === 'worker_release' ? 'helper' : 'poster') : null;
+}
+/** For the sheet that asks before the tap, for every way to end it: { reason_needed, late_line }. Nothing while nobody can let Pantopus book. A reason can always be given: some of them aren't late. */
+async function besideStop({ gigId, actorId, action, reason }) {
+  if (!(await asksWhatWasRead())) return {};
+  return { reason_needed: ['cancel', 'close'].includes(action), late_line: await lateLine(gigId, actorId, action, reason) };
 }
 
 /**
@@ -135,7 +144,7 @@ async function viewFor(gig, viewerId, now = Date.now()) {
     if (error) throw hold.failed('Permission read failed', error);
     return {
       title: `I booked ${helper} for you`, line: `${when} · ${held}`, free_until: ahead && free > now ? new Date(free).toISOString() : null, free_line: ahead && free > now ? freeLine(attempt, free, zone, now) : null, address_from: null, seen: Boolean(did(attempt, 'seen')),
-      cancel: ahead ? { label: 'Cancel this booking', action: 'reopen_bidding', free_line: FREE, late_line: isLate('poster', attempt, hours, now) ? LATE('poster') : null } : null, why,
+      cancel: ahead ? { label: 'Cancel this booking', action: 'reopen_bidding', free_line: FREE, late_line: await lateLine(gig.id, viewerId, 'reopen_bidding') } : null, why,
       receipt: { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${attempt.provider_ref}`, month: attempt.reservation_state === 'reserved' ? shared.monthView(all, watch.permission) : null },
     };
   }
@@ -147,7 +156,7 @@ async function viewFor(gig, viewerId, now = Date.now()) {
     title: `Pantopus booked you for ${poster}`, line: waits ? `${when} · ${price} is held. Wait until ${till} before you prepare or leave: ${poster} may still look at it.${remote ? '' : ' The address comes then.'}` : `${when} · ${price}${ahead ? ' is held' : ''}.`,
     address_from: waits && !remote ? gig.address_from : null, seen_line: ahead && !did(attempt, 'seen') ? `${poster} hasn’t opened this booking yet.` : null,
     start_from: starts > now ? new Date(starts).toISOString() : null, start_line: starts > now ? startLine(starts, zone, now) : null,
-    cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', free_line: FREE, late_line: isLate('helper', attempt, hours, now) ? LATE('helper') : null } : null,
+    cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', free_line: FREE, late_line: await lateLine(gig.id, viewerId, 'worker_release') } : null,
   };
 }
 /** For an answer about a task: { automatic_booking }, or nothing at all where neither the switch nor such a booking is there. Never in the way of the task's own page. */
@@ -265,6 +274,15 @@ const HAPPENED = {
   nothing: ({ why }) => ({ declined: 'Your card was declined', needs_you: 'Your bank wanted you to approve it' }[why] || 'Nothing was held'), charged: ({ cents }) => `You paid ${words.dollars(cents)}`, fee: ({ cents, kind }) => `${words.dollars(cents)} was charged: ${FEE[kind] || 'a fee'}`,
   given_back: ({ cents }) => `${words.dollars(cents)} came back to you`, theirs: () => 'You held the amount again yourself', stopped: () => 'A second check found that you hadn’t allowed this', ended: ({ by }, name) => ({ poster: 'You canceled', helper: `${name} left` }[by] || 'It was canceled'),
 };
+/** How it stands now: the badge that the task's pages have, and until when canceling the whole task is free, as on the card, also after a new time. Once it has ended, that. */
+async function standing(gigId, attempt, now = Date.now()) {
+  const [{ data: gig, error }, { data: bid, error: unread }] = await Promise.all([supabaseAdmin.from('Gig').select('*').eq('id', gigId).maybeSingle(), supabaseAdmin.from('GigBid').select('*').eq('id', attempt.provider_ref).maybeSingle()]);
+  if (error || unread) throw hold.failed('Booking read failed', error || unread);
+  const booked = await attemptOf(gig);
+  if (booked?.id !== attempt.id || !bid) return { badge: attempt.dispatch_state === 'claiming' ? badges.CHECKING : badges.badge(did(attempt, 'booked') ? 'canceled' : 'ended'), free_until: null };
+  const free = gig.status === 'assigned' && !gig.started_at ? freeUntil(attempt, await hoursNow(gig, attempt)) : 0;
+  return { badge: badges.forBid(gig, bid, { reader: 'poster', now }), free_until: free > now ? new Date(free).toISOString() : null };
+}
 const HEADINGS = (name) => ({ price: 'Price', confirmed: `What ${name} had confirmed`, back: 'Back to your task' });
 /** "See permission and receipt" for a task: what they allowed in the words they saw, what the helper had confirmed, and what happened. Only the poster's own. */
 async function receipt(user, attempt, allowed) {
@@ -273,8 +291,9 @@ async function receipt(user, attempt, allowed) {
   const when = (value) => words.near(words.at(value, allowed.zone), now);
   const scope = require('../scope');
   const [gig, bid] = [{ category: task.category, requirements: task.requirements }, { scope: offer.scope }];
+  const stands = await standing(gigId, attempt);
   return {
-    offer_id: attempt.provider_ref, for: 'task', gig_id: gigId, headings: HEADINGS(name), title, price: words.dollars(attempt.reserved_cents), parts: null, free_until: did(attempt, 'booked')?.free_until || null, card_until: attempt.provider_hold_expires_at,
+    offer_id: attempt.provider_ref, for: 'task', gig_id: gigId, headings: HEADINGS(name), title, price: words.dollars(attempt.reserved_cents), parts: null, badge: stands.badge, free_until: stands.free_until, card_until: attempt.provider_hold_expires_at,
     month: attempt.reservation_state === 'reserved' ? shared.monthView(await shared.monthOf(user.id, allowed.zone), allowed) : null,
     allowed: { text: allowed.text, text_version: allowed.text_version, given: when(allowed.given_at), verified: shared.BODY_VERIFIED[allowed.proof.by], card: words.capital(cardOf(card)) }, why: why || null,
     confirmed: [...scope.asked(gig).filter((item) => ['included', 'poster'].includes(scope.answerOf(bid, item.key))).map((item) => ({ key: item.key, label: item.label })), { key: 'hours', label: `${words.longDay(words.at(attempt.occurrence_start_at, allowed.zone), now)}, ${words.range(words.at(attempt.occurrence_start_at, allowed.zone), words.at(attempt.occurrence_end_at, allowed.zone))}` }],
@@ -282,4 +301,4 @@ async function receipt(user, attempt, allowed) {
   };
 }
 
-module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, isLate, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, assertNotAsked, wish, granted, receipt };
+module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, assertNotAsked, wish, granted, receipt };

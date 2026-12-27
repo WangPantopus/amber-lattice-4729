@@ -130,29 +130,32 @@ BEGIN
 END $function$;
 
 /*
- Whether leaving is late, asked when it is asked for. A helper: less than a day before the hours they agreed on, unless it is an emergency or a safety concern, or a new price was asked for because the work was
- bigger. (Another day needs the helper's own yes.) After an automatic booking also not in its first half hour, not while its poster hasn't opened it, and not in the first hour in which they can read the address and the
- rest. A poster, only for an automatic booking: after the free time that its page names. (services/deals/spend/taskBooking.js, isLate, says the same before the tap.)
+ Whether leaving now is late: asked for the page and the sheet before the tap (services/deals/spend/taskBooking.js, lateLine), and written with the request. A helper: less than a day before the hours they
+ agreed on, unless it is an emergency or a safety concern, or a new price was asked for because the work was bigger. (Another day needs the helper's own yes.) After an automatic booking also not in its first
+ half hour, not while its poster hasn't opened it, and not in the first hour in which they can read the address and the rest. A poster, only for an automatic booking: after the free time that its page names.
 */
-CREATE FUNCTION public.note_gig_stop_late() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+CREATE FUNCTION public.gig_stop_is_late(p_gig_id uuid, p_actor_id uuid, p_action text, p_reason text DEFAULT NULL) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE g public."Gig"; b public."GigBid"; a public."AgentAttempt"; starts timestamptz; at timestamptz := clock_timestamp(); booked jsonb;
 BEGIN
- SELECT * INTO g FROM public."Gig" WHERE id = NEW.gig_id;
- IF g.status IS DISTINCT FROM 'assigned' OR NEW.action NOT IN ('worker_release', 'cancel', 'reopen_bidding') OR NEW.rollback_mode IS NOT NULL THEN RETURN NEW; END IF;
+ SELECT * INTO g FROM public."Gig" WHERE id = p_gig_id;
+ -- (What was written with "other" is kept after its name.)
+ IF g.status IS DISTINCT FROM 'assigned' OR coalesce(p_reason, '') IN ('emergency', 'safety_concern', 'blocked', 'bigger_than_described') THEN RETURN false; END IF;
  SELECT * INTO b FROM public."GigBid" WHERE gig_id = g.id AND user_id = g.accepted_by AND status = 'accepted' ORDER BY id LIMIT 1;
  SELECT * INTO a FROM public."AgentAttempt" WHERE payment_id = g.payment_id AND spend_category = 'home_service' AND jsonb_path_exists(events, '$[*] ? (@.did == "booked")') ORDER BY created_at DESC LIMIT 1;
  booked := jsonb_path_query_first(a.events, '$[*] ? (@.did == "booked")');
  starts := lower(public.deal_gig_hours(g, b));
- IF starts IS NULL THEN RETURN NEW; END IF;
- -- (What was written with "other" is kept after its name.)
- IF coalesce(NEW.reason, '') IN ('emergency', 'safety_concern', 'blocked', 'bigger_than_described') THEN NEW.late := false;
- ELSIF NEW.action = 'worker_release' THEN
-  NEW.late := NEW.actor_id = g.accepted_by AND starts < at + interval '1 day'
+ IF starts IS NULL THEN RETURN false; END IF;
+ IF p_action = 'worker_release' THEN
+  RETURN coalesce(p_actor_id = g.accepted_by AND starts < at + interval '1 day'
    AND NOT EXISTS (SELECT FROM public."GigChangeOrder" c WHERE c.gig_id = g.id AND c.requested_by = g.accepted_by AND c.created_at >= g.accepted_at)
-   AND (a.id IS NULL OR (at >= (booked->>'address_from')::timestamptz + interval '1 hour' AND jsonb_path_exists(a.events, '$[*] ? (@.did == "seen")')));
- ELSIF a.id IS NOT NULL THEN
-  NEW.late := CASE WHEN coalesce(g.cancellation_policy, 'standard') = 'flexible' THEN starts < at + interval '1 day' ELSE at >= (booked->>'free_until')::timestamptz END;
+   AND (a.id IS NULL OR (at >= (booked->>'address_from')::timestamptz + interval '1 hour' AND jsonb_path_exists(a.events, '$[*] ? (@.did == "seen")'))), false);
  END IF;
+ RETURN coalesce(p_action IN ('cancel', 'reopen_bidding') AND a.id IS NOT NULL
+  AND CASE WHEN coalesce(g.cancellation_policy, 'standard') = 'flexible' THEN starts < at + interval '1 day' ELSE at >= (booked->>'free_until')::timestamptz END, false);
+END $$;
+CREATE FUNCTION public.note_gig_stop_late() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+ IF NEW.rollback_mode IS NULL AND NEW.action IN ('worker_release', 'cancel', 'reopen_bidding') THEN NEW.late := public.gig_stop_is_late(NEW.gig_id, NEW.actor_id, NEW.action, NEW.reason); END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER note_gig_stop_late BEFORE INSERT ON public."GigStopRequest" FOR EACH ROW EXECUTE FUNCTION public.note_gig_stop_late();
@@ -237,6 +240,11 @@ END $function$;
 
 -- ─── Silence ───────────────────────────────────────────────────────────────
 -- None of it counts before the poster has opened the booking: no time is given, none is said, and none runs out.
+-- Somebody who first sees the booking when the work is reported done already has three whole days from then: before that no silence counts, whoever sets or moves the time. Null for everybody else.
+CREATE FUNCTION public.task_silence_from(p_payment_id uuid) RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT max((e->>'at')::timestamptz) + interval '3 days' FROM public."AgentAttempt" a CROSS JOIN LATERAL jsonb_array_elements(a.events) e JOIN public."Gig" g ON g.payment_id = a.payment_id
+  WHERE a.payment_id = p_payment_id AND a.spend_category = 'home_service' AND e->>'did' = 'seen' AND (e->>'at')::timestamptz > g.worker_completed_at
+$$;
 CREATE OR REPLACE FUNCTION public.gig_confirm_by(p_payment_id uuid, p_price numeric, p_from timestamp with time zone)
  RETURNS timestamp with time zone
  LANGUAGE sql
@@ -244,7 +252,7 @@ CREATE OR REPLACE FUNCTION public.gig_confirm_by(p_payment_id uuid, p_price nume
  SET search_path TO 'public', 'pg_temp'
 AS $function$
  SELECT CASE WHEN public.task_booking_unopened(p_payment_id) THEN NULL WHEN p_payment_id IS NULL THEN CASE WHEN coalesce(p_price,0)=0 THEN p_from+interval '3 days' END
-  ELSE (SELECT CASE WHEN t.at>=p_from+interval '24 hours' THEN t.at END
+  ELSE (SELECT CASE WHEN t.at>=p_from+interval '24 hours' AND t.at>=coalesce(public.task_silence_from(p_payment_id),t.at) THEN t.at END
    FROM public."Payment" p CROSS JOIN LATERAL (SELECT least(p_from+interval '3 days',p.authorization_expires_at-interval '6 hours') AS at) t
    WHERE p.id=p_payment_id AND p.payment_status='authorized' AND p.authorization_expires_at IS NOT NULL) END
 $function$;
@@ -262,7 +270,7 @@ BEGIN
  IF observed_home_id IS NOT NULL THEN PERFORM public.lock_home_record_scope(observed_home_id); END IF;
  SELECT * INTO g FROM public."Gig" WHERE id=p_gig_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
- IF public.task_booking_unopened(g.payment_id) THEN RETURN jsonb_build_object('error','NOT_DUE'); END IF;
+ IF public.task_booking_unopened(g.payment_id) OR coalesce(public.task_silence_from(g.payment_id)>clock_timestamp(),false) THEN RETURN jsonb_build_object('error','NOT_DUE'); END IF;
  SELECT payment_status,authorization_expires_at INTO held,hold_ends FROM public."Payment" WHERE id=g.payment_id;
  -- Nothing is held any more, or its end has passed: its poster is asked to hold the amount again, and there is nothing to charge.
  IF g.payment_id IS NOT NULL AND (coalesce(held,'') NOT IN ('authorized','capture_pending','captured_hold')
@@ -470,6 +478,6 @@ BEGIN
  RETURN FOUND;
 END $$;
 
-REVOKE ALL ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.note_gig_stop_late(), public.end_task_booking(), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.task_silence_from(uuid), public.gig_stop_is_late(uuid, uuid, text, text), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.note_gig_stop_late(), public.end_task_booking(), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.task_silence_from(uuid), public.gig_stop_is_late(uuid, uuid, text, text), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) TO service_role;
 COMMIT;
