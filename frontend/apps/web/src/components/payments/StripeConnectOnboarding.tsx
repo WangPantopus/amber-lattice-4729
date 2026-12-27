@@ -8,6 +8,7 @@ const {
   connectStripeAccount,
   refreshStripeAccountLink,
   connectStripeDashboard,
+  openPayoutSetup,
 } = payments;
 import type { StripeAccount } from '@pantopus/types';
 
@@ -63,6 +64,11 @@ export default function StripeConnectOnboarding({
     setConnecting(true);
     setError(null);
     try {
+      // Begun on a task or in the wallet: it goes on there, with the few questions it began with.
+      if (account?.payouts_only) {
+        window.location.href = (await openPayoutSetup()).url;
+        return;
+      }
       const result = account
         ? await refreshStripeAccountLink()
         : await connectStripeAccount();

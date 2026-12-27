@@ -27,6 +27,13 @@ There are three ways to post a task. The screens and notices for the first two s
   old hold is released and the poster pays the new price through the usual accept step. If not, the helper does it for the
   agreed price or leaves with the reason "bigger than described". Leaving before the start leaves no mark.
 
+- **The bank account comes last.** Nobody needs one to offer or to take a paid task (the founder, December 27, 2026). Whoever
+  is picked and can't be paid out yet reads it in "You were picked!", on the task and in the wallet: "Add your bank account,
+  so you can get your $34." The work goes on without it and the money waits in their wallet. They hear of it again when the
+  money arrives, three days later and then once a week. The poster reads nothing of it. The words and the button come from the
+  server (`services/payoutSetup.js`); the button opens Stripe with only a phone code and a bank account to give, and Stripe
+  asks for a birthday and the last digits of a number later. Selling, invoices, paid plans and businesses keep the full setup.
+
 ## Rules for the server and the apps
 
 `backend/services/gigPriceRules.js` decides which way a task was posted and every reply carries it as `price_style`:

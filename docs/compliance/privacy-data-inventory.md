@@ -74,6 +74,7 @@ track across apps/sites owned by other companies (always *No* here).
 | Field | Evidence | Sent to |
 |-------|----------|---------|
 | Payment card info | Stripe `PaymentSheet` (`Core/Payments/PaymentSheetPresenter.swift`, `StripeBootstrap.swift`). Server mints the intent + ephemeral key; the SDK collects the card. | **Stripe** (the app never sees the PAN) |
+| Name, email and phone number for being paid (2026-12-27) | "Add bank account" on a task or in the wallet (`POST /api/payments/payout-setup`): filled in for the person on Stripe's own page, once they press the button. Birthday, address, social security digits and the bank account are typed there and never reach us. | **Stripe** |
 
 > We deliberately never build a card form and never store raw card data
 > (`PaymentSheetPresenter` doc-comment). Card data is collected by Stripe on
