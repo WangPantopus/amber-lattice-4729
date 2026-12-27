@@ -15,6 +15,7 @@ const { readGigAuthorizationDeadline, requireLiveAuthorization } = require('./gi
 const { expectedTipLiveMode, readTipProof, verifyTipCustomer, originalTipRequest, projectTipOriginal,
   tipProviderParams, discoverOriginalTip } = require('./gigTipProof');
 const { isDeepStrictEqual } = require('node:util');
+const { createHash } = require('node:crypto');
 const { REDUCED_FEE_BELOW_PCT, FOUNDING_FEE_CAP_PCT } = require('../utils/businessConstants');
 const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEntityService');
 
@@ -25,6 +26,11 @@ const DEFAULT_PLATFORM_FEE_PCT = 15;
 // When a person sells a thing, to anybody or privately (the founder, December 25, 2026): 5% of what is paid by card and $2.50, once for each sale. Not for tasks,
 // for renting something out or for a business, which keep their own rate.
 const PERSON_ITEM_RATE = Object.freeze({ pct: 5, fixed_cents: 250 });
+
+// What Stripe asks about a business, answered for somebody who helps people with tasks: they have no website and sell nothing.
+const PAYOUTS_PROFILE = Object.freeze({
+  mcc: '7299', url: 'https://pantopus.com', product_description: 'Helps people nearby with everyday tasks they find on Pantopus.',
+});
 
 // The email Stripe gets for an account: a business made with its owner's own email has an internal account address
 // that nothing is mailed to, so Stripe gets the business's public email instead (or none).
@@ -239,7 +245,36 @@ class StripeService {
   // ============ CONNECT ACCOUNTS ============
 
   /**
-   * Create Stripe Connect Express account for seller
+   * An account for payouts alone (services/payoutSetup.js). What the person gave us is filled in, and what Stripe asks
+   * about a business is answered by us, so that they are asked for a phone code and a bank account. Never a birthday, an
+   * address or a number: those only they can give. Asked twice at once, Stripe answers with the same account.
+   * Something in it that Stripe doesn't take is left out; and if Stripe gives no account for payouts alone, it is the
+   * full one, as for a seller (`payoutsOnly` false).
+   */
+  async _createPayoutsAccount(userId, { email, country = 'US', person = {} }) {
+    const base = { type: 'express', country, email, business_type: 'individual', metadata: { user_id: userId, platform: 'pantopus' } };
+    const payouts = { ...base, capabilities: { transfers: { requested: true } }, business_profile: PAYOUTS_PROFILE };
+    const known = Object.fromEntries(Object.entries({ ...person, email }).filter(([, value]) => value));
+    const tries = [
+      [{ ...payouts, individual: known }, true],
+      [payouts, true],
+      [{ ...base, capabilities: { card_payments: { requested: true }, transfers: { requested: true } } }, false],
+    ];
+    for (const [params, payoutsOnly] of tries) {
+      try {
+        const key = createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 24);
+        return { account: await stripe.accounts.create(params, { idempotencyKey: `payouts-account:${userId}:${key}` }), payoutsOnly };
+      } catch (err) {
+        // Only an answer that something in the request isn't taken is worth another try with less in it.
+        if (err?.type !== 'StripeInvalidRequestError' || params === tries.at(-1)[0]) throw err;
+        logger.warn('Payouts account not taken as asked', { userId, param: err.param || null, error: err.message });
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Create Stripe Connect Express account for seller. `payoutsOnly`: somebody who only wants to be paid for tasks.
    */
   async createConnectAccount(userId, userData = {}) {
     try {
@@ -261,7 +296,8 @@ class StripeService {
         };
       }
 
-      const account = await stripe.accounts.create({
+      const made = userData.payoutsOnly ? await this._createPayoutsAccount(userId, userData) : null;
+      const account = made?.account || await stripe.accounts.create({
         type: 'express',
         country: userData.country || 'US',
         email: userData.email,
@@ -291,6 +327,7 @@ class StripeService {
           payouts_enabled: account.payouts_enabled,
           details_submitted: account.details_submitted,
           requirements: account.requirements,
+          ...(made?.payoutsOnly ? { metadata: { setup: 'payouts' } } : {}),
           last_synced_at: new Date().toISOString()
         })
         .select()
@@ -327,12 +364,14 @@ class StripeService {
    * Create onboarding link for Connect account.
    * If the stored account was created in Stripe test mode but we're now using live keys,
    * creates a new live Connect account and replaces the stored one, then returns the link.
+   * Asked for by anything but the setup for tasks (`payoutsOnly`), an account for payouts alone becomes a full one first:
+   * whoever sells, sends invoices or offers paid plans needs card payments, too.
    */
-  async createAccountLink(userId, returnUrl, refreshUrl) {
+  async createAccountLink(userId, returnUrl, refreshUrl, { payoutsOnly = false } = {}) {
     try {
       const { data: account } = await supabaseAdmin
         .from('StripeAccount')
-        .select('stripe_account_id')
+        .select('stripe_account_id, metadata')
         .eq('user_id', userId)
         .single();
 
@@ -343,6 +382,14 @@ class StripeService {
       let accountId = account.stripe_account_id;
 
       try {
+        if (!payoutsOnly && account.metadata?.setup === 'payouts') {
+          await stripe.accounts.update(accountId, { capabilities: { card_payments: { requested: true } } });
+          const { error: setupError } = await supabaseAdmin.from('StripeAccount')
+            .update({ metadata: { ...account.metadata, setup: 'full' } }).eq('user_id', userId);
+          // Asking Stripe again changes nothing, so the next time says it once more.
+          if (setupError) logger.warn('Full payout setup not noted', { userId, error: setupError.message });
+        }
+
         const accountLink = await stripe.accountLinks.create({
           account: accountId,
           refresh_url: refreshUrl,
@@ -462,7 +509,10 @@ class StripeService {
           ...account,
           charges_enabled: stripeAccount.charges_enabled,
           payouts_enabled: stripeAccount.payouts_enabled,
-          requirements: stripeAccount.requirements
+          details_submitted: stripeAccount.details_submitted,
+          requirements: stripeAccount.requirements,
+          // Set up for tasks: it can be paid out, and card payments were never asked for.
+          payouts_only: account.metadata?.setup === 'payouts'
         }
       };
 
