@@ -273,7 +273,7 @@ export default function CompletionActionCards({
               onClick={onOpenChat}
               className="flex-1 px-4 py-2.5 border border-app-border rounded-lg font-medium text-app-text hover:bg-app-hover transition flex items-center justify-center gap-2 text-sm"
             >
-              <MessageCircle className="w-4 h-4" /> Message Owner
+              <MessageCircle className="w-4 h-4" /> Message the poster
             </button>
             <button
               onClick={onRunningLate}
@@ -315,7 +315,7 @@ export default function CompletionActionCards({
               onClick={onOpenChat}
               className="flex-1 px-4 py-2.5 border border-app-border rounded-lg font-medium text-app-text hover:bg-app-hover transition flex items-center justify-center gap-2 text-sm"
             >
-              <MessageCircle className="w-4 h-4" /> Message Owner
+              <MessageCircle className="w-4 h-4" /> Message the poster
             </button>
           </div>
           <button

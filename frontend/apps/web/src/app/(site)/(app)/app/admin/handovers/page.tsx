@@ -14,6 +14,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import TaskFees from './TaskFees';
 import TaskEndings from './TaskEndings';
+import RequestProblems from './RequestProblems';
 
 type Problem = api.admin.HandoverProblemRow;
 
@@ -43,6 +44,8 @@ export default function AdminHandoversPage() {
   const fee = params.get('fee');
   /** One task that waits for a decision, from the email about it. */
   const task = params.get('task');
+  /** One request, from the email about it. */
+  const request = params.get('request');
   const [denied, setDenied] = useState(false);
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -60,10 +63,10 @@ export default function AdminHandoversPage() {
     }
   }, [one]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : task ? `?task=${task}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : task ? `?task=${task}` : request ? `?request=${request}` : ''}`)}`); return; }
     setProblems(null);
     void load();
-  }, [router, load, one, fee, task]);
+  }, [router, load, one, fee, task, request]);
 
   return (
     <div className="min-h-screen bg-app-surface">
@@ -81,10 +84,11 @@ export default function AdminHandoversPage() {
           </div>
         ) : (
           <>
-            {fee ? null : <TaskEndings only={task} />}
-            {task ? null : <TaskFees only={fee} />}
-            {fee || task ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
-            {fee || task ? null : <>
+            {fee || task ? null : <RequestProblems only={request} />}
+            {fee || request ? null : <TaskEndings only={task} />}
+            {task || request ? null : <TaskFees only={fee} />}
+            {fee || task || request ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
+            {fee || task || request ? null : <>
             <p className="text-sm text-app-text-secondary">A buyer or a seller says that something went wrong with an item. Talk to both, then say here what happens. Nobody can charge a card from here: only the buyer’s own yes does.</p>
             {one && <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>}
             {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div> : null}

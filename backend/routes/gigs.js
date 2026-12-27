@@ -450,6 +450,21 @@ const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address'
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
+// What is written for whoever does the work, about the people and the place: who is cared for and how, how to get in, the car on
+// the road. Everybody else reads the rest of these answers (how many, how heavy, which hours) and decides by that.
+const PRIVATE_ANSWERS = {
+  care_details: ['agesOrDetails', 'specialNeeds', 'emergencyNotes', 'preferredHelperId'],
+  logistics_details: ['accessInstructions'],
+  event_details: ['venueDetails'],
+  urgent_details: ['roadsideVehicleNotes'],
+};
+function hidePrivateAnswers(shown) {
+  for (const [field, keys] of Object.entries(PRIVATE_ANSWERS)) {
+    if (!shown[field] || typeof shown[field] !== 'object') continue;
+    const open = Object.fromEntries(Object.entries(shown[field]).filter(([key]) => !keys.includes(key)));
+    shown[field] = Object.keys(open).length ? open : null;
+  }
+}
 const TASK_LIFECYCLE_TIMES = ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at', 'updated_at'];
 const ASSIGNED_WORKER_HIDDEN = 'assigned';
 // Where a task was entered from and whom its poster had in mind stay with the people of the task, taken or not. So does
@@ -483,6 +498,7 @@ function listedGig(gig, viewerId) {
   const shown = redactGigTracking(gig, partOfIt, viewerId);
   if (partOfIt) return shown;
   for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+  hidePrivateAnswers(shown);
   hideTaskOrigin(shown);
   if (shown.accepted_by) {
     for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
@@ -499,6 +515,7 @@ function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = nul
     for (const key of ['completion_note', 'completion_photos', 'completion_checklist',
       'owner_confirmation_note', 'owner_satisfaction', 'payment_id', 'payment_status', 'cancellation_fee',
       ...PRIVATE_TASK_FIELDS]) delete safe[key];
+    hidePrivateAnswers(safe);
     hideTaskOrigin(safe);
     if (safe.accepted_by) {
       for (const key of ASSIGNED_TASK_FIELDS) delete safe[key];
@@ -5471,14 +5488,14 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
 
     // ─── Notify gig poster: worker started ───
     const ownerRecipients = await getGigOwnerNotificationRecipients(gig.user_id, userId);
-    const workerName = await loadTaskPersonName(userId, 'The worker', ownerRecipients);
+    const workerName = await loadTaskPersonName(userId, 'Your helper', ownerRecipients);
     if (ownerRecipients.length > 0) {
       createBulkNotifications(
         ownerRecipients.map((recipientId) => ({
           userId: recipientId,
           type: 'gig_started',
-          title: `Work started on "${gig.title || 'your gig'}"`,
-          body: `${workerName} has started working on your gig.`,
+          title: `Work started on “${gig.title || 'your task'}”`,
+          body: `${workerName} has started.`,
           icon: '🚀',
           link: `/gigs/${gigId}`,
           metadata: { gig_id: gigId },
@@ -5551,13 +5568,7 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
       });
     }
 
-    const scheduledStartText = gig.scheduled_start
-      ? ` The scheduled start is ${new Date(gig.scheduled_start).toLocaleString('en-US', {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-          timeZone: 'UTC',
-        })} UTC.`
-      : '';
+    const scheduledStartText = gig.scheduled_start ? ` The start was planned for ${require('../services/gigConfirm').timeWords(gig.scheduled_start)}.` : '';
 
     // Claim this reminder before sending it (compare-and-set on the timestamp this request read):
     // of two requests at once, such as a re-send, only one reminds the worker.
@@ -5591,8 +5602,8 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
     const reminder = await createNotification({
       userId: gig.accepted_by,
       type: GIG_START_REMINDER_TYPE,
-      title: `Please start "${gig.title || 'your task'}"`,
-      body: `The task owner is waiting for you to begin work.${scheduledStartText}`,
+      title: `Please start “${gig.title || 'your task'}”`,
+      body: `The poster is waiting for you to begin.${scheduledStartText}`,
       icon: '⏰',
       link: `/gigs/${gigId}`,
       metadata: {

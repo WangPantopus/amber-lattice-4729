@@ -529,6 +529,8 @@ async function attention({ user, dispatchId, kind = 'other', notes = null, media
   }
   if (moved.replayed) return moved.dispatch;
   // eslint-disable-next-line global-require
+  await require('../problems').tellSupport(moved.dispatch, { side: party.side === 'owner' ? 'the owner' : 'the other side', notes: note });
+  // eslint-disable-next-line global-require
   void require('../../alertingService').sendAlert({
     severity: 'warning',
     title: 'An item dispatch needs attention',
