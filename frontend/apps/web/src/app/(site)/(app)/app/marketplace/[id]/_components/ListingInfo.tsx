@@ -217,10 +217,6 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
             <p className="text-xs text-app-text-secondary mb-0.5">Saves</p>
             <p className="text-sm font-medium text-app-text">{listing.save_count || 0}</p>
           </div>
-          <div>
-            <p className="text-xs text-app-text-secondary mb-0.5">Messages</p>
-            <p className="text-sm font-medium text-app-text">{listing.message_count || 0}</p>
-          </div>
         </div>
       </div>
     </>
