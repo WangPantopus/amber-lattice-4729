@@ -101,7 +101,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   const who = name || (seller ? 'The buyer' : 'The seller');
   const problem = openProblem(offer);
   const hand = offer.handover || {};
-  if (offer.ending) return endedView(offer, { seller, who, price, problem, ms });
+  if (offer.ending) return endedView(listing, offer, { seller, who, price, problem, ms });
   if (offer.status !== 'accepted' || listing.status === 'sold') return null;
   if (!held && ended) {
     return { state: 'hold_ended', title: 'It wasn’t paid. The hold has ended.', warning: seller ? 'Don’t hand it over.' : null,
@@ -171,7 +171,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
 }
 
 /** Afterwards, and while nobody knows yet what became of the charge. */
-function endedView(offer, { seller, who, price, problem, ms }) {
+function endedView(listing, offer, { seller, who, price, problem, ms }) {
   if (ms - Date.parse(offer.ending_at) > SHOWN_MS && !problem) return null;
   const note = offer.ending_note || {};
   if (offer.ending === 'charging') {
@@ -196,10 +196,11 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   // Whoever canceled knows it. The other one reads the reason, never that it was late, and nothing of a block.
   const said = ['buyer', 'seller'].includes(note.by) && note.by !== (seller ? 'seller' : 'buyer') && why ? `${who} said: “${why}” ` : '';
   const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : note.held !== true ? 'Nothing was charged.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re releasing the hold on your card.', let_go: `We’ve released your card hold. ${BANK}`, closed: 'Nothing was charged.' }[offer.ending];
-  // What the seller's own reason did to the listing.
-  const off = seller && note.by === 'seller' ? { sold_elsewhere: ' It’s marked as sold.', broken_or_changed: ' It’s off sale until you put it back.' }[note.why] || '' : '';
+  // What the seller's own reason did to the listing, for as long as that is so: they may have put it back on sale since.
+  const away = listing.status === 'archived';
+  const off = seller && note.by === 'seller' ? { sold_elsewhere: listing.status === 'sold' ? ' It’s marked as sold.' : '', broken_or_changed: away ? ' It’s off sale until you put it back.' : '' }[note.why] || '' : '';
   // They have it, the charge failed until the bank's end, and nobody was paid: it isn't put back on sale by itself (end_item_offer).
-  if (seller && note.by === 'clock' && offer.handover?.received_at) return { state: 'canceled', title: 'The time is over', line: `${who} said that they have it, and the payment didn’t go through. You haven’t been paid. It isn’t back on sale: if you still have it, you can put it back.` };
+  if (seller && note.by === 'clock' && offer.handover?.received_at) return { state: 'canceled', title: 'The time is over', line: `${who} said that they have it, and the payment didn’t go through. You haven’t been paid.${away ? ' It isn’t back on sale: if you still have it, you can put it back.' : ''}` };
   // Nobody called it off when only the time ran out (17-founder-review.md, 1.4).
   return { state: 'canceled', title: note.by === 'clock' ? 'The time is over' : 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
 }
