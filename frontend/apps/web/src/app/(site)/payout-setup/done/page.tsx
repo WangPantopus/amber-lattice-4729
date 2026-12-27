@@ -5,8 +5,8 @@ export const metadata: Metadata = { title: 'Back to Pantopus', robots: { index: 
 
 /**
  * Where Stripe leads somebody who opened its page for the bank account in the iPhone or Android app (backend/services/payoutSetup.js,
- * returnPages): the app's browser isn't signed in, so nothing about them is here. `again`: Stripe's page had run out. The app
- * asks Stripe how things stand once this is closed.
+ * returnPages): the app's browser isn't signed in, so nothing about them is here. Stripe leads here from the end of its pages and
+ * from halfway, too, so this can't say that anything is done: the app asks Stripe once this is closed. `again`: its page had run out.
  */
 export default async function PayoutSetupDonePage({ searchParams }: { searchParams: Promise<{ again?: string }> }) {
   const { again } = await searchParams;
@@ -16,9 +16,9 @@ export default async function PayoutSetupDonePage({ searchParams }: { searchPara
         <div className="w-16 h-16 mx-auto mb-5 rounded-full bg-primary-100 flex items-center justify-center">
           <Landmark className="w-8 h-8 text-primary-700" aria-hidden />
         </div>
-        <h1 className="text-2xl font-bold text-app-text mb-3">{again ? 'This page has run out' : 'That’s it'}</h1>
+        <h1 className="text-2xl font-bold text-app-text mb-3">{again ? 'This page has run out' : 'Back to Pantopus'}</h1>
         <p className="text-app-text-secondary leading-relaxed">
-          {again ? 'Close it and press the button in the app again.' : 'Close this page and go back to Pantopus.'}
+          {again ? 'Close it and press the button in the app again.' : 'Close this page. The app shows you how things stand.'}
         </p>
       </div>
     </main>
