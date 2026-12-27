@@ -108,11 +108,14 @@ public struct BookingEventTypeMetaDTO: Decodable, Sendable, Hashable {
     public let id: String?
     public let name: String?
     public let locationMode: String?
+    /// How many it seats; more than one keeps a roster and a waitlist.
+    public var seatCap: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
         case name
         case locationMode = "location_mode"
+        case seatCap = "seat_cap"
     }
 }
 

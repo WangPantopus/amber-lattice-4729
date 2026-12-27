@@ -104,8 +104,6 @@ final class PlaceDashboardViewModel {
     let onOpenVerifiedHomes: () -> Void
     /// Wedge v2 §2 — the privacy mirror ("see what others see").
     let onOpenPrivacyMirror: () -> Void
-    /// Movers first (Wedge v2 D5): "Send back the previous resident's mail" opens Mail Day.
-    let onOpenMailDay: () -> Void
     let onOpenHubHome: () -> Void
     /// A household shortcut under Home tools opens its screen.
     let onOpenHomeShortcut: (PlaceHomeShortcut) -> Void
@@ -132,7 +130,6 @@ final class PlaceDashboardViewModel {
         onOpenInbox: @escaping () -> Void = {},
         onOpenVerifiedHomes: @escaping () -> Void = {},
         onOpenPrivacyMirror: @escaping () -> Void = {},
-        onOpenMailDay: @escaping () -> Void = {},
         onOpenHubHome: @escaping () -> Void = {},
         onOpenHomeShortcut: @escaping (PlaceHomeShortcut) -> Void = { _ in },
         onOpenNotifications: @escaping () -> Void = {},
@@ -153,7 +150,6 @@ final class PlaceDashboardViewModel {
         self.onOpenInbox = onOpenInbox
         self.onOpenVerifiedHomes = onOpenVerifiedHomes
         self.onOpenPrivacyMirror = onOpenPrivacyMirror
-        self.onOpenMailDay = onOpenMailDay
         self.onOpenHubHome = onOpenHubHome
         self.onOpenHomeShortcut = onOpenHomeShortcut
         self.onOpenNotifications = onOpenNotifications

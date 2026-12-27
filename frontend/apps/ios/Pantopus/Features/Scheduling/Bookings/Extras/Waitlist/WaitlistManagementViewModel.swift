@@ -27,11 +27,6 @@ final class WaitlistManagementViewModel {
 
     private(set) var phase: Phase = .loading
     private(set) var seatTotal = 0
-    /// Seated/confirmed count for the event. `nil` when the host waitlist payload
-    /// doesn't carry it (the current `{ waitlist }` route is lean — see
-    /// deferredBackend). When unknown we treat the event as full (the safe,
-    /// non-promoting default) rather than hardcoding the bar to 100%.
-    private(set) var seatsFilled: Int?
     private(set) var entries: [RosterPerson] = []
     var actionError: String?
     /// Those being given a seat now.
@@ -42,45 +37,17 @@ final class WaitlistManagementViewModel {
     init(
         owner: SchedulingOwner,
         eventTypeId: String,
-        seatsFilled: Int? = nil,
         push: @escaping @MainActor (SchedulingRoute) -> Void,
         client: SchedulingClient
     ) {
         self.owner = owner
         self.eventTypeId = eventTypeId
-        self.seatsFilled = seatsFilled
         self.push = push
         self.client = client
     }
 
     var waitingCount: Int {
         entries.count
-    }
-
-    /// Seats shown as filled on the capacity bar. Unknown ⇒ fall back to the
-    /// cap so the bar reads full (matches the conservative `isFull` default).
-    var displayedFilled: Int {
-        seatsFilled ?? seatTotal
-    }
-
-    /// Whether every seat is taken. Drives the capacity bar tone, the section
-    /// overline copy, and whether promote is offered. Unknown filled ⇒ full.
-    var isFull: Bool {
-        guard seatTotal > 0 else { return false }
-        return displayedFilled >= seatTotal
-    }
-
-    /// Open seats remaining (never negative). `0` when full / unknown.
-    var openSeats: Int {
-        max(0, seatTotal - displayedFilled)
-    }
-
-    /// Section overline: "1 seat open · promote available" / "2 seats open · …"
-    /// when there's room, else "All seats filled".
-    var sectionOverline: String {
-        guard !isFull, openSeats > 0 else { return "All seats filled" }
-        let noun = openSeats == 1 ? "seat" : "seats"
-        return "\(openSeats) \(noun) open · promote available"
     }
 
     func load() async {

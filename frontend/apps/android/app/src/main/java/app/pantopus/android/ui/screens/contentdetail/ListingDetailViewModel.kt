@@ -149,6 +149,10 @@ class ListingDetailViewModel
             }
         }
 
+        /** Something they look for: the main action is to write to them. */
+        fun takesOnlyMessages(): Boolean =
+            rawListing?.let { Projection.takesOnlyMessages(it, isOwnedByMe(), hasOwn = myOffer != null || hasCheckoutAction()) } == true
+
         /** The seller's own, off sale and not sold: its main action is to put it back. */
         fun canPutBack(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isOffSale(it) } == true
 
@@ -561,16 +565,14 @@ class ListingDetailViewModel
                         // The seller's own page would have their home itself: what buyers see is said there instead.
                         aboutWhere(listing).takeIf { !isViewerOwner }?.let(::add)
                     }
+                val hasOwn = listOf(checkoutButton, myOffer).any { it != null }
                 val dock =
-                    if (isViewerOwner && isOffSale(listing)) {
-                        offSaleDock(isPuttingBack)
-                    } else {
-                        dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
-                    }
+                    dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
+                        .whereNobodyCanOffer(listing, isViewerOwner, isPuttingBack, hasOwn)
                 return ContentDetailContent(
                     kind = ContentDetailKind.Listing,
                     cover = cover,
-                    statusPill = statusPill(sold = sold, onHold = onHold && !hasBadge),
+                    statusPill = gonePill(listing, isViewerOwner) ?: statusPill(sold = sold, onHold = onHold && !hasBadge),
                     hero =
                         ContentDetailHero(
                             title = listing.title ?: "Listing",
@@ -650,8 +652,29 @@ class ListingDetailViewModel
                     )
                 }
 
-            /** Off sale, it takes no offers: the way to the ones it had stays, under the button that puts it back. */
-            private fun offSaleDock(isPuttingBack: Boolean): ContentDetailDock =
+            /** The bar at the bottom of something that is off sale, or that is looked for: the server refuses every offer. Else as it was. */
+            private fun ContentDetailDock.whereNobodyCanOffer(
+                listing: ListingDto,
+                isViewerOwner: Boolean,
+                isPuttingBack: Boolean,
+                /** The reader's own offer or payment for it isn't over: the way to that stays. */
+                hasOwn: Boolean,
+            ): ContentDetailDock =
+                when {
+                    takesOnlyMessages(listing, isViewerOwner, hasOwn) ->
+                        ContentDetailDock(primary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send))
+                    !isOffSale(listing) -> this
+                    isViewerOwner -> sellersOffSaleDock(isPuttingBack)
+                    hasOwn -> this
+                    else ->
+                        ContentDetailDock(
+                            secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+                            primary = ContentDetailDockButton(label = "Not for sale any more", enabled = false),
+                        )
+                }
+
+            /** The way to the offers it had stays, under the button that puts it back. */
+            private fun sellersOffSaleDock(isPuttingBack: Boolean): ContentDetailDock =
                 ContentDetailDock(
                     secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
                     primary =
@@ -662,6 +685,25 @@ class ListingDetailViewModel
                         },
                     quiet = ContentDetailDockButton("View offers"),
                 )
+
+            /** Somebody looks for it: there is nothing to buy, and a message is the way to them. */
+            fun takesOnlyMessages(
+                listing: ListingDto,
+                isViewerOwner: Boolean,
+                hasOwn: Boolean,
+            ): Boolean = listing.listingType == "wanted_request" && listing.status == "active" && !isViewerOwner && !hasOwn
+
+            /** To everybody but its seller, in the website's word. */
+            private fun gonePill(
+                listing: ListingDto,
+                isViewerOwner: Boolean,
+            ): ContentDetailPill? =
+                ContentDetailPill(
+                    id = "status",
+                    label = "Archived",
+                    icon = PantopusIcon.File,
+                    tone = ContentDetailPill.Tone.Neutral,
+                ).takeIf { !isViewerOwner && isOffSale(listing) }
 
             /** "$20" or "$20.50", as the price line shows amounts. */
             fun usd(amount: Double): String =

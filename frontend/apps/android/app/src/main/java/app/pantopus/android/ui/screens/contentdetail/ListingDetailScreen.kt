@@ -174,6 +174,7 @@ fun ListingDetailScreen(
                 continueCheckout = continueCheckout,
                 askHaveIt = { confirmVisible = true },
                 askPutBack = { putBackVisible = true },
+                onMessage = openMessages,
                 onFindSimilar = onFindSimilar,
                 onViewOffers = onViewOffers,
                 showMyOffer = { myOfferSheetVisible = true },
@@ -407,11 +408,13 @@ private fun onListingPrimaryAction(
     continueCheckout: () -> Unit,
     askHaveIt: () -> Unit,
     askPutBack: () -> Unit,
+    onMessage: () -> Unit,
     onFindSimilar: (() -> Unit)?,
     onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
     showMyOffer: () -> Unit,
     showOfferSheet: () -> Unit,
 ) {
+    if (viewModel.takesOnlyMessages()) return onMessage()
     if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
     if (viewModel.canPutBack()) {

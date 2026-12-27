@@ -194,7 +194,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
         guard let momentId, ReinventedOwnPost.shared.takes(moment: momentId) else { return nil }
         let first = ReinventedOwnFirst(id: momentId, reach: placed ? "around" : "close")
         if model.reach != first.reach {
-            uploads.liveNote = "Your Moment is live. It's here in \(placed ? "Around me" : "Close circle")."
+            uploads.liveNote = "Your Moment is live. It's here \(placed ? "in Around me" : "under Connections")."
         }
         ReinventedOwnPost.shared.wait(for: momentId, in: sceneID)
         return first
