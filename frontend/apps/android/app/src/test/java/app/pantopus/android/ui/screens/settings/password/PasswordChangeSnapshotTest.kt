@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.pantopus.android.ui.components.PasswordStrength
 import app.pantopus.android.ui.screens.settings.password.PasswordChangeViewModel.FieldKey
 import app.pantopus.android.ui.screens.settings.password.PasswordChangeViewModel.FormBannerContent
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
@@ -99,7 +98,7 @@ class PasswordChangeSnapshotTest {
                     FieldKey.New to field("new", "Bake-Sourdough-Friday-77"),
                     FieldKey.Confirm to field("confirm", "Bake-Sourdough-Friday-77"),
                 ),
-            strength = PasswordStrength.evaluate("Bake-Sourdough-Friday-77"),
+            strength = NewPasswordStanding.of("Bake-Sourdough-Friday-77"),
             formError = null,
             isCurrentValid = true,
             isNewValid = true,
@@ -119,7 +118,7 @@ class PasswordChangeSnapshotTest {
                     FieldKey.New to field("new", "password123", "Too common. Choose a less predictable password."),
                     FieldKey.Confirm to field("confirm", "password12", "Doesn't match the new password above."),
                 ),
-            strength = PasswordStrength.evaluate("password123", breached = true),
+            strength = NewPasswordStanding.of("password123", isCommon = true),
             formError =
                 FormBannerContent(
                     title = "Couldn't update password",
