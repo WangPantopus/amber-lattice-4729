@@ -3808,8 +3808,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     // With the simpler Today on, nothing lies over the first question of a first visit, nor over an open one.
     val firstVisitHolds = rememberNoticesHeld()
+    val drawerBusy = navDrawerState.isOpen || navDrawerState.isAnimationRunning
     val noticesMayShow =
         pastFirstMinutes &&
+            // Not over the side menu.
+            !drawerBusy &&
             joinedForCard == 0 &&
             !firstVisitHolds &&
             topRoute in NOTICE_ROUTES &&
@@ -3854,7 +3857,6 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             namePromptForm != null ||
             firstPlanDeciding ||
             firstPlanId != null
-    val drawerBusy = navDrawerState.isOpen || navDrawerState.isAnimationRunning
     SideEffect { guidance?.reportRoot(drawerOpen = drawerBusy, noticesBusy = guidanceNoticesBusy) }
 
     // Consume pending deep links — when the host activity (or a
