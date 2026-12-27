@@ -60,6 +60,8 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let reservation: ItemReservation?
     /// The buyer's alone, where Pantopus held their card as they had allowed.
     public var receipt: HoldReceiptLink?
+    /// Of a sale that is done: whether the reader said already how it was. Nil when the server doesn't say.
+    public var reviewLeft: Bool?
 
     public init(
         id: String,
@@ -112,6 +114,7 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, amount, message, status, buyer, seller, checkout, view, badge, reservation, receipt
         case acceptedUntil = "accepted_until"
+        case reviewLeft = "review_left"
         case listingId = "listing_id"
         case buyerId = "buyer_id"
         case sellerId = "seller_id"

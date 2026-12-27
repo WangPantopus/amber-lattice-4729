@@ -47,6 +47,7 @@ import java.util.UUID
 object BusinessProfileMapper {
     private const val MINUTES_PER_DAY = 24 * 60
     private const val LAST_MINUTE_OF_DAY = MINUTES_PER_DAY - 1
+    private const val DAY_LETTERS = 3
 
     /** [booksHere] says which services this app can book; left out (the owner's own frame), none is offered. */
     fun build(
@@ -427,7 +428,7 @@ object BusinessProfileMapper {
             )
         }
         val laterToday = intervals.filter { it.start > minutesNow }.minByOrNull { it.start }
-        if (laterToday != null) return closedState("today", laterToday.openTime)
+        if (laterToday != null) return closedState("today", laterToday.openTime, chipDay = "")
 
         return nextOpening(byDay, weekday) ?: BusinessOpenState(false, "Closed", "Hours vary", "Closed")
     }
@@ -476,15 +477,17 @@ object BusinessProfileMapper {
         return last
     }
 
+    /** [chipDay]: the day in the short chip, with a space after it; nothing for today. */
     private fun closedState(
         whenLabel: String,
         time: String,
+        chipDay: String = "$whenLabel ",
     ): BusinessOpenState =
         BusinessOpenState(
             isOpen = false,
             statusLabel = "Closed now",
             statusDetail = "Opens $whenLabel at ${formatTime(time)}",
-            chipLabel = "Closed · opens ${formatTime(time)}",
+            chipLabel = "Closed · opens $chipDay${formatTime(time)}",
         )
 
     private fun nextOpening(
@@ -494,7 +497,10 @@ object BusinessProfileMapper {
         for (offset in 1..7) {
             val day = (weekday + offset) % 7
             val open = earliestOpening(byDay[day].orEmpty())
-            if (open != null) return closedState(if (offset == 1) "tomorrow" else fullDayName(day), open)
+            if (open != null) {
+                val name = fullDayName(day)
+                return if (offset == 1) closedState("tomorrow", open) else closedState(name, open, chipDay = "${name.take(DAY_LETTERS)} ")
+            }
         }
         return null
     }
@@ -518,7 +524,8 @@ object BusinessProfileMapper {
         return hour * 60 + minute
     }
 
-    private fun formatTime(raw: String): String {
+    /** "17:00" as people read it: "5 PM". */
+    internal fun formatTime(raw: String): String {
         val parts = raw.split(":")
         if (parts.size < 2) return raw
         val hour = parts[0].toIntOrNull() ?: return raw

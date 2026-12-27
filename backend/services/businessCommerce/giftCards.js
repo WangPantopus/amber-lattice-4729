@@ -234,7 +234,9 @@ async function viewsOf(cards) {
   } catch (err) {
     throw unavailable();
   }
-  return cards.map((card) => cardView(card, { business: businesses.get(card.business_user_id), fromName: names.get(card.purchaser_user_id) || null }));
+  return cards.map((card) => cardView(card, { business: businesses.get(card.business_user_id),
+    // Nobody reads that a gift card they bought for themselves is from them.
+    fromName: card.purchaser_user_id === card.recipient_user_id ? null : names.get(card.purchaser_user_id) || null }));
 }
 
 // ── The ledger ───────────────────────────────────────────────

@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -37,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +120,7 @@ fun SupportTrainDetailScreen(
         }
     }
 
+    var reporting by rememberSaveable { mutableStateOf(false) }
     ReportContentShown("support-train", state is SupportTrainDetailUiState.Loaded)
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
         SupportTrainDetailContentLayout(
@@ -130,6 +134,7 @@ fun SupportTrainDetailScreen(
                         viewModel.startReserve()
                         actions.onSignUp()
                     },
+                    onReport = { reporting = true },
                 ),
             onRetry = { viewModel.refresh() },
             isSubmitting = action.isSubmitting,
@@ -162,6 +167,9 @@ fun SupportTrainDetailScreen(
     }
 
     val loaded = state as? SupportTrainDetailUiState.Loaded
+    loaded?.content?.trainId?.takeIf { reporting }?.let { id ->
+        SupportTrainReportSheet(trainId = id, onSaid = viewModel::say, onClose = { reporting = false })
+    }
     val reserveSheet = action.reserveSheet
     // The sheet's draft is held here, outside the sheet's own window and outside the loaded check: after a rotation or
     // theme change the screen reloads, so the sheet leaves and comes back, and the draft has to outlive that. Each
@@ -259,6 +267,8 @@ data class SupportTrainDetailActions(
     val onOpenChat: ((roomId: String, title: String) -> Unit)? = null,
     /** Opens a person's profile (the host's, from their photo). */
     val onOpenProfile: ((String) -> Unit)? = null,
+    /** Asks what is wrong with somebody else's train. Null hides "Report". */
+    val onReport: (() -> Unit)? = null,
 )
 
 /**
@@ -354,6 +364,7 @@ internal fun SupportTrainDetailContentLayout(
             onShare = actions.onShare,
             onOpenManage = actions.onOpenManage?.takeIf { viewerIsOrganizer },
             onMessageHost = messageHost,
+            onReport = actions.onReport?.takeIf { loaded != null && !viewerIsOrganizer },
         )
         when (state) {
             SupportTrainDetailUiState.Loading -> LoadingShell()
@@ -398,6 +409,7 @@ private fun TopBar(
     onShare: () -> Unit,
     onOpenManage: (() -> Unit)?,
     onMessageHost: (() -> Unit)?,
+    onReport: (() -> Unit)?,
 ) {
     Box(
         modifier =
@@ -427,9 +439,13 @@ private fun TopBar(
             }
             if (trainId != null) ShareMenu("support_train", trainId, onShare, share) else share(onShare)
             // Only live actions: the button hides when there is none.
-            (onOpenManage ?: onMessageHost)?.let { action ->
-                OverflowMenuButton(onAction = action)
-            }
+            OverflowMenu(
+                listOfNotNull(
+                    onOpenManage?.let { OverflowAction("Manage signups", "supportTrainDetail.manage", it) },
+                    onMessageHost?.let { OverflowAction("Message the host", "supportTrainDetail.messageHost", it) },
+                    onReport?.let { OverflowAction("Report", "supportTrainDetail.report", it) },
+                ),
+            )
         }
         Box(
             modifier =
@@ -472,35 +488,32 @@ private fun TopBarButton(
     }
 }
 
-/**
- * Overflow menu placeholder — surfaces `Manage signups` for
- * organizers + `Message the host` for everyone. Full Material
- * `DropdownMenu` wiring lands with the manage flow; today the icon
- * cycles through the actions on tap so the affordance stays clickable
- * for accessibility tests.
- */
+private data class OverflowAction(val label: String, val tag: String, val onPick: () -> Unit)
+
+/** "Manage signups" for organizers; "Message the host" and "Report" for everybody else. */
 @Composable
-private fun OverflowMenuButton(onAction: () -> Unit) {
-    Box(
-        modifier =
-            Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                // Organizers: Manage signups. Everyone else: Message the host.
-                .clickable(onClick = onAction)
-                .testTag("supportTrainDetailMoreButton")
-                .semantics {
-                    contentDescription = "More options"
-                    role = Role.Button
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        PantopusIconImage(
+private fun OverflowMenu(actions: List<OverflowAction>) {
+    if (actions.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TopBarButton(
             icon = PantopusIcon.MoreHorizontal,
-            contentDescription = null,
-            size = 22.dp,
-            tint = PantopusColors.appText,
+            label = "More options",
+            tag = "supportTrainDetailMoreButton",
+            onClick = { open = true },
         )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(PantopusColors.appSurface)) {
+            actions.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label, color = PantopusColors.appText) },
+                    onClick = {
+                        open = false
+                        action.onPick()
+                    },
+                    modifier = Modifier.testTag(action.tag),
+                )
+            }
+        }
     }
 }
 
