@@ -118,7 +118,7 @@ class EventTypePerformanceViewModel
                 viewModelScope.launch {
                     val range = _filter.value.range()
                     val bookings =
-                        repo.getBookings(owner, eventTypeId = id, from = range.first, to = range.second)
+                        repo.bookingsReport(owner, eventTypeId = id, from = range.first, to = range.second)
                             .dataOrNull()?.bookings.orEmpty()
                     // Guard the final assignment against a selection change that
                     // happened while the fetch was in flight.
@@ -172,7 +172,7 @@ class EventTypePerformanceViewModel
                     header = header,
                     tiles = tiles,
                     funnel = funnel,
-                    dayBars = InsightsMath.dailyBars(bookings, ZoneId.systemDefault(), _filter.value.days(), maxBars = 14),
+                    dayBars = InsightsMath.dailyBars(bookings, ZoneId.systemDefault(), _filter.value.days()),
                     hasTrend = bookings.size >= 3,
                 ),
             )

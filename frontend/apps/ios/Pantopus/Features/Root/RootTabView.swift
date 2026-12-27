@@ -762,15 +762,15 @@ extension RootTabView {
         case .supportTrain, .supportTrainManage, .user, .beaconProfile,
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
-             .homeMembers, .homeOwners, .homeClaimReview,
-             .homeOwnersTransfer, .gigTalk,
+             .homeMembers, .homeOwners, .homeClaimReview, .homeOwnersTransfer, .gigTalk,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
-             .editBusinessPage, .taxAppeal, .findItem, .listingPart, .homeSearch, .dealRecap,
-             .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .memoryPage, .assistantRules,
-             .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
-             .bookingDetail, .myBookings, .myPackages, .order, .myOrders, .activityHub, .businessOrders,
-             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .gigBids, .deal, .findWork, .dealStart:
+             .editBusinessPage, .taxAppeal, .findItem, .listingPart, .homeSearch, .dealRecap, .wallet, .paymentsSettings, .securityDevices,
+             .notificationSettings, .assistantMemory, .memoryPage, .assistantRules, .businessOwner, .businessOwnerSection,
+             .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage, .bookingDetail, .myBookings,
+             .myPackages, .order, .myOrders, .activityHub, .businessOrders, .invoiceDetail, .dispatch, .businessDispatch, .table,
+             .businessTables, .cards, .gigBids, .deal, .findWork, .dealStart, .crewDays, .crewDayAsk, .businessCrewDay,
+             .crewDayInvitation, .crewDayVisit:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
         case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:
@@ -1337,6 +1337,8 @@ extension RootTabView {
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .quotes, routes: [.dispatchDetail(id: dispatchId, businessId: id)])
         case let .businessTables(id, requestId):
             BusinessLink(businessId: id, tab: .businessOrders, routes: [.businessTables(businessId: id, requestId: requestId)])
+        case let .businessCrewDay(id, dayId, homeId):
+            BusinessLink(businessId: id, tab: .businessOrders, subTab: .crewDays, routes: HubTabRoot.crewDayRoutes(id, dayId, homeId))
         case let .businessConversation(id, roomId):
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox, chatRoomId: roomId)
         case let .bookingDetail(bookingId, .business(id)):
@@ -1345,8 +1347,8 @@ extension RootTabView {
             ])
         case let .editBusinessPage(id):
             BusinessLink(businessId: id, tab: .businessHome, routes: [.editBusinessPage(businessId: id)])
-        case let .businessOwnerSection(id, section):
-            businessSection(id, section)
+        case let .businessOwnerSection(id, section, opens):
+            businessSection(id, section, opens: opens)
         default:
             nil
         }
@@ -1354,7 +1356,7 @@ extension RootTabView {
 
     // `?tab=` on a business's dashboard link: its tab, sub-tab and screen.
     // swiftlint:disable:next cyclomatic_complexity
-    private static func businessSection(_ id: String, _ section: DeepLinkRouter.BusinessOwnerSection) -> BusinessLink {
+    private static func businessSection(_ id: String, _ section: DeepLinkRouter.BusinessOwnerSection, opens: String?) -> BusinessLink {
         switch section {
         case .payments: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessPaymentsOwner(businessId: id)])
         case .invoices: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessInvoicesOwner(businessId: id)])
@@ -1363,11 +1365,23 @@ extension RootTabView {
         case .legal: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessLegal(businessId: id)])
         case .file: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessFile(businessId: id)])
         case .mail:
-            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [.businessMailOffers(businessId: id)])
+            BusinessLink(
+                businessId: id,
+                tab: .businessCustomers,
+                subTab: .loyalty,
+                routes: [.businessMailOffers(businessId: id, starts: opens)]
+            )
         case .reviews: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews)
         case .bookings: BusinessLink(businessId: id, tab: .businessOrders, subTab: .bookings)
+        case .crewDays: BusinessLink(businessId: id, tab: .businessOrders, subTab: .crewDays)
         case .inbox: BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox)
-        case .catalog: BusinessLink(businessId: id, tab: .businessCatalog, subTab: .items)
+        case .catalog:
+            BusinessLink(
+                businessId: id,
+                tab: .businessCatalog,
+                subTab: .items,
+                routes: opens.map { [.businessCatalog(businessId: id, itemId: $0)] } ?? []
+            )
         case .customers: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .customers)
         case .loyalty: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty)
         case .insights: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .insights)

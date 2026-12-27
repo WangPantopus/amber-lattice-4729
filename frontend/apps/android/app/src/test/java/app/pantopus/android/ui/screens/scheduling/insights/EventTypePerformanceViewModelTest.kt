@@ -54,7 +54,7 @@ class EventTypePerformanceViewModelTest {
     @Test
     fun `defaults to first type and builds the funnel`() =
         runTest(dispatcher) {
-            coEvery { repo.getBookings(any(), any(), any(), any(), any(), any()) } returns
+            coEvery { repo.bookingsReport(any(), any(), any(), any()) } returns
                 NetworkResult.Success(
                     GetBookingsResponse(
                         listOf(
@@ -79,7 +79,7 @@ class EventTypePerformanceViewModelTest {
     fun `relay pre-selects the tapped type`() =
         runTest(dispatcher) {
             relay.pendingEventTypeId = "e2"
-            coEvery { repo.getBookings(any(), any(), any(), any(), any(), any()) } returns
+            coEvery { repo.bookingsReport(any(), any(), any(), any()) } returns
                 NetworkResult.Success(GetBookingsResponse(listOf(booking("1", "completed"))))
             val model = vm()
             model.start()
@@ -90,7 +90,7 @@ class EventTypePerformanceViewModelTest {
     @Test
     fun `never-booked type is empty with a header`() =
         runTest(dispatcher) {
-            coEvery { repo.getBookings(any(), any(), any(), any(), any(), any()) } returns
+            coEvery { repo.bookingsReport(any(), any(), any(), any()) } returns
                 NetworkResult.Success(GetBookingsResponse(emptyList()))
             val model = vm()
             model.start()

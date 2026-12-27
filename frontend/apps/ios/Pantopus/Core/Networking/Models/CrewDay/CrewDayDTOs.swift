@@ -1,0 +1,316 @@
+//
+//  CrewDayDTOs.swift
+//  Pantopus
+//
+//  Crew Day (docs/product/crew-day/README.md): the invitation, and a household's own visit
+//  (`backend/services/crewDay/reads.js`). Every state, deadline, sentence and list of actions is the server's, written
+//  once in `words.js`; amounts are whole cents, tax included, and are never added up here.
+//
+
+import Foundation
+
+struct CrewDayActionDTO: Decodable, Hashable, Identifiable {
+    @Kept var key: String
+    @Kept var label: String
+    /// `primary`, `secondary` or `quiet`.
+    @Kept var style: String
+
+    var id: String {
+        key
+    }
+}
+
+/// Where a visit stands, whose move it is and by when.
+struct CrewDayStateDTO: Decodable, Hashable {
+    @Kept var key: String
+    @Kept var tone: String
+    @Kept var title: String
+    @Kept var body: String
+    /// Whose move it is: `you`, `crew`, `household`, `pantopus`, or nobody's.
+    @KeptPart var who: String?
+    /// The whole line about the deadline, verb and all: "Reserve by Thu, Dec 31 at 8 AM".
+    @KeptPart var deadlineLine: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case key, tone, title, body, who
+        case deadlineLine = "deadline_line"
+    }
+}
+
+struct CrewDayCrewDTO: Decodable, Hashable {
+    struct Rating: Decodable, Hashable {
+        @Kept var average: Double
+        @Kept var count: Int
+
+        var isEmpty: Bool {
+            count < 1
+        }
+    }
+
+    @Kept var businessUserId: String
+    @Kept var name: String
+    @KeptPart var username: String?
+    @KeptPart var avatarUrl: String?
+    @Kept var verified: Bool
+    @KeptPart var rating: Rating?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, username, verified, rating
+        case businessUserId = "business_user_id"
+        case avatarUrl = "avatar_url"
+    }
+}
+
+/// A kind of home, or an extra, with its price; none where the crew looks first.
+struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
+    @Kept var id: String
+    @Kept var label: String
+    @Kept var needsLook: Bool
+    @KeptPart var priceCents: Int?
+    /// The crew's own catalog price for the same work, and what this saves.
+    @KeptPart var usualPriceCents: Int?
+    @KeptPart var saveCents: Int?
+    @KeptPart var usualItemId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label
+        case needsLook = "needs_look"
+        case priceCents = "price_cents"
+        case usualPriceCents = "usual_price_cents"
+        case saveCents = "save_cents"
+        case usualItemId = "usual_item_id"
+    }
+}
+
+/// The day as every household reads it.
+struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
+    @Kept var id: String
+    @Kept var code: String
+    @Kept var title: String
+    @Kept var service: String
+    @Kept var serviceLabel: String
+    @Kept var streetLabel: String
+    @Kept var city: String
+    @Kept var region: String
+    @Kept var serviceDate: String
+    @Kept var dateText: String
+    @Kept var windowText: String
+    @Kept var bookingClosesText: String
+    @Kept var confirmed: Bool
+    @KeptPart var minHomes: Int?
+    @KeptPart var decideByText: String?
+    @Kept var included: [String]
+    @Kept var excluded: [String]
+    @Kept var outsideOnly: Bool
+    @KeptPart var prepNote: String?
+    @Kept var taxIncluded: Bool
+    @KeptPart var priceFrom: CrewDayOptionDTO?
+    @KeptList var priceOptions: [CrewDayOptionDTO]
+    @KeptList var addOns: [CrewDayOptionDTO]
+    @KeptPart var crew: CrewDayCrewDTO?
+    @KeptPart var card: CrewDayGoingDTO?
+    @Kept var shareUrl: String
+    @Kept var canShare: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, code, title, service, city, region, confirmed, included, excluded, crew, card
+        case serviceLabel = "service_label"
+        case streetLabel = "street_label"
+        case serviceDate = "service_date"
+        case dateText = "date_text"
+        case windowText = "window_text"
+        case bookingClosesText = "booking_closes_text"
+        case minHomes = "min_homes"
+        case decideByText = "decide_by_text"
+        case outsideOnly = "outside_only"
+        case prepNote = "prep_note"
+        case taxIncluded = "tax_included"
+        case priceFrom = "price_from"
+        case priceOptions = "price_options"
+        case addOns = "add_ons"
+        case shareUrl = "share_url"
+        case canShare = "can_share"
+    }
+}
+
+/// Whether the day goes ahead, in the server's words; the count only where the crew shows it.
+struct CrewDayGoingDTO: Decodable, Hashable {
+    struct Progress: Decodable, Hashable {
+        @Kept var committed: Int
+        @Kept var needed: Int
+    }
+
+    @Kept var tone: String
+    @Kept var title: String
+    @Kept var body: String
+    @KeptPart var progress: Progress?
+}
+
+/// `GET /public/:code`: the offer, whether it takes homes, and who is reading it.
+struct CrewDayInvitationDTO: Decodable, Hashable {
+    struct Viewer: Decodable, Hashable {
+        /// `crew`, `household` or `none`.
+        @Kept var role: String
+        @KeptPart var bookingId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case role
+            case bookingId = "booking_id"
+        }
+    }
+
+    let offer: CrewDayOfferDTO
+    /// `open`, `full`, `closed`, `cancelled`, `fell_through` or `done`.
+    let availability: String
+    /// "Reserve by …" or "Book by …"; none once it is closed.
+    let bookByLine: String?
+    let viewer: Viewer?
+
+    private enum CodingKeys: String, CodingKey {
+        case availability, viewer
+        case bookByLine = "book_by_line"
+    }
+
+    init(from decoder: any Decoder) throws {
+        offer = try CrewDayOfferDTO(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        availability = (try? container.decodeIfPresent(String.self, forKey: .availability)) ?? ""
+        bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
+        viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
+    }
+}
+
+/// `POST /public/:code/quote`: the price for one home, and whether the day reaches it.
+struct CrewDayPriceDTO: Decodable, Hashable {
+    @Kept var inArea: Bool
+    @KeptPart var priceCents: Int?
+    @Kept var taxCents: Int
+    @KeptPart var message: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case message
+        case inArea = "in_area"
+        case priceCents = "price_cents"
+        case taxCents = "tax_cents"
+    }
+}
+
+struct CrewDayPhotoDTO: Decodable, Hashable, Identifiable {
+    @Kept var path: String
+    @Kept var url: String
+
+    var id: String {
+        path
+    }
+}
+
+struct CrewDayAddressDTO: Decodable, Hashable {
+    @Kept var line: String
+    @KeptPart var city: String?
+    @KeptPart var state: String?
+    @KeptPart var zip: String?
+    @KeptPart var latitude: Double?
+    @KeptPart var longitude: Double?
+
+    /// "1420 Maple Street, Camas, WA, 98607".
+    var whole: String {
+        [line, city, state, zip].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// "1420 Maple Street, Camas".
+    var short: String {
+        [line, city].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// One line of the private conversation: a message, a quote as it was sent, extra work, or what happened.
+struct CrewDayThreadItemDTO: Decodable, Hashable, Identifiable {
+    struct Quote: Decodable, Hashable {
+        @Kept var no: Int
+        @Kept var totalCents: Int
+        @Kept var taxCents: Int
+        @Kept var listed: Bool
+        @KeptPart var acceptedAt: String?
+        @Kept var current: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case no, listed, current
+            case totalCents = "total_cents"
+            case taxCents = "tax_cents"
+            case acceptedAt = "accepted_at"
+        }
+    }
+
+    struct Extra: Decodable, Hashable {
+        @Kept var amountCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case amountCents = "amount_cents"
+        }
+    }
+
+    @Kept var id: String
+    @Kept var at: String
+    @Kept var from: String
+    @Kept var kind: String
+    @KeptPart var text: String?
+    @KeptPart var quote: Quote?
+    @KeptPart var extra: Extra?
+}
+
+struct CrewDayLineDTO: Decodable, Hashable {
+    @Kept var kind: String
+    @Kept var id: String
+    @Kept var label: String
+    @KeptPart var priceCents: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id, label
+        case priceCents = "price_cents"
+    }
+}
+
+/// New dates offered to a home, for it to answer.
+struct CrewDayDatesDTO: Decodable, Hashable {
+    struct Day: Decodable, Hashable, Identifiable {
+        @Kept var date: String
+        @Kept var dateText: String
+        @Kept var windowText: String
+
+        var id: String {
+            date
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case date
+            case dateText = "date_text"
+            case windowText = "window_text"
+        }
+    }
+
+    @Kept var id: String
+    @KeptPart var note: String?
+    @Kept var deadlineText: String
+    @KeptList var dates: [Day]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, note, dates
+        case deadlineText = "deadline_text"
+    }
+}
+
+struct CrewDayExtraDTO: Decodable, Hashable {
+    @Kept var id: String
+    @Kept var description: String
+    @Kept var amountCents: Int
+    @Kept var totalCents: Int
+    /// What approving it does to the card.
+    @KeptPart var holdText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, description
+        case amountCents = "amount_cents"
+        case totalCents = "total_cents"
+        case holdText = "hold_text"
+    }
+}

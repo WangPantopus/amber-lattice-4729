@@ -117,6 +117,10 @@ public struct BusinessInsightsRevenueDTO: Decodable, Sendable, Hashable {
     public let avgOrderCents: Int?
     public let trend: Int?
     public let byBasis: ByBasis?
+    /// Everything customers paid, at pickup too; `salesCount` also counts the orders a gift card paid for. Nil from an older server.
+    public let salesCents: Int?
+    public let salesCount: Int?
+    public let salesTrend: Int?
 
     public struct ByBasis: Decodable, Sendable, Hashable {
         public let pantopusCents: Int
@@ -144,10 +148,16 @@ public struct BusinessInsightsRevenueDTO: Decodable, Sendable, Hashable {
         case paidTransactions = "paid_transactions"
         case avgOrderCents = "avg_order_cents"
         case byBasis = "by_basis"
+        case salesCents = "sales_cents"
+        case salesCount = "sales_count"
+        case salesTrend = "sales_trend"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        salesCents = container.lenientCount(forKey: .salesCents)
+        salesCount = container.lenientCount(forKey: .salesCount)
+        salesTrend = container.lenientCount(forKey: .salesTrend)
         // Without the gross there is no revenue figure to show: the whole block reads as absent.
         guard let gross = container.lenientCount(forKey: .grossCents) else {
             throw DecodingError.dataCorruptedError(forKey: .grossCents, in: container, debugDescription: "No gross")

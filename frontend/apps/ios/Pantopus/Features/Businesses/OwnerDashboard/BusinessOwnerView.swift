@@ -300,10 +300,21 @@ public struct BusinessOwnerView: View {
                 mode = .owner
                 Task { await viewModel.refresh() }
             },
-            onShareMoment: shareMoment,
-            onOpenAsks: openAsks,
-            onOpenCustomers: customers,
-            onSendMailer: openMailOffers(payload)
+            actions: BizInsightsActions(
+                customers: customers,
+                money: onOpenMoney,
+                statement: onOpenMoney,
+                reviews: { mode = .owner
+                    showsReviews = true
+                },
+                asks: openAsks,
+                shareMoment: shareMoment,
+                item: { _ in mode = .catalog },
+                offer: openMailOffers(payload),
+                note: openMailOffers(payload),
+                booking: onOpenBookingSetup,
+                sendMailer: openMailOffers(payload)
+            )
         )
     }
 

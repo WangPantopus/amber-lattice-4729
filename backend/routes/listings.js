@@ -111,7 +111,8 @@ const LAYER_TYPE_DEFAULTS = {
   vehicles: 'vehicle_sale',
 };
 
-// Expiration rules per listing_type (hours)
+// Expiration rules per listing_type (hours). listing_comes_back() in the database has the same hours for a listing that
+// goes back on sale, in whichever way (20261229053221_listing_comes_back.sql). They belong together: change both.
 const EXPIRATION_RULES = {
   free_item: 48,          // 2 days
   sell_item: 720,         // 30 days
@@ -125,6 +126,9 @@ const EXPIRATION_RULES = {
   trade_swap: 720,        // 30 days
   flash_sale: 4,          // 4 hours
 };
+
+/** When a listing of this kind ends, counted from now: a new one, and a refreshed one. */
+const endFor = (listingType) => new Date(Date.now() + (EXPIRATION_RULES[listingType] || 720) * 3600000).toISOString();
 
 // Inventory caps per layer (per address)
 const INVENTORY_CAPS = { goods: 10, vehicles: 3, rentals: 1, gigs: 20 };
@@ -556,8 +560,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     // Compute expiration from listing type
     const resolvedType = listingType || (isWanted ? 'wanted_request' : (isFree ? 'free_item' : LAYER_TYPE_DEFAULTS[layer || 'goods']));
-    const expirationHours = EXPIRATION_RULES[resolvedType] || 720;
-    const expiresAt = new Date(Date.now() + expirationHours * 3600000).toISOString();
+    const expiresAt = endFor(resolvedType);
 
     // Atomically claim an inventory slot BEFORE inserting the listing.
     // The RPC uses SELECT ... FOR UPDATE to prevent concurrent creates
@@ -1418,8 +1421,7 @@ router.post('/:id/refresh', verifyToken, async (req, res) => {
     }
 
     // Extend expiration based on listing type
-    const expirationHours = EXPIRATION_RULES[listing.listing_type] || 720;
-    const newExpiresAt = new Date(Date.now() + expirationHours * 3600000).toISOString();
+    const newExpiresAt = endFor(listing.listing_type);
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('Listing')
@@ -1849,6 +1851,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // Sold to the buyer whose card is held for it: their offer completes with it, and it is sold already.
     const soldToBuyer = status === 'sold' && !alreadySold && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
 
+    // On sale again, others find it: listing_comes_back() in the database sees to its end, and that it isn't put away any more.
     const updates = { status, updated_at: new Date().toISOString() };
     // When it was sold stays: it is also what says which offer's sale sold it.
     if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();

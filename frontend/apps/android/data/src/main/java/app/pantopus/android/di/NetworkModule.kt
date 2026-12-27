@@ -220,7 +220,7 @@ private const val READ_WRITE_TIMEOUT_SECONDS = 30L
 private const val UPLOAD_ANSWER_SECONDS = 300
 
 /** Qualifier for the unauthenticated client serving Calendarly `/api/public/…`. */
-private const val PUBLIC_SCHEDULING = "publicScheduling"
+internal const val PUBLIC_SCHEDULING = "publicScheduling"
 
 @Module
 @InstallIn(SingletonComponent::class)

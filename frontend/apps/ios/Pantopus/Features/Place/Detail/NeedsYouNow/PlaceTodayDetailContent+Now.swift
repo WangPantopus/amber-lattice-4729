@@ -74,10 +74,11 @@ extension PlaceTodayDetailContent {
         .placeColumn(.trailing, order: 7)
         agendaSection(proxy: proxy)
             .placeColumn(.leading, order: 8)
-        if PlansFlags.shared.plans {
-            PlansTodayCards(gapAbove: true, model: plansToday)
-                .placeColumn(.trailing, order: 9)
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            CrewDaysToday()
+            if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true, model: plansToday) }
         }
+        .placeColumn(.trailing, order: 9)
     }
 
     /// Then the air, the ballot, setup, the full conditions and Ask.

@@ -6,6 +6,14 @@
 
 ## Changes
 
+- **December 26, 2026, before anybody tries section 10.** No field is new and none was renamed; draw what comes.
+  - **"I have it", and nothing was charged:** nobody reads any more that the hold is released if nobody says anything. Both hear that the payment didn't go through, and the buyer can confirm once more. A day after the agreed time, or a day before the bank ends the hold, it is a problem that a person looks at (`state: "problem"`). The buyer's page keeps `problem` ("Something is wrong") in that state, and what anybody says then takes the place of the clock's report and is told as new. At the bank's end the item isn't put back on sale by itself: the seller reads that, and can do it.
+  - **"Handle everything" when a search is changed:** it isn't offered for one that a repeating search started. When one is agreed on already, `then.line` says what becomes of that: "“Standing desk” stays reserved for you, and I don’t hold your card for it by myself any more: reserve it yourself, or release it."
+  - **`permission.line` says when the month has too little left,** before an offer goes out: "$70 of your $400 is left this month. I hold nothing by myself that would pass it, before January 1." The search goes on, since reserving without a hold and holding by hand stay possible.
+  - **Hours in notices about a sale with terms** are by the clock where the item is, as on its page. Somebody whose own clock shows another hour reads the zone with it: "Saturday at 3 PM (PST)".
+  - **`409 TRY_AGAIN`** also for a seller's yes and for a new time, when something else is happening with the sale at that moment. "Stop looking" on a paused search answers "The search isn’t ended yet. Try again in a moment."
+  - A new time is suggested and answered by first names in notices and refusals too.
+  - Deleting a search that is over or paused never cancels a seller's yes, as its question says.
 - **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
   - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
   - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).
@@ -130,7 +138,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 - A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can withdraw it until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
 - **Rewritten by the helper** (price, time, answers or message), the bid is theirs: `by_pantopus` and `by_line` are gone, nothing takes it back for them, and it still counts among the jobs they allowed.
 - **It can be picked until two hours before the job at the latest,** also when an ordinary answer would wait longer.
-- **When the poster changes the task** into one that wouldn't get the yes today (its list, day, length, place, price for the time, or something new in its words), the yes is taken back and the helper hears it: "They changed the task after I said yes. Look at it, and answer it yourself if you want it." The task is among their matches again.
+- **When the poster changes the task** into one that wouldn't get the yes today (its list, day, length, place, price for the time, or something new in its words), the yes is taken back and the helper hears it: "They changed the task after I said yes. Look at it, and answer it yourself if you want it." The task is among their matches again. That is the only notice they get of the change: at once when its list, day, length or place changed, else within two minutes. A bid sent or rewritten by hand waits, with "The task changed. Check your bid." (contract 02, section 4).
 - When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I withdrew the offer: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
 - When a booked one is called off by either side, or the switch goes off, it stops: "Automatic acceptance is off", with why. `terms.auto` is `null` again.
 
@@ -185,7 +193,7 @@ By [the approved rules](./13-spending-rules.md), sections 6 to 9, for a card hel
 | `checking` | "Checking payment" · "Don’t leave with it yet." · `note`: "This page changes by itself as soon as we know." · `way_out`, above the button: "You’re going home without it? Tell us." | "Checking payment" · "Don’t hand it over yet." · the same `note` · "You’re going home with it? Tell us." |
 | `hold_ended` | "It wasn’t paid. The hold has ended." · "Your card wasn’t charged. It’s still reserved for you until Friday at 3 PM: hold it on your card again if you want it." | The same title · bold "Don’t hand it over." · "Jamie can hold it on their card again. You’ll see it here." |
 | `paid` | "Paid $230" | "Paid $230" · "You can hand it over." |
-| `canceled` | "This was canceled", or "The time is over" when nobody called it off · "We’re releasing the hold on your card." then "We’ve released your card hold. Your bank may take a few days to show it." | "This was canceled" · "Don’t hand it over." The reason stands before it, when there is one. After the seller's own reason: "It’s marked as sold." or "It’s off sale until you put it back." |
+| `canceled` | "This was canceled", or "The time is over" when nobody called it off · "We’re releasing the hold on your card." then "We’ve released your card hold. Your bank may take a few days to show it." | "This was canceled" · "Don’t hand it over." The reason stands before it, when there is one. After the seller's own reason: "It’s marked as sold." or "It’s off sale until you put it back.", for as long as the listing is that |
 
 A button that is `null` isn't drawn. One with `enabled: false` is drawn quietly with its `why`. "Paid" and "Your card isn’t charged" are only said once Stripe has said so. The seller also hears "Paid $230" as a notice.
 
@@ -354,7 +362,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
 5. An offer that the buyer made or changed by hand never leads to an automatic hold, also when the search would have sent the same one: they reserve it themselves, as always.
 6. Anything else that isn't certain ends the permission and asks, once: "Your card was declined. So $230 isn’t held on your card. Maya keeps it for you: reserve it yourself before Tuesday at 6 PM, or release it if you don’t want it." The offer stands, and paying by hand is as always. Nothing is said while they pay it by hand, or have.
-7. Something that the bank had approved by hand before the hold reaches us only after it: for an hour the month is asked again, and the hold is let go. What they buy by hand after the hold never does that. They read: "I let go of the hold: Standing desk" · "With what you paid by hand it would pass your monthly cap. So $230 isn’t held on your card any more. …" The seller reads "The card hold has ended: …".
+7. Something that the bank had approved by hand before the hold reaches us only after it: for an hour the month is asked again, longer while Stripe can't say when one was approved, and the hold is let go. What they buy by hand after the hold never does that. They read: "I let go of the hold: Standing desk" · "With what you paid by hand it would pass your monthly cap. So $230 isn’t held on your card any more. …" The seller reads "The card hold has ended: …".
 8. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
 
 While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
@@ -374,11 +382,10 @@ Draw the button and the month's row where it is there, right under "Cancel for f
 ### 10.6 When it was our mistake
 
 A second piece of code compares every automatic hold with its permission, right after it and once an hour. If nobody allowed one, automatic holds stop for everybody at that moment. The buyer reads "Our mistake: …" with what became of their money; the search itself goes on. It comes as a notice about the item, and the permission is gone from the page.
-Sections 3 to 7, each behind its switch. Not on the server, and without a switch or an address: a hold on a card without its owner's tap, for a buyer (5C) or for hiring (5D), and any monthly cap.
 
 ## 11. A new time both agree on, and the late fee of a task
 
-The founder, December 26, 2026. Written before the code, so that the screens can begin; what changes while building stands in "Changes". (Section 10 is the automatic hold and comes with its own pull request.)
+The founder, December 26, 2026. Written before the code, so that the screens can begin; what changes while building stands in "Changes".
 
 ### 11.1 A new time for a handover
 

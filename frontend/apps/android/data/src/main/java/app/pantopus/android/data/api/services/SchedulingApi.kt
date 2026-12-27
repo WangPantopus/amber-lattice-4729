@@ -424,6 +424,8 @@ interface SchedulingApi {
         @Query("q") query: String? = null,
         @Query("owner_type") ownerType: String? = null,
         @Query("owner_id") ownerId: String? = null,
+        /** `1`: every booking of the window, never the newest 200, with only when, what and how it ended. */
+        @Query("report") report: String? = null,
     ): GetBookingsResponse
 
     /** `GET /api/scheduling/bookings/summary`. */

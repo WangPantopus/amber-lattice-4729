@@ -1,0 +1,194 @@
+@file:Suppress("TooManyFunctions")
+
+package app.pantopus.android.data.crewday
+
+import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
+import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.services.CrewDayCrewApi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A day after a step on it, and how many homes the step reached. */
+data class CrewDayStep(
+    val day: CrewDayDetailDto,
+    val reach: CrewDayReachDto,
+)
+
+/** The crew's side of Crew Day: its days, one day, and one home on it. The server says who may do what. */
+@Singleton
+open class CrewDayCrewRepository
+    @Inject
+    constructor(
+        private val api: CrewDayCrewApi,
+    ) {
+        open suspend fun list(businessId: String): NetworkResult<CrewDayListDto> = crewDayCall { api.list(businessId) }
+
+        /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
+        open suspend fun jobs(
+            businessId: String,
+            date: String,
+        ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date).jobs }
+
+        /** A new day from [form]; [open]: opened for booking now, else kept as a draft. */
+        open suspend fun create(
+            businessId: String,
+            form: CrewDayForm,
+            open: Boolean,
+            repeatOf: String?,
+            requestId: String?,
+        ): NetworkResult<CrewDayDetailDto> =
+            crewDayCall {
+                val body = form.json().put("business_id", businessId).put("open", open)
+                repeatOf?.let { body.put("repeat_of", it) }
+                requestId?.let { body.put("request_id", it) }
+                api.create(body.body())
+            }
+
+        open suspend fun declineRequest(
+            requestId: String,
+            note: String,
+        ): NetworkResult<Unit> = crewDayCall { api.declineRequest(requestId, CrewDayNoteBody(note)).close() }
+
+        // ── One day ──
+
+        open suspend fun day(dayId: String): NetworkResult<CrewDayDetailDto> = crewDayCall { api.day(dayId) }
+
+        /** Changes the day to [form], or only the [fields] of it that an open day may still change. */
+        open suspend fun edit(
+            dayId: String,
+            form: CrewDayForm,
+            fields: List<String>?,
+        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).body()) }
+
+        open suspend fun setTeam(
+            dayId: String,
+            userIds: List<String>,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setTeam(dayId, CrewDayTeamBody(userIds)) }
+
+        open suspend fun open(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.open(dayId) }
+
+        open suspend fun confirm(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId) }
+
+        open suspend fun cancel(
+            dayId: String,
+            reason: String,
+        ): NetworkResult<CrewDayStep> = stepOf { api.cancel(dayId, CrewDayReasonBody(reason)) }
+
+        open suspend fun move(
+            dayId: String,
+            dates: CrewDayDatesBody,
+        ): NetworkResult<CrewDayStep> = stepOf { api.move(dayId, dates) }
+
+        open suspend fun messageAll(
+            dayId: String,
+            text: String,
+        ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
+
+        open suspend fun invitePast(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.invitePast(dayId) }
+
+        open suspend fun setOrder(
+            dayId: String,
+            homeIds: List<String>,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setOrder(dayId, CrewDayOrderBody(homeIds)) }
+
+        open suspend fun runningLate(
+            dayId: String,
+            minutes: Int,
+            date: String,
+        ): NetworkResult<CrewDayStep> = stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date)) }
+
+        // ── One home ──
+
+        open suspend fun home(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.home(homeId) }
+
+        open suspend fun messageHome(
+            homeId: String,
+            text: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.messageHome(homeId, CrewDayTextBody(text)) }
+
+        open suspend fun quoteHome(
+            homeId: String,
+            totalCents: Int,
+            scope: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope)) }
+
+        open suspend fun declineHome(
+            homeId: String,
+            note: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.declineHome(homeId, CrewDayNoteBody(note)) }
+
+        open suspend fun releaseHome(
+            homeId: String,
+            note: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.releaseHome(homeId, CrewDayNoteBody(note)) }
+
+        open suspend fun proposeExtra(
+            homeId: String,
+            description: String,
+            amountCents: Int,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.proposeExtra(homeId, CrewDayExtraBody(description, amountCents)) }
+
+        open suspend fun withdrawExtra(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.withdrawExtra(homeId) }
+
+        open suspend fun offerTime(
+            homeId: String,
+            dates: CrewDayDatesBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.offerTime(homeId, dates) }
+
+        /** Tells the household when to expect the crew; ISO instants. */
+        open suspend fun onTheWay(
+            homeId: String,
+            etaStart: String,
+            etaEnd: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.onTheWay(homeId, CrewDayEtaBody(etaStart, etaEnd)) }
+
+        open suspend fun startWork(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.startWork(homeId) }
+
+        open suspend fun cantGetIn(
+            homeId: String,
+            note: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.cantGetIn(homeId, CrewDayNoteBody(note)) }
+
+        open suspend fun reportDone(
+            homeId: String,
+            photoPaths: List<String>,
+            summary: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary)) }
+
+        open suspend fun uploadWorkPhoto(
+            homeId: String,
+            jpeg: ByteArray,
+        ): NetworkResult<String> = crewDayCall { api.uploadWorkPhoto(homeId, crewDayPhotoPart(jpeg)).path }
+
+        private suspend inline fun stepOf(crossinline call: suspend () -> CrewDayStepResponse): NetworkResult<CrewDayStep> =
+            crewDayCall {
+                val answer = call()
+                CrewDayStep(requireNotNull(answer.crewDay) { "no day in the answer" }, answer.result ?: CrewDayReachDto())
+            }
+
+        private suspend inline fun homeOf(crossinline call: suspend () -> CrewDayHomeResponse): NetworkResult<CrewDayHomeDto> =
+            crewDayCall { requireNotNull(call().home) { "no home in the answer" } }
+    }
+
+private fun JSONObject.body(): RequestBody = toString().toRequestBody("application/json".toMediaType())

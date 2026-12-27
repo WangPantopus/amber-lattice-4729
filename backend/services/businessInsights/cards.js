@@ -7,7 +7,8 @@
  *   story     the window's sales by day, by new and returning buyers and by how they first came; customers met; taps by
  *             place; what mail cost (business_insights_story)
  *   sellers   what was sold, and what regulars buy most (business_insights_sellers)
- *   missed    orders started and sent, and those turned down as sold out (business_insights_missed)
+ *   missed    orders started and sent, and those turned down as sold out (business_insights_missed); and, while online
+ *             booking is on, times people asked for and there were none (business_insights_no_times)
  *   busy      when people come, who was turned away, and the opening hours (business_insights_busy)
  *   loyal     regulars, those away 45 days, and who came back within 30 days of a first visit (business_insights_loyal)
  *   loyalty   the punch card's members and rewards used (business_loyalty_stats)
@@ -16,6 +17,7 @@
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { schedulingOn } = require('../scheduling/schedulingShared');
 const { rpc } = require('./db');
 
 const NAMES = ['story', 'sellers', 'missed', 'busy', 'loyal', 'loyalty', 'reply_minutes'];
@@ -47,9 +49,11 @@ async function sellersSection(businessId, w) {
 }
 
 async function missedSection(businessId, w) {
-  const d = await read('business_insights_missed', { p_business_user_id: businessId, p_from: w.from, p_to: w.to });
+  const range = { p_business_user_id: businessId, p_from: w.from, p_to: w.to };
+  const [d, t] = await Promise.all([read('business_insights_missed', range), schedulingOn() ? read('business_insights_no_times', range) : null]);
   return { started: n(d?.started), started_cents: n(d?.started_cents), sent: n(d?.sent), sent_cents: n(d?.sent_cents), sold_out: n(d?.sold_out),
-    top: d?.top ? { ...d.top, orders: n(d.top.orders) } : null };
+    top: d?.top ? { ...d.top, orders: n(d.top.orders) } : null,
+    no_times: n(t?.asked), wanted: t?.top || null };
 }
 
 /** As many days as the window has, all of them over: today's afternoon isn't quiet because it is still morning. */

@@ -66,6 +66,7 @@ extension HubTabRoot {
         "help": .helpCenter,
         // Everything else.
         "support_trains": .supportTrains,
+        "crew_days": .crewDay(.mine),
         "support_train_new": .startSupportTrain,
         "sell": .composeListing,
         "my_listings": .myListings,

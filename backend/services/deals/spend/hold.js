@@ -87,7 +87,8 @@ async function titleOf(offer) {
 }
 const nameOf = (userId) => require('../talk/tell').firstOf(userId);
 const priceOf = (offer) => words.dollars(centsOf(offer));
-const clockFor = async (userId, at) => new Date(at).toLocaleTimeString('en-US', { timeZone: await require('../../ai/chatContext').userTimeZone(userId), hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+/** An hour today, by the clock that the page of this sale uses. */
+const clockFor = (userId, at, offer) => sales().untilWords(userId, at, offer, { day: false });
 const when = (zone, at) => words.near(words.at(at, zone), words.at(Date.now(), zone));
 
 /**
@@ -111,9 +112,9 @@ async function sayHeld(offer, attempt) {
   const held = attempt.events.find((one) => one.did === 'held');
   const until = new Date(Date.parse(held.at) + FREE_MS);
   const price = priceOf(offer);
-  await tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:held`, title: `${title} · ${price} held`, body: `Cancel free until ${await clockFor(offer.buyer_id, until)}. You haven’t been charged. You’re charged only when you confirm that you have it.`,
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:held`, title: `${title} · ${price} held`, body: `Cancel free until ${await clockFor(offer.buyer_id, until, offer)}. You haven’t been charged. You’re charged only when you confirm that you have it.`,
     closed: { body: 'You haven’t been charged. The Marketplace is closed for now, so you can’t open it there. If that stays so, the hold ends by itself, and you pay nothing.' } });
-  await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:seller`, title: `${title} is reserved for ${buyer}`, body: `${buyer}’s card is held for ${price}. Nothing is paid yet. They can cancel freely until ${await clockFor(offer.seller_id, until)}, so wait before you prepare or leave.`,
+  await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:seller`, title: `${title} is reserved for ${buyer}`, body: `${buyer}’s card is held for ${price}. Nothing is paid yet. They can cancel freely until ${await clockFor(offer.seller_id, until, offer)}, so wait before you prepare or leave.`,
     closed: { body: `${buyer}’s card is held for ${price}. Nothing is paid yet, and the Marketplace is closed for now. Don’t prepare it or hand it over yet.` } });
 }
 /** The seller said yes, and it waits: said once, with the time. */
@@ -173,7 +174,7 @@ const CLOSED = 'The Marketplace is closed for now, so there’s nothing for you 
 /** The yes stands, and the item is off sale for them meanwhile: by when they decide is the time that its page names (items/reserve.js). */
 async function keptWords(offer, seller) {
   const before = offer.accepted_until && sales().payBefore(offer);
-  return `${seller} keeps it for you: reserve it yourself${before ? ` before ${await sales().untilWords(offer.buyer_id, before)}` : ''}, or release it if you don’t want it.`;
+  return `${seller} keeps it for you: reserve it yourself${before ? ` before ${await sales().untilWords(offer.buyer_id, before, offer)}` : ''}, or release it if you don’t want it.`;
 }
 
 /** It isn't held by itself, and the buyer decides: reserve it, or release it. Asked once for an offer. */
@@ -257,12 +258,15 @@ const SURELY_MS = 5 * 60 * 1000;
 /**
  * What counts against this hold in its buyer's month: the payments that the bank had approved before it, by Stripe's own clock. Something they bought by hand afterwards never takes it away,
  * at no minute (13-spending-rules.md, section 2). Stripe is asked only when everything together is over. One that it can't say this of doesn't count this time: the month is asked again.
- * `at`: when the bank approved this hold. Answers { over, ids }.
+ * `at`: when the bank approved this hold. Answers { over, ids, sure }: not `sure` when Stripe couldn't say it of one, or of this hold.
  */
 async function approvedBefore(attempt, at) {
   const { over, ids } = await rpc('item_month_of_hold', { p_attempt_id: attempt.id });
-  if (!over) return { over, ids };
-  const own = await at();
+  if (!over) return { over, ids, sure: true };
+  const known = await at().catch((err) => { logger.warn('deals.month_not_known', { attemptId: attempt.id, error: err.message }); return null; });
+  // Without Stripe's word for this very one: whatever was surely approved before it was asked for. (Our clock and Stripe's are two.)
+  const own = known || Date.parse(attempt.reserved_at) - SURELY_MS;
+  let sure = known !== null;
   const before = [];
   for (let i = 0; i < ids.length; i += PAGE) {
     const { data, error } = await supabaseAdmin.from('Payment').select('id, stripe_payment_intent_id, held_at, payment_succeeded_at, captured_at').in('id', ids.slice(i, i + PAGE));
@@ -270,11 +274,17 @@ async function approvedBefore(attempt, at) {
     before.push(...(await Promise.all(data.map(async (one) => {
       if (Date.parse(one.held_at || one.payment_succeeded_at || one.captured_at) < own - SURELY_MS) return one.id;
       if (!one.stripe_payment_intent_id) return null;
-      const then = await itemHold.approvedAt(one.stripe_payment_intent_id).catch((err) => { logger.warn('deals.month_not_known', { paymentId: one.id, error: err.message }); return null; });
+      const then = await itemHold.approvedAt(one.stripe_payment_intent_id).catch((err) => { logger.warn('deals.month_not_known', { paymentId: one.id, error: err.message }); sure = false; return null; });
       return then !== null && then < own ? one.id : null;
     }))).filter(Boolean));
   }
-  return { over, ids: before };
+  return { over, ids: before, sure };
+}
+/** Kept on the hold: whether Stripe could say everything about its month. Only what is new is written, and a note that is missing counts as "not yet". */
+async function noteMonth(attempt, sure) {
+  const last = attempt.events.filter((one) => one.did === 'month').pop();
+  if (last?.open === !sure) return;
+  await rpc('note_item_month', { p_attempt_id: attempt.id, p_open: !sure }).catch((err) => logger.warn('deals.month_not_noted', { attemptId: attempt.id, error: err.message }));
 }
 
 /**
@@ -353,11 +363,11 @@ async function finish(offer, attempt, said) {
     return 'asked';
   }
   const payment = known || await record(attempt, said.intent);
-  // (Without Stripe's word for this very one: whatever was approved before it was asked for.)
-  const { ids: before } = await approvedBefore(attempt, async () => await itemHold.approvedAt(said.intent).catch(() => null) || Date.parse(attempt.reserved_at));
+  const { ids: before, sure } = await approvedBefore(attempt, () => itemHold.approvedAt(said.intent));
   const done = await settle(attempt, 'held', { payment: payment.id, before, why: known || await itemHold.isCard(said.intent, attempt.terms_snapshot.card) ? null : 'CARD_CHANGED' });
   // Another run had closed this attempt already, and the bank holds it all the same: then it goes.
   if (!done.keep) return ['authorized', 'released'].includes(done.attempt.processor_payment_state) && payment.payment_status !== PAYMENT_STATES.CANCELED ? letItGo(offer, { ...done.attempt, payment_id: payment.id }, done.why) : 'asked';
+  await noteMonth(done.attempt, sure);
   if (done.attempt.processor_payment_state === 'settled') return 'held';
   // Read again by somebody else, right after each.
   if (await require('../../marketplace/holdWatchman').look(attempt.id) === 'stopped') return 'stopped';
@@ -400,7 +410,12 @@ async function record(attempt, intent) {
 async function letItGo(offer, attempt, why) {
   const may = await rpc('release_item_hold', { p_attempt_id: attempt.id });
   // Confirmed: it is theirs. Begun: the two of them settle it, or a person does, whom the second look asks (holdWatchman.js).
-  if (may.why === 'CONFIRMED' || may.why === 'BEGUN') return 'held';
+  if (may.why === 'CONFIRMED' || may.why === 'BEGUN') {
+    // "I have it", and nothing was charged: it can't go, and its seller is owed. A person looks at once.
+    const sale = may.why === 'CONFIRMED' ? await sales().fetchOffer(offer.id) : null;
+    if (sale?.status === 'accepted' && !sale.ending && sale.handover?.received_at) await sales().lookAtUncharged(sale);
+    return 'held';
+  }
   if (may.go) await stripeService.cancelAuthorization(attempt.payment_id);
   await require('../../marketplace/holdWatchman').look(attempt.id);
   await tellGone(offer, attempt, why);
@@ -417,17 +432,27 @@ async function letGoChanged(attempt) {
   await tellChanged(offer);
   return true;
 }
-/** Something that the bank had approved by hand before this hold came to us only after it was written: the month is asked once more, for an hour from then. It is no mistake, and the buyer hears it. */
+/**
+ * Something that the bank had approved by hand before this hold came to us only after it was written: the month is asked once more, for an hour from then, and longer while Stripe can't say it of one (`month` on the hold). It is no
+ * mistake, and the buyer hears it.
+ */
 async function letGoOverMonth(attempt, now) {
+  const notes = attempt.events.filter((one) => one.did === 'month');
   // (Not from when the bank was asked: the server may have been away in between.)
-  if (Date.parse(attempt.events.find((one) => one.did === 'held').at) < now - HOUR) return false;
-  const { over, ids } = await approvedBefore(attempt, async () => {
+  const written = Date.parse((notes[0] || attempt.events.find((one) => one.did === 'held')).at);
+  if (written < now - HOUR) {
+    if (notes.length && !notes[notes.length - 1].open) return false;
+    // From the handover on it is for the two of them.
+    if (!(Date.parse((await offerOf(attempt)).terms?.window?.start) - FREE_MS > now)) return false;
+  }
+  const { over, ids, sure } = await approvedBefore(attempt, async () => {
     const { data, error } = await supabaseAdmin.from('Payment').select('stripe_payment_intent_id').eq('id', attempt.payment_id).single();
     if (error) throw failed('Payment read failed', error);
     const at = await itemHold.approvedAt(data.stripe_payment_intent_id);
     if (!at) throw new Error('This hold isn’t there any more');
     return at;
   });
+  await noteMonth(attempt, sure);
   if (!over) return false;
   const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'OVER_MONTH', p_before: ids });
   if (!may.go) return false;
@@ -517,7 +542,8 @@ async function tellLeft(now) {
   const { data, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).neq('dispatch_state', 'claiming').gte('updated_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('updated_at', new Date(now - STALE_MS).toISOString()).order('updated_at', { ascending: false }).limit(PAGE);
   if (error) throw failed('Holds read failed', error);
   return each(data, 'hold_notice', async (attempt) => {
-    const last = attempt.events[attempt.events.length - 1];
+    // (What was noted of its month isn't anything that anybody hears.)
+    const last = attempt.events.filter((one) => one.did !== 'month').pop();
     const gone = attempt.events.find((one) => ['letting_go', 'nothing'].includes(one.did));
     await tellRest(attempt);
     // Something that nobody allowed is told by whoever found it.
