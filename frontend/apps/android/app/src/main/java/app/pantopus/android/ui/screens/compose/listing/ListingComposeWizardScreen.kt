@@ -1205,17 +1205,19 @@ private fun SnapPhotoStrip(
                 color = PantopusColors.appTextSecondary,
             )
             Box(modifier = Modifier.weight(1f))
-            Row(
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .background(PantopusColors.successLight)
-                        .padding(horizontal = Spacing.s2, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            ) {
-                PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 11.dp, tint = PantopusColors.success)
-                Text("Good lighting", style = PantopusTextStyle.overline, color = PantopusColors.success)
+            if (photos.isNotEmpty()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(PantopusColors.successLight)
+                            .padding(horizontal = Spacing.s2, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+                ) {
+                    PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 11.dp, tint = PantopusColors.success)
+                    Text("Good lighting", style = PantopusTextStyle.overline, color = PantopusColors.success)
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth().height(168.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
