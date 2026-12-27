@@ -453,7 +453,7 @@ async function redeemForBooking({ bookingId, creditId, userId, oldBillId = null 
     // Booking gone, billed meanwhile, or a credit is already applied — give back this request's session. An increment, never a write of
     // the count read earlier: sibling bookings may have used sessions of this pack since.
     await restoreCredit(creditId, bookingId);
-    return { success: false, error: 'ALREADY_APPLIED', message: 'A credit is already applied to this booking.' };
+    return { success: false, error: 'BOOKING_CHANGED', message: 'This booking just changed. Please try again.' };
   }
   return { success: true, remaining: credit.remaining - 1 };
 }
