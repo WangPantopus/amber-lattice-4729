@@ -685,6 +685,7 @@ async function payWithCredit(booking, eventType, creditId, userId) {
 
 // Why a booking nobody paid for was let go.
 const NOT_PAID_IN_TIME = 'Payment was not completed in time.';
+const NOT_ANSWERED = 'The business didn’t answer in time.';
 const NOT_STARTED = 'Payment was not started.';
 
 /**
@@ -1342,6 +1343,12 @@ async function wasRequested(bookingId) {
   return Boolean(data);
 }
 
+/** True for a request its business was told of and never answered, whose card is still only held. */
+async function isUnanswered(row) {
+  if (row.policy_snapshot?.requires_approval !== true || row.payment?.payment_status !== 'authorized') return false;
+  return wasRequested(row.id);
+}
+
 /** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
 async function letGoUnpaid(bookingId) {
   await cancelBooking(bookingId, null, NOT_PAID_IN_TIME, 'system', { quiet: !(await wasRequested(bookingId)) });
@@ -1372,7 +1379,7 @@ async function heldForApproval(rows) {
  * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
  * closed, a webhook that never came), and one still unpaid after half an hour gives its time back, quietly: the
  * business never heard of it. One whose time has come (booked minutes before) is let go too, unless a card is held for
- * it. The bills of cancelled bookings that weren't settled with them are settled too. Answers how many were let go.
+ * it; and so is a request the business never answered, card and all. The bills of cancelled bookings that weren't settled with them are settled too. Answers how many were let go.
  */
 async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, maxPages = 10 } = {}) {
   if (schedulingOn()) await bookingMoney.sweepCancelledBills();
@@ -1401,7 +1408,15 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, m
     if (waiting.has(row.id)) continue;
     try {
       if (Date.parse(row.start_at) <= Date.now()) {
-        if (await payments.isHeldOrPaid(row.payment_id, { ask: true })) continue;
+        if (await payments.isHeldOrPaid(row.payment_id, { ask: true })) {
+          // The business never answered, and the time it was asked for has come: the card is let go now, not days later
+          // with the bank's own end of the hold.
+          if (await isUnanswered(row)) {
+            await cancelBooking(row.id, null, NOT_ANSWERED, 'system');
+            released += 1;
+          }
+          continue;
+        }
       } else {
         const settled = await settlePaidBooking(row.id);
         if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
@@ -1843,6 +1858,7 @@ module.exports = {
   createResourceBooking,
   approveBooking,
   settlePaidBooking,
+  NOT_ANSWERED,
   sweepUnpaidBookings,
   declineBooking,
   cancelBooking,
