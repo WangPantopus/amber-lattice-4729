@@ -360,6 +360,7 @@ fun GigDetailScreen(
                             gigId = viewModel.currentGigId(),
                             gigTitle = gig?.title ?: "this task",
                             paid = viewModel.isPaidTask(),
+                            photoRequired = viewModel.gigSnapshot()?.deliveryProofRequired == true,
                         )
                 // Assigned worker → start the task (the Task progress panel's action).
                 viewModel.canStartTask() -> viewModel.startTask()

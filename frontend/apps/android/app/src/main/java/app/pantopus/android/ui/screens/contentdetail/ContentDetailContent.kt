@@ -130,6 +130,8 @@ sealed interface ContentDetailModule {
         val rowIcon: PantopusIcon,
         val label: String,
         val trailing: String? = null,
+        /** The address Maps shows the way to when the row is tapped; null for a row that opens nothing. */
+        val mapsAddress: String? = null,
     ) : ContentDetailModule
 
     @Immutable
@@ -183,6 +185,18 @@ sealed interface ContentDetailModule {
         val rows: List<String>,
         val icon: PantopusIcon? = PantopusIcon.ListChecks,
     ) : ContentDetailModule
+
+    /** What a task's poster filled in: a label over each answer, and a line under them. A lock marks what only its two sides read. */
+    @Immutable
+    data class Facts(
+        override val id: String,
+        val title: String,
+        val rows: List<Row>,
+        val note: String? = null,
+    ) : ContentDetailModule {
+        @Immutable
+        data class Row(val label: String, val value: String, val locked: Boolean)
+    }
 
     /** Key/value detail grid (listing "Details"). */
     @Immutable
@@ -313,10 +327,12 @@ data class ContentDetailBidRow(
     val verified: Boolean,
     /** Optional tag pill ("fastest reply" / "has van"). */
     val tag: String? = null,
-    /** Winning bid (awarded) — green tint + Winner pill + green amount. */
+    /** The picked bid — green tint + Picked pill + green amount. */
     val won: Boolean = false,
     /** Losing bid (awarded) — 55% opacity + struck-through amount. */
     val dimmed: Boolean = false,
+    /** The person whose profile the row opens; null opens nothing. */
+    val userId: String? = null,
 )
 
 @Immutable

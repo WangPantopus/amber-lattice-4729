@@ -72,7 +72,8 @@ internal fun PeopleCard(
                 Text(peopleWords(count), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
                 Text(
                     if (paid) {
-                        "Paid help. You set the amount; it's held on your card and paid only when you confirm it's done."
+                        "Paid help. You set the amount; it's held on your card now, and charged when you confirm the work. " +
+                            "If you don't answer or report a problem within three days after it's marked done, it counts as confirmed."
                     } else {
                         "A free favor. We ask them privately, and the first who can, helps."
                     },

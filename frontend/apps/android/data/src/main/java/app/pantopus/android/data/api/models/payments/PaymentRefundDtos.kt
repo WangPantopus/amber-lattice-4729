@@ -58,6 +58,8 @@ data class RefundPaymentSummary(
     @Json(name = "captured_at") val capturedAt: String? = null,
     @Json(name = "payee_release_status") val payeeReleaseStatus: String? = null,
     @Json(name = "wallet_settlement") val walletSettlement: PaymentWalletSettlementDto? = null,
+    /** Why nothing can be given back now, from the server. */
+    @Json(name = "release_note") val releaseNote: String? = null,
 ) {
     val remaining: Int get() = amountTotal - (refundedAmount ?: 0)
     val releasing: Boolean get() = paymentStatus == "authorized" && capturedAt == null

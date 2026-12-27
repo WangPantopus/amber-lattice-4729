@@ -14,6 +14,8 @@ import SwiftUI
 
 public struct MailDetailView: View {
     @State private var viewModel: MailDetailViewModel
+    /// The offer in this mail whose amount is about to be held.
+    @State private var asksToHold: GigDetailDTO?
     /// The joined card was closed: the page goes back to the Mailbox under it.
     @State private var replyClosed = false
 
@@ -397,12 +399,17 @@ public struct MailDetailView: View {
                 gig: gig,
                 bidInFlight: viewModel.gigBidInFlight,
                 onBack: { back() },
-                onAccept: { Task { await viewModel.acceptGigBid() } },
+                onAccept: { asksToHold = gig },
                 onOpenSenderProfile: openSender(content),
                 onSaveToVault: { Task { await viewModel.openSaveToVaultPicker() } },
                 onArchive: { Task { await viewModel.archive() } },
                 paymentPending: viewModel.gigPaymentPending,
                 onCancelPayment: { Task { await viewModel.cancelGigPayment() } }
+            )
+            .asksToHold(
+                $asksToHold,
+                title: { GigHoldFirst.title(amount: Double($0.bid.amount), name: $0.bidder.name) },
+                onGo: { _ in Task { await viewModel.acceptGigBid() } }
             )
         } else {
             generic(content)

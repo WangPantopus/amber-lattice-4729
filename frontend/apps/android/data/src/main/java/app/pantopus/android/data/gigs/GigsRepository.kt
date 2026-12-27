@@ -304,8 +304,16 @@ class GigsRepository
 
         suspend fun assignedAuthorizationStatus(
             gigId: String,
+            /** The renewal this screen has started; null asks about the hold itself. */
+            renewal: String? = null,
         ): NetworkResult<app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto> =
-            safeApiCall { api.assignedAuthorizationStatus(gigId) }
+            safeApiCall {
+                if (renewal == null) {
+                    api.assignedAuthorizationStatus(gigId)
+                } else {
+                    api.renewalStatus(gigId, app.pantopus.android.data.api.models.gigs.GigRenewalStatusBody(renewal))
+                }
+            }
 
         suspend fun continueAssignedAuthorization(
             gigId: String,
