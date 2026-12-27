@@ -680,8 +680,10 @@ router.post('/listing/:reportId/remove', async (req, res) => {
     const now = new Date().toISOString();
     if (listing && !listing.taken_down_at) {
       // What was sold stays sold: its buyer and seller have a sale to finish. A draft was never up.
-      if (!['sold', 'traded', 'archived', 'draft'].includes(listing.status)) {
-        const put = await require('../services/marketplace/listingOfferService')
+      // While somebody looks at its handover the sale stays as it is, with the card held: the page is closed to everybody else all the same.
+      const sales = require('../services/marketplace/listingOfferService');
+      if (!['sold', 'traded', 'archived', 'draft'].includes(listing.status) && !(await sales.hasOpenProblem(listing.id))) {
+        const put = await sales
           .takeListingBack({ listingId: listing.id, sellerId: listing.user_id, from: listing.status, to: 'archived' });
         if (!put) return res.status(409).json({ error: 'This item changed a moment ago. Reload the page and try again.' });
       }

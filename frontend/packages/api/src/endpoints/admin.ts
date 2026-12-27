@@ -1007,7 +1007,7 @@ export interface HandoverProblemRow {
   listing_id: string;
   payment_id: string | null;
   title: string;
-  /** "held", "charged", "checking" or "over". */
+  /** "held", "charged", "checking", "ended" (the hold is over, and the seller had given it away) or "over". */
   state: string;
   amount_text: string | null;
   buyer: { id: string; name: string | null };
@@ -1110,6 +1110,7 @@ export async function decideRequestProblem(id: string, what: 'confirm' | 'give_b
 export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {
   return post(`/api/admin/payment-ops/task-fees/${encodeURIComponent(id)}`, { what, note });
 }
-export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
+/** `to_both`: the note goes to the buyer and the seller (only "settle" once the hold has ended). */
+export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; to_both?: boolean; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
 }

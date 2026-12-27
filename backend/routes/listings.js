@@ -1996,6 +1996,11 @@ router.delete('/:id', verifyToken, async (req, res) => {
       await releaseListingSlot(existing, 'delete');
     }
     const { data: deleted, error } = closed ? await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status === 'sold' ? 'sold' : 'archived').select('id') : { data: [], error: null };
+    // Its buyer paid, or somebody reported it, in the same moment (keep_reported_sale): the reason is read again, and it stays.
+    if (error?.message?.includes('ITEM_SALE_OPEN')) {
+      await listingOfferService.keepSales(id);
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
+    }
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to delete listing' });

@@ -545,7 +545,8 @@ public final class ChatListViewModel {
 
     /// The row as it shows: a message that still waits stands where the last one does.
     func shown(_ row: ConversationRowContent) -> ConversationRowContent {
-        guard !unsent.isEmpty, let line = unsent[row.storageKey] ?? row.windowRoomId.flatMap({ unsent["room:\($0)"] }) else { return row }
+        guard !unsent.isEmpty,
+              let line = unsent[row.storageKey] ?? row.roomIds.lazy.compactMap({ self.unsent["room:\($0)"] }).first else { return row }
         var row = row
         row.preview = line
         return row
@@ -577,28 +578,13 @@ public final class ChatListViewModel {
         let preview = isLatest ? (event.preview ?? original.preview) : original.preview
         let time = isLatest ? (event.createdAt.flatMap(Self.relative(timestamp:)) ?? "now") : original.timeLabel
         if isLatest { activityDates[targetId] = eventDate }
-        let updated = ConversationRowContent(
-            id: original.id,
-            variant: original.variant,
-            displayName: original.displayName,
-            initials: original.initials,
-            avatarURL: original.avatarURL,
-            identityChip: original.identityChip,
-            verified: original.verified,
-            preview: preview,
-            timeLabel: time,
-            unread: nextUnread,
-            pinned: original.pinned,
-            topicKinds: original.topicKinds,
-            topics: original.topics,
-            gigId: original.gigId,
-            windowRoomId: original.windowRoomId,
-            storageKey: original.storageKey,
-            isMuted: original.isMuted,
-            // A newer message took the row's last line: the Moment it named was the older one's
-            // (the next read of the list says whether the new one names a Moment too).
-            momentReply: isLatest ? nil : original.momentReply
-        )
+        var updated = original
+        updated.preview = preview
+        updated.timeLabel = time
+        updated.unread = nextUnread
+        // A newer message took the row's last line: the Moment it named was the older one's
+        // (the next read of the list says whether the new one names a Moment too).
+        if isLatest { updated.momentReply = nil }
         allRows[index] = updated
         serverTotalUnread = max(0, serverTotalUnread + nextUnread - original.unread)
         applyFilter()

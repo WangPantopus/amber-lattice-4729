@@ -140,7 +140,7 @@ private fun GigStopPreviewForm(
         TextButton(onClick = {
             coordinator.close()
             onReschedule()
-        }) { Text("Reschedule instead") }
+        }) { Text("Suggest a new time instead") }
     }
 }
 

@@ -601,6 +601,7 @@ class ChatListViewModel
                     },
                 gigId = if (isRoom) dto.gigId else null,
                 roomIds = dto.roomIds.orEmpty(),
+                isBusiness = dto.otherParticipantIsBusiness,
                 lastMessageAt = dto.lastMessageAt,
                 momentReply =
                     dto.lastMessageMoment?.let { moment ->
