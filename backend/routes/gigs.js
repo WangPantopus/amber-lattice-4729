@@ -5,6 +5,7 @@ const router = express.Router();
 const supabase = require('../config/supabase');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const { requireAdmin } = verifyToken;
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const { serverUtcForm } = require('../utils/echoedTimestamps');
@@ -53,7 +54,7 @@ const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../servi
 const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
-const { dealQuestionLimiter } = require('../middleware/rateLimiter');
+const { dealQuestionLimiter, supportFeedbackLimiter } = require('../middleware/rateLimiter');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -384,6 +385,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
   delete safe.hold_payment_method_id;
+  // A suggestion to end it is read in the reader's own words (GET /:id), never as the row has it.
+  delete safe.ending;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -442,10 +445,26 @@ function sendDealError(res, err) {
 // cancelled, and why, stay with the poster (and their managers) and the assigned worker.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
-  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason'];
+  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason',
+  'confirm_by', 'confirm_told_at', 'confirmed_by_time', 'completion_problem_at'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
+// What is written for whoever does the work, about the people and the place: who is cared for and how, how to get in, the car on
+// the road. Everybody else reads the rest of these answers (how many, how heavy, which hours) and decides by that.
+const PRIVATE_ANSWERS = {
+  care_details: ['agesOrDetails', 'specialNeeds', 'emergencyNotes', 'preferredHelperId'],
+  logistics_details: ['accessInstructions'],
+  event_details: ['venueDetails'],
+  urgent_details: ['roadsideVehicleNotes'],
+};
+function hidePrivateAnswers(shown) {
+  for (const [field, keys] of Object.entries(PRIVATE_ANSWERS)) {
+    if (!shown[field] || typeof shown[field] !== 'object') continue;
+    const open = Object.fromEntries(Object.entries(shown[field]).filter(([key]) => !keys.includes(key)));
+    shown[field] = Object.keys(open).length ? open : null;
+  }
+}
 const TASK_LIFECYCLE_TIMES = ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at', 'updated_at'];
 const ASSIGNED_WORKER_HIDDEN = 'assigned';
 // Where a task was entered from and whom its poster had in mind stay with the people of the task, taken or not. So does
@@ -479,6 +498,7 @@ function listedGig(gig, viewerId) {
   const shown = redactGigTracking(gig, partOfIt, viewerId);
   if (partOfIt) return shown;
   for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+  hidePrivateAnswers(shown);
   hideTaskOrigin(shown);
   if (shown.accepted_by) {
     for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
@@ -495,6 +515,7 @@ function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = nul
     for (const key of ['completion_note', 'completion_photos', 'completion_checklist',
       'owner_confirmation_note', 'owner_satisfaction', 'payment_id', 'payment_status', 'cancellation_fee',
       ...PRIVATE_TASK_FIELDS]) delete safe[key];
+    hidePrivateAnswers(safe);
     hideTaskOrigin(safe);
     if (safe.accepted_by) {
       for (const key of ASSIGNED_TASK_FIELDS) delete safe[key];
@@ -3867,7 +3888,22 @@ router.get('/:id', optionalAuth, async (req, res) => {
       supabaseAdmin.rpc('record_gig_look', { p_gig_id: gig.id, p_user_id: currentUserId })
         .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
     }
-    res.json({ gig: serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId }) });
+    const shown = serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId });
+    // Between "done" and "confirmed" both sides read what happens without an answer, and until when.
+    const confirming = require('../services/gigConfirm');
+    if (canViewPrivateWork && confirming.isWaiting(gig)) {
+      const worker = String(gig.accepted_by) === String(currentUserId);
+      const other = worker ? await loadTaskPersonName(gig.user_id, 'The poster', gig.accepted_by) : '';
+      shown.confirm_note = confirming.confirmNote(gig, { worker, other });
+    }
+    const ending = require('../services/gigEnding');
+    if (canViewPrivateWork && ending.hasStarted(gig)) shown.ending = await endingView(gig, currentUserId);
+    // Whoever blocked the other side of the task reads their way out of it; nobody else learns of the block.
+    if (canViewPrivateWork && gig.accepted_by && ['assigned', 'in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at) {
+      const blocked = await require('../services/blockedTasks').onTask(gig, currentUserId).catch(() => null);
+      if (blocked) shown.blocked = blocked;
+    }
+    res.json({ gig: shown });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });
     res.status(500).json({ error: 'Failed to fetch gig' });
@@ -5452,14 +5488,14 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
 
     // ─── Notify gig poster: worker started ───
     const ownerRecipients = await getGigOwnerNotificationRecipients(gig.user_id, userId);
-    const workerName = await loadTaskPersonName(userId, 'The worker', ownerRecipients);
+    const workerName = await loadTaskPersonName(userId, 'Your helper', ownerRecipients);
     if (ownerRecipients.length > 0) {
       createBulkNotifications(
         ownerRecipients.map((recipientId) => ({
           userId: recipientId,
           type: 'gig_started',
-          title: `Work started on "${gig.title || 'your gig'}"`,
-          body: `${workerName} has started working on your gig.`,
+          title: `Work started on “${gig.title || 'your task'}”`,
+          body: `${workerName} has started.`,
           icon: '🚀',
           link: `/gigs/${gigId}`,
           metadata: { gig_id: gigId },
@@ -5532,13 +5568,7 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
       });
     }
 
-    const scheduledStartText = gig.scheduled_start
-      ? ` The scheduled start is ${new Date(gig.scheduled_start).toLocaleString('en-US', {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-          timeZone: 'UTC',
-        })} UTC.`
-      : '';
+    const scheduledStartText = gig.scheduled_start ? ` The start was planned for ${require('../services/gigConfirm').timeWords(gig.scheduled_start)}.` : '';
 
     // Claim this reminder before sending it (compare-and-set on the timestamp this request read):
     // of two requests at once, such as a re-send, only one reminds the worker.
@@ -5572,8 +5602,8 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
     const reminder = await createNotification({
       userId: gig.accepted_by,
       type: GIG_START_REMINDER_TYPE,
-      title: `Please start "${gig.title || 'your task'}"`,
-      body: `The task owner is waiting for you to begin work.${scheduledStartText}`,
+      title: `Please start “${gig.title || 'your task'}”`,
+      body: `The poster is waiting for you to begin.${scheduledStartText}`,
       icon: '⏰',
       link: `/gigs/${gigId}`,
       metadata: {
@@ -5981,6 +6011,53 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
+
+/**
+ * POST /api/gigs/:gigId/problem
+ * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
+ * nothing is confirmed or charged by itself, support gets the message with the task in it, and the helper is told.
+ * Body: { message: string }
+ * POST /api/gigs/:gigId/problem/by-support stops the clock without a message, for support.
+ */
+const problemSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required() });
+const answerProblem = (bySupport) => async (req, res) => {
+  try {
+    const gig = await require('../services/gigConfirm').reportProblem({ gigId: req.params.gigId, actor: req.user, message: req.body?.message, bySupport });
+    emitGigUpdate(req, gig.id, 'completion-update');
+    return res.json({ gig: savedGigReply(gig, true) });
+  } catch (err) {
+    if (!err.statusCode) logger.error('Reporting a problem failed', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
+  }
+};
+router.post('/:gigId/problem', verifyToken, supportFeedbackLimiter, validate(problemSchema), answerProblem(false));
+router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, answerProblem(true));
+
+/**
+ * Ending work that has started (services/gigEnding.js):
+ * POST /api/gigs/:gigId/ending { reason, note } suggests it to the other side;
+ * POST /api/gigs/:gigId/ending/answer { answer: 'agree' | 'decline' | 'withdraw' } answers it, or takes it back.
+ * Both answer { gig, ending }: the task, and what the reader can do now.
+ */
+async function endingView(gig, readerId) {
+  const side = String(gig.accepted_by) === String(readerId) ? 'worker' : 'owner';
+  const other = await loadTaskPersonName(...(side === 'worker' ? [gig.user_id, 'The poster', gig.accepted_by] : [gig.accepted_by, 'Your helper', gig.user_id]));
+  return require('../services/gigEnding').viewFor(gig, { side, other });
+}
+const endingRoute = (act) => async (req, res) => {
+  try {
+    const gig = await act(req);
+    for (const event of ['completion-update', 'status-change', 'payment-update']) emitGigUpdate(req, gig.id, event);
+    return res.json({ gig: savedGigReply(gig, true), ending: await endingView(gig, req.user.id) });
+  } catch (err) {
+    if (!err.statusCode) logger.error('Ending a task failed', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
+  }
+};
+router.post('/:gigId/ending', verifyToken, validate(Joi.object({ reason: Joi.string().trim().max(60).required(), note: Joi.string().trim().max(1000).allow('', null) })),
+  endingRoute((req) => require('../services/gigEnding').ask({ gigId: req.params.gigId, actor: req.user, reason: req.body.reason, note: req.body.note })));
+router.post('/:gigId/ending/answer', verifyToken, validate(Joi.object({ answer: Joi.string().valid('agree', 'decline', 'withdraw').required() })),
+  endingRoute((req) => require('../services/gigEnding').answer({ gigId: req.params.gigId, actor: req.user, answer: req.body.answer, sessionScope: getRequestSessionScope(req).session_scope })));
 
 /**
  * POST /api/gigs/:gigId/complete
@@ -7220,6 +7297,27 @@ router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => 
 // ================================
 
 // The report command must enforce the same waiting rules as its read-only preview.
+// When the two agreed that work starts: the task's own time, the end of its window, or the time in the offer that was
+// picked. Without one nobody is late: a report ends the task, without a fee and without a mark against anybody (the
+// founder, December 27, 2026).
+async function agreedStartOf(gig) {
+  const own = gig.scheduled_start || gig.time_window_end || gig.time_window_start;
+  if (own || !gig.accepted_by) return own || null;
+  const { data: bid, error } = await supabaseAdmin.from('GigBid').select('starts_at')
+    .eq('gig_id', gig.id).eq('user_id', gig.accepted_by).in('status', ['accepted', 'assigned']).not('starts_at', 'is', null).limit(1).maybeSingle();
+  if (error) throw new Error(`The agreed time could not be read: ${error.message}`);
+  return bid?.starts_at || null;
+}
+/** What a report does, for the window before it, in the reader's own words. */
+function noShowConsequences(gig, { isPoster, agreed }) {
+  const cents = Math.round((parseFloat(gig.price) || 0) * 100);
+  const held = Boolean(gig.payment_id) && cents > 0;
+  const over = `The task is called off${held ? `, and the hold on ${isPoster ? 'your' : 'their'} card is released` : ''}.`;
+  if (!agreed) return [over, 'No time was agreed, so nobody pays a fee and it counts against nobody.'];
+  const fee = Math.round(cents * 0.25);
+  if (isPoster || !held || fee < 50) return [over, 'It counts as a no-show: their reliability score goes down.'];
+  return [`The task is called off. A no-show fee of $${(fee / 100).toFixed(2)} is charged from the hold on their card, and the rest is released.`, 'It counts as a no-show: their reliability score goes down.'];
+}
 function noShowEligibility(gig, userId, now = Date.now()) {
   const isPoster = String(gig.user_id) === String(userId);
   const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
@@ -7272,7 +7370,7 @@ function noShowEligibility(gig, userId, now = Date.now()) {
       reason:
         now > canReportAfter
           ? 'Worker has not started after expected time'
-          : 'You can report a no-show 30 minutes after the agreed start time.',
+          : gig.scheduled_start ? 'You can report a no-show 30 minutes after the agreed start time.' : 'You can report this 2½ hours after you picked them.',
     };
   }
 
@@ -7373,7 +7471,8 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
         .json({ error: `This task is ${state}, so it can't be reported as a no-show.` });
     }
 
-    const eligibility = resumingPosterNoShow ? { can_report: true } : noShowEligibility(gig, userId);
+    const agreedStart = await agreedStartOf(gig);
+    const eligibility = resumingPosterNoShow ? { can_report: true } : noShowEligibility({ ...gig, scheduled_start: agreedStart }, userId);
     if (!eligibility.can_report) {
       return res.status(409).json({ code: 'NO_SHOW_NOT_ELIGIBLE', error: eligibility.reason });
     }
@@ -7387,7 +7486,9 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // A worker no-show costs the worker reliability only, and the poster's
     // hold is released in full below. A poster no-show charges the 25% fee
     // from the poster's existing hold; the rest of the hold is released.
-    const noShowFee = isPoster ? 0 : Math.round(gigPrice * 0.25 * 100) / 100;
+    // Without an agreed time there is no fee and no mark, for either side.
+    const agreed = Boolean(agreedStart);
+    const noShowFee = isPoster || !agreed ? 0 : Math.round(gigPrice * 0.25 * 100) / 100;
     const noShowFeeCents = Math.round(noShowFee * 100);
     const reportActive = () => res.status(409).json(NO_SHOW_REFUSALS.feeReserved);
 
@@ -7527,7 +7628,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // Worker no-show, or a poster no-show whose fee is below the provider's
     // 50-cent minimum: release the poster's authorization hold in full.
     let holdRelease = 'none';
-    const releaseHold = isPoster || (feeCharge?.status === 'not_charged' && feeCharge.reason === 'FEE_BELOW_MINIMUM');
+    const releaseHold = isPoster || !agreed || (feeCharge?.status === 'not_charged' && feeCharge.reason === 'FEE_BELOW_MINIMUM');
     if (releaseHold && gig.payment_id) {
       try {
         await stripeService.cancelAuthorization(gig.payment_id);
@@ -7543,7 +7644,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // that cancelled the task applies it. A fee charged or recorded from the hold
     // applies the same rule inside its recording transaction.
     // Increment no_show_count and recalculate reliability_score
-    const { data: currentUser } = cancelledHere ? await supabaseAdmin
+    const { data: currentUser } = cancelledHere && agreed ? await supabaseAdmin
       .from('User')
       .select('no_show_count, late_cancel_count, gigs_completed, reliability_score')
       .eq('id', reportedAgainst)
@@ -7570,7 +7671,14 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
 
     // 4) Notify the no-show party. The worker's report shares one notice per
     // task with its recovery paths, so a retry or a recorded webhook never repeats it.
-    if (isPoster) {
+    if (!agreed) {
+      const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
+      createNotification({
+        userId: reportedAgainst, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${gigId}`, title: `“${gig.title || 'Your task'}” was called off`,
+        body: `${reporterName} says that ${isPoster ? 'nobody came' : 'they couldn’t reach you'}. No time was agreed, so nobody pays a fee and it doesn’t count against you.${!isPoster && gig.payment_id ? ' The hold on your card is released.' : ''}`,
+        metadata: { gig_id: gigId, incident_id: incident?.id, fee: 0 }, idempotencyKey: `gig-no-show:${gigId}:${reportedAgainst}`,
+      });
+    } else if (isPoster) {
       const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
       createNotification({
         userId: reportedAgainst,
@@ -7622,14 +7730,18 @@ router.get('/:gigId/no-show-check', verifyToken, async (req, res) => {
     const { data: gig, error } = await supabaseAdmin
       .from('Gig')
       .select(
-        'id, status, accepted_by, user_id, accepted_at, started_at, scheduled_start, deadline'
+        'id, status, accepted_by, user_id, accepted_at, started_at, scheduled_start, time_window_start, time_window_end, deadline, price, payment_id'
       )
       .eq('id', gigId)
       .single();
 
     if (error || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    return res.json(noShowEligibility(gig, userId));
+    const agreedStart = await agreedStartOf(gig);
+    const check = noShowEligibility({ ...gig, scheduled_start: agreedStart }, userId);
+    // What it leads to, before anybody presses it.
+    return res.json({ ...check, agreed_time: Boolean(agreedStart),
+      ...(check.can_report ? { consequences: noShowConsequences(gig, { isPoster: String(gig.user_id) === String(userId), agreed: Boolean(agreedStart) }) } : {}) });
   } catch (err) {
     logger.error('No-show check error', { error: err.message });
     res.status(500).json({ error: 'Failed to check no-show status' });
@@ -8191,7 +8303,7 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, payment_id, status, scheduled_start, worker_completed_at, owner_confirmed_at')
+      .select('id, user_id, accepted_by, payment_id, status, scheduled_start, worker_completed_at, owner_confirmed_at, confirm_by, completion_problem_at')
       .eq('id', gigId)
       .maybeSingle();
 

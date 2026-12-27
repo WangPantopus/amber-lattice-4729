@@ -278,7 +278,9 @@ async function tellInvited(dispatch, invite, row, pool) {
     const notifications = require('../notificationService');
     const heldPushes = require('../heldPushes');
     const until = await quietUntil(row);
-    const offer = pool === 'paid' && dispatch.price_cents ? ` for ${money(dispatch.price_cents)}` : '';
+    // What they would get, not what is paid for it: the fee comes off before.
+    const priced = pool === 'paid' && dispatch.price_cents ? await payments.priceFor({ amountCents: dispatch.price_cents, payeeId: invite.candidate_id }).catch(() => null) : null;
+    const offer = priced ? `. You’d get ${money(priced.payee_gets_cents)} of the ${money(dispatch.price_cents)}` : pool === 'paid' && dispatch.price_cents ? ` for ${money(dispatch.price_cents)}` : '';
     const made = await notifications.createNotification({
       userId: invite.candidate_id, type: 'dispatch_invite', icon: '🤝', context: 'personal',
       title: pool === 'paid' ? 'Paid help request' : 'Can you help?',

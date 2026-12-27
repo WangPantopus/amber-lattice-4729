@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { createNotification } = require('../services/notificationService');
+const { timeWords } = require('../services/gigConfirm');
 
 const AUTO_REMINDER_CAP = 2;
 const COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
@@ -124,19 +125,13 @@ async function autoRemindWorker() {
       }
 
       // Send the reminder notification
-      const scheduledStartText = gig.scheduled_start
-        ? ` The scheduled start is ${new Date(gig.scheduled_start).toLocaleString('en-US', {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-            timeZone: 'UTC',
-          })} UTC.`
-        : '';
+      const scheduledStartText = gig.scheduled_start ? ` The start is planned for ${timeWords(gig.scheduled_start)}.` : '';
 
       await createNotification({
         userId: gig.accepted_by,
         type: 'gig_start_reminder',
-        title: `Please start "${gig.title || 'your task'}"`,
-        body: `The task owner is waiting for you to begin work.${scheduledStartText}`,
+        title: `Please start “${gig.title || 'your task'}”`,
+        body: `The poster is waiting for you to begin.${scheduledStartText}`,
         icon: '⏰',
         link: `/gigs/${gig.id}`,
         metadata: {

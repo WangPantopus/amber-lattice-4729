@@ -134,6 +134,8 @@ const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 const autoRemindWorker = require('./autoRemindWorker');
 const remindToConfirm = require('./remindToConfirm');
 const remindAboutHolds = require('./remindAboutHolds');
+const confirmByTime = require('./confirmByTime');
+const { sweep: gigEndings } = require('../services/gigEnding');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
@@ -974,11 +976,27 @@ function startJobs(options = {}) {
   });
 
   // ─── Remind to confirm ───
-  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, after
-  // three, and a day before the hold on their card ends.
+  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, and a last
+  // time before it counts as confirmed.
   scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
     scheduled: true,
     timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Confirm by time ───
+  // Every 15 minutes at :08/:23/:38/:53. Work marked done whose poster was reminded and never answered counts as
+  // confirmed three days later, and is charged.
+  scheduleCron('8,23,38,53 * * * *', wrapJob('confirmByTime', () => confirmByTime()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Task endings ───
+  // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => gigEndings()), {
+    scheduled: true,
+    timezone: 'UTC',
   });
 
   // ─── Remind about holds ───

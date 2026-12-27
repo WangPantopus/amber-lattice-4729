@@ -1378,6 +1378,8 @@ export interface Payment {
   hold_again?: 'renew' | 'again' | null;
   /** Support is the way to get this money back: the payer's screen can write to it. */
   support_asks?: boolean;
+  /** The work is marked done: a message to support stops it from being confirmed by itself. */
+  problem_asks?: boolean;
   wallet_settlement?: PaymentWalletSettlement | null;
   // A poster-fault fee charged from the hold (no-show or late cancel); the rest
   // of the hold was released. Not self-refundable in the app.

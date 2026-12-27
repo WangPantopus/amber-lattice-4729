@@ -13,7 +13,7 @@ const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const hold = require('../services/gigHold');
 const { posters } = require('./remindToConfirm');
 
-const GIG = 'id, title, status, user_id, accepted_by, payment_id, scheduled_start, worker_completed_at, owner_confirmed_at';
+const GIG = 'id, title, status, user_id, accepted_by, payment_id, scheduled_start, worker_completed_at, owner_confirmed_at, completion_problem_at, ending';
 const PAYMENT = 'id, gig_id, payer_id, payee_id, payment_status, authorization_expires_at, amount_total, stripe_payment_intent_id';
 // A task that was left with an ended hold for longer than this isn't brought up again.
 const LOOK_BACK_MS = 10 * hold.DAY_MS;
@@ -67,7 +67,8 @@ async function endsSoon(gig, payment, now) {
 }
 
 async function isGone(gig, payment, now) {
-  if (!hold.holdGone(gig, payment, now)) return false;
+  // While support looks at a problem with finished work, nobody is asked to pay.
+  if (gig.completion_problem_at || ['asked', 'with_support', 'agreed'].includes(gig.ending?.state) || !hold.holdGone(gig, payment, now)) return false;
   const title = `“${gig.title || 'your task'}”`;
   const amount = hold.dollars(payment.amount_total);
   const helper = await loadTaskPersonName(gig.accepted_by, 'your helper', gig.user_id);
