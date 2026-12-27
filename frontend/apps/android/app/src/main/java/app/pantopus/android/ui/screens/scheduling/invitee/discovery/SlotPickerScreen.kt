@@ -284,6 +284,13 @@ private fun SummaryHeader(
                 Text(text = state.subLabel, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
             }
         }
+        if (state.showsPlaceTimes) {
+            Text(
+                text = "These are the times where it takes place, not where you are now.",
+                style = PantopusTextStyle.caption,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
         TimezoneChip(label = state.tzLabel, onClick = onTimezoneClick)
         // Frame 5 (DST hint): INFO banner when clocks change within the visible month.
         if (state.dstHint != null) {

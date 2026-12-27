@@ -250,7 +250,8 @@ struct ReinventedCardSurfaces: ViewModifier {
                     ToastView(message: ToastMessage(text: toast, kind: .neutral), action: undo)
                         .padding(.bottom, Spacing.s10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .dismissToast(after: toast, minimum: 2) { self.toast = nil }
+                        // Undo stays long enough to reach it.
+                        .dismissToast(after: toast, minimum: hiddenId == nil ? 2 : 5) { self.toast = nil }
                 }
             }
             .onAppear {

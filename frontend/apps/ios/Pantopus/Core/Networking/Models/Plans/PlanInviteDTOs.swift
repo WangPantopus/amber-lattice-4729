@@ -208,6 +208,11 @@ public struct PlanInviteRowDTO: Decodable, Sendable, Hashable, Identifiable {
         channel == .openLink && person != nil
     }
 
+    /// A guest without an account who said yes: they are taken off the plan, not only their invitation back.
+    var isGuestIn: Bool {
+        guest != nil && state == .isIn
+    }
+
     /// The name, the address (or the name a guest gave on a past plan), or "Text invite".
     var title: String {
         person?.displayName ?? guest?.name ?? email ?? knownName ?? "Text invite"

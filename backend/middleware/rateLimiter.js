@@ -611,6 +611,20 @@ const supportFeedbackLimiter = rateLimit({
 });
 
 /**
+ * Messages to support about finished work (routes/gigs.js): 5 per hour per person, apart from other feedback. The first about
+ * each task always goes out, and by the time this counts, the clock of the task has been stopped.
+ */
+const taskProblemLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  skip: (req) => req.taskProblem?.first === true,
+  message: (req) => ({ error: require('../services/gigConfirm').tooManyWords(req.taskProblem?.gig), code: 'PROBLEM_LIMIT' }),
+});
+
+/**
  * Limiter for Beacon follow/unfollow writes.
  * 15 requests per 5 minutes per user — allows normal correction while
  * slowing audience graph probing and follow-spam.
@@ -745,6 +759,7 @@ module.exports = {
   supportTrainDraftLimiter,
   personaFollowLimiter,
   supportFeedbackLimiter,
+  taskProblemLimiter,
   broadcastPublishLimiter,
   residencyLetterIssueLimiter,
   residencyClaimIssueLimiter,

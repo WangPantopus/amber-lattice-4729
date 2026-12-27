@@ -424,10 +424,10 @@ class EditAccessCodeFormViewModelTest {
             vm.load()
             runCurrent()
 
-            assertEquals("Household access", vm.rosterSummary(AccessVisibility.Members))
-            assertEquals("Owners & managers", vm.rosterSummary(AccessVisibility.Managers))
-            assertEquals("Sensitive access", vm.rosterSummary(AccessVisibility.Sensitive))
-            assertEquals("Everyone with access", vm.rosterSummary(AccessVisibility.Everyone))
+            assertEquals("The household", vm.rosterSummary(AccessVisibility.Members))
+            assertEquals("Owners and managers", vm.rosterSummary(AccessVisibility.Managers))
+            assertEquals("Only the most trusted", vm.rosterSummary(AccessVisibility.Sensitive))
+            assertEquals("Everyone here, guests too", vm.rosterSummary(AccessVisibility.Everyone))
         }
 
     @Test fun shared_with_names_narrows_by_scope() =
@@ -456,7 +456,7 @@ class EditAccessCodeFormViewModelTest {
             runCurrent()
 
             assertTrue(vm.state.value.roster.isEmpty())
-            assertEquals("Household access", vm.rosterSummary(AccessVisibility.Members))
+            assertEquals("The household", vm.rosterSummary(AccessVisibility.Members))
             assertTrue(vm.sharedWithNames().isEmpty())
         }
 

@@ -160,7 +160,22 @@ fun ChatListScreen(
             is ChatListUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh, top = top)
         }
         HiddenChatToast(viewModel)
+        MuteToast(viewModel)
     }
+}
+
+/** What muting or unmuting a chat did. */
+@Composable
+private fun MuteToast(viewModel: ChatListViewModel) {
+    val notice by viewModel.muteNotice.collectAsStateWithLifecycle()
+    val toasts = remember { ToastController() }
+    LaunchedEffect(notice) {
+        notice?.let {
+            toasts.show(it)
+            viewModel.muteNoticeSaid()
+        }
+    }
+    ToastHost(controller = toasts)
 }
 
 /** What hiding a chat did, here or in the conversation's details, with Undo. */

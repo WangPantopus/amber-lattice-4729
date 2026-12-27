@@ -296,7 +296,7 @@ class GuestPassesListViewModel
         companion object {
             /** RN parity — `share.tsx:172`: `expiredPasses.slice(0, 10)`. */
             private const val PAST_LIMIT = 10
-            private const val SECONDS_PER_HOUR = 3600L
+            private const val MINUTES_PER_HOUR = 60L
             private const val SECONDS_PER_MINUTE = 60L
             private const val HOURS_PER_DAY = 24L
 
@@ -364,9 +364,9 @@ class GuestPassesListViewModel
             }
 
             /**
-             * RN parity — `share.tsx:93-99` (`formatExpiry`). A null end
-             * stamp renders "No expiry"; a past stamp renders "Expired";
-             * otherwise m / h / d remaining.
+             * A null end stamp renders "No expiry"; a past stamp renders
+             * "Expired"; otherwise the days, hours and minutes left, a started
+             * minute counted whole: a pass just made for two hours says two hours.
              */
             fun expiryLabel(
                 endAt: String?,
@@ -375,10 +375,16 @@ class GuestPassesListViewModel
                 val end = parseInstant(endAt) ?: return "No expiry"
                 val seconds = end.epochSecond - now.epochSecond
                 if (seconds < 0) return "Expired"
-                val hours = seconds / SECONDS_PER_HOUR
-                if (hours < 1) return "${seconds / SECONDS_PER_MINUTE}m remaining"
-                if (hours < HOURS_PER_DAY) return "${hours}h remaining"
-                return "${hours / HOURS_PER_DAY}d remaining"
+                val minutes = (seconds + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE
+                val hours = minutes / MINUTES_PER_HOUR
+                val parts =
+                    if (hours >= HOURS_PER_DAY) {
+                        listOf(hours / HOURS_PER_DAY to "d", hours % HOURS_PER_DAY to "h")
+                    } else {
+                        listOf(hours to "h", minutes % MINUTES_PER_HOUR to "m")
+                    }
+                val said = parts.filter { it.first > 0 }.joinToString(" ") { "${it.first}${it.second}" }
+                return "${said.ifEmpty { "1m" }} remaining"
             }
 
             /**

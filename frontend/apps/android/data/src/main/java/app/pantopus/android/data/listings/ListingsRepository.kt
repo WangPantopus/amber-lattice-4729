@@ -14,6 +14,8 @@ import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.models.listings.MessageListingBody
 import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
+import app.pantopus.android.data.api.models.listings.ReportListingBody
+import app.pantopus.android.data.api.models.listings.ReportListingResponse
 import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
 import app.pantopus.android.data.api.models.listings.SaveItemSearchResponse
 import app.pantopus.android.data.api.models.listings.SavedItemSearchesResponse
@@ -134,6 +136,13 @@ class ListingsRepository
             safeApiCall { mutationApi.setStatus(id, ListingStatusRequest("active")) }
 
         suspend fun detail(id: String): NetworkResult<ListingDetailResponse> = safeApiCall { readApi.detail(id) }
+
+        /** One open report for each person; said again, the answer says so. */
+        suspend fun report(
+            id: String,
+            reason: String,
+            details: String?,
+        ): NetworkResult<ReportListingResponse> = safeApiCall { mutationApi.report(id, ReportListingBody(reason, details)) }
 
         suspend fun messageListing(
             id: String,

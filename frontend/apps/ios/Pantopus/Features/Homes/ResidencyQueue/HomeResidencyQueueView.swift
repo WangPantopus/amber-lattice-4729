@@ -95,7 +95,7 @@ struct HomeResidencyQueueView: View {
     @ViewBuilder private var reloadButton: some View {
         if model.isCurrent {
             Button { Task { await model.refresh() } } label: {
-                Text("Reload current requests").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                Text("Reload").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
             }
             .accessibilityIdentifier("homeResidencyQueue.reload")
         }
@@ -111,9 +111,8 @@ struct HomeResidencyQueueView: View {
             if page.claims.isEmpty {
                 EmptyState(
                     icon: .checkCheck,
-                    headline: "No pending residency claims",
-                    subcopy: "People asking to join this household will show up here "
-                        + "with the role they requested.",
+                    headline: "Nobody is waiting",
+                    subcopy: "People who ask to join your home show up here.",
                     tint: Theme.Color.successBg,
                     accent: Theme.Color.success
                 )

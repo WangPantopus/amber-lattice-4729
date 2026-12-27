@@ -22,6 +22,7 @@ public struct ListingDetailView: View {
     /// The open-offer sheet's refused action (accept or withdraw), with the server's reason.
     @State private var myOfferError: String?
     @State private var toast: ToastMessage?
+    @State private var isReporting = false
     /// The toast is "Saved.": it has the way to Saved.
     @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
@@ -138,6 +139,7 @@ public struct ListingDetailView: View {
             Task { await waiting.read(viewModel.rawListing) }
         })
         .modifier(PutsBackOnSale(listing: viewModel) { toast = $0 })
+        .modifier(ReportsListing(listingId: viewModel.listingId, isPresented: $isReporting, toast: $toast))
         .modifier(CodeWithoutConnection(isUnread: isUnread, listingId: viewModel.listingId) { offering.handover = $0 })
         .onChange(of: viewModel.listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
@@ -353,14 +355,14 @@ private extension ListingDetailView {
     }
 
     /// Owner-only overflow: "Edit listing" surfaces here so the dock can
-    /// stay clean ("Message" + "View offers"). Buyers see no overflow at
-    /// all (avoids signaling actions they can't perform).
+    /// stay clean ("Message" + "View offers"). Anybody else can send it in a chat, or report it.
     var overflowItems: [ContentDetailOverflowItem] {
         guard let listing = viewModel.rawListing else { return [] }
         let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
             sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
         }
-        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
+        guard viewModel.isOwnedByMe else { return [send, .reportListing { isReporting = true }] }
+        guard let onEditListing else { return [send] }
         return [
             ContentDetailOverflowItem(label: "View insights", icon: .barChart3, identifier: "listingDetailInsights") {
                 insights = InsightsPath(path: "listing/\(listing.id)")
@@ -417,6 +419,7 @@ private extension ListingDetailView {
     }
 
     @ViewBuilder var offerCards: some View {
+        ListingReviewCard(listing: viewModel)
         if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
             ListingOfferCards(
                 offer: viewModel.ownOffer,

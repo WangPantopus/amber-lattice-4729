@@ -118,7 +118,8 @@ export interface AdminReport {
   status: ReportStatus;
   created_at: string;
   resolved_at: string | null;
-  target_id: string;
+  /** null: an item for sale that its seller deleted since; `target` says what the report kept of it. */
+  target_id: string | null;
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
    * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
@@ -1064,8 +1065,10 @@ export interface TaskEndingRow {
   done_at: string | null;
   helper_note: string | null;
   problem_at: string | null;
+  /** Nobody has confirmed it, and its hold ends too soon for it to count by itself. */
+  last_day?: boolean;
   suggested_by: 'owner' | 'worker' | null;
-  why: 'declined' | 'no_answer' | 'again' | null;
+  why: 'declined' | 'no_answer' | 'again' | 'last_day' | null;
   said: string | null;
   poster: { id: string; name: string };
   helper: { id: string; name: string };
@@ -1076,6 +1079,30 @@ export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: T
 /** `note`: the sentence both sides read. `over`: it has ended, or the work was charged and confirmed. */
 export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
   return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
+}
+/** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */
+export interface RequestProblemRow {
+  id: string;
+  item: boolean;
+  title: string;
+  summary: string | null;
+  amount_text: string | null;
+  money: 'held' | 'charged' | 'checking' | 'disputed' | 'paid_out' | 'none';
+  stop: string | null;
+  hold_ends_at: string | null;
+  since: string;
+  done_at: string | null;
+  done_note: string | null;
+  said: string | null;
+  asked_by: { id: string; name: string };
+  done_by: { id: string; name: string };
+}
+export async function getRequestProblems(requestId?: string | null): Promise<{ requests: RequestProblemRow[] }> {
+  return get('/api/admin/payment-ops/request-problems', requestId ? { request: requestId } : undefined);
+}
+/** `note`: the sentence both sides read. */
+export async function decideRequestProblem(id: string, what: 'confirm' | 'give_back', note: string): Promise<{ id: string; status: string }> {
+  return post(`/api/admin/payment-ops/request-problems/${encodeURIComponent(id)}`, { what, note });
 }
 
 export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {

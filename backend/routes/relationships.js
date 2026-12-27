@@ -23,7 +23,7 @@ const Joi = require('joi');
 const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
 const blockService = require('../services/blockService');
-const { pendingReceived } = require('../services/connectionRequests');
+const { pendingReceived, notesOf } = require('../services/connectionRequests');
 const { loadChatPeople, chatPersonRow, nameFor } = require('../services/chatPeople');
 const { forgetKnown } = require('../utils/shownNames');
 const { isBlocked, getRelationshipStatus } = require('../utils/visibilityPolicy');
@@ -942,8 +942,10 @@ router.get('/requests/pending', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch pending requests' });
     }
 
-    const listed = await loadListedPeople(requests.map(r => r.requester?.id));
-    res.json({ requests: requests.map(r => ({ ...r, requester: listedPerson(r.requester, listed) })) });
+    const [listed, notes] = await Promise.all([
+      loadListedPeople(requests.map(r => r.requester?.id)), notesOf(req.user.id, requests.map(r => r.id)),
+    ]);
+    res.json({ requests: requests.map(r => ({ ...r, note: notes.get(r.id) || null, requester: listedPerson(r.requester, listed) })) });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return connectionReadUnavailable(res);
     logger.error('Pending requests error', { error: err.message });

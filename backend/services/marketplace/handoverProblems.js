@@ -132,7 +132,7 @@ async function act({ offerId, adminId, what, note = null, startsAt = null, endsA
 
 /**
  * Every 10 minutes (jobs/index.js): half of the time is over and nobody has begun, or all of it is. Each is said once, to those who have to know. While one is
- * overdue nothing new is bought by itself for anybody, once that exists (piece 2 reads item_problem_due as well).
+ * overdue nothing new is bought by itself for the two people of that sale (item_problem_overdue in the database).
  */
 async function remind(now = Date.now()) {
   let told = 0;

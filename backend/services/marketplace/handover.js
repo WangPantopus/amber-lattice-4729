@@ -25,6 +25,8 @@ const TRIES = 5;
 // What became of it stays on the page this long.
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SHOWN_MS = 2 * DAY_MS;
+/** So long the two are still at the door; after that the seller has nothing left to hand over. */
+const AT_THE_DOOR_MS = 60 * 60 * 1000;
 // People come early: this long before the agreed time everything about the handover opens at once.
 const EARLY_MS = 30 * 60 * 1000;
 
@@ -188,7 +190,7 @@ function endedView(listing, offer, { seller, who, price, problem, ms }) {
     if (offer.reversal) return null;
     const paidLine = `You paid ${price}. The seller’s money waits until somebody at Pantopus has looked at it.`;
     if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? `${problem.what === 'pantopus' ? 'We made a mistake with this one.' : 'The buyer says something is wrong.'} Your money for it waits until somebody has looked at it.` : paidLine };
-    return { state: 'paid', title: `Paid ${price}`, line: seller ? 'You can hand it over.' : 'The seller sees that it’s paid.',
+    return { state: 'paid', title: `Paid ${price}`, line: !seller ? 'The seller sees that it’s paid.' : ms - Date.parse(offer.ending_at) < AT_THE_DOOR_MS ? 'You can hand it over.' : 'This sale is done.',
       problem: seller ? null : { label: 'Something is wrong', title: 'What’s wrong?', warning: null, choices: listed([NOT_RECEIVED, ...PROBLEMS.slice(0, 3)]), has_it: { question: 'Do you have it?', yes: 'Yes', no: 'No', yes_line: paidLine, no_line: paidLine }, line: paidLine } };
   }
   if (offer.status === 'completed') return null;

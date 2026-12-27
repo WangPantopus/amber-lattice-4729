@@ -945,7 +945,37 @@ struct GigReportSheet: View {
     let onSubmit: @MainActor (GigReportReason, String?) async -> Void
     let onDismiss: @MainActor () -> Void
 
-    @State private var selected: GigReportReason?
+    var body: some View {
+        ReportReasonsSheet(
+            title: "Report this task",
+            place: "gigDetail",
+            reasons: GigReportReason.allCases.map { ReportChoice(id: $0.rawValue, label: $0.label) },
+            onSubmit: { reason, details in await onSubmit(GigReportReason(rawValue: reason) ?? .other, details) },
+            onDismiss: onDismiss
+        )
+    }
+}
+
+/// One reason in a report sheet: as the server takes it, and in words.
+struct ReportChoice: Identifiable, Hashable {
+    let id: String
+    let label: String
+}
+
+/// What is wrong with a task or a listing: a reason, and more words if somebody wants to.
+struct ReportReasonsSheet: View {
+    let title: String
+    /// The page it belongs to, in front of its identifiers.
+    let place: String
+    let reasons: [ReportChoice]
+    /// Why it didn't go through: the sheet stays with what was typed.
+    var errorText: String?
+    /// With more reasons than half a screen holds, the sheet opens in full: its button would be out of sight.
+    var opensInFull = false
+    let onSubmit: @MainActor (String, String?) async -> Void
+    let onDismiss: @MainActor () -> Void
+
+    @State private var selected: String?
     @State private var detailsText = ""
     @State private var submitting = false
 
@@ -953,7 +983,7 @@ struct GigReportSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text("Report this task")
+                    Text(title)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                     Text("Tell us what's wrong. Reports are reviewed by the moderation team.")
@@ -961,12 +991,12 @@ struct GigReportSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 VStack(spacing: Spacing.s2) {
-                    ForEach(GigReportReason.allCases, id: \.rawValue) { reason in
+                    ForEach(reasons) { reason in
                         RadioRow(
                             label: reason.label,
-                            selected: selected == reason,
-                            identifier: "gigDetail.reportSheet.reason_\(reason.rawValue)"
-                        ) { selected = reason }
+                            selected: selected == reason.id,
+                            identifier: "\(place).reportSheet.reason_\(reason.id)"
+                        ) { selected = reason.id }
                     }
                 }
                 TextField("Details (optional)", text: $detailsText, axis: .vertical)
@@ -977,16 +1007,22 @@ struct GigReportSheet: View {
                     .typesInFieldOnTap()
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                    .accessibilityIdentifier("gigDetail.reportSheet.details")
+                    .accessibilityIdentifier("\(place).reportSheet.details")
+                if let errorText {
+                    Text(errorText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.error)
+                        .accessibilityIdentifier("\(place).reportSheet.error")
+                }
                 HStack(spacing: Spacing.s2) {
-                    SheetButton(title: "Cancel", style: .ghost, identifier: "gigDetail.reportSheet.cancel") {
+                    SheetButton(title: "Cancel", style: .ghost, identifier: "\(place).reportSheet.cancel") {
                         onDismiss()
                     }
                     SheetButton(
                         title: submitting ? "Reporting…" : "Submit report",
                         style: .destructive,
                         enabled: selected != nil && !submitting,
-                        identifier: "gigDetail.reportSheet.submit"
+                        identifier: "\(place).reportSheet.submit"
                     ) {
                         submit()
                     }
@@ -994,8 +1030,8 @@ struct GigReportSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetentsFittingContentOnIPad([.medium, .large])
-        .accessibilityIdentifier("gigDetail.reportSheet")
+        .presentationDetentsFittingContentOnIPad(opensInFull ? [.large] : [.medium, .large])
+        .accessibilityIdentifier("\(place).reportSheet")
         .sendsOnCommandReturn("Submit Report", enabled: selected != nil, isSending: submitting, perform: submit)
         .keepsTypedWords(submitting || !detailsText.isEmpty)
         .closesOnEscape("Cancel", enabled: !submitting && detailsText.isEmpty, perform: onDismiss)

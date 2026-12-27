@@ -318,7 +318,7 @@ class MarketplaceViewModel
             val gradient = ListingGradient.from(row.id)
             val icon = placeholderIcon(category = row.category, layer = row.layer)
             val isFree = row.isFree ?: false
-            val price = LookedFor.onCard(row) ?: priceLabel(row.price, isFree, row.layer, row.listingType)
+            val price = LookedFor.onCard(row) ?: priceLabel(row.price, isFree)
             val distance = distanceLabel(row.distanceMeters)
             val age = ageLabel(row.createdAt)
             val meta = listOfNotNull(distance, age).joinToString(" · ")
@@ -336,23 +336,17 @@ class MarketplaceViewModel
             )
         }
 
+        /** The amount alone, a rent's too: nobody is asked whether it is for a week or a month. */
         private fun priceLabel(
             price: Double?,
             isFree: Boolean,
-            layer: String?,
-            listingType: String?,
-        ): String {
-            if (isFree) return "Free"
-            if (price == null) return "—"
-            val base =
-                if (price % 1.0 == 0.0) {
-                    "$${price.toInt()}"
-                } else {
-                    String.format("$%.2f", price)
-                }
-            val isRental = layer == "rentals" || listingType == "rent_sublet" || listingType == "vehicle_rent"
-            return if (isRental) "$base / wk" else base
-        }
+        ): String =
+            when {
+                isFree -> "Free"
+                price == null -> "—"
+                price % 1.0 == 0.0 -> "$${price.toInt()}"
+                else -> String.format("$%.2f", price)
+            }
 
         private fun distanceLabel(meters: Double?): String? {
             if (meters == null) return null

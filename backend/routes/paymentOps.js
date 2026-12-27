@@ -659,6 +659,38 @@ router.post('/task-endings/:gigId', async (req, res) => {
   }
 });
 
+// ============================================================
+// Requests that wait for a decision (services/dispatch/problems.js): one of the two said that something is wrong with help, a job or an item.
+// The work counts as confirmed, or everything held and paid for it goes back. Both read the note.
+// ============================================================
+router.get('/request-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This request could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ requests: await require('../services/dispatch/problems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops request problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/request-problems/:requestId', async (req, res) => {
+  const { what } = req.body || {};
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['confirm', 'give_back'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  if (note.length < 5 || note.length > 500) return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  try {
+    const row = await require('../services/dispatch/problems').decide({ dispatchId: req.params.requestId, adminId: req.user.id, what, note });
+    auditLog(`request_problem_${what}`, req.user.id, { dispatch_id: row.id });
+    return res.json({ id: row.id, status: row.status });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops request problem error', { error: err.message, dispatchId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't finished. Press it again: nothing is charged or given back twice.", code: 'UNAVAILABLE' });
+  }
+});
+
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
 

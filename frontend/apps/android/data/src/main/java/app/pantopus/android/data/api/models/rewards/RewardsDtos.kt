@@ -162,6 +162,8 @@ data class GiftCardDto(
     @Json(name = "personal_note") val personalNote: String? = null,
     /** Who gave it, by first name. */
     @Json(name = "from_name") val fromName: String? = null,
+    /** An order nobody has accepted yet holds part of it, in words. */
+    @Json(name = "held_note") val heldNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

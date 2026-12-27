@@ -39,6 +39,8 @@ public final class ChatListViewModel {
     private var serverTotalUnread: Int = 0
     private var serverTotalUnmutedUnread: Int?
     private var pendingMuteKeys: Set<String> = []
+    /// What muting or unmuting did, over the list for a moment.
+    var muteNotice: ToastMessage?
     private var preferencesTask: Task<Void, Never>?
     private var hiddenKeys: Set<String> = []
     /// Chats with a person whose hiding the server hasn't answered yet.
@@ -278,6 +280,10 @@ public final class ChatListViewModel {
                 mutedKeys = preferences.mutedKeys()
                 decorateRowsWithMuteState()
                 applyFilter()
+                muteNotice = ToastMessage(
+                    text: response.notificationsEnabled ? "Notifications from \(row.displayName) are on again."
+                        : "Muted. Messages from \(row.displayName) arrive without a notification."
+                )
                 store.markStale(topics: [ScreenTopic.chats])
                 await fetch(force: true)
                 await ChatBadgeStore.shared.refresh()

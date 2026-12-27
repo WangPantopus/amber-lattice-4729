@@ -188,6 +188,8 @@ fun ChatConversationScreen(
     val selectedMessageIds by viewModel.selectedMessageIds.collectAsStateWithLifecycle()
     val isBlocking by viewModel.isBlocking.collectAsStateWithLifecycle()
     val isHidingChat by viewModel.isHidingChat.collectAsStateWithLifecycle()
+    val hasBlockedThem by viewModel.hasBlockedThem.collectAsStateWithLifecycle()
+    val mute by viewModel.mute.collectAsStateWithLifecycle()
     val isReporting by viewModel.isReporting.collectAsStateWithLifecycle()
     val reportNotice by viewModel.reportNotice.collectAsStateWithLifecycle()
     val actionFailure by viewModel.actionFailure.collectAsStateWithLifecycle()
@@ -275,6 +277,7 @@ fun ChatConversationScreen(
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showBlockFailed by remember { mutableStateOf(false) }
     var showHideFailed by remember { mutableStateOf(false) }
+    var showMuteFailed by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
     var showReportFailed by remember { mutableStateOf(false) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
@@ -534,7 +537,10 @@ fun ChatConversationScreen(
                         counterparty = activeCounterparty,
                         creatorContext = resolvedCreatorContext,
                         onBack = onBack,
-                        onOpenDetails = { showDetailsSheet = true },
+                        onOpenDetails = {
+                            viewModel.readMute()
+                            showDetailsSheet = true
+                        },
                         groupLine = group?.let(::groupHeaderLine),
                         // Someone who left keeps what was said, not who is in it now.
                         onOpenGroup = { showGroupSheet = true }.takeIf { group?.group?.role != null },
@@ -1065,6 +1071,9 @@ fun ChatConversationScreen(
                     // Launch cut #3 (Marketplace): listing topics are hidden.
                     topics = topics.filter { isTopicLaunchAvailable(it.topicType) },
                     isBlocking = isBlocking,
+                    hasBlocked = hasBlockedThem,
+                    mute = mute,
+                    onMute = { viewModel.toggleMute { showMuteFailed = true } },
                     isHiding = isHidingChat,
                     onHide = {
                         viewModel.hideChat(onFailed = { showHideFailed = true }) {
@@ -1131,6 +1140,17 @@ fun ChatConversationScreen(
                     text = { Text(text = "Please try again.") },
                     confirmButton = {
                         TextButton(onClick = { showHideFailed = false }) { Text(text = "OK") }
+                    },
+                )
+            }
+            if (showMuteFailed) {
+                AlertDialog(
+                    onDismissRequest = { showMuteFailed = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Couldn't change notifications") },
+                    text = { Text(text = "Please try again.") },
+                    confirmButton = {
+                        TextButton(onClick = { showMuteFailed = false }) { Text(text = "OK") }
                     },
                 )
             }
@@ -1341,7 +1361,8 @@ private fun composerPlaceholder(
         else -> {
             when (c) {
                 is ChatCounterparty.Ai -> "Ask Pantopus AI…"
-                is ChatCounterparty.Group -> "Message ${c.displayName.firstWord()}…"
+                // A business's name is said whole: its first word may be anybody's ("Message The…").
+                is ChatCounterparty.Group -> "Message ${c.displayName}…"
                 is ChatCounterparty.Person -> "Message ${c.displayName.firstWord()}…"
             }
         }

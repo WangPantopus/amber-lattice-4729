@@ -272,6 +272,7 @@ function ConnectionsPageContent() {
                   <UserCard
                     key={req.id}
                     user={req.requester}
+                    note={req.note}
                     subtitle={`Sent ${new Date(req.created_at).toLocaleDateString()}`}
                     href={profileHref(req.requester)}
                     actions={
@@ -382,11 +383,14 @@ function profileHref(user: RelationshipUser | null | undefined): string | undefi
 function UserCard({
   user,
   subtitle,
+  note,
   href,
   actions,
 }: {
   user: RelationshipUser | null | undefined;
   subtitle: string;
+  /** What they wrote with their request. */
+  note?: string | null;
   /** The person's profile. A blocked person's card has none, so it opens nothing. */
   href?: string;
   actions: React.ReactNode;
@@ -416,6 +420,7 @@ function UserCard({
           <p className="text-xs text-app-text-muted mt-0.5">{[user.city, user.state].filter(Boolean).join(', ')}</p>
         )}
         <p className="text-xs text-app-text-muted">{subtitle}</p>
+        {note ? <p className="mt-1.5 whitespace-pre-line break-words text-sm text-app-text">“{note}”</p> : null}
       </div>
     </>
   );

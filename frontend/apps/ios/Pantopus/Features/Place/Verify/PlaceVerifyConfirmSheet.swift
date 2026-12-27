@@ -39,7 +39,7 @@ extension PlaceVerifySheet {
                                 .accessibilityIdentifier("place.verifySheet.homeAdded")
                         }
                         if let main {
-                            Text(HomeVerifyWords.sheetText)
+                            Text(Self.sheetText(main, options))
                                 .scaledFont(15)
                                 .lineSpacing(2)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -150,6 +150,12 @@ extension PlaceVerifySheet {
         case .confirmed, nil:
             return nil
         }
+    }
+
+    /// What the main button's check takes: a minute, or a person who reads the document.
+    private static func sheetText(_ main: PlaceVerifyMethod, _ options: HomeVerifyOptions) -> String {
+        let byAPerson = main == .document && options.options.contains { $0.id == "document" && $0.fast == false }
+        return byAPerson ? HomeVerifyWords.sheetTextByAPerson : HomeVerifyWords.sheetText
     }
 
     /// The main button's check: the server's pick, while it offers it and this app can open it.

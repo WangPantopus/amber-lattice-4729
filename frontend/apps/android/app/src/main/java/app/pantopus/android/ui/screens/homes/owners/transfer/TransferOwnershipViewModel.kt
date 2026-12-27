@@ -110,7 +110,8 @@ data class TransferOwnershipUiState(
         }
 
     val confirmationMatches: Boolean
-        get() = confirmationField.value == confirmationPhrase
+        // The space a keyboard's suggestion adds doesn't count.
+        get() = confirmationField.value.trim() == confirmationPhrase
 
     /** Require the home and owner roster so the confirmation describes the actual transfer. */
     val isReadyToCommit: Boolean
