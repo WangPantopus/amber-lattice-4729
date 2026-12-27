@@ -49,6 +49,11 @@ enum class MyListingsTab(
         label = "Sold",
         statuses = setOf("sold"),
     ),
+    Archived(
+        id = "archived",
+        label = "Archived",
+        statuses = setOf("archived"),
+    ),
     Drafts(
         id = "drafts",
         label = "Drafts",
@@ -100,13 +105,15 @@ class MyListingsViewModel
             this.onCompose = onCompose
         }
 
+        /** Back on this page the rows stay while it reads again: one of them may have been put back on sale, sold or changed. */
         fun load() {
-            if (_state.value is ListOfRowsUiState.Loaded) return
-            refresh()
+            read(quietly = _state.value is ListOfRowsUiState.Loaded)
         }
 
-        fun refresh() {
-            _state.value = ListOfRowsUiState.Loading
+        fun refresh() = read(quietly = false)
+
+        private fun read(quietly: Boolean) {
+            if (!quietly) _state.value = ListOfRowsUiState.Loading
             viewModelScope.launch {
                 when (val result = repo.myListings(limit = 100)) {
                     is NetworkResult.Success -> {
@@ -116,6 +123,7 @@ class MyListingsViewModel
                         rebuildState()
                     }
                     is NetworkResult.Failure -> {
+                        if (quietly) return@launch
                         // A failed load knows no counts: don't show "0" on every
                         // tab, and keep the error when the seller switches tabs.
                         listLoaded = false
@@ -179,6 +187,12 @@ class MyListingsViewModel
                         icon = PantopusIcon.CheckCircle,
                         headline = "Nothing sold yet",
                         subcopy = "Items move here automatically once you mark them sold.",
+                    )
+                MyListingsTab.Archived ->
+                    ListOfRowsUiState.Empty(
+                        icon = PantopusIcon.File,
+                        headline = "Nothing here",
+                        subcopy = "Listings you take down, and ones whose time ran out, wait here.",
                     )
                 MyListingsTab.Drafts ->
                     ListOfRowsUiState.Empty(

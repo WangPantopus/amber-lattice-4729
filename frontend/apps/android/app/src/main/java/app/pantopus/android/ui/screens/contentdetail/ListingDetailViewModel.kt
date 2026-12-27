@@ -45,6 +45,9 @@ class ListingDetailViewModel
     ) : ViewModel() {
         companion object {
             const val LISTING_ID_KEY = "listingId"
+            private const val ON_SALE = "active"
+            private const val NOT_BACK_YET = "It isn’t back on sale yet. Try again."
+            private const val NOT_CONFIRMED_BACK = "We couldn’t confirm that it’s back on sale. Check your connection and try again."
 
             /** The listing's public web page, the link the cover's share chip sends (as the gig detail's share does). */
             fun shareUrl(listingId: String): String = "https://pantopus.com/listing/$listingId"
@@ -66,6 +69,10 @@ class ListingDetailViewModel
         private var checkoutReadFailed = false
         private var isCheckingOut = false
         private var isConfirming = false
+        private var isPuttingBack = false
+
+        /** Something they tapped is on its way: the page isn't read over it. */
+        private val isSending: Boolean get() = isCheckingOut || isConfirming || isPuttingBack
         private var checkoutUserId: String? = null
         private var checkoutOfferId: String? = null
         private var readInFlight = false
@@ -142,8 +149,39 @@ class ListingDetailViewModel
             }
         }
 
+        /** The seller's own, off sale and not sold: its main action is to put it back. */
+        fun canPutBack(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isOffSale(it) } == true
+
+        /**
+         * `PATCH /api/listings/:id/status`. Whatever the answer was, or when none came, the listing is read again and the page
+         * shows what is true. A refusal is said in the server's words, while it is off sale still: of two taps in one moment one
+         * can be refused although it went back.
+         */
+        fun putBackOnSale(
+            onDone: () -> Unit,
+            onError: (String) -> Unit,
+        ) {
+            if (isPuttingBack || readInFlight || !canPutBack()) return
+            isPuttingBack = true
+            rebuild()
+            viewModelScope.launch {
+                val error = (repo.putBackOnSale(listingId) as? NetworkResult.Failure)?.error
+                val read = (repo.detail(listingId) as? NetworkResult.Success)?.data?.listing
+                rawListing = read ?: rawListing?.let { if (error == null) it.copy(status = ON_SALE) else it }
+                isPuttingBack = false
+                rebuild()
+                when {
+                    rawListing?.status == ON_SALE -> onDone()
+                    // Sold or changed by them somewhere else: the page says so itself.
+                    !canPutBack() -> Unit
+                    error is NetworkError.ClientError || error is NetworkError.Forbidden -> onError(error.message)
+                    else -> onError(if (read == null) NOT_CONFIRMED_BACK else NOT_BACK_YET)
+                }
+            }
+        }
+
         fun load() {
-            if (readInFlight || isCheckingOut || isConfirming) return
+            if (readInFlight || isSending) return
             viewModelScope.launch { refreshContent() }
         }
 
@@ -264,7 +302,7 @@ class ListingDetailViewModel
         private fun rebuild() {
             val listing = rawListing ?: return
             val confirm = confirmSnapshot()
-            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge())
+            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge(), isPuttingBack)
             _state.value =
                 ContentDetailUiState.Loaded(
                     if (confirm == null || isSold()) shown else shown.copy(dock = shown.dock.copy(note = confirm.body)),
@@ -456,6 +494,7 @@ class ListingDetailViewModel
                 checkoutButton: ContentDetailDockButton? = null,
                 myOffer: ListingOfferDto? = null,
                 hasBadge: Boolean = false,
+                isPuttingBack: Boolean = false,
             ): ContentDetailContent {
                 val isFree = listing.isFree ?: false
                 val sold = isSold(listing)
@@ -522,7 +561,12 @@ class ListingDetailViewModel
                         // The seller's own page would have their home itself: what buyers see is said there instead.
                         aboutWhere(listing).takeIf { !isViewerOwner }?.let(::add)
                     }
-                val dock = dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
+                val dock =
+                    if (isViewerOwner && isOffSale(listing)) {
+                        offSaleDock(isPuttingBack)
+                    } else {
+                        dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
+                    }
                 return ContentDetailContent(
                     kind = ContentDetailKind.Listing,
                     cover = cover,
@@ -606,11 +650,27 @@ class ListingDetailViewModel
                     )
                 }
 
+            /** Off sale, it takes no offers: the way to the ones it had stays, under the button that puts it back. */
+            private fun offSaleDock(isPuttingBack: Boolean): ContentDetailDock =
+                ContentDetailDock(
+                    secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+                    primary =
+                        if (isPuttingBack) {
+                            ContentDetailDockButton("Putting it back…", PantopusIcon.Clock, enabled = false)
+                        } else {
+                            ContentDetailDockButton("Put it back on sale")
+                        },
+                    quiet = ContentDetailDockButton("View offers"),
+                )
+
             /** "$20" or "$20.50", as the price line shows amounts. */
             fun usd(amount: Double): String =
                 if (amount % 1.0 == 0.0) "$${amount.toInt()}" else String.format(java.util.Locale.US, "$%.2f", amount)
 
             fun isSold(listing: ListingDto): Boolean = listing.soldAt != null || listing.status == "sold"
+
+            /** Taken down, or its time ran out: nobody finds it, and its seller can put it back. */
+            fun isOffSale(listing: ListingDto): Boolean = listing.status == "archived" && !isSold(listing)
 
             // "Pickup pending" is the My Listings vocabulary for a listing held for a buyer.
             private fun statusPill(
