@@ -64,7 +64,7 @@ function OneTask({ task, onDone }: { task: Task; onDone: () => void }) {
       </div>
       <dl className="mt-2 space-y-1 text-sm text-app-text">
         <div>{poster.name} posted it, {helper.name} {task.done_at ? `marked it done ${when(task.done_at)}` : 'is at work'}.{task.helper_note ? ` “${task.helper_note}”` : ''}</div>
-        {task.suggested_by ? <div>{by} suggests ending it{task.said ? `: “${task.said}”` : '.'} {task.why === 'no_answer' ? 'Nobody answered within a day.' : task.why === 'again' ? 'They suggested it before and took it back.' : 'The other one doesn’t agree.'}</div> : null}
+        {task.suggested_by ? <div>{by} suggests ending it{task.said ? `: “${task.said}”` : '.'} {task.why === 'no_answer' ? 'Nobody answered within a day.' : task.why === 'again' ? 'They suggested it before and took it back.' : task.why === 'last_day' ? 'There’s no time to wait a day for an answer.' : 'The other one doesn’t agree.'}</div> : null}
         {task.problem_at ? <div>{poster.name} reported a problem {when(task.problem_at)}. Their message is in the support inbox.</div> : null}
         {task.last_day ? <div>{poster.name} hasn’t confirmed it, and it doesn’t count by itself: the hold {task.held ? 'ends' : 'ended'} too soon after the work was done. {poster.name} can still {task.held ? 'confirm it' : 'hold the amount again'}.</div> : null}
       </dl>
