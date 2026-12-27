@@ -16,10 +16,24 @@ extension HandoverModel {
         let next: Date?
     }
 
-    /// The state, and whether something can still be said to be wrong in it: "We're looking at it" can be there before the buyer says
-    /// what is, and keeps its name then.
+    /// The state, and what was said in it. "We're looking at it" can be there before the buyer says what is wrong, or the seller that
+    /// they have it, and "Checking payment" before one of them says who has it: both keep their names then.
     static func standing(_ now: HandoverNow?) -> String? {
-        now.map { "\($0.state)|\($0.problem == nil)" }
+        now.map { now in
+            let told = [now.problem == nil, now.handedOver?.done == true, now.dontHave == nil, now.stillHave == nil]
+            return "\(now.state)|\(told)"
+        }
+    }
+
+    /// The step went, so this is always true. Under another title the page says so by itself, under the same one it is said here.
+    func arrived(_ step: Step, under title: String?) -> Bool {
+        let told: String? = switch step {
+        case .problem: "You\u{2019}ve told us what\u{2019}s wrong."
+        case .handedOver: "You\u{2019}ve told us that they have it."
+        default: nil
+        }
+        if let told, now?.title == title { said = Said(step: step, words: told) }
+        return true
     }
 }
 
@@ -65,7 +79,7 @@ struct HandoverView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await model.read() }
-                // Another state is read from its top. So is the same one, once the buyer said what is wrong.
+                // Another state is read from its top. So is the same one, once somebody said something in it.
                 .onChange(of: HandoverModel.standing(model.now)) { before, _ in
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
                 }
