@@ -4421,10 +4421,6 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
 });
 
 /**
- * POST /api/gigs/:gigId/bids/:bidId/accept
- * Accept a bid (poster only)
- */
-/**
  * This helper can't be booked: one of the two may have blocked the other since the bid, which isn't said, or they may not take
  * this task any more. When its poster is paying already, the card is let go at once and the task takes others again.
  */
@@ -4441,6 +4437,10 @@ async function helperGone(req, res, gig, bid, error = "This bidder can't take ta
   return res.status(409).json({ code: 'BIDDER_NOT_ELIGIBLE', error: "This helper isn't available any more, so nobody is booked and nothing is held on your card. Choose someone else." });
 }
 
+/**
+ * POST /api/gigs/:gigId/bids/:bidId/accept
+ * Accept a bid (poster only)
+ */
 router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
   const { gigId, bidId } = req.params;
   const actorUserId = req.user.id;
