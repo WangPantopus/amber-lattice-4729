@@ -76,6 +76,8 @@ data class UnifiedConversationDto(
     @Json(name = "other_participant_name") val otherParticipantName: String? = null,
     @Json(name = "other_participant_avatar") val otherParticipantAvatar: String? = null,
     @Json(name = "other_participant_identity") val otherParticipantIdentity: ChatOtherIdentity? = null,
+    /** The other one is a business, which goes by its whole name. */
+    @Json(name = "other_participant_is_business") val otherParticipantIsBusiness: Boolean = false,
     @Json(name = "room_ids") val roomIds: List<String>? = null,
     val topics: List<ChatTopic>? = null,
     // room-only keys

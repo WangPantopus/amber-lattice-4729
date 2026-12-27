@@ -106,7 +106,7 @@ public struct InboxTabRoot: View {
             displayName: row.displayName,
             initials: row.initials,
             avatarURL: row.variant == .dm ? row.avatarURL : nil,
-            identityKind: row.identityChip.map { $0 == .business ? "business" : "home" },
+            identityKind: row.isBusiness ? "business" : row.identityChip.map { $0 == .business ? "business" : "home" },
             verified: row.verified,
             gigId: row.gigId
         )

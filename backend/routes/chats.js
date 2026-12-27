@@ -3261,9 +3261,10 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
     // Who wrote each group's last line.
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
+    const peopleRead = Promise.resolve(peopleIds.length ? supabaseAdmin.from('User')
+      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] });
     const [identities, planStates, trains, lastMoments, writers, blocks] = await Promise.all([
-      loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] }),
+      loadLocalIdentityMapForIds(peopleIds, peopleRead),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).
@@ -3280,6 +3281,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
       ]) : [],
     ]);
     if (trains.error) throw trains.error;
+    const businesses = new Set(((await peopleRead).data || []).filter((row) => row.account_type === 'business').map((row) => row.id));
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
     const muted = new Set(preferences.data?.chat_muted_user_ids || []);
     const blocked = new Set([...(blocks[0]?.data || []).map((row) => row.blocked_user_id),
@@ -3303,6 +3305,8 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
           other_participant_username: identity?.handle || null,
           other_participant_avatar: identity?.avatarUrl || null,
           other_participant_identity: identity || null,
+          // A chat with a business: the apps call it by its whole name, a person by the first.
+          ...(businesses.has(entry.other_id) ? { other_participant_is_business: true } : {}),
           ...(blocked.has(entry.other_id) ? { blocked: true, last_message_preview: 'You blocked them', last_message_moment: null } : {}),
           room_ids: entry.room_ids, _type: 'conversation' };
       }
