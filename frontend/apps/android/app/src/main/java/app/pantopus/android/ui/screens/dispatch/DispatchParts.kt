@@ -70,6 +70,9 @@ internal fun DispatchJobHeader(dispatch: DispatchDto) {
         dispatch.statusText?.takeIf { it.isNotBlank() }?.let {
             StatusChip(it, statusVariant(dispatch.status), modifier = Modifier.testTag("dispatch.status"))
         }
+        (dispatch.confirmNote ?: dispatch.supportNote)?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appText, modifier = Modifier.testTag("dispatch.note"))
+        }
         val where = listOfNotNull(dispatch.areaLabel?.takeIf { it.isNotBlank() }, dispatch.distanceText?.takeIf { it.isNotBlank() })
         if (where.isNotEmpty()) IconLine(PantopusIcon.MapPin, where.joinToString(" · "))
         if (dispatch.licenseRequired == true) IconLine(PantopusIcon.ShieldCheck, "Licensed pros only")

@@ -259,6 +259,9 @@ data class DispatchDto(
     val status: String? = null,
     /** One calm line for this viewer ("Waiting for quotes", "Scheduled for Sat Dec 26"). */
     @Json(name = "status_text") val statusText: String? = null,
+    /** What happens by itself without an answer to finished work, and when; what support decided. Whole sentences for this viewer. */
+    @Json(name = "confirm_note") val confirmNote: String? = null,
+    @Json(name = "support_note") val supportNote: String? = null,
     @Json(name = "scheduled_window") val scheduledWindow: DispatchWindowDto? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
     @Json(name = "price_text") val priceText: String? = null,
