@@ -177,6 +177,8 @@ export default function ListingDetailPage() {
         {/* It became a private match: for everyone else this address is "not found" (08-private-matches-contract.md, section 7). */}
         {isOwner && movedTo ? <div className="mb-6"><InfoCard title={movedTo.line} line="See the private match." href={webPathForAppLink(movedTo.link)} testId="listing.movedTo" /></div> : null}
 
+        {isOwner && listing.taken_down_at ? <div className="mb-6"><InfoCard tone="warn" title="Pantopus took this down" line="It was reported, and a moderator took it off sale. Only you still see it, and it can’t go back on sale. If you think that’s a mistake, contact support." href="/support" testId="listing.takenDown" /></div> : null}
+
         <ListingGallery images={images} title={listing.title} />
 
         <ListingInfo listing={listing} stands={stands} />
