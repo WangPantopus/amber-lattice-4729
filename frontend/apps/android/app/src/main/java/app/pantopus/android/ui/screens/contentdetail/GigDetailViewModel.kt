@@ -396,7 +396,15 @@ class GigDetailViewModel
         private val _openChatEvents = MutableSharedFlow<GigOpenChatEvent>(extraBufferCapacity = 1)
         val openChatEvents: SharedFlow<GigOpenChatEvent> = _openChatEvents.asSharedFlow()
 
-        private var rawGig: GigDto? = null
+        private val _gig = MutableStateFlow<GigDto?>(null)
+
+        /** The task as it was last read: a panel that reads it here is drawn again when only its words changed. */
+        val gig: StateFlow<GigDto?> = _gig.asStateFlow()
+        private var rawGig: GigDto?
+            get() = _gig.value
+            set(value) {
+                _gig.value = value
+            }
         private var canMarkDelivered = false
         private var canTip = false
         private var viewerIsOwner = false
@@ -656,7 +664,7 @@ class GigDetailViewModel
         fun isCompletedWorker(): Boolean = rawGig?.status == "completed" && viewerIsWorker
 
         /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer posted the gig. */
-        fun isCompletedOwner(): Boolean = rawGig?.status == "completed" && viewerIsOwner
+        fun isCompletedOwner(): Boolean = rawGig?.status == "completed" && rawGig?.ownerConfirmedAt != null && viewerIsOwner
 
         /**
          * Launch cut #4 (Open Gigs): true when the viewer posted or works this task, or acts for the business that
@@ -2954,6 +2962,7 @@ class GigDetailViewModel
                             )
                         }
                         includedModule(gig)?.let { add(it) }
+                        answersModule(gig, isPoster = viewerUserId != null && viewerUserId == gig.userId)?.let { add(it) }
                         addAll(locationModules(gig))
                         locationMapModule(gig)?.let { add(it) }
                         gig.scheduledStart?.takeIf { it.isNotEmpty() }?.let { iso ->
@@ -3230,6 +3239,7 @@ class GigDetailViewModel
                             add(ContentDetailModule.Description(id = "desc", title = "Description", icon = null, body = it))
                         }
                         includedModule(gig)?.let { add(it) }
+                        answersModule(gig, isPoster = viewerUserId != null && viewerUserId == gig.userId)?.let { add(it) }
                         addAll(locationModules(gig))
                         locationMapModule(gig)?.let { add(it) }
                         if (bids.isNotEmpty() && !suppressBidsModule) {

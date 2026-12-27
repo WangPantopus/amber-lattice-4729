@@ -1015,6 +1015,8 @@ private fun ModuleView(
             }
         is ContentDetailModule.Included ->
             SectionCard(title = module.title, icon = module.icon) { IncludedRows(module.rows) }
+        is ContentDetailModule.Facts ->
+            SectionCard(title = module.title, icon = null) { TaskFacts(module) }
         is ContentDetailModule.DetailsGrid ->
             SectionCard(title = module.title, icon = module.icon) {
                 DetailsGrid(module.rows)

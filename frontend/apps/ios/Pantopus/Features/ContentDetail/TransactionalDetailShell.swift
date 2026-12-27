@@ -943,6 +943,8 @@ public struct TransactionalDetailShell: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("gigDetail.included")
             }
+        case let .facts(m):
+            sectionCard(title: m.title, icon: nil) { GigFactsList(facts: m) }
         case let .detailRow(m):
             sectionCard(title: m.title, icon: m.sectionIcon) {
                 opensMaps(m.mapsAddress) { detailRow(m) }

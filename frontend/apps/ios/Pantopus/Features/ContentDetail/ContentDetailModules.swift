@@ -33,6 +33,8 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
     case locationMap(ContentDetailLocationMap)
     /// What the job must include, row by row (`gig_scope`).
     case included(ContentDetailIncluded)
+    /// What the poster filled in, a label over each answer (`answers`).
+    case facts(ContentDetailFacts)
     /// Where it stands for whoever looks, before everything else (`deal_auto_reserve`).
     case standing(ContentDetailStanding)
 
@@ -53,6 +55,7 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
         case .summary: "summary"
         case .locationMap: "location_map"
         case .included: "included"
+        case .facts: "facts"
         case .standing: "standing"
         }
     }
@@ -76,6 +79,20 @@ public struct ContentDetailIncluded: Sendable, Hashable {
 
     public let title: String
     public let rows: [Row]
+}
+
+/// What a task's poster filled in, and a line under it. A lock marks what only its two sides read.
+public struct ContentDetailFacts: Sendable, Hashable {
+    public struct Row: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let label: String
+        public let value: String
+        public let isLocked: Bool
+    }
+
+    public let title: String
+    public let rows: [Row]
+    public let note: String?
 }
 
 /// Long paragraph with section title. Used for gigs "What needs doing"

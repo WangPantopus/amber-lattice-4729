@@ -106,6 +106,9 @@ data class GigDto(
     /** The reader blocked the other side of the task: their way out of it. */
     val blocked: GigBlockedDto? = null,
     @Json(name = "delivery_proof_required") val deliveryProofRequired: Boolean? = null,
+    /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. */
+    val answers: List<GigAnswerDto>? = null,
+    @Json(name = "answers_note") val answersNote: String? = null,
     @Json(name = "scheduled_start") val scheduledStart: String? = null,
     @Json(name = "payment_status") val paymentStatus: String? = null,
     @Json(name = "payment_id") val paymentId: String? = null,

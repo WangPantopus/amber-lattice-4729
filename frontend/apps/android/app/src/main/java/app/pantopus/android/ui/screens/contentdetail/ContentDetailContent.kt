@@ -186,6 +186,18 @@ sealed interface ContentDetailModule {
         val icon: PantopusIcon? = PantopusIcon.ListChecks,
     ) : ContentDetailModule
 
+    /** What a task's poster filled in: a label over each answer, and a line under them. A lock marks what only its two sides read. */
+    @Immutable
+    data class Facts(
+        override val id: String,
+        val title: String,
+        val rows: List<Row>,
+        val note: String? = null,
+    ) : ContentDetailModule {
+        @Immutable
+        data class Row(val label: String, val value: String, val locked: Boolean)
+    }
+
     /** Key/value detail grid (listing "Details"). */
     @Immutable
     data class DetailsGrid(

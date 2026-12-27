@@ -331,3 +331,53 @@ struct GigStepSheets: ViewModifier {
         }
     }
 }
+
+extension GigDetailViewModel {
+    /// "Good to know": the poster's answers for this kind of task. Pickup and drop-off have a card of their own.
+    static func factsModule(_ gig: GigDTO, viewerUserId: String?) -> ContentDetailModule? {
+        let isPoster = viewerUserId != nil && viewerUserId == gig.userId
+        let hasStops = gig.pickupAddress?.isEmpty == false && gig.dropoffAddress?.isEmpty == false
+        let rows = (gig.words?.answers ?? [])
+            .filter { !(hasStops && ["pickup", "dropoff"].contains($0.key)) }
+            .map { ContentDetailFacts.Row(id: $0.key, label: $0.label, value: $0.value, isLocked: isPoster && $0.helperOnly == true) }
+        let note = gig.words?.answersNote
+        guard !rows.isEmpty || note != nil else { return nil }
+        return .facts(ContentDetailFacts(title: "Good to know", rows: rows, note: note))
+    }
+}
+
+struct GigFactsList: View {
+    let facts: ContentDetailFacts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            ForEach(facts.rows) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Spacing.s1) {
+                        Text(row.label)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                        if row.isLocked {
+                            Icon(.lock, size: 11, color: Theme.Color.appTextSecondary)
+                                .accessibilityLabel("Only you and the helper you pick read this")
+                        }
+                    }
+                    Text(row.value)
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+            if let note = facts.note {
+                Text(note)
+                    .scaledFont(12.5)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("gigDetail.answers")
+    }
+}

@@ -367,3 +367,12 @@ data class RescheduleGigResponse(
     val message: String? = null,
     val gig: GigDto? = null,
 )
+
+/** One fact of a task ("Vehicle", "Van"), in the server's words. [helperOnly]: read by the poster and the helper they pick alone. */
+@JsonClass(generateAdapter = true)
+data class GigAnswerDto(
+    val key: String = "",
+    val label: String = "",
+    val value: String = "",
+    @Json(name = "helper_only") val helperOnly: Boolean = false,
+)

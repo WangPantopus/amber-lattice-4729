@@ -1233,9 +1233,9 @@ public final class GigDetailViewModel {
         (rawGig?.status ?? "").lowercased() == "completed" && viewerIsWorker
     }
 
-    /// Wave 4 (Step 6b): true when the gig is completed and the viewer posted the gig.
+    /// Wave 4 (Step 6b): true when the work is confirmed and the viewer posted the gig.
     public var isCompletedOwner: Bool {
-        (rawGig?.status ?? "").lowercased() == "completed" && viewerIsOwner
+        (rawGig?.status ?? "").lowercased() == "completed" && rawGig?.ownerConfirmedAt != nil && viewerIsOwner
     }
 
     /// Reopen the existing picker by reading this actor's protected original first.
@@ -2818,7 +2818,7 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
-        if let included = includedModule(gig) { modules.append(included) }
+        modules.append(contentsOf: [includedModule(gig), factsModule(gig, viewerUserId: viewerUserId)].compactMap(\.self))
         modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
@@ -3047,7 +3047,7 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
         }
-        if let included = includedModule(gig) { modules.append(included) }
+        modules.append(contentsOf: [includedModule(gig), factsModule(gig, viewerUserId: viewerUserId)].compactMap(\.self))
         modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)

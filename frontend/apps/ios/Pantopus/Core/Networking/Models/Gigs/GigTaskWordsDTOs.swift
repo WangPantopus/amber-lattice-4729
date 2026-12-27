@@ -10,7 +10,7 @@
 
 import Foundation
 
-/// The parts of a task's row that only its two sides get.
+/// The parts of a task's row that only its two sides get, and what its poster filled in, as this reader may read it.
 public struct GigTaskWords: Decodable, Sendable, Hashable {
     /// Work marked done: what happens without an answer, and by when.
     public let confirmNote: String?
@@ -20,12 +20,30 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
     public let blocked: GigBlockedDTO?
     /// The poster asked for a photo of the finished work.
     public let photoRequired: Bool?
+    /// What the poster filled in for this kind of task, and a line under it.
+    public let answers: [GigAnswerDTO]?
+    public let answersNote: String?
 
     enum CodingKeys: String, CodingKey {
         case confirmNote = "confirm_note"
         case problemAt = "completion_problem_at"
-        case ending, blocked
+        case ending, blocked, answers
+        case answersNote = "answers_note"
         case photoRequired = "delivery_proof_required"
+    }
+}
+
+/// One fact of a task ("Vehicle", "Van"), in the server's words.
+public struct GigAnswerDTO: Decodable, Sendable, Hashable {
+    public let key: String
+    public let label: String
+    public let value: String
+    /// Read by the poster and the helper they pick alone.
+    public let helperOnly: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case key, label, value
+        case helperOnly = "helper_only"
     }
 }
 

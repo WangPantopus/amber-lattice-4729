@@ -124,7 +124,8 @@ fun GigLifecycleSections(
     var runningLateSheetVisible by remember { mutableStateOf(false) }
     var proposeChangeSheetVisible by remember { mutableStateOf(false) }
 
-    val gig = viewModel.gigSnapshot()
+    val read by viewModel.gig.collectAsStateWithLifecycle()
+    val gig = read
     val word = offerWord(gig?.priceStyle, category = gig?.category)
     val newPrice by viewModel.newPrice.collectAsStateWithLifecycle()
     val helperMoney by viewModel.helperMoney.collectAsStateWithLifecycle()

@@ -27,18 +27,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.gigs.GigBlockedDto
+import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigEndingDto
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -291,5 +296,42 @@ private fun TaskTextField(
                 inner()
             },
         )
+    }
+}
+
+/** "Good to know": the poster's answers for this kind of task. Pickup and drop-off have a card of their own. */
+internal fun answersModule(
+    gig: GigDto,
+    isPoster: Boolean,
+): ContentDetailModule.Facts? {
+    val hasStops = !gig.pickupAddress.isNullOrEmpty() && !gig.dropoffAddress.isNullOrEmpty()
+    val rows =
+        gig.answers.orEmpty()
+            .filterNot { hasStops && it.key in setOf("pickup", "dropoff") }
+            .map { ContentDetailModule.Facts.Row(it.label, it.value, locked = isPoster && it.helperOnly) }
+    if (rows.isEmpty() && gig.answersNote == null) return null
+    return ContentDetailModule.Facts("answers", "Good to know", rows, gig.answersNote)
+}
+
+@Composable
+internal fun TaskFacts(facts: ContentDetailModule.Facts) {
+    Column(modifier = Modifier.fillMaxWidth().testTag("gigDetail.answers"), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        facts.rows.forEach { row ->
+            Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                    Text(row.label, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                    if (row.locked) {
+                        PantopusIconImage(
+                            PantopusIcon.Lock,
+                            "Only you and the helper you pick read this",
+                            size = 12.dp,
+                            tint = PantopusColors.appTextSecondary,
+                        )
+                    }
+                }
+                Text(row.value, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText)
+            }
+        }
+        facts.note?.let { Text(it, fontSize = 12.5.sp, color = PantopusColors.appTextSecondary) }
     }
 }
