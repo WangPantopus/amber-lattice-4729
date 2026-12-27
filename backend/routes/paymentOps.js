@@ -456,7 +456,7 @@ async function checkMoneyStalls(now = new Date()) {
   const checks = [
     {
       key: 'pantopus-stuck-capture-pending', title: 'Payments stuck being captured',
-      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded; the payout job takes them up each hour.`,
+      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded; the payout job takes them up each hour, and a request’s own clock its own.`,
       query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
         .eq('payment_status', PAYMENT_STATES.CAPTURE_PENDING).lte('updated_at', ago(30)),
     },

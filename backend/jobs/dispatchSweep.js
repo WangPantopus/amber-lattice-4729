@@ -9,11 +9,13 @@
  *      paid request is sent, the approved Crew Day home booked.
  *   4. On the dispatch rail, for work that is booked, under way, reported done or paused for a problem:
  *      a card hold about to lapse at Stripe is taken and kept back until the dispatch is confirmed (given back in
- *      full if it is called off); money a confirm took before it stopped is marked confirmed.
+ *      full if it is called off), the first to end first; money a confirm took before it stopped is marked confirmed.
  *   5. Work reported done and neither confirmed nor questioned: its requester is reminded, and once the last reminder's
  *      time has passed the money is taken and the dispatch confirmed (services/dispatch/afterDone.js: a day for a Crew
  *      Day, three for paid help); a free favor is closed after three days (no money). Never for a dispatch that needs
- *      attention, and never for a 2A quote (its money is Wave C's).
+ *      attention, and never for a 2A quote (its money is Wave C's). One whose hold is gone waits until the amount is held
+ *      again, and both are told; one whose last reminder can't be sent goes to support.
+ *      What support decided and only half got done (a business's deposit and bill) is finished.
  *      What is booked between two people one of whom blocked the other ends too, where the block itself didn't get through.
  *   6. A confirmed dispatch whose hold was never taken (a stop between the two): taken.
  *   7. A Crew Day whose day was moved and that a home has not approved again in time (a day before the new start,
@@ -119,20 +121,24 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
       return false;
     }, 'hold_authorized');
 
-  result.kept = 0;
+  result.kept = await each(await payments.endingSoon(now), async (row) => {
+    if (!(await payments.keepBeforeLapse(row, now))) return false;
+    await require('../services/dispatch/notices').toRequester(row, {
+      type: 'dispatch_payment', title: 'Your card was charged, and we keep the money back',
+      body: `The ${require('../services/businessMoney/shared').money(row.price_cents)} hold for ${require('../services/dispatch/notices').what(row)} was about to end. ${row.status === 'needs_attention' ? 'Nobody is paid before support has decided about the problem.'
+        : 'Nobody is paid before the work is confirmed, and it goes back to you if this is called off.'}`, idempotencyKey: `dispatch-kept:${row.id}`,
+    });
+    return true;
+  }, 'keep_before_lapse');
   result.landed = await each(
-    await rows((query) => onRail(query).in('status', ['scheduled', 'in_motion', 'reported_done', 'needs_attention'])),
-    async (row) => {
-      if (await payments.keepBeforeLapse(row, now)) {
-        result.kept += 1;
-        await require('../services/dispatch/notices').toRequester(row, {
-          type: 'dispatch_payment', title: 'Your card was charged, and we keep the money back',
-          body: `The ${require('../services/businessMoney/shared').money(row.price_cents)} hold for ${require('../services/dispatch/notices').what(row)} was about to end. ${row.status === 'needs_attention' ? 'Nobody is paid before support has decided about the problem.'
-            : 'Nobody is paid before the work is confirmed, and it goes back to you if this is called off.'}`, idempotencyKey: `dispatch-kept:${row.id}`,
-        });
-      }
-      return row.status !== 'needs_attention' && lifecycle.landConfirm(row);
-    }, 'rail_watch');
+    await rows((query) => onRail(query).in('status', ['scheduled', 'in_motion', 'reported_done'])),
+    (row) => lifecycle.landConfirm(row), 'rail_watch');
+
+  // What support decided about a business's job and only half of the money followed: the rest follows now.
+  const problems = require('../services/dispatch/problems');
+  result.decided = await each(
+    await rows((query) => query.eq('status', 'needs_attention').eq('completion_proof->decision->>begun', 'true'), { oldestFirst: true }),
+    async (row) => { await problems.finishBegun(row); return true; }, 'begun_decision');
 
   // Booked work on the rail that nobody started: a day after its time ended it is called off and its card hold let
   // go in full. It is never charged for (payments.keepBeforeLapse leaves such a hold alone). After the step above, so
@@ -165,18 +171,30 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
   // Work reported done that nobody answered: the reminder that is due, each once (afterDone.js). Then, once the last one
   // went out and its time has passed, it counts as confirmed.
   const afterDone = require('../services/dispatch/afterDone');
-  const waiting = await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(afterDone.WAIT_MS)).is('linked_quote_id', null)
-    .not('payment_id', 'is', null).is('completion_proof->>last_told_at', null), { oldestFirst: true });
-  result.reminded = await each(waiting, (row) => afterDone.remind(row, now), 'remind');
+  const untold = (query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(afterDone.WAIT_MS)).is('linked_quote_id', null)
+    .not('payment_id', 'is', null).is('completion_proof->>last_told_at', null).is('completion_proof->>hold_gone', null);
+  // Its card hold is gone (the bank took it back, or it lapsed while the sweep was down): nobody is told that they pay.
+  // Both hear that the amount has to be held again, and nothing counts before it is.
+  const isGone = async (row) => {
+    if (!(await payments.goneAtStripe(row.payment_id))) return false;
+    await afterDone.holdGone(row, await payments.readPayment(row.payment_id));
+    return true;
+  };
+  result.reminded = await each(await rows(untold, { oldestFirst: true }),
+    async (row) => (afterDone.stageOf(row, now) && !(await isGone(row)) ? afterDone.remind(row, now) : false), 'remind');
+  // Still not told, two days after its time: the reminder can't be sent. Never charged, and never forgotten either.
+  result.untold = await each(await rows(untold, { oldestFirst: true }), async (row) => {
+    if (!afterDone.isUntold(row, now)) return false;
+    await lifecycle.pauseForSupport(row, 'no_reminder', 'The work is marked done, and the last reminder could not be sent to whoever asked for it.');
+    return true;
+  }, 'untold');
   result.confirmed = await each(
     await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(afterDone.WAIT_MS)).is('linked_quote_id', null)
-      .lte('completion_proof->>confirm_at', nowIso).not('completion_proof->>last_told_at', 'is', null), { oldestFirst: true }),
+      .lte('completion_proof->>confirm_at', nowIso).not('completion_proof->>last_told_at', 'is', null).is('completion_proof->>hold_gone', null), { oldestFirst: true }),
     async (row) => {
       if (!afterDone.isDue(row, now)) return false;
-      // Its card hold is gone (it lapsed while the sweep was down, or the bank took it back): the requester is asked
-      // for it again on the request itself, and the team hears once. Nothing is confirmed without the money.
-      const gone = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'canceled');
-      if (gone) {
+      // Nothing is confirmed without the money, and the team hears once.
+      if (await isGone(row)) {
         void require('../services/alertingService').sendAlert({
           severity: 'warning', title: 'Work is reported done and its card hold is gone',
           message: 'A dispatch on the dispatch rail was reported done and its card hold is no longer there. The requester is asked to pay again.',
@@ -184,6 +202,8 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
         }).catch(() => {});
         return false;
       }
+      // A charge Stripe didn't answer is tried again after a while, not at every run.
+      if (!payments.mayTryAgain(await payments.readPayment(row.payment_id), now)) return false;
       await lifecycle.completeBySystem(row);
       return true;
     }, 'auto_confirm');

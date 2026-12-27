@@ -10,6 +10,9 @@
  *   (`last_told_at`) only once it is stored and on its way, nothing is charged without it, and never less than half a day
  *   after it: a last reminder that went out late moves the time.
  *   A problem reported by then stops it (lifecycle.attention); a person's own confirm ends it.
+ *   When the hold is gone meanwhile, nothing counts: its requester is asked to hold the amount again, whoever did the work
+ *   hears that, and the days begin anew once it is held (`hold_gone`, `held_again_at`).
+ *   A last reminder that can't be sent for two days after the time gives the request to support (jobs/dispatchSweep.js).
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -23,6 +26,7 @@ const FIRST_MS = 24 * HOUR;
 const LAST_CALL_MS = 36 * HOUR;
 const JUST_DONE_MS = 2 * HOUR;
 const AFTER_TOLD_MS = 12 * HOUR;
+const UNTOLD_MS = 48 * HOUR;
 
 /** Whether silence counts for this dispatch: its money is a card hold of its own. */
 const counts = (dispatch) => Boolean(WAIT_MS[dispatch.route_mode]) && Boolean(dispatch.payment_id) && !dispatch.linked_quote_id;
@@ -33,12 +37,12 @@ const confirmAt = (dispatch) => {
 
 /** "If you don’t answer or report a problem by …", for the requester; null when nothing happens by itself. */
 function silenceWords(dispatch, at = confirmAt(dispatch)) {
-  if (dispatch.status !== 'reported_done' || !counts(dispatch)) return null;
+  if (dispatch.status !== 'reported_done' || !counts(dispatch) || dispatch.completion_proof?.hold_gone) return null;
   return `If you don’t answer or report a problem by ${timeWords(at)}, it counts as confirmed and you pay the ${money(dispatch.price_cents)}.`;
 }
 
 /** The same for whoever did the work. */
-const waitWords = (dispatch) => (dispatch.status !== 'reported_done' || !counts(dispatch) ? null
+const waitWords = (dispatch) => (dispatch.status !== 'reported_done' || !counts(dispatch) || dispatch.completion_proof?.hold_gone ? null
   : `If no answer comes by ${timeWords(confirmAt(dispatch))}, your work counts as confirmed and your payment starts.`);
 
 const PACIFIC_HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
@@ -47,11 +51,12 @@ const isDay = (now) => { const hour = Number(PACIFIC_HOUR.format(new Date(now)))
 
 /** Which reminder is due now, or null. */
 function stageOf(dispatch, now) {
-  if (dispatch.status !== 'reported_done' || !counts(dispatch) || dispatch.completion_proof?.last_told_at || !isDay(now)) return null;
-  const since = now - Date.parse(dispatch.completion_proof?.reported_at || dispatch.updated_at);
+  const proof = dispatch.completion_proof || {};
+  if (dispatch.status !== 'reported_done' || !counts(dispatch) || proof.last_told_at || proof.hold_gone || !isDay(now)) return null;
+  const since = now - Date.parse(proof.held_again_at || proof.reported_at || dispatch.updated_at);
   if (since < JUST_DONE_MS) return null;
   if (confirmAt(dispatch) - now <= LAST_CALL_MS) return 'last';
-  return since >= FIRST_MS && !dispatch.completion_proof?.reminded_at ? 'first' : null;
+  return since >= FIRST_MS && !proof.reminded_at ? 'first' : null;
 }
 
 const doerOf = async (dispatch) => {
@@ -69,7 +74,8 @@ async function remind(dispatch, now = Date.now()) {
   const doer = await doerOf(dispatch);
   const what = notices.what(dispatch);
   const title = `${last ? 'Last reminder: did' : 'Did'} ${doer} finish it? ${what}`;
-  const key = `dispatch-remind:${dispatch.id}:${Date.parse(dispatch.completion_proof?.reported_at || dispatch.updated_at)}:${stage}`;
+  const again = dispatch.completion_proof?.held_again_at;
+  const key = `dispatch-remind:${dispatch.id}:${Date.parse(dispatch.completion_proof?.reported_at || dispatch.updated_at)}:${stage}${again ? `:${Date.parse(again)}` : ''}`;
   const words = silenceWords(dispatch, at);
   await notices.toRequester(dispatch, {
     // Money that is about to move reaches a person who turned the other notices off.
@@ -100,8 +106,50 @@ async function emailRequester(dispatch, heading, paragraphs) {
   if (!sent?.success) throw new Error('The email could not be sent');
 }
 
+/** What is written on the proof, only while nothing else has changed. */
+async function write(dispatch, proof) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: proof })
+    .eq('id', dispatch.id).eq('status', 'reported_done').eq('updated_at', dispatch.updated_at).select('id');
+  if (error) throw new Error(`The hold could not be written down: ${error.message}`);
+  return Boolean(data?.length);
+}
+
+const toDoer = (dispatch, text, key) => (dispatch.accepted_fulfiller_type === 'person'
+  ? notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { ...text, idempotencyKey: `${key}-helper` })
+  : notices.toTeam(dispatch.accepted_fulfiller_id, { ...text, link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id),
+    metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id }, idempotencyKeyPrefix: key }));
+
+/** The hold of finished work is gone: from now on nothing counts by itself, and both hear what comes next (`quiet`: its requester is paying again already). */
+async function holdGone(dispatch, payment, { quiet = false } = {}) {
+  if (dispatch.status !== 'reported_done' || !counts(dispatch) || dispatch.completion_proof?.hold_gone === payment.id) return false;
+  if (!(await write(dispatch, { ...(dispatch.completion_proof || {}), hold_gone: payment.id }))) return false;
+  if (quiet) return true;
+  const what = notices.what(dispatch);
+  const key = `dispatch-hold-gone:${dispatch.id}:${payment.id}`;
+  await notices.toRequester(dispatch, { type: 'payment_auth_expiring', title: `Hold the money for ${what} again`,
+    body: `${await doerOf(dispatch)} marked it done and hasn’t been paid. The hold on your card has ended. Open the request to hold ${money(dispatch.price_cents)} again.`, idempotencyKey: key });
+  await toDoer(dispatch, { type: 'dispatch_payment', title: `The money for ${what} isn’t held at the moment`,
+    body: 'The hold on the card has ended. We’ve asked them to hold it again, and we tell you when it is.' }, key);
+  return true;
+}
+
+/** The amount is held again for finished work: its days begin anew, with their own reminders. */
+async function heldAgain(dispatch, payment) {
+  const { hold_gone: gone, last_told_at: _told, reminded_at: _reminded, ...proof } = dispatch.completion_proof || {};
+  if (!gone || gone === payment.id || !counts(dispatch)) return false;
+  const now = Date.now();
+  const anew = { ...proof, held_again_at: new Date(now).toISOString(), confirm_at: new Date(now + WAIT_MS[dispatch.route_mode]).toISOString() };
+  if (!(await write(dispatch, anew))) return false;
+  await toDoer(dispatch, { type: 'dispatch_payment', title: `The money for ${notices.what(dispatch)} is held again`, body: waitWords({ ...dispatch, completion_proof: anew }) },
+    `dispatch-held-again:${dispatch.id}:${payment.id}`);
+  return true;
+}
+
+/** Whether the last reminder couldn't be sent for so long that support has to look: never charged, and never forgotten. */
+const isUntold = (dispatch, now = Date.now()) => stageOf(dispatch, now) === 'last' && now >= confirmAt(dispatch) + UNTOLD_MS;
+
 /** Whether silence counts now: the last reminder went out, and its time has passed. */
-const isDue = (dispatch, now = Date.now()) => dispatch.status === 'reported_done' && counts(dispatch)
+const isDue = (dispatch, now = Date.now()) => dispatch.status === 'reported_done' && counts(dispatch) && !dispatch.completion_proof?.hold_gone
   && Boolean(dispatch.completion_proof?.last_told_at) && now >= confirmAt(dispatch);
 
-module.exports = { WAIT_MS, counts, confirmAt, silenceWords, waitWords, stageOf, remind, isDue, emailRequester };
+module.exports = { WAIT_MS, counts, confirmAt, silenceWords, waitWords, stageOf, remind, holdGone, heldAgain, isUntold, isDue, emailRequester };
