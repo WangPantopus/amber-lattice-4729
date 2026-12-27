@@ -25,6 +25,7 @@ extension DealPageResponse {
     var canRepeat: Bool {
         role == "poster" && repeats == nil && part == nil && state != "paused" && DealLearningFlags.shared.isOn
     }
+
     /// What booking waits for, where the page's head doesn't say the same already. "Change hours" stands with the permission.
     var saysBeforeBooking: BeforeBooking? {
         beforeBooking.flatMap { [line, sentence, progress?.headline].contains($0.line) ? nil : $0 }
