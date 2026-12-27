@@ -10,10 +10,10 @@
  *   4. On the dispatch rail, for work that is booked, under way, reported done or paused for a problem:
  *      a card hold about to lapse at Stripe is taken and kept back until the dispatch is confirmed (given back in
  *      full if it is called off); money a confirm took before it stopped is marked confirmed.
- *   5. Work reported done and neither confirmed nor questioned: the money is taken and the dispatch confirmed by
- *      itself, a day after the proof for a Crew Day and three days after it for paid individual help; a free favor is
- *      closed the same way after three days (no money). Never for a dispatch that needs attention, and never for a 2A
- *      quote (its money is Wave C's).
+ *   5. Work reported done and neither confirmed nor questioned: its requester is reminded, and once the last reminder's
+ *      time has passed the money is taken and the dispatch confirmed (services/dispatch/afterDone.js: a day for a Crew
+ *      Day, three for paid help); a free favor is closed after three days (no money). Never for a dispatch that needs
+ *      attention, and never for a 2A quote (its money is Wave C's).
  *   6. A confirmed dispatch whose hold was never taken (a stop between the two): taken.
  *   7. A Crew Day whose day was moved and that a home has not approved again in time (a day before the new start,
  *      and never less than twelve hours after the move): called off for that home, its hold let go.
@@ -30,7 +30,8 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 
 const HOUR = 60 * 60 * 1000;
-const AUTO_CONFIRM_MS = { crew_day: 24 * HOUR, individual_paid: 72 * HOUR, favor: 72 * HOUR };
+// A free favor nobody confirmed is closed after this; work that is paid from a card hold: services/dispatch/afterDone.js.
+const FAVOR_MS = 72 * HOUR;
 // A card hold on a paid request that could not be sent (or on a Crew Day home nobody is chosen for) is let go after this.
 const STRAY_HOLD_MS = 24 * HOUR;
 const LIMIT = 200;
@@ -121,7 +122,14 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
   result.landed = await each(
     await rows((query) => onRail(query).in('status', ['scheduled', 'in_motion', 'reported_done', 'needs_attention'])),
     async (row) => {
-      if (await payments.keepBeforeLapse(row, now)) result.kept += 1;
+      if (await payments.keepBeforeLapse(row, now)) {
+        result.kept += 1;
+        await require('../services/dispatch/notices').toRequester(row, {
+          type: 'dispatch_payment', title: 'Your card was charged, and we keep the money back',
+          body: `The ${require('../services/businessMoney/shared').money(row.price_cents)} hold for ${require('../services/dispatch/notices').what(row)} was about to end. ${row.status === 'needs_attention' ? 'Nobody is paid before support has decided about the problem.'
+            : 'Nobody is paid before the work is confirmed, and it goes back to you if this is called off.'}`, idempotencyKey: `dispatch-kept:${row.id}`,
+        });
+      }
       return row.status !== 'needs_attention' && lifecycle.landConfirm(row);
     }, 'rail_watch');
 
@@ -153,35 +161,35 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
       return true;
     }, 'no_show');
 
-  // Group by wait duration (24h for crew_day vs 72h for individual_paid/favor) so not-yet-due 72h rows between 24h
-  // and 72h old never fill the oldestFirst batch and crowd out due 24h crew_day rows.
-  const confirmGroups = new Map();
-  for (const [mode, waitMs] of Object.entries(AUTO_CONFIRM_MS)) {
-    confirmGroups.set(waitMs, [...(confirmGroups.get(waitMs) || []), mode]);
-  }
-  result.confirmed = 0;
-  for (const [waitMs, modes] of confirmGroups) {
-    result.confirmed += await each(
-      await rows((query) => query.eq('status', 'reported_done').in('route_mode', modes).is('linked_quote_id', null)
-        .lte('updated_at', new Date(now - waitMs).toISOString()), { oldestFirst: true }),
-      async (row) => {
-        const reported = Date.parse(row.completion_proof?.reported_at || row.updated_at);
-        if (!(now - reported >= AUTO_CONFIRM_MS[row.route_mode])) return false;
-        // Its card hold is gone (it lapsed while the sweep was down, or the bank took it back): the requester is asked
-        // for it again on the request itself, and the team hears once. Nothing is confirmed without the money.
-        const gone = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'canceled');
-        if (gone) {
-          void require('../services/alertingService').sendAlert({
-            severity: 'warning', title: 'Work is reported done and its card hold is gone',
-            message: 'A dispatch on the dispatch rail was reported done and its card hold is no longer there. The requester is asked to pay again.',
-            metadata: { dispatch_id: row.id }, dedup_key: `dispatch-hold-gone:${row.id}`,
-          }).catch(() => {});
-          return false;
-        }
-        await lifecycle.completeBySystem(row);
-        return true;
-      }, 'auto_confirm');
-  }
+  // Work reported done that nobody answered: the reminder that is due, each once (afterDone.js). Then, once the last one
+  // went out and its time has passed, it counts as confirmed.
+  const afterDone = require('../services/dispatch/afterDone');
+  const waiting = await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(afterDone.WAIT_MS)).is('linked_quote_id', null)
+    .not('payment_id', 'is', null).is('completion_proof->>last_told_at', null), { oldestFirst: true });
+  result.reminded = await each(waiting, (row) => afterDone.remind(row, now), 'remind');
+  result.confirmed = await each(
+    await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(afterDone.WAIT_MS)).is('linked_quote_id', null)
+      .lte('completion_proof->>confirm_at', nowIso).not('completion_proof->>last_told_at', 'is', null), { oldestFirst: true }),
+    async (row) => {
+      if (!afterDone.isDue(row, now)) return false;
+      // Its card hold is gone (it lapsed while the sweep was down, or the bank took it back): the requester is asked
+      // for it again on the request itself, and the team hears once. Nothing is confirmed without the money.
+      const gone = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'canceled');
+      if (gone) {
+        void require('../services/alertingService').sendAlert({
+          severity: 'warning', title: 'Work is reported done and its card hold is gone',
+          message: 'A dispatch on the dispatch rail was reported done and its card hold is no longer there. The requester is asked to pay again.',
+          metadata: { dispatch_id: row.id }, dedup_key: `dispatch-hold-gone:${row.id}`,
+        }).catch(() => {});
+        return false;
+      }
+      await lifecycle.completeBySystem(row);
+      return true;
+    }, 'auto_confirm');
+  result.confirmed += await each(
+    await rows((query) => query.eq('status', 'reported_done').eq('route_mode', 'favor').is('linked_quote_id', null)
+      .lte('updated_at', new Date(now - FAVOR_MS).toISOString()), { oldestFirst: true }),
+    async (row) => { await lifecycle.completeBySystem(row); return true; }, 'auto_confirm_favor');
 
   result.taken = await each(
     await rows((query) => onRail(query).in('status', ['confirmed', 'recorded'])),

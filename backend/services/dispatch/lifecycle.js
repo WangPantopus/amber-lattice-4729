@@ -30,6 +30,7 @@ const notices = require('./notices');
 const quoteLink = require('./quoteLink');
 const views = require('./views');
 const requests = require('./requests');
+const afterDone = require('./afterDone');
 const { fail, notFound, unavailable, invalidState, notAvailable, validation, isUuid, same } = require('./errors');
 
 const quotes = () => require('../quotes/quotes');
@@ -412,10 +413,11 @@ async function status({ user, dispatchId, businessId = null, status: to, complet
   const media = await scope.ownPhotos(completionProof?.media_file_ids || [], user.id, 'completion_proof.media_file_ids');
   const moved = await store.transition(dispatch.id, ['scheduled', 'in_motion'], 'reported_done', {
     ...actor,
-    completion_proof: { notes, media_file_ids: media.map((photo) => photo.id), reported_at: new Date().toISOString(), reported_by: user.id },
+    completion_proof: { notes, media_file_ids: media.map((photo) => photo.id), reported_at: new Date().toISOString(), reported_by: user.id,
+      ...(afterDone.counts(dispatch) ? { confirm_at: new Date(Date.now() + afterDone.WAIT_MS[dispatch.route_mode]).toISOString() } : {}) },
   });
   if (!moved.replayed) {
-    await notices.toRequester(moved.dispatch, { type: 'dispatch_status', title: 'Marked done', body: `${notices.what(dispatch)}: confirm when you've looked.`,
+    await notices.toRequester(moved.dispatch, { type: 'dispatch_status', title: 'Marked done', body: [`${notices.what(dispatch)}: confirm when you've looked.`, afterDone.silenceWords(moved.dispatch)].filter(Boolean).join(' '),
       metadata: { dispatch_id: dispatch.id, status: 'reported_done' }, idempotencyKey: `dispatch-done:${dispatch.id}` });
   }
   return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
@@ -519,19 +521,24 @@ async function complete({ user, dispatchId }) {
   // The status first, then the release: the other order would let money move while the dispatch still says paused.
   await releaseAfterConfirm(dispatch);
   if (onRail(dispatch)) await payments().unfreeze(dispatch.id);
-  if (!moved.replayed && dispatch.accepted_fulfiller_type === 'person') {
-    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_status', title: 'Confirmed. Thank you!',
-      body: onRail(dispatch) ? `${notices.what(dispatch)} is confirmed. Your payment is on its way to your wallet.` : `${notices.what(dispatch)} is confirmed.`,
-      idempotencyKey: `dispatch-confirmed:${dispatch.id}` });
-  } else if (!moved.replayed && dispatch.accepted_fulfiller_id) {
+  if (!moved.replayed) await tellConfirmed(dispatch);
+  await record(dispatch);
+  return { dispatchId: dispatch.id };
+}
+
+/** Whoever did the work hears that it is confirmed: by its requester, or because nobody answered in time. */
+async function tellConfirmed(dispatch, { bySilence = false } = {}) {
+  const how = bySilence ? 'counts as confirmed: no answer came in time' : 'is confirmed';
+  if (dispatch.accepted_fulfiller_type === 'person') {
+    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_status', title: bySilence ? 'Your work counts as confirmed' : 'Confirmed. Thank you!',
+      body: `${notices.what(dispatch)} ${how}.${onRail(dispatch) ? ' Your payment is on its way to your wallet.' : ''}`, idempotencyKey: `dispatch-confirmed:${dispatch.id}` });
+  } else if (dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, {
-      type: 'dispatch_status', title: 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} is confirmed.`,
+      type: 'dispatch_status', title: bySilence ? 'The work counts as confirmed' : 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} ${how}.`,
       link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id), metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id, status: 'confirmed' },
       idempotencyKeyPrefix: `dispatch-confirmed:${dispatch.id}`,
     });
   }
-  await record(dispatch);
-  return { dispatchId: dispatch.id };
 }
 
 // ── A problem ────────────────────────────────────────────────
@@ -586,6 +593,7 @@ async function attention({ user, dispatchId, businessId = null }) {
     metadata: { dispatch_id: dispatch.id, quote_id: dispatch.linked_quote_id || null, reported_by_side: party.side, reported_by: user.id },
     dedup_key: `dispatch-attention:${dispatch.id}`,
   }).catch((err) => logger.warn('dispatch.attention_alert_failed', { dispatchId: dispatch.id, error: err.message }));
+  await require('./problems').tellSupport(moved.dispatch, { side: party.side === 'requester' ? 'who asked for it' : 'who does it' });
   const text = { type: 'dispatch_attention', title: 'A problem was reported', body: "We've paused this job and told the Pantopus team." };
   if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
     await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { ...text, idempotencyKey: `dispatch-attention:${dispatch.id}` });
@@ -710,7 +718,8 @@ async function completeBySystem(dispatch) {
   await payments().unfreeze(dispatch.id);
   if (!moved.replayed) {
     await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Paid: ${money(dispatch.price_cents)}`,
-      body: `${notices.what(dispatch)} was marked done and nothing was reported, so your card was charged.`, idempotencyKey: `dispatch-auto-paid:${dispatch.id}` });
+      body: `${notices.what(dispatch)} was marked done and nothing was reported, so it counts as confirmed.`, idempotencyKey: `dispatch-auto-paid:${dispatch.id}` });
+    await tellConfirmed(moved.dispatch, { bySilence: true });
   }
   await record(moved.dispatch);
 }
