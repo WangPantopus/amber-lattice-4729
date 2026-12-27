@@ -55,8 +55,6 @@ data class ListingPrivate(
     /** Its photos are being added, or some couldn't be. */
     val adding: Boolean = false,
     val unadded: Int = 0,
-    /** The app was away and the phone let go of the photos: only choosing them again helps. */
-    val photosGone: Boolean = false,
     /** A press nobody could confirm is looked up, or couldn't be: until its end is known nothing else goes up. */
     val checking: Boolean = false,
     val unsure: Boolean = false,
@@ -260,9 +258,7 @@ internal class ListingComposePrivate(
                     val sent = files.uploadFile("photo-${added.size + 1}.jpg", "image/jpeg", bytes, DispatchRepository.PHOTO_FILE_TYPE)
                     (sent as? NetworkResult.Success)?.let { added[photo.id] = it.data.file.id }
                 }
-                val missing = photos.filter { it.id !in added }
-                val gone = missing.any { it.localImageData == null }
-                change { it.copy(adding = false, unadded = missing.size, photosGone = gone) }
+                change { it.copy(adding = false, unadded = photos.count { photo -> photo.id !in added }) }
                 follow(anew = usedUp)
                 usedUp = false
             }

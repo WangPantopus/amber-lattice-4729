@@ -236,6 +236,8 @@ data class ListingComposeFormState(
     val step: Int = ListingComposeStep.Photos.ordinal0,
     val entryMode: ListingComposeEntryMode = ListingComposeEntryMode.Snap,
     val photos: List<ListingComposePhoto> = emptyList(),
+    /** The phone ended the app, and what was picked or taken here went with it: said until they are added again. */
+    val photosGone: Boolean = false,
     val title: String = "",
     val category: ListingComposeCategory? = null,
     val condition: ListingComposeCondition? = null,

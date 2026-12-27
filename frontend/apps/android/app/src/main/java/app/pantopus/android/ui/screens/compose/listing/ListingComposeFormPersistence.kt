@@ -10,7 +10,8 @@ import app.pantopus.android.ui.screens.deals.items.ItemDraft
  * Mirrors the wizard form into [SavedStateHandle] so the wizard
  * survives config changes and process death. Photo bytes are
  * deliberately not persisted (mirrors iOS excluding `localImageData`
- * from Codable) — only ids + tokens come back after process death.
+ * from Codable): after process death only hosted photos come back, and
+ * the form says that the others are gone ([ListingComposeFormState.photosGone]).
  */
 internal class ListingComposeFormPersistence(
     private val handle: SavedStateHandle,
@@ -20,6 +21,7 @@ internal class ListingComposeFormPersistence(
         handle[KEY_ENTRY_MODE] = form.entryMode.name
         handle[KEY_PHOTOS_IDS] = form.photos.map { it.id }
         handle[KEY_PHOTOS_TOKENS] = form.photos.map { it.token }
+        handle[KEY_PHOTOS_GONE] = form.photosGone
         handle[KEY_TITLE] = form.title
         handle[KEY_CATEGORY] = form.category?.name
         handle[KEY_CONDITION] = form.condition?.name
@@ -55,12 +57,7 @@ internal class ListingComposeFormPersistence(
         val entryMode =
             entryModeName?.let { name -> ListingComposeEntryMode.entries.firstOrNull { it.name == name } }
                 ?: ListingComposeEntryMode.Snap
-        val ids: List<String> = handle[KEY_PHOTOS_IDS] ?: emptyList()
-        val tokens: List<String> = handle[KEY_PHOTOS_TOKENS] ?: emptyList()
-        val photos =
-            ids.zip(tokens).map { (id, token) ->
-                ListingComposePhoto(id = id, token = token)
-            }
+        val (photos, gone) = restorePhotos().partition { it.isRemote }
         val title: String = handle[KEY_TITLE] ?: ""
         val categoryName: String? = handle[KEY_CATEGORY]
         val category = categoryName?.let { name -> ListingComposeCategory.entries.firstOrNull { it.name == name } }
@@ -90,6 +87,7 @@ internal class ListingComposeFormPersistence(
             step = step,
             entryMode = entryMode,
             photos = photos,
+            photosGone = gone.isNotEmpty() || handle.get<Boolean>(KEY_PHOTOS_GONE) == true,
             title = title,
             category = category,
             condition = condition,
@@ -111,6 +109,12 @@ internal class ListingComposeFormPersistence(
             itemRead = restoreItemRead(),
             priceSuggestion = restorePriceSuggestion(),
         )
+    }
+
+    private fun restorePhotos(): List<ListingComposePhoto> {
+        val ids: List<String> = handle[KEY_PHOTOS_IDS] ?: emptyList()
+        val tokens: List<String> = handle[KEY_PHOTOS_TOKENS] ?: emptyList()
+        return ids.zip(tokens).map { (id, token) -> ListingComposePhoto(id = id, token = token) }
     }
 
     private fun restoreMeetPoint(): PlacePoint? =
@@ -141,6 +145,7 @@ internal class ListingComposeFormPersistence(
         const val KEY_ENTRY_MODE = "listingCompose.entryMode"
         const val KEY_PHOTOS_IDS = "listingCompose.photoIds"
         const val KEY_PHOTOS_TOKENS = "listingCompose.photoTokens"
+        const val KEY_PHOTOS_GONE = "listingCompose.photosGone"
         const val KEY_TITLE = "listingCompose.title"
         const val KEY_CATEGORY = "listingCompose.category"
         const val KEY_CONDITION = "listingCompose.condition"
