@@ -69,6 +69,7 @@ export default function ListingDetailPage() {
     lastOffer,
     handover,
     openOfferCount,
+    toReview,
     handleOfferSent,
     refreshOffer,
 
@@ -149,6 +150,7 @@ export default function ListingDetailPage() {
   }
 
   const images: string[] = listing.media_urls || [];
+  const reviewedName = (isOwner ? toReview?.buyer : toReview?.seller)?.displayName || (isOwner ? 'the buyer' : 'the seller');
   // What its seller confirmed, and its hours: null while the server has none of it.
   const item = itemOf(listing);
   const movedTo = (listing as { moved_to?: { line: string; link: string } } | null)?.moved_to ?? null;
@@ -174,8 +176,21 @@ export default function ListingDetailPage() {
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} takenDown={listing.status === 'archived'} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
         {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
+        {/* The notice after a sale leads here. */}
+        {toReview && (
+          <div className="mb-6">
+            <p className="mb-2 text-center text-sm text-app-text-secondary">{`How was it with ${reviewedName}?`}</p>
+            <button onClick={() => setShowReviewModal(true)}
+              className="w-full flex items-center justify-center gap-2 py-3 bg-amber-50 border border-amber-300 text-amber-700 rounded-xl font-semibold text-sm hover:bg-amber-100 transition">
+              &#11088; Leave a Review
+            </button>
+          </div>
+        )}
+
         {/* It became a private match: for everyone else this address is "not found" (08-private-matches-contract.md, section 7). */}
         {isOwner && movedTo ? <div className="mb-6"><InfoCard title={movedTo.line} line="See the private match." href={webPathForAppLink(movedTo.link)} testId="listing.movedTo" /></div> : null}
+
+        {isOwner && listing.taken_down_at ? <div className="mb-6"><InfoCard tone="warn" title="Pantopus took this down" line="It was reported, and a moderator took it off sale. Only you still see it, and it can’t go back on sale. If you think that’s a mistake, contact support." href="/support" testId="listing.takenDown" /></div> : null}
 
         <ListingGallery images={images} title={listing.title} />
 
@@ -238,15 +253,6 @@ export default function ListingDetailPage() {
             <button onClick={() => setShowTradeModal(true)}
               className="w-full flex items-center justify-center gap-2 py-3 border border-emerald-500 text-emerald-600 rounded-xl font-semibold text-sm hover:bg-emerald-50 transition">
               &#x1F501; Propose a Trade
-            </button>
-          </div>
-        )}
-
-        {listing.status === 'sold' && !isOwner && listing.buyer_id === user?.id && !listing.buyer_reviewed && (
-          <div className="mb-6">
-            <button onClick={() => setShowReviewModal(true)}
-              className="w-full flex items-center justify-center gap-2 py-3 bg-amber-50 border border-amber-300 text-amber-700 rounded-xl font-semibold text-sm hover:bg-amber-100 transition">
-              &#11088; Leave a Review
             </button>
           </div>
         )}
@@ -325,11 +331,12 @@ export default function ListingDetailPage() {
       <ReviewModal
         open={showReviewModal}
         onClose={() => setShowReviewModal(false)}
-        reviewedId={listing.user_id || listing.seller_id || ''}
-        reviewedName={listing.creator?.displayName || 'the seller'}
+        reviewedId={(isOwner ? toReview?.buyer_id : toReview?.seller_id) ?? ''}
+        reviewedName={reviewedName}
+        offerId={toReview?.id}
         listingId={listingId}
         context="listing_sale"
-        onReviewSubmitted={handleStatusChange}
+        onReviewSubmitted={() => { void refreshOffer(); }}
       />
 
       {/* Report Modal */}

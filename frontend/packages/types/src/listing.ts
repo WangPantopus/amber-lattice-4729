@@ -172,6 +172,8 @@ export type ListingUserSummary = {
 export interface ListingDetail extends Listing {
   creator?: ListingUserSummary;
   userHasSaved?: boolean;
+  /** To its seller alone: since when Pantopus has it off sale after a report. */
+  taken_down_at?: string | null;
 }
 
 /** Listing list item as returned by GET /api/listings */

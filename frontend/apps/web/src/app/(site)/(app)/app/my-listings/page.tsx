@@ -14,6 +14,7 @@ import { changeListingStatus } from '@/lib/listingStatus';
 import { Tag } from 'lucide-react';
 import type { Listing } from '@pantopus/types';
 import { ListArchetype } from '@/components/archetypes';
+import { listingDollars } from '@/lib/listingPrice';
 
 // ── Status config ─────────────────────────────────────────────
 type FilterStatus = 'all' | 'active' | 'pending_pickup' | 'sold' | 'archived' | 'draft';
@@ -220,7 +221,7 @@ function ListingRow({
               {/* Price + condition */}
               <div className="flex items-center gap-2 text-sm mb-1">
                 <span className={`font-semibold ${item.is_free ? 'text-green-600' : 'text-app-text'}`}>
-                  {item.is_wanted ? (Number(item.budget_max) > 0 ? `Budget: $${Number(item.budget_max).toFixed(0)}` : 'WANTED') : item.is_free ? 'FREE' : item.price != null ? `$${Number(item.price).toFixed(0)}` : '—'}
+                  {item.is_wanted ? (Number(item.budget_max) > 0 ? `Budget: ${listingDollars(item.budget_max!)}` : 'WANTED') : item.is_free ? 'FREE' : Number(item.price) > 0 ? listingDollars(item.price!) : 'No price set'}
                 </span>
                 {item.condition && (
                   <>

@@ -11,7 +11,6 @@ import type { ListingCategory, ListingCondition, ListingLocationPrecision, Listi
 import { CategoryIcon } from './iconMap';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
-import { useListingDraft } from '@/hooks/useListingDraft';
 import { getErrorMessage } from '@pantopus/utils';
 import type { dealItems, privateItems } from '@pantopus/api';
 import { EMPTY_ITEM, factsOf, handoffOf, itemDraft, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
@@ -48,6 +47,8 @@ interface CreateListingModalProps {
   onClose: () => void;
   onCreated: () => void;
   userLocation: { latitude: number; longitude: number } | null;
+  /** The town that place is in, as others read it on the listing: never an address. */
+  areaName?: string | null;
   userHomeId?: string | null;
   snapSellBootstrap?: SnapSellListingBootstrap | null;
   onSnapSellBootstrapConsumed?: () => void;
@@ -55,8 +56,13 @@ interface CreateListingModalProps {
 
 // ── Location sharing options ────────────────────────────────
 type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
-/** What "Save draft" keeps. */
-interface KeptListing { type: ListingTypeKey; title: string; description: string; price: string; category: string; condition: string; meetup: string; negotiable: boolean; location: LocationMode; item: ItemDraft }
+/** What is kept of a listing that isn't posted yet, for this account on this device: everything typed, but its photos. */
+interface KeptListing {
+  type: ListingTypeKey; title: string; description: string; price: string; category: string; condition: string; meetup: string; negotiable: boolean; location: LocationMode; item: ItemDraft;
+  budget?: string; delivery?: boolean; ingredients?: string; bestBy?: string;
+}
+/** How long typing has to rest before it is kept. */
+const KEEP_AFTER_MS = 500;
 
 const LOCATION_MODE_DEFAULTS: Record<string, LocationMode> = {
   sell_item: 'meetup',
@@ -95,6 +101,7 @@ export default function CreateListingModal({
   onClose,
   onCreated,
   userLocation,
+  areaName,
   userHomeId,
   snapSellBootstrap,
   onSnapSellBootstrapConsumed,
@@ -118,7 +125,7 @@ export default function CreateListingModal({
   // New fields for mobile parity
   const [meetupPreference, setMeetupPreference] = useState('flexible');
   const [deliveryAvailable, setDeliveryAvailable] = useState(false);
-  const [openToTrades, setOpenToTrades] = useState(false);
+  const [openToTrades] = useState(false);
   const [isNegotiable, setIsNegotiable] = useState(false);
   // Food & Baked Goods: the server refuses an offer of food without ingredients and a best-by date
   const [ingredients, setIngredients] = useState('');
@@ -177,9 +184,6 @@ export default function CreateListingModal({
     void filesOf(form.photos).then(({ files: copied, missing }) => { setFiles((now) => [...copied, ...now].slice(0, 10)); setCopying(missing ? { left: 0, missing } : null); });
   }, []);
 
-  // Draft auto-save
-  const { saveDraft, clearDraft, draft: existingDraft, hasDraft } = useListingDraft();
-
   const template = selectedType ? LISTING_TYPE_TEMPLATES[selectedType] : null;
   const isFood = category === 'food_baked_goods';
   const ingredientList = ingredients.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
@@ -214,54 +218,46 @@ export default function CreateListingModal({
   };
   const photosOnly = files.filter((file) => file.type.startsWith('image/')).slice(0, MOST_PRIVATE_PHOTOS);
 
-  // "Save draft" on "Sell with Pantopus": the whole form but its photos, for this account on this device. It opens with it
-  // once, and it goes when the listing is posted and on signing out.
-  const account = useMe({ enabled: itemsOn }).data?.id ?? null;
+  // What was typed stays when the page is closed or reloaded, and "Save draft" on "Sell with Pantopus" says so: the whole form but its
+  // photos, for this account on this device. The form opens with it, and it goes when the listing is posted and on signing out.
+  const account = useMe().data?.id ?? null;
   const [fromDraft, setFromDraft] = useState(false);
   const draftRead = useRef(false);
-  const nothingTyped = !title && !description && !snapSellBootstrap;
+  /** It was opened with something of its own: photos that were just taken, or what the assistant wrote. */
+  const [opensWithMore] = useState(() => !!snapSellBootstrap || (typeof window !== 'undefined' && !!sessionStorage.getItem('ai_listing_draft')));
+  const nothingTyped = !title && !description && !opensWithMore;
   useEffect(() => {
     if (!account || draftRead.current) return;
     draftRead.current = true;
     // A form that takes the place of something is about that thing, whatever was kept from another day.
     if (replacesOne.current) return;
     const kept = nothingTyped ? readDraft<KeptListing>('listing', String(account))?.data : null;
-    if (!kept) return;
+    if (!kept || !(kept.type in LISTING_TYPE_TEMPLATES)) return;
     setSelectedType(kept.type); setTitle(kept.title); setDescription(kept.description); setPrice(kept.price); setCategory(kept.category); setCondition(kept.condition);
     setMeetupPreference(kept.meetup); setIsNegotiable(kept.negotiable); setLocationMode(kept.location); setItem({ ...EMPTY_ITEM, ...kept.item }); setFromDraft(true); setStep('form');
+    setBudgetMax(kept.budget ?? ''); setDeliveryAvailable(!!kept.delivery); setIngredients(kept.ingredients ?? ''); setBestByDate(kept.bestBy ?? '');
   }, [account, nothingTyped]);
-  const keepListing = (): boolean => !!account && !!selectedType && keepDraft('listing', String(account), { type: selectedType, title, description, price, category, condition, meetup: meetupPreference, negotiable: isNegotiable, location: locationMode, item } satisfies KeptListing);
-  const startOver = () => { dropDraft('listing'); setFromDraft(false); setTitle(''); setDescription(''); setPrice(''); setCategory('other'); setItem(EMPTY_ITEM); setStep('type'); };
+  // What only people it fits may see isn't left on this device, and neither is what was private until now.
+  const mayKeep = !!account && !!selectedType && !hidden && !replacing;
+  const keepListing = (): boolean => mayKeep && keepDraft('listing', String(account), {
+    type: selectedType, title, description, price, category, condition, meetup: meetupPreference, negotiable: isNegotiable, location: locationMode, item,
+    budget: budgetMax, delivery: deliveryAvailable, ingredients, bestBy: bestByDate,
+  } satisfies KeptListing);
+  const startOver = () => { dropDraft('listing'); setFromDraft(false); setTitle(''); setDescription(''); setPrice(''); setBudgetMax(''); setIngredients(''); setBestByDate(''); setCategory('other'); setItem(EMPTY_ITEM); setStep('type'); };
 
-  // Auto-save draft on field changes
+  // Kept while it is typed, and once more as the form closes. Posted, there is nothing to keep.
+  const posted = useRef(false);
+  const keepNow = useRef(() => {});
+  useEffect(() => { keepNow.current = () => { if (!posted.current && (title || description)) keepListing(); }; });
   useEffect(() => {
-    if (!title && !description) return;
-    // What only people it fits may see isn't left on this device, and neither is what was private until now.
-    if (hidden || replacing) { clearDraft(); return; }
-    saveDraft({
-      title, description, price, category, condition,
-      meetupPreference, deliveryAvailable, openToTrades,
-      isNegotiable, isAddressAttached, ingredients, bestByDate,
-    });
-  }, [title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, ingredients, bestByDate, saveDraft, clearDraft, hidden, replacing]);
-
-  // Restore draft on mount
-  useEffect(() => {
-    if (!hasDraft || !existingDraft) return;
-    if (existingDraft.title) setTitle(existingDraft.title);
-    if (existingDraft.description) setDescription(existingDraft.description);
-    if (existingDraft.price) setPrice(existingDraft.price);
-    if (existingDraft.category) setCategory(existingDraft.category);
-    if (existingDraft.condition) setCondition(existingDraft.condition);
-    if (existingDraft.meetupPreference) setMeetupPreference(existingDraft.meetupPreference);
-    if (existingDraft.deliveryAvailable != null) setDeliveryAvailable(existingDraft.deliveryAvailable);
-    if (existingDraft.openToTrades != null) setOpenToTrades(existingDraft.openToTrades);
-    if (existingDraft.isNegotiable != null) setIsNegotiable(existingDraft.isNegotiable);
-    if (existingDraft.ingredients) setIngredients(existingDraft.ingredients);
-    if (existingDraft.bestByDate) setBestByDate(existingDraft.bestByDate);
-    if (existingDraft.title || existingDraft.description) setStep('form');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (hidden) { if (!replacing) dropDraft('listing'); return undefined; }
+    if (!title && !description) return undefined;
+    const rest = setTimeout(() => keepNow.current(), KEEP_AFTER_MS);
+    return () => clearTimeout(rest);
+  }, [title, description, price, budgetMax, category, condition, selectedType, meetupPreference, deliveryAvailable, isNegotiable, locationMode, item, ingredients, bestByDate, hidden, replacing]);
+  useEffect(() => () => keepNow.current(), []);
+  /** It is up: what was kept of it goes. What takes the place of something leaves another draft alone. */
+  const clearDraft = () => { posted.current = true; if (!replacing) dropDraft('listing'); };
 
   // ── Prefill from AI draft (via sessionStorage bridge) ────
   useEffect(() => {
@@ -376,7 +372,7 @@ export default function CreateListingModal({
       // Build location fields based on mode
       let latitude: number | undefined;
       let longitude: number | undefined;
-      if ((locationMode === 'exact' || locationMode === 'meetup') && userLocation) {
+      if (locationMode !== 'none' && userLocation) {
         latitude = userLocation.latitude;
         longitude = userLocation.longitude;
       }
@@ -395,6 +391,7 @@ export default function CreateListingModal({
         locationPrecision: locPrecision,
         latitude,
         longitude,
+        locationName: locationMode === 'none' ? undefined : areaName ?? undefined,
         price: template?.requiresPrice && price ? parseFloat(price) : undefined,
         budgetMax: selectedType === 'wanted_request' && budgetMax ? parseFloat(budgetMax) : undefined,
         meetupPreference,
@@ -428,7 +425,6 @@ export default function CreateListingModal({
       }
 
       clearDraft();
-      if (!replacing) dropDraft('listing');
       // With the same tap, and only if the server reads the very same permission for the listing as it is posted.
       const sells = sell && newListing?.id ? await startSelling(newListing.id, sell.terms, sell.shown) : null;
       if (sells === false && sell && newListing?.id) handSelling(newListing.id, sell.draft);
@@ -811,7 +807,7 @@ export default function CreateListingModal({
                 onFix={goTo}
                 onGone={() => { setReviewing(false); privateAgain(); }}
                 onClose={() => setReviewing(false)}
-                onUp={(id, postLeft) => { clearDraft(); if (!replacing) dropDraft('listing'); if (postLeft) toast.warning('It’s a private match now, but a post where you shared it is still there. Delete it yourself.'); else toast.success(replacing ? 'It’s a private match now.' : 'It’s up. Pantopus tells you when someone wants it.'); onCreated(); onClose(); router.push(privatePath(id)); }}
+                onUp={(id, postLeft) => { clearDraft(); if (postLeft) toast.warning('It’s a private match now, but a post where you shared it is still there. Delete it yourself.'); else toast.success(replacing ? 'It’s a private match now.' : 'It’s up. Pantopus tells you when someone wants it.'); onCreated(); onClose(); router.push(privatePath(id)); }}
               />
             ) : null}
             {offersItem && sellsOn && !hidden ? (

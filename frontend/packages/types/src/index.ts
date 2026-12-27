@@ -1372,6 +1372,8 @@ export interface Payment {
   payee_release_status?: PayeeReleaseStatus;
   /** Why it can't be said yet, in the server's words; for the payer. */
   release_note?: string | null;
+  /** Support is the way to get this money back: the payer's screen can write to it. */
+  support_asks?: boolean;
   wallet_settlement?: PaymentWalletSettlement | null;
   // A poster-fault fee charged from the hold (no-show or late cancel); the rest
   // of the hold was released. Not self-refundable in the app.

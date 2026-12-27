@@ -251,10 +251,16 @@ async function charge(payments) {
 
 const NOT_FOR_SALE = () => refusal(409, 'LISTING_UNAVAILABLE', 'This listing has just been sold or taken down. Reload it to see where it stands.');
 
+/** Whether others find it again. One that Pantopus took down is put away instead (listing_comes_back in the database), and nobody reads that it is back. Unread counts as yes, as the step said. */
+async function isOnSale(listingId) {
+  const { data } = await supabaseAdmin.from('Listing').select('status').eq('id', listingId).maybeSingle();
+  return !data || data.status === 'active';
+}
+
 /** Asks the one row. `by`: buyer, seller, block, clock or pantopus. Answers what end_item_offer does; throws when the database can't say. */
 async function end(offerId, what, { by, actor = null, why = null, more = {} }) {
   const { data, error } = await supabaseAdmin.rpc('end_item_offer', { p_offer_id: offerId, p_what: what, p_by: by, p_actor_id: actor, p_why: why, p_more: more });
-  if (!error) return data;
+  if (!error) return data?.back ? { ...data, back: await isOnSale(data.offer.listing_id) } : data;
   logger.error('A sale could not be decided', { offerId, what, by, error: error.message });
   if (/^(40|55P03|57014)/.test(error.code || '')) throw refusal(503, 'TRY_AGAIN', 'Something else was happening with this sale. Try again.');
   throw by === 'buyer' ? toBuyer(PAYMENT_UNCHECKED()) : PAYMENT_UNCHECKED();
@@ -273,10 +279,10 @@ async function settleEnding(offerId, at, outcome) {
 async function wentBack({ offer }) {
   if (!['letting_go', 'let_go'].includes(offer?.ending) || offer.ending_note?.why !== 'still_have') return false;
   if (offer.ending === 'letting_go') await giveBack(offer);
-  const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
+  const { data: listing } = await supabaseAdmin.from('Listing').select('title, status').eq('id', offer.listing_id).maybeSingle();
   const title = listing?.title || 'your item';
   await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-went-back:${offer.id}:buyer`, title: `You don’t pay for ${title}`, body: 'The seller still has it. If your card was charged, all of it goes back to you.' });
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-went-back:${offer.id}:seller`, title: `${title} is back on sale`, body: 'You still have it, so nobody pays for it.' });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-went-back:${offer.id}:seller`, title: listing?.status === 'active' ? `${title} is back on sale` : `You still have ${title}`, body: listing?.status === 'active' ? 'You still have it, so nobody pays for it.' : 'So nobody pays for it.' });
   return true;
 }
 
@@ -675,7 +681,7 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
     userId: offer.buyer_id,
     type: 'listing_offer_countered',
     title: 'Counter offer received',
-    body: `${sellerName} countered with $${counterAmount}`,
+    body: `${sellerName} countered with ${dollars(Math.round(Number(counterAmount) * 100))}`,
     icon: '🔄',
     link: `/listing/${offer.listing_id}`,
     metadata: { listingId: offer.listing_id, offerId },
@@ -843,7 +849,7 @@ async function afterYes(offer, done) {
     userId: byBuyer ? offer.seller_id : offer.buyer_id,
     type: 'listing_offer_accepted',
     title: byBuyer ? 'Counter offer accepted!' : 'Offer accepted!',
-    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` ($${offer.counter_amount})` : ''} on ${title}` : `Your offer on ${title} was accepted.${held}`,
+    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` (${dollars(Math.round(Number(offer.counter_amount) * 100))})` : ''} on ${title}` : `Your offer on ${title} was accepted.${held}`,
     icon: '✅',
     link: `/listing/${offer.listing_id}`,
     metadata: { listingId: offer.listing_id, offerId },
@@ -919,7 +925,8 @@ async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
   if (done.asked) await askSeller(done);
   if (done.left) {
     await giveBack(done.offer);
-    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId, done.offer.seller_id)} withdrew their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
+    const back = done.back && await isOnSale(done.offer.listing_id);
+    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId, done.offer.seller_id)} withdrew their offer`, body: `${done.title} changed after you accepted it.${back ? ' It’s on sale again.' : ''}` });
   }
   return { offer: done.offer };
 }
@@ -1419,6 +1426,13 @@ async function reopenSale(offer) {
     `The hold on ${await getUserName(offer.buyer_id, offer.seller_id)}’s card had ended, so you haven’t been paid for ${title}. Don’t hand it over.${onHold ? ' It’s reserved for them again.' : ''}`);
 }
 
+/** Whoever this item is promised to: the name of the buyer whose offer was accepted, as its seller reads it, or null. Throws (503) when that can't be read. */
+async function promisedTo(listingId) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('buyer_id, seller_id').eq('listing_id', listingId).eq('status', 'accepted').limit(1);
+  if (error) throw refusal(503, 'TRY_AGAIN', 'We couldn’t check who this is promised to. Try again in a moment.');
+  return data.length ? getUserName(data[0].buyer_id, data[0].seller_id) : null;
+}
+
 /** Whether it was a buyer's own confirmation that sold this listing at that moment. Unread counts as no. */
 async function soldByBuyer(listingId, soldAt) {
   const { data } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listingId).eq('status', 'completed').eq('completed_at', soldAt).eq('ending_note->>by', 'buyer').limit(1);
@@ -1800,9 +1814,10 @@ async function endUnsettled(now) {
       if (error) throw new Error(error.message);
       if (done.error) continue;
       ended += 1;
+      const back = done.back && await isOnSale(offer.listing_id);
       const title = done.title || 'your item';
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled in time, so the seller can sell it to someone else. Nothing was charged.' });
-      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id, offer.seller_id)} in time. If they have it after all, mark it sold.` });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id, offer.seller_id)} in time. If they have it after all, mark it sold.` });
     } catch (err) {
       logger.warn('An accepted offer was not ended', { offerId: offer.id, error: err.message });
     }
@@ -1995,6 +2010,7 @@ module.exports = {
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,
+  promisedTo,
   keepSales,
   settleUnfinishedSales,
   releaseCheckouts,
