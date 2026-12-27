@@ -60,22 +60,16 @@ struct HoldPermissionCard: View {
         }
     }
 
-    /// When it may be held, and the way to other hours.
+    /// When it may be held, and the way to other hours. No way while the bank is being asked.
     private func standing(_ hours: HoldHoursStanding) -> some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            if let change = hours.change {
-                DealRow(
-                    label: "Hours",
-                    value: hours.text,
-                    note: change.label,
-                    opens: true,
-                    identifier: "deal.permission.hours",
-                    action: onHours
-                )
-            } else {
-                DealRow(label: "Hours", value: hours.text, identifier: "deal.permission.hours")
-            }
-        }
+        DealCard(
+            title: "Hours",
+            line: hours.text.dotsStay,
+            leads: hours.change?.label,
+            opens: hours.change != nil,
+            identifier: "deal.permission.hours",
+            action: hours.change == nil ? nil : onHours
+        )
         .padding(.top, Spacing.s1)
     }
 
