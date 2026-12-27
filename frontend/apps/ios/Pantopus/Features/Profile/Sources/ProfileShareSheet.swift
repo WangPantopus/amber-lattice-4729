@@ -268,9 +268,10 @@ struct ProfileShareSheet: View {
             .padSectionScreen()
             .profileColumn()
             .background(Theme.Color.appBg)
-            .navigationDestination(isPresented: $whoSeesWhat) {
+            .navigationDestination(item: $whoSeesWhat.asPage) { opened in
                 ProfileWhoSeesWhat(model: model, onPreviewAs: onPreviewAs, onChangeCity: onChangeCity)
                     .profileColumn()
+                    .pushedPage(opened)
             }
             .navigationTitle("Share your profile")
             .navigationBarTitleDisplayMode(.inline)

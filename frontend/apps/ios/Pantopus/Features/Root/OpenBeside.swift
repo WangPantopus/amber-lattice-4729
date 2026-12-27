@@ -53,6 +53,18 @@ extension EnvironmentValues {
     @Entry var openBeside: OpenBeside?
 }
 
+/// Reads `openBeside` in a view of its own, for a list that also opens a page itself (`homeFormPage`,
+/// `navigationDestination(item:)`). The tab makes the opener anew at every pass: a page that reads it changes each time,
+/// tells its stack, and the stack makes its pages anew again (2026-12-26).
+struct ReadsOpenBeside<Content: View>: View {
+    @ViewBuilder let content: (OpenBeside?) -> Content
+    @Environment(\.openBeside) private var openBeside
+
+    var body: some View {
+        content(openBeside)
+    }
+}
+
 extension ListOfRowsView {
     /// `opensBeside` with the tab root's own screens: `routes` gives a row's route in each stack the list lives in
     /// (`[HubRoute.billDetail(…), YouRoute.billDetail(…)]`), none for a row that keeps its own tap. Where there's no root

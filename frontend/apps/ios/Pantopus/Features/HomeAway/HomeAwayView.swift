@@ -61,7 +61,7 @@ struct HomeAwayView: View {
         .refreshesOnStoreChange { await model.load() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.load() } } }
         .onChange(of: model.isOff, initial: true) { _, off in if off { onBack() } }
-        .navigationDestination(item: $task) { TodayTaskPage(homeId: $0.homeId, taskId: $0.taskId) }
+        .navigationDestination(item: $task) { TodayTaskPage(homeId: $0.homeId, taskId: $0.taskId).pushedPage($0) }
         .onChange(of: task) { _, task in if task == nil { Task { await model.load() } } }
         .toolbar(.hidden, for: .navigationBar)
         .opens(pages, from: .away(id: model.page?.id)) { Task { await model.load() } }

@@ -2910,6 +2910,7 @@ public struct HubTabRoot: View {
             // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps
             // the first Home's view model and shows its facts.
             .id(homeId)
+            .pushedPage(homeId)
         case let .homeRecord(homeId):
             HomeRecordView(
                 source: .home(homeId: homeId),
@@ -3072,7 +3073,7 @@ public struct HubTabRoot: View {
                 if !path.isEmpty { path.removeLast() }
             }
         case let .homePets(homeId):
-            PetsListView(homeId: homeId)
+            PetsListView(homeId: homeId).pushedPage(homeId)
         case let .homeCalendar(homeId):
             HomeCalendarView(
                 viewModel: HomeCalendarViewModel(
@@ -3152,6 +3153,7 @@ public struct HubTabRoot: View {
                     }
                 )
             )
+            .pushedPage(homeId)
         case let .addEmergencyInfo(homeId):
             AddEmergencyInfoFormView(
                 viewModel: AddEmergencyInfoFormViewModel(homeId: homeId) { _ in
@@ -3167,6 +3169,7 @@ public struct HubTabRoot: View {
                     if !path.isEmpty { path.removeLast() }
                 }
             }
+            .pushedPage([homeId, emergencyId])
         case let .homeDocs(homeId):
             DocumentsView(
                 viewModel: DocumentsViewModel(
@@ -3330,6 +3333,7 @@ public struct HubTabRoot: View {
                     Task { @MainActor in push(.transferOwnership(homeId: homeId)) }
                 }
             )
+            .pushedPage([homeId, currentUserId])
         case let .homeClaimReview(homeId, initialTab):
             HomeClaimReviewView(homeId: homeId, initialTab: initialTab) { pop() }
         case let .homeSettings(homeId):

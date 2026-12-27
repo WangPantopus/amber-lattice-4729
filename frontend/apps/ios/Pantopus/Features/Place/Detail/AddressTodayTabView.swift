@@ -816,6 +816,7 @@ private struct AddressTodayLoaded: View {
         .refreshFailureToast($viewModel.refreshFailureMessage)
         .navigationDestination(item: $openedTask) { task in
             TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
+                .pushedPage(task)
         }
         .task {
             guard scope.isCurrent else { sessionChanged = true
@@ -983,11 +984,12 @@ struct TodayTaskPage: View {
     var body: some View {
         HouseholdTaskDetailView(homeId: homeId, taskId: taskId) { editing = true }
             .readableColumn()
-            .navigationDestination(isPresented: $editing) {
+            .navigationDestination(item: $editing.asPage) { _ in
                 // The editor draws its own Close and Save, so the stack's bar stays hidden (as in Place).
                 AddHouseholdTaskFormView(homeId: homeId, taskId: taskId) { editing = false }
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
+                    .pushedPage([homeId, taskId])
             }
     }
 }

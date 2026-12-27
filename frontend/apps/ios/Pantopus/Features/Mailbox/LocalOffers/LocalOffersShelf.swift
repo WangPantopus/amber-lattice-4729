@@ -396,12 +396,13 @@ struct MailLocalOffersNavigation: ViewModifier {
                 .readableColumn()
                 .safeAreaPadding(.leading, hingeMargin)
             }
-            .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
+            .navigationDestination(item: $viewModel.showsEarnWallet.asPage) { _ in
                 MailEarnWalletView(seed: viewModel.earnSummary)
                     .readableColumn()
                     .safeAreaPadding(.leading, hingeMargin)
                     // For the Wallet it opens: a pushed screen reads nothing from the Mailbox's half.
                     .environment(\.mailHingeMargin, hingeMargin)
+                    .pushedPage(hingeMargin)
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
                 HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)

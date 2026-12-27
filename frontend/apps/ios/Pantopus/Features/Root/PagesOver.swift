@@ -170,11 +170,18 @@ private struct OpensPagesOver: ViewModifier {
             .environment(pages)
             .navigationDestination(item: $pages.page) { page in
                 PageOverScreen(page: page, beneath: from) { pages.close() }
+                    .pushedPage(OpenedOver(page: page, from: from))
             }
             .onChange(of: pages.page) { before, after in
                 if before != nil, after == nil { onReturn() }
             }
     }
+}
+
+/// What the page over another one is made from: it stays the same page as long as neither changes.
+private struct OpenedOver: Hashable {
+    let page: PageOver
+    let from: PageOver?
 }
 
 private struct PageOverScreen: View {
@@ -237,16 +244,19 @@ private struct PlanOverLevel: View {
             tabs?.selected = .plans
         }
         .readableColumn()
-        .navigationDestination(item: next) { next in
+        .navigationDestination(item: $path[over: depth + 1]) { next in
             PlanOverLevel(depth: depth + 1, route: next, path: $path)
                 .environment(\.pageBeneath, nil)
+                .pushedPage(next)
         }
     }
+}
 
-    private var next: Binding<PlansRoute?> {
-        Binding(
-            get: { path.indices.contains(depth + 1) ? path[depth + 1] : nil },
-            set: { if $0 == nil, path.count > depth + 1 { path.removeSubrange((depth + 1)...) } }
-        )
+private extension [PlansRoute] {
+    /// The screen at this depth; taken away, everything over it goes too. A binding made of closures would be another one at
+    /// every pass, and the stack would start over.
+    subscript(over depth: Int) -> PlansRoute? {
+        get { indices.contains(depth) ? self[depth] : nil }
+        set { if newValue == nil, count > depth { removeSubrange(depth...) } }
     }
 }

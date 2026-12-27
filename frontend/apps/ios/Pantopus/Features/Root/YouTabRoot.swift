@@ -2305,7 +2305,7 @@ public struct YouTabRoot: View {
         case let .propertyCorrection(homeId):
             PropertyCorrectionView(homeId: homeId) { pop() }
         case let .homePets(homeId):
-            PetsListView(homeId: homeId)
+            PetsListView(homeId: homeId).pushedPage(homeId)
         case let .homeCalendar(homeId):
             HomeCalendarView(
                 viewModel: HomeCalendarViewModel(
@@ -2383,6 +2383,7 @@ public struct YouTabRoot: View {
                     }
                 )
             )
+            .pushedPage(homeId)
         case let .addEmergencyInfo(homeId):
             AddEmergencyInfoFormView(
                 viewModel: AddEmergencyInfoFormViewModel(homeId: homeId) { _ in
@@ -2398,6 +2399,7 @@ public struct YouTabRoot: View {
                     if !path.isEmpty { path.removeLast() }
                 }
             }
+            .pushedPage([homeId, emergencyId])
         case let .homeDocs(homeId):
             DocumentsView(
                 viewModel: DocumentsViewModel(
@@ -2568,6 +2570,7 @@ public struct YouTabRoot: View {
             ProfilePieceEditor(start: start) { _ in
                 if !path.isEmpty { path.removeLast() }
             }
+            .pushedPage(start)
         case let .roleEditor(start):
             ProfileRoleEditor(start: start) {
                 if !path.isEmpty { path.removeLast() }
@@ -2784,6 +2787,7 @@ public struct YouTabRoot: View {
                 onOpenRecord: { id in path.append(.homeRecord(homeId: id)) },
                 onOpenResidencyStatus: { id in path.append(.residencyStatus(homeId: id)) }
             )
+            .pushedPage(homeId)
         case let .homeRecord(homeId):
             HomeRecordView(
                 source: .home(homeId: homeId),
@@ -2893,6 +2897,7 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.transferOwnership(homeId: homeId)) }
                 }
             )
+            .pushedPage([homeId, currentUserId])
         case let .transferOwnership(homeId):
             let signedInUser: UserDTO? = {
                 if case let .signedIn(user) = auth.state { return user }
