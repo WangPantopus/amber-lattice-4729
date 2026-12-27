@@ -3581,10 +3581,9 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     const [{ data: participant, error: membershipError }, room, { data: deletedWith, error: deletedWithError }, posterRead] = await Promise.all([
       supabaseAdmin
         .from('ChatParticipant')
-        .select('id, history_from')
+        .select('id, history_from, is_active, left_at')
         .eq('room_id', roomId)
         .eq('user_id', userId)
-        .eq('is_active', true)
         .maybeSingle(),
       readRoomForWrite(roomId),
       // A deleted message's files are gone for everyone, from a link saved before the delete too, even where the
@@ -3601,19 +3600,25 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
       poster ? readFile(poster) : null,
     ]);
     if (membershipError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
-    const actingFor = participant ? null : await actingBusinessInRoom(roomId, userId);
+    // Someone who left keeps what was sent until then, as they keep its messages. Without a leave time there is nothing to keep.
+    const leftAt = participant?.is_active === false ? participant.left_at : null;
+    const member = participant && (participant.is_active !== false || leftAt) ? participant : null;
+    const actingFor = member && !leftAt ? null : await actingBusinessInRoom(roomId, userId);
 
-    if (!participant && !actingFor) {
+    if (!member && !actingFor) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
     if (!room || (await closedGigRoomIds([room], userId, actingFor ? [actingFor] : [])).size) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
-    // A file from before this person joined the group: theirs to see only where a message since then carries it.
-    if (participant && !mayReadFrom(participant, file.created_at)) {
-      const { data: sentSince, error: sentError } = await supabaseAdmin.from('ChatMessage').select('id')
-        .eq('room_id', roomId).eq('deleted', false).gte('created_at', participant.history_from)
-        .contains('attachments', JSON.stringify([{ id: file.id }])).limit(1);
+    // A file from before this person joined the group, or for someone who left: theirs to see only where a message they
+    // can read carries it.
+    if (!actingFor && (leftAt || !mayReadFrom(member, file.created_at))) {
+      let carried = supabaseAdmin.from('ChatMessage').select('id').eq('room_id', roomId).eq('deleted', false)
+        .contains('attachments', JSON.stringify([{ id: file.id }]));
+      if (member.history_from) carried = carried.gte('created_at', member.history_from);
+      if (leftAt) carried = carried.lte('created_at', leftAt);
+      const { data: sentSince, error: sentError } = await carried.limit(1);
       if (sentError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
       if (!sentSince?.length) return res.status(403).json({ error: 'Not authorized to access this file' });
     }
