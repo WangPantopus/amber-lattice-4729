@@ -99,7 +99,7 @@ function RecordValueCard({ data, card }: { data: PropertyValueData; card: HomeVa
   return (
     <div className="rounded-xl border border-app-border bg-app-surface shadow-sm p-5">
       <div className="flex items-center gap-1.5">
-        <Home className="h-4 w-4 text-app-primary" />
+        <Home className="h-4 w-4 text-primary-600" />
         <span className="text-[13px] font-semibold text-app-text-secondary">{card.title}</span>
       </div>
       {card.value ? (
@@ -166,7 +166,7 @@ export default function PropertyValueCard({ data, loading }: PropertyValueCardPr
     <div className="rounded-xl border border-app-border bg-app-surface shadow-sm p-5">
       {/* Title */}
       <div className="flex items-center gap-1.5">
-        <Home className="h-4 w-4 text-app-primary" />
+        <Home className="h-4 w-4 text-primary-600" />
         <span className="text-[13px] font-semibold text-app-text-secondary">
           {data.value_title || 'Estimated Home Value'}
         </span>

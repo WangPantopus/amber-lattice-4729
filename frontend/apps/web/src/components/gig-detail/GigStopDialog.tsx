@@ -172,7 +172,7 @@ export default function GigStopDialog(props: Props) {
         {!completed && !state.over && <button type="button" disabled={state.busy} onClick={() => void state.check()}
           className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{state.busy ? 'Checking…' : 'Check status'}</button>}
         {state.attempt && state.canRetry && <button type="button" disabled={state.busy} onClick={() => void state.submit()}
-          className="ml-2 rounded-lg bg-app-primary px-3 py-2 text-sm text-white disabled:opacity-50">Retry this request</button>}
+          className="ml-2 rounded-lg bg-primary-600 hover:bg-primary-700 px-3 py-2 text-sm text-white disabled:opacity-50">Retry this request</button>}
       </>}
       </div>
       <div className="px-6 py-4 border-t border-app-border-subtle">
