@@ -50,9 +50,15 @@ export function EndedOffer({ offer, forSale, takenDown, sellerId }: { offer: dea
   const bought = offer.status === 'completed';
   if (!bought && (offer.status === 'withdrawn' || Date.now() - Date.parse(offer.updated_at) > WEEK_MS)) return null;
   const total = offer.view?.total_cents ? dollarsOf(offer.view.total_cents) : null;
+  // A sale whose money went back, or is on its way: the server's own sentence, the one on every list. It is nobody's "It's yours".
+  const back = bought && offer.badge?.key === 'canceled' ? offer.badge : null;
   return (
     <div className="mb-6">
-      {bought ? (
+      {back ? (
+        <InfoCard tone="plain" title={back.line ?? back.label} testId="myOffer.givenBack">
+          <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
+        </InfoCard>
+      ) : bought ? (
         <InfoCard tone="good" title="It’s yours" line={total ? `You agreed on ${total}. This sale is done.` : 'This one is done.'} testId="myOffer.bought">
           <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
         </InfoCard>
