@@ -81,7 +81,7 @@ async function teaserFor(home, state) {
 }
 
 /** Before anything can be compared: no home yet, not theirs to question, or not confirmed as theirs. */
-function standingCard({ home, viewer, access, claimant, teaser }) {
+function standingCard({ home, viewer, access, living, teaser }) {
   if (!home) {
     return card({
       id: 'add_home', title: 'Start with your home',
@@ -96,11 +96,20 @@ function standingCard({ home, viewer, access, claimant, teaser }) {
       actions: [action('confirm_owner', 'I own this home', { home_id: home.id })],
     });
   }
-  if (viewer.ownership === 'pending' || claimant) {
+  if (viewer.ownership === 'pending') {
     return card({
       id: 'claim', title: 'We\'re checking that this home is yours', chip: { tone: 'neutral', text: 'In review' },
       lead: `${teaser ? `${teaser} ` : ''}The county's figures open here once your ownership is confirmed. Everything below is ready to use now.`,
       actions: [action('claim_status', 'See where it stands', { home_id: home.id })],
+    });
+  }
+  // Only a residency claim is open. It never makes them the owner, and no ownership claim is taken while it is
+  // (utils/homeSecurityPolicy.js canSubmitOwnerClaim), so it comes first, and it may be waiting for them.
+  if (living) {
+    return card({
+      id: 'claim', title: 'First, finish confirming that you live here',
+      lead: 'Your claim that you live here is still open. Once it\'s approved, you can confirm that you own the home, and this page shows what your county has on file. Everything below is ready to use now.',
+      actions: [action('claim_status', 'See what it\'s waiting for', { id: 'residency_status', home_id: home.id })],
     });
   }
   return card({
@@ -457,7 +466,8 @@ async function page({ userId, homeId = null, noticeDate = null, surface = 'web' 
     // Which county it is in, for its own date: nothing of the record itself is shown here.
     const fips = (await recordOf(home))?.jurisdiction;
     const deadline = deadlineCard({ state, fips, today, renter, surface });
-    const standing = standingCard({ home, viewer, access, claimant, teaser });
+    const living = viewer.ownership !== 'pending' && (claimant || await place.hasOpenClaim(home.id, userId).catch(() => false));
+    const standing = standingCard({ home, viewer, access, living, teaser });
     return answer([...(first(deadline) && !renter ? [deadline, standing] : [standing, deadline]), howCard(state, fips), exemptionCard(state, home, viewer)], renter ? null : TAGLINE);
   }
 
