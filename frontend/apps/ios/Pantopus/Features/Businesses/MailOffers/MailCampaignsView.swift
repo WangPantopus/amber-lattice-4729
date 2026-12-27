@@ -30,6 +30,8 @@ struct MailCampaignsView: View {
     @State private var starts: String?
     /// Opens the punch card, where this screen has a way to it.
     private let onPunchCard: (@MainActor () -> Void)?
+    /// Opens proving the business, for someone who may do that while it isn't verified.
+    private let onVerify: (@MainActor () -> Void)?
 
     init(
         businessId: String,
@@ -38,6 +40,7 @@ struct MailCampaignsView: View {
         access: MailOffersAccess,
         isVerified: Bool,
         onPunchCard: (@MainActor () -> Void)? = nil,
+        onVerify: (@MainActor () -> Void)? = nil,
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: MailCampaignsViewModel(businessId: businessId))
@@ -48,6 +51,7 @@ struct MailCampaignsView: View {
         self.access = access
         self.isVerified = isVerified
         self.onPunchCard = onPunchCard
+        self.onVerify = onVerify
         self.onBack = onBack
     }
 
@@ -99,7 +103,7 @@ struct MailCampaignsView: View {
 
     /// "Try a free item next": a new coupon of that kind, for someone who may write one.
     private var startsCoupon: (@MainActor (String) -> Void)? {
-        guard access.manages, isVerified else { return nil }
+        guard access.manages, canSend else { return nil }
         return { kind in openComposer(draft: nil, startsWith: kind) }
     }
 
@@ -136,7 +140,7 @@ struct MailCampaignsView: View {
         .accessibilityIdentifier("mailOffers.screen")
         .task {
             await viewModel.load()
-            guard let kind = starts, access.manages, isVerified, composer == nil else { return }
+            guard let kind = starts, access.manages, canSend, composer == nil else { return }
             starts = nil
             openComposer(draft: nil, startsAs: kind)
         }
@@ -157,7 +161,7 @@ struct MailCampaignsView: View {
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
         .listKeys(campaigns, opened: openedBeside) { open($0, beside: beside) }
-        .offersKeys(create: access.manages && isVerified ? AppCommandAction(title: "Send Local Mail") { openComposer(draft: nil) } : nil)
+        .offersKeys(create: access.manages && canSend ? AppCommandAction(title: "Send Local Mail") { openComposer(draft: nil) } : nil)
     }
 
     private func numbers(of id: String) -> some View {
@@ -205,44 +209,6 @@ struct MailCampaignsView: View {
         }
     }
 
-    // MARK: - Send
-
-    @ViewBuilder private var sendCard: some View {
-        if access.manages {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                HStack(alignment: .top, spacing: Spacing.s3) {
-                    Icon(.mailbox, size: 20, color: Theme.Color.business)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Reach verified homes nearby")
-                            .scaledFont(15, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                        Text("Send a coupon or a postcard on the next 7:00 AM round. You pay only when a verified home reads it.")
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                PrimaryButton(title: "Send local mail", isEnabled: isVerified) {
-                    openComposer(draft: nil)
-                }
-                .padBottomActionWidth()
-                .accessibilityIdentifier("mailOffers.send")
-                if !isVerified {
-                    MailOffersNoteLine(
-                        icon: .shieldCheck,
-                        text: "Verified businesses with a published page can send mail. Finish verifying your business to start."
-                    )
-                    .accessibilityIdentifier("mailOffers.needsVerified")
-                }
-            }
-            .padding(Spacing.s4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.businessBg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        }
-    }
-
     /// Closing the composer reads the list again when something was saved, paid for or sent.
     private func closeComposer() {
         guard let closing = composer else { return }
@@ -263,7 +229,7 @@ struct MailCampaignsView: View {
         composer = MailCampaignComposerViewModel(
             businessId: viewModel.businessId,
             businessName: businessName,
-            isVerified: isVerified,
+            isVerified: canSend,
             draft: draft,
             startsAs: startsAs,
             opensOn: step
@@ -348,6 +314,63 @@ struct MailCampaignsView: View {
             openedBeside = campaign.id
         } else {
             opened = campaign
+        }
+    }
+}
+
+// MARK: - Send
+
+private extension MailCampaignsView {
+    /// The server's word once the list was read: it gives one only to a verified business with a published page. The page
+    /// this opened from may still say otherwise, right after the business was verified.
+    var canSend: Bool {
+        switch viewModel.state {
+        case .loaded, .empty: true
+        case .notVerified: false
+        case .loading, .error: isVerified
+        }
+    }
+
+    @ViewBuilder var sendCard: some View {
+        if access.manages {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    Icon(.mailbox, size: 20, color: Theme.Color.business)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reach verified homes nearby")
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        Text("Send a coupon or a postcard on the next 7:00 AM round. You pay only when a verified home reads it.")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                PrimaryButton(title: "Send local mail", isEnabled: canSend) {
+                    openComposer(draft: nil)
+                }
+                .padBottomActionWidth()
+                .accessibilityIdentifier("mailOffers.send")
+                if !canSend {
+                    MailOffersNoteLine(
+                        icon: .shieldCheck,
+                        text: isVerified
+                            ? "Publish your business page to send local mail."
+                            : "Verified businesses with a published page can send mail. Finish verifying your business to start."
+                    )
+                    .accessibilityIdentifier("mailOffers.needsVerified")
+                    if !isVerified, let onVerify {
+                        GhostButton(title: "Verify your business") { onVerify() }
+                            .padBottomActionWidth()
+                            .accessibilityIdentifier("mailOffers.verify")
+                    }
+                }
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.businessBg)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
     }
 }

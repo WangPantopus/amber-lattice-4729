@@ -10820,6 +10820,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId, businessName))
                             },
                             onOpenTotals = { navController.navigate(MailOffersRoutes.businessMailTotals(businessId, businessName)) },
+                            onVerify = { navController.navigate(ChildRoutes.businessClaim(businessId)) },
                         )
                     }
                 }

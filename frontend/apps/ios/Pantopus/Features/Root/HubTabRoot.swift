@@ -780,6 +780,32 @@ public struct HubTabRoot: View {
         }
     }
 
+    /// A business's mail campaigns, from its Mail & Offers row or a suggestion that starts one.
+    private func businessMailOffersScreen(
+        businessId: String,
+        starts: String?,
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
+        let business = rootTabs.businessMode
+        let isVerified = business?.isVerified == true
+        var onVerify: (@MainActor () -> Void)?
+        // As on its dashboard: for someone who may edit the business while it isn't verified and the switch is on.
+        if BusinessClaimFlags.shared.claim, !isVerified, business?.access?.business("profile.edit") == true {
+            onVerify = { push(.claimBusiness(businessId: businessId)) }
+        }
+        return MailCampaignsView(
+            businessId: businessId,
+            starts: starts,
+            businessName: business?.name ?? "",
+            access: MailOffersAccess { business?.access?.business($0) == true },
+            isVerified: isVerified,
+            onPunchCard: { push(.businessPunchCard(businessId: businessId)) },
+            onVerify: onVerify,
+            onBack: pop
+        )
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+    }
+
     /// The single-business owner view (A10.7), on its dashboard or on the frame a notice is about.
     private func businessOwnerScreen(
         businessId: String,
@@ -4840,16 +4866,7 @@ public struct HubTabRoot: View {
         case let .businessOwnerAt(businessId, opening):
             businessOwnerScreen(businessId: businessId, opening: opening, push: push)
         case let .businessMailOffers(businessId, starts):
-            MailCampaignsView(
-                businessId: businessId,
-                starts: starts,
-                businessName: rootTabs.businessMode?.name ?? "",
-                access: MailOffersAccess { rootTabs.businessMode?.access?.business($0) == true },
-                isVerified: rootTabs.businessMode?.isVerified == true,
-                onPunchCard: { push(.businessPunchCard(businessId: businessId)) },
-                onBack: pop
-            )
-            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            businessMailOffersScreen(businessId: businessId, starts: starts, push: push)
         case let .businessTeam(businessId):
             BusinessTeamView(businessId: businessId) { push(.publicProfile(userId: $0)) }
         case let .businessPaymentsOwner(businessId):
