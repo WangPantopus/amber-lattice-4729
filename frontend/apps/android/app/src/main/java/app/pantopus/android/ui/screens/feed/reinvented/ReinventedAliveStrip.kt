@@ -147,7 +147,8 @@ private fun PlanTile(
     onClick: () -> Unit,
 ) {
     val title = plan.title.orEmpty()
-    Tile("Plan starting soon: $title", "reinventedPulse.alive.plan.${plan.id}", onClick) {
+    val begun = plan.state == "live"
+    Tile(if (begun) "Plan happening now: $title" else "Plan starting soon: $title", "reinventedPulse.alive.plan.${plan.id}", onClick) {
         Column(
             modifier = Modifier.fillMaxSize().background(PantopusColors.primary600).padding(Spacing.s2),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -159,7 +160,12 @@ private fun PlanTile(
                 strokeWidth = 2.2f,
                 tint = Color.White,
             )
-            Text("Starting soon", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
+            Text(
+                if (begun) "Happening now" else "Starting soon",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.85f),
+            )
             Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
     }
