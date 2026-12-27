@@ -1739,6 +1739,17 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
       updates.media_thumbnails = listingPhotos.smallOnes(updates.media_urls, existing.media_thumbnails);
     } else delete updates.media_types;
     if (updates.is_free === true && !existing.is_wanted) updates.price = 0;
+    // What is promised stays as it was promised: a thing somebody was given gets no price meanwhile, and one that somebody agreed to pay for
+    // isn't given away beside that.
+    if (!existing.is_wanted && updates.is_free !== undefined && updates.is_free !== Boolean(existing.is_free)) {
+      const name = await listingOfferService.promisedTo(id);
+      if (name) {
+        return res.status(409).json({
+          error: existing.is_free ? `You promised this to ${name} for free. End that first if you want to sell it.` : `${name} agreed on a price with you. End that first if you want to give it away.`,
+          code: 'PROMISED',
+        });
+      }
+    }
     // Given away or sold is also what kind of listing it is: by that buyers say "I'm interested" or name a price, and it ends after two
     // days or thirty. A thing that was free and is sold now is listed as sold from now on, and the other way around.
     if (!existing.is_wanted && updates.is_free === false && existing.listing_type === 'free_item') {
@@ -1797,6 +1808,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     });
   } catch (err) {
     if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     logger.error('marketplace.edit.error', { error: err.message, listingId: req.params.id });
     res.status(500).json({ error: 'Failed to update listing' });
   }

@@ -203,7 +203,9 @@ export default function AdminReportsPage() {
     if (acting) return;
     const confirmed = await confirmStore.open({
       title: 'Take this item down?',
-      description: 'It goes off sale and only its seller still sees it, who is told and can’t put it back. A sale that is under way ends, and a card that is held is let go. Every open report on it is closed.',
+      description: ['sold', 'traded'].includes((report.target as { status?: string } | null)?.status ?? '')
+        ? 'It was sold already, and that sale stands: money goes back only through Handovers or Refunds. Its page closes for everybody but the two people, and it can’t go on sale again. The seller is told, and every open report on it is closed.'
+        : 'It goes off sale and only its seller still sees it, who is told and can’t put it back. A sale that is under way ends, and a card that is held is let go. Every open report on it is closed.',
       confirmLabel: 'Take it down',
       variant: 'destructive',
     });
