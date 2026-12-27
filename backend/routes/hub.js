@@ -22,6 +22,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const { inWords } = require('../utils/inWords');
+const { wantedText } = require('../utils/wantedBudget');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
 const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
@@ -1400,7 +1401,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
       case 'listings': {
         let query = supabaseAdmin
           .from('Listing')
-          .select('id, title, price, category, condition, created_at, user_id, is_wanted, status, media_urls')
+          .select('id, title, price, category, condition, created_at, user_id, is_wanted, budget_max, status, media_urls')
           .eq('status', 'active')
           .neq('user_id', userId)
           .order('created_at', { ascending: false })
@@ -1428,7 +1429,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
           const isWanted = l.is_wanted === true;
           const isFree = !isWanted && (l.price == null || Number(l.price) === 0);
           const priceStr = isWanted
-            ? 'Wanted'
+            ? wantedText(l)
             : (isFree ? 'Free' : `$${Number(l.price).toFixed(0)}`);
           const subtitleParts = [sellerName, seller?.city].filter(Boolean);
           const mediaUrl = Array.isArray(l.media_urls) && l.media_urls.length > 0

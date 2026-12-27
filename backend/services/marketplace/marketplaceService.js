@@ -26,6 +26,7 @@ const {
 } = require('./locationPrivacy');
 const { LISTING_CATEGORIES } = require('../../constants/marketplace');
 const { hydrateListingCreatorIdentities } = require('../../utils/listingCreatorIdentity');
+const { budgetOf } = require('../../utils/wantedBudget');
 const {
   SAFE_CREATOR_SELECT,
   serializeUserAsLocalIdentity,
@@ -133,7 +134,7 @@ function normalizeListingRow(row, savedIds = new Set()) {
     quality_score: row.quality_score || 0,
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
-    budget_max: row.budget_max || null,
+    budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
     expires_at: row.expires_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,

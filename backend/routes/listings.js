@@ -18,6 +18,7 @@ const savedSearchService = require('../services/marketplace/savedSearchService')
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
 const listingOfferService = require('../services/marketplace/listingOfferService');
 const { LISTING_LIST } = require('../utils/columns');
+const { budgetOf, withBudget } = require('../utils/wantedBudget');
 const { typedWords, holdingWords } = require('../utils/typedWords');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { haversineMiles } = require('../utils/geo');
@@ -251,6 +252,7 @@ const updateListingSchema = Joi.object({
   title: Joi.string().min(3).max(255),
   description: Joi.string().max(5000).allow(null, ''),
   price: Joi.number().min(0).allow(null),
+  budgetMax: Joi.number().min(0).allow(null),
   isFree: Joi.boolean(),
   category: Joi.string().valid(...LISTING_CATEGORIES),
   subcategory: Joi.string().max(100).allow(null, ''),
@@ -395,7 +397,7 @@ function normalizeListing(row) {
     risk_score: row.risk_score || 0,
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
-    budget_max: row.budget_max || null,
+    budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
     expires_at: row.expires_at || null,
     carousel_score: row.carousel_score || null,
     // What a seller of food has to give, for buyers to read. A listing moved out of food keeps them stored, not shown.
@@ -1240,7 +1242,7 @@ router.get('/me', verifyToken, async (req, res) => {
     const hasMore = typeof total === 'number' ? offsetNum + limitNum < total : false;
 
     res.json({
-      listings: await applyLocationPrivacyBatch(listings || [], userId),
+      listings: await applyLocationPrivacyBatch((listings || []).map(withBudget), userId),
       pagination: { limit: limitNum, offset: offsetNum, total, hasMore },
     });
   } catch (err) {
@@ -1317,7 +1319,7 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch user listings' });
     }
 
-    res.json({ listings: await applyLocationPrivacyBatch(listings || [], req.user?.id || null) });
+    res.json({ listings: await applyLocationPrivacyBatch((listings || []).map(withBudget), req.user?.id || null) });
   } catch (err) {
     logger.error('User listings fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch user listings' });
@@ -1690,7 +1692,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls, title, category, condition, is_free, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
+    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls, title, category, condition, is_free, is_wanted, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for edit', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1705,6 +1707,15 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const updates = { updated_at: new Date().toISOString() };
     for (const [camel, snake] of Object.entries(FIELD_MAP)) {
       if (req.body[camel] !== undefined) updates[snake] = req.body[camel];
+    }
+    // As a new listing keeps it: 0 is no budget.
+    if (updates.budget_max === 0) updates.budget_max = null;
+    // Somebody looking for something has one amount, and what was said last counts. An older price would come back as the
+    // budget that was just changed or emptied, and a form that only knows the price (the website's, and the phones' before
+    // they asked for a budget) means the budget by it.
+    if (existing.is_wanted) {
+      if (updates.budget_max !== undefined) updates.price = updates.price ?? null;
+      else if (updates.price > 0) updates.budget_max = updates.price;
     }
 
     // Set geocode provenance timestamps when coordinates change
