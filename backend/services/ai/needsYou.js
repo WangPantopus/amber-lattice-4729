@@ -212,7 +212,13 @@ async function householdRequestItems(ctx) {
       if (ctx.strict && ![403, 404].includes(err?.statusCode)) throw err;
       return [];
     }))));
-  const rows = perHome.flat().filter(({ request }) => !request.status || request.status === 'pending');
+  // Somebody who asked in both ways stands there once.
+  const seen = new Set();
+  const rows = perHome.flat().filter(({ home, request }) => {
+    if (request.status && request.status !== 'pending') return false;
+    const who = `${home.id}:${request.requester?.id || request.id}`;
+    return !seen.has(who) && Boolean(seen.add(who));
+  });
   const names = await namesOf(rows.map(({ request }) => request.requester?.id));
   return rows.map(({ home, request }) => ({
     id: `household_request:${request.id}`, type: 'household_request',
