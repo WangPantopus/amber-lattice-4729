@@ -321,14 +321,16 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
         });
       }
 
-      // If user already has an active claim, return its id so frontend
-      // can still upload evidence documents to the existing claim.
+      // If user already has an active ownership claim, return its id so frontend
+      // can still upload evidence documents to the existing claim. Never their
+      // residency claim's: a deed sent there would not confirm an owner.
       let existingClaimId = null;
       const { data: existingClaim } = await supabaseAdmin
         .from('HomeOwnershipClaim')
         .select('id')
         .eq('home_id', homeId)
         .eq('claimant_user_id', userId)
+        .neq('claim_type', 'resident')
         .in('state', ['draft', 'submitted', 'pending_review', 'pending_challenge_window', 'needs_more_info'])
         .order('created_at', { ascending: false })
         .limit(1)

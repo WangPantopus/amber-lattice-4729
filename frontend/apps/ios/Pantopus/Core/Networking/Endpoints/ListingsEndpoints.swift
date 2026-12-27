@@ -147,6 +147,12 @@ public enum ListingsEndpoints {
         Endpoint(method: .patch, path: "/api/listings/\(id)", body: body)
     }
 
+    /// `PATCH /api/listings/:id/status` — its seller puts it back on sale (`active`). Sent twice, it changes nothing more.
+    /// Route `backend/routes/listings.js:1789`.
+    public static func putBackOnSale(id: String) -> Endpoint {
+        Endpoint(method: .patch, path: "/api/listings/\(id)/status", body: ["status": "active"])
+    }
+
     /// `GET /api/listings/:id` — single-listing detail wrapper.
     public static func detail(id: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/listings/\(id)")

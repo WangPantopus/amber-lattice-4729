@@ -230,11 +230,14 @@ async function canSubmitOwnerClaim(homeId, userId) {
     errors.push('Please wait before submitting another claim for this home');
   }
 
+  // Their own residency claim is another question, reviewed on its own, and doesn't stand in the way: canSubmitResidencyClaim
+  // likewise takes one beside an open ownership claim.
   const { data: existingActive, error: activeError } = await supabaseAdmin
     .from('HomeOwnershipClaim')
     .select('id')
     .eq('home_id', homeId)
     .eq('claimant_user_id', userId)
+    .neq('claim_type', 'resident')
     .in('state', ['draft', 'submitted', 'pending_review', 'pending_challenge_window', 'needs_more_info'])
     .limit(1)
     .maybeSingle();

@@ -59,6 +59,8 @@ final class ReinventedPulseFilterStore {
     private(set) var filters = ReinventedPulseFilters.none
     /// The last visit before this one, or nil the first time.
     private(set) var since: String?
+    /// Counts the changes to what Pulse leaves out (deals, safety alerts, politics, muted topics): it is read again on each.
+    var leftOutChanges = 0
     /// The kept When (the map's time row); All time until the person picks one.
     private(set) var time = ReinventedMapModel.defaultTime
     /// How often this person turned each kind on (PHASE-5 B's quick kinds, LEAD-8 10:2x): kept on this phone, per person.
@@ -223,6 +225,7 @@ struct ReinventedPulseFiltersSheet: View {
     @State private var picked = ReinventedPulseFilters.none
     @State private var time = ReinventedMapModel.defaultTime
     @State private var whatOrder = ReinventedPulseFilters.kinds
+    @State private var showsLeftOut = false
 
     var body: some View {
         Group {
@@ -259,6 +262,13 @@ struct ReinventedPulseFiltersSheet: View {
         // Esc puts the sheet away as a swipe does; the card at the side has its own (`ReinventedPulseFiltersCard`).
         .dismissesOnEscape(enabled: !inCard)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        .sheet(isPresented: $showsLeftOut) {
+            FeedPreferencesSheet(onClose: { showsLeftOut = false }, onPrefsChanged: {
+                store.leftOutChanges += 1
+                map.reread()
+            })
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        }
         .accessibilityIdentifier("reinventedPulse.filters")
     }
 
@@ -351,9 +361,33 @@ struct ReinventedPulseFiltersSheet: View {
                     ) { picked.fresh.toggle() }
                         .disabled(store.since == nil)
                 }
+                leftOutRow
             }
             .padding(Spacing.s4)
         }
+    }
+
+    /// The way to the choices that hold every day, not only for this look at the map.
+    private var leftOutRow: some View {
+        Button { showsLeftOut = true } label: {
+            HStack(spacing: Spacing.s2) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("What Pulse leaves out")
+                        .pulseFont(sized: 14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Deals, safety alerts, politics and muted topics")
+                        .pulseFont(sized: 12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                Spacer(minLength: 0)
+                Icon(.chevronRight, size: 18, color: Theme.Color.appTextMuted)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .pointerTextRowHover()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("reinventedPulse.filters.leftOut")
     }
 
     private func whenTitle(_ time: String) -> String {

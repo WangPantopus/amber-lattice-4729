@@ -106,7 +106,7 @@ export default function ListingDetailPage() {
     hadOffer.current = offerId;
     if (!gone || !showOfferModal) return;
     setShowOfferModal(false);
-    if (lastOffer && !['completed', 'withdrawn'].includes(lastOffer.status)) toast.info(endedWords(lastOffer, itemOf(listing)?.can_offer ?? false));
+    if (lastOffer && !['completed', 'withdrawn'].includes(lastOffer.status)) toast.info(endedWords(lastOffer, itemOf(listing)?.can_offer ?? false, listing?.status === 'archived'));
   }, [offerId, showOfferModal, setShowOfferModal, lastOffer, listing]);
 
   const [showTradeModal, setShowTradeModal] = useState(false);
@@ -171,7 +171,7 @@ export default function ListingDetailPage() {
         {handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} marked className="mb-6" /> : null}
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
-        {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
+        {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} takenDown={listing.status === 'archived'} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
         {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
         {/* It became a private match: for everyone else this address is "not found" (08-private-matches-contract.md, section 7). */}

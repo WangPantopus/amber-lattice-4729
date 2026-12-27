@@ -248,10 +248,10 @@ extension NavigationDrawerView {
 
     // MARK: ← Back to Personal
 
-    /// Business Mode's one-tap way back (spec 3.1, 3.3; R6): the Personal bar and menu.
-    var backToPersonal: some View {
+    /// One tap out of Business Mode (spec 3.1, 3.3; R6) or a Home: the Personal bar and menu.
+    func backToPersonal(from stacks: NavigationDrawerClearing) -> some View {
         Button {
-            clearing(.business) {
+            clearing(stacks) {
                 dismiss()
                 onBackToHub()
             }

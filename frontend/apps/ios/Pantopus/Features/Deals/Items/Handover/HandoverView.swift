@@ -15,6 +15,12 @@ extension HandoverModel {
         let seconds: Double
         let next: Date?
     }
+
+    /// The state, and whether something can still be said to be wrong in it: "We're looking at it" can be there before the buyer says
+    /// what is, and keeps its name then.
+    static func standing(_ now: HandoverNow?) -> String? {
+        now.map { "\($0.state)|\($0.problem == nil)" }
+    }
 }
 
 /// Where the page leads, given by whoever opened it.
@@ -59,8 +65,8 @@ struct HandoverView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await model.read() }
-                // Another state is read from its top.
-                .onChange(of: model.now?.state) { before, _ in
+                // Another state is read from its top. So is the same one, once the buyer said what is wrong.
+                .onChange(of: HandoverModel.standing(model.now)) { before, _ in
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
                 }
                 // So is another time that was suggested, or answered.
@@ -195,7 +201,7 @@ struct HandoverStanding: View {
     }
 }
 
-/// Why a step didn't happen. Being second is no failure, so it stands in the page's own place.
+/// Why a step didn't happen, or that it arrived. Being second is no failure, so it stands in the page's own place.
 struct HandoverSaid: View {
     static let place = "handover.said"
 
