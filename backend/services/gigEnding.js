@@ -309,15 +309,16 @@ async function sweep(now = Date.now()) {
   for (const row of await list()) {
     if (!row.held || Date.parse(row.hold_ends_at) - now > DAY_MS) continue;
     const { gig } = await read(row.id);
-    if (gig.ending?.support_reminded) continue;
-    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: true } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('*').maybeSingle();
+    // Once for each hold: money that is held again has a last day of its own.
+    if (gig.ending?.support_reminded === row.hold_ends_at) continue;
+    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: row.hold_ends_at } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('*').maybeSingle();
     if (!marked) continue;
     const why = row.last_day ? 'This work is done and nobody has confirmed it. The hold on the card ends within a day, too soon for it to count by itself; after that nothing can be charged from it.'
       : 'The hold on the card ends within a day, and this task still waits for a decision. After that nothing can be charged from it.';
     const sent = await tellSupport(gig, why, { founder: true }).catch((err) => { logger.warn('Support was not told of a hold that ends', { gigId: gig.id, error: err.message }); return false; });
     if (sent) reminded += 1;
     // An email that didn't go out is sent by the next run.
-    else await db.from('Gig').update({ ending: { ...marked.ending, support_reminded: false } }).eq('id', gig.id).eq('updated_at', marked.updated_at);
+    else await db.from('Gig').update({ ending: { ...marked.ending, support_reminded: null } }).eq('id', gig.id).eq('updated_at', marked.updated_at);
   }
   return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded, lastDays };
 }
