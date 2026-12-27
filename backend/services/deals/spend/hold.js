@@ -373,9 +373,11 @@ async function finish(offer, attempt, said) {
   // Let go before it was written down (by hand, by a block, by the bank): it was held, and our record of it follows.
   const known = said.state === 'refused' && said.intent.status === 'canceled' ? await paymentOf(said.intent.id) : null;
   if (said.state === 'refused' && !known) {
-    // It could still be approved by somebody who has its secret: it ends first.
-    if (said.intent.status !== 'canceled') await itemHold.cancel(said.intent.id);
-    const done = await settle(attempt, 'nothing', { ref: said.intent.id, why: said.why });
+    // It could still be approved by somebody who has its secret: it ends first. Once it is canceled Stripe may not say any more why the bank had refused (it forgets that it wanted the person):
+    // so that is kept before, for whoever finishes this when the server stops in between.
+    const key = `refused:${attempt.id}`;
+    if (said.intent.status !== 'canceled') { await rpc('note_rule_told', { p_offer_id: offer.id, p_key: key, p_more: { why: said.why } }); await itemHold.cancel(said.intent.id); }
+    const done = await settle(attempt, 'nothing', { ref: said.intent.id, why: said.why === 'stopped' ? offer.rule_told?.[key]?.why || said.why : said.why });
     await tellAsk(offer, done.why);
     return 'asked';
   }
