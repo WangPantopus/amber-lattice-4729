@@ -270,7 +270,7 @@ function recommendationWords(gig, { bid, others, live, prefer }, terms) {
     else if (totalOf(bid) > Math.min(...others.map(totalOf)) && worthOf(gig, bid, terms)) parts.push(worthLine(gig, bid, terms));
     else if (prefer) parts.push(`Another ${word} costs the same. You prefer the ${prefer}, so I’d take this one.`);
   }
-  parts.push(`You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.`);
+  parts.push(POSTER_FEE_CENTS ? `You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.` : `You pay ${words.dollars(totalOf(bid))}.`);
   // A cheaper bid that isn't the pick says why, so the list explains itself.
   const cheaper = live.filter((one) => totalOf(one) < totalOf(bid) && one.id !== bid.id).sort((a, b) => totalOf(a) - totalOf(b))[0];
   const missing = cheaper && scope.asked(gig).filter((item) => must.includes(item.key) && !['included', 'poster'].includes(scope.answerOf(cheaper, item.key)));

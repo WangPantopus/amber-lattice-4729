@@ -14,6 +14,7 @@ The people in the examples: Maya has a task, "Leaf cleanup", on Saturday, Januar
 - A hold isn't a charge. The money is charged and paid as for every task, with one difference: three days without an answer count as a yes only from a poster who has opened the booking (section 7.4).
 - It books **the bid it recommends on the page, or nobody.** When that one can't be booked by itself, it does what it does today: it reserves them for two hours and asks the poster to pay.
 - **The helper is never booked for something they haven't read.** Their answer has to be newer than the last change of the task, with the hours, and with nothing left open.
+- **Only when both are verified** (the founder, December 27, 2026): whoever hires and whoever is hired have a verified home and a verified identity, or nobody is booked by itself. Section 3.1.
 - **For 30 minutes nobody has to do anything:** the poster cancels free, and the helper doesn't have the address yet. **(proposed)**
 - Everything is asked in one step in the database, the bank is asked after it, and everything is asked once more before anybody is booked. A stop that comes in between wins.
 
@@ -57,6 +58,18 @@ One place for it: `services/deals/fixedWork.js`, split out of `accept.inDoubt`, 
 
 **Pets, cleaning, moving, handywork, yard work and errands without a purchase can be booked.**
 
+### 3.1 Both verified
+
+The founder, December 27, 2026: to be qualified for hiring and for being hired, "both sides have to be verified on Pantopus, their identity and their home address need to be verified. Or else we do not do that."
+
+- **Both people, both things, no exception,** also for work that needs no visit. Asked when the page opens, when the permission is given, in the first step and once more before anybody is booked. One that ends in between wins. By hand, "Assist me", "Negotiate for me" and today's two hours stay as they are.
+- **A verified home** is what `homes.verifiedHomeIds` says: proven, theirs today, not one they were only invited to or claimed.
+- **A verified identity** is Stripe's check of an ID and a selfie, confirmed for this account, with a name that fits the account's by the comparison of the home's check (`idCheck.nameFits`). One that was passed for one of their homes counts, whatever became of the home, once its name is compared: nobody shows an ID twice. The payout setup, a phone's face or fingerprint, an email or a postcard don't count.
+- **What is kept,** on `User`, no new table: `identity_verified_at`, and `identity_check` with Stripe's session, its state, when, live or test, how often it was begun and where the person came from. Never the name, picture, number, birth date or address of the ID. A changed first or last name empties the first in the same step; the server compares the new name with the same session and sets it again if it fits.
+- **Limits:** three checks for a person in 30 days, three tries in each, and `IDENTITY_CHECK_DAILY_MAX` (100) a day for everybody. Live checks only in production, with the key and webhook of the home's check (`STRIPE_IDENTITY_SECRET_KEY`, `STRIPE_IDENTITY_WEBHOOK_SECRET`). Without them nobody's identity can be verified, and nothing is booked by itself.
+- **The poster never learns what a helper lacks:** `NOT_SURE`, "I couldn’t book Alex by myself." What the poster lacks is said to them: `NOT_VERIFIED`, on the permission's page with the way to it (section 12), and when it is lost later "I can only book by myself once your home and your identity are verified."
+- One place says it: `services/deals/verified.js`, and `hiring_lacks` in the database. The booking keeps that both were there (`terms_snapshot.verified`), and the second look reads it.
+
 ## 4. The permission
 
 **Two yeses, as for things.** The first is the level, "Handle everything", on the sheet of today: Pantopus may reserve one helper. The second is on the page of its own that things have already (`hold-permission`): Pantopus may also book, on one card. "Ask me before I pay" is chosen when the page opens, each time, and leaves today's two hours as they are.
@@ -79,7 +92,7 @@ One place for it: `services/deals/fixedWork.js`, split out of `accept.inDoubt`, 
 >
 > It costs $90 at most: the helper’s whole price, and nothing is added to it. A higher price later needs my own yes.
 >
-> Pantopus only books somebody who confirmed everything my task asks for, for hours that fit it, and whose home is verified. Half an hour after the booking they can read my address and what I wrote about getting in. Until I have opened the booking, they can see that I haven’t.
+> Pantopus only books somebody who confirmed everything my task asks for, for hours that fit it, and whose home and identity are verified. Half an hour after the booking they can read my address and what I wrote about getting in. Until I have opened the booking, they can see that I haven’t.
 >
 > Pantopus holds the card only from 8 AM to 9 PM by the clock at my home, and never when I would pass $500 in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there.
 >
@@ -136,7 +149,8 @@ In this order. **Wait** keeps the permission, unless it would be too late by the
 | Section 5.3 | `GigBid`, `ChatMessage`, the task's questions, `DealThread` (only whether there is one since the bid, never what it says) | Ask `HELPER_WROTE`, `NO_HOURS`, `BEFORE_CHANGE` |
 | The helper is an adult | `gigEligibility.takeRefusal` | As today: they aren't recommended (`compare.unavailable`) |
 | Neither has blocked the other | `UserBlock` itself. `blockService` remembers an answer for a minute, which is too long here | As today: not recommended |
-| **The helper has a verified home (proposed).** The same rule as for Need now, "sends someone over at once" (`gigPriceRules.needNowRefusal`). A business isn't booked by itself | `homes.verifiedHomeIds` | Ask `HOME_NOT_VERIFIED` |
+| **The helper has a verified home and a verified identity** (section 3.1). A business isn't booked by itself | `verified.hasBoth`, `hiring_lacks` | Ask `NOT_SURE` |
+| **The poster has both** | The same | Ask `NOT_VERIFIED`; `HOME_LOST` ends it where the work is at their home |
 | Stripe hasn't refused to pay the helper out. No setup is needed: they add their bank account once they are booked | `gigEligibility.payeeRefusal`; an answer that can't be read books nobody and is asked again, asked again in the database as in `send_bid_by_rule` | Ask `NOT_SURE` |
 | **The helper is free then:** no other booked work and no promise at these hours | `deal_gig_hours` of every task they have (`assigned`, `in_progress`), `DealClaim` `slot`; `accept.assertStands` for a yes that Pantopus sent | Ask `NOT_SURE` |
 | **The helper hasn't left this task before,** and its poster hasn't let them go from it | `GigStopRequest` (`worker_release`, `reopen_bidding`) of this task | Ask `NOT_SURE` |
@@ -171,7 +185,7 @@ In this order. **Wait** keeps the permission, unless it would be too late by the
 | `HELPER_WROTE` | Alex wrote something you should read first. (Their message stands under it.) |
 | `NO_HOURS` | Alex hasn’t said from when to when. |
 | `BEFORE_CHANGE` | Alex answered before you changed the task. |
-| `HOME_NOT_VERIFIED` | Alex’s home isn’t verified. |
+| `NOT_VERIFIED` | I can only book by myself once your home and your identity are verified. |
 | `NOT_SURE`, `stopped` | I couldn’t book Alex by myself. |
 
 ## 6. In which order
@@ -333,7 +347,7 @@ So **the work has to be over 48 hours before the bank ends the hold.** For a thi
 | **Maya loses the task's home** (moves out, is removed, her time there ends) **before the booking** | Asked in steps 1 and 3; the permission ends | "I don’t book anybody for Leaf cleanup" · "You aren’t listed at this home any more. Book somebody yourself if the work is still yours to arrange." |
 | **… after it, before the address opens** | The booking ends and the hold goes: nobody has read the address | Alex: as when Maya cancels the booking. Maya: why |
 | **… later** | The booking stands, as one by hand does today: people hire for the home they leave. Maya is asked once **(proposed)** | "You aren’t listed at this home any more. Alex still comes on Saturday. Cancel the booking if that isn’t right." |
-| **Alex loses their verified home, their age changes, the licence list changes** before step 3 | Asked again there | `NOT_SURE` |
+| **Alex loses their verified home or identity, their age changes, the licence list changes** before step 3 | Asked again there | `NOT_SURE` |
 | **One of the two deletes their account** | As today for every task | As today |
 | **The switch goes off** | No new hold. Who is booked stays booked | Nothing |
 | **Pantopus booked something nobody allowed** | 13, section 10: a second piece of code reads every one right after it and once an hour. Before the work starts it undoes the booking without a fee (the offer waits again, as after a new price); after it a person looks, and the helper keeps what they earned | Maya: "Our mistake: Leaf cleanup". Alex: "This booking was our mistake: Leaf cleanup" · "It’s canceled, and your offer still stands. We’re sorry." |
@@ -369,6 +383,19 @@ Nothing here takes a field away or renames one. An app that doesn't know them sh
 - `blocked`: the codes of section 3, beside `SEARCH_PAUSED`, `SEARCH_OVER`, `LIMIT_MISSING` and `NOT_HANDLING`. **`blocked.fix`** says where it can be changed: `"instructions"` (`LIMIT_MISSING`, `NOT_HANDLING`, `TASK_CHANGED`), `"task"` (`SCOPE_UNSAID`, `NO_TIME`), or `null` for every other one: then there is only the way back.
 - `hold.title` "Book without asking you?", `hold.option` "Book one helper for me" · "Only for “Leaf cleanup”. Ends Saturday at 9 AM.", `hold.notes`: "Held at once · 30 minutes to cancel free" and "You’re charged when you confirm the work. A late or no-show fee applies as for every task.", `allow` "Verify and allow one booking", `ask` "Ask me before I pay".
 - `hold.cards[].why` for a debit card: "Automatic bookings need a credit card for now. …"
+
+**Both verified** (section 3.1): `blocked` is then
+
+```json
+{ "code": "NOT_VERIFIED", "line": "To let Pantopus hire for you, we first need to know who you are and where you live. The same goes for everybody you can be matched with.", "fix": "verify",
+  "needs": [ { "kind": "home", "title": "Your home", "state": "done", "mark": "Verified", "line": null, "button": null },
+             { "kind": "identity", "title": "Your identity", "state": "not_verified", "mark": "Not verified yet", "line": null, "button": { "label": "Verify my identity", "action": "verify_identity" } } ] }
+```
+
+- Both rows always, home first; at most one has a button, the next step. An app from before shows `line`. The refusals of `POST …/preview` and `POST …/hold-permission` have `fix` and `needs` beside `error` and `code`.
+- `state`: `done`, `missing` (no home yet), `not_verified`, `checking`, `try_again`, `no_match` (the ID's name doesn't fit), `unavailable` (no key, or a limit). `button.action`: `add_home`, `verify_home` with `home_id`, `verify_identity`. While something is checked `line` says what; a postcard on its way keeps its button, for the code.
+- `POST /api/identity-check` with `{ platform, back }` answers `{ state, verification_url }`; `back` is `{ deal_id }`, `{ page: "find_work" }` or `null`. `GET /api/identity-check` answers `{ need }`, the identity row, and reads an open check at Stripe again: for whoever comes back. Refusals: `503 IDENTITY_CHECK_UNAVAILABLE`, `429 IDENTITY_CHECK_LIMIT`. Stripe returns to `/app/identity-check?back=…` on the web, and to `/identity-check/done` on the phones.
+- Notices, type `identity_check`, with the link of `back`: "Your identity is verified" and "Your ID couldn’t be confirmed".
 
 **The task,** for its two people only, in `GET /api/gigs/:id`, `GET /api/gigs/:id/my-bid` and `GET /api/gigs/:id/compare`: `automatic_booking`, or `null`:
 
@@ -419,13 +446,14 @@ Checked against the server on December 27, 2026, on a local server with Stripe's
 - **`before_booking.line`** is there whenever a permission stands and nobody is booked, not only while it waits: "I book the best offer on Friday at 4 PM, for $90 at most. Until then I compare.", "I’m booking Alex. This takes a moment.", and an offer that runs out before it could be booked. `change_hours` is set only when the hours are what it waits for.
 - **`GET …/compare` while the bank is asked:** `asking: null` isn't sent; every bid's `review` is `{ enabled: false, why }`, and the one that is being booked has `being_booked: true` and the badge `checking`. After the booking `automatic_booking` is there, and `booked.title` has its title, "I booked Alex for you", for an app that knows only `booked`.
 - **Added on December 27, 2026, after the first commit for the apps:** `start_from` and `start_line` for the helper, `cancel.free_line` for both, `blocked.fix`, `hold.hours.waits_first` (and `hours.waits_first` where they are changed later), and `labels.allowed`, `labels.taken_back` and `labels.confirm`. Then, with the closed list of all three apps: `reason_needed` and `late_line` in the stop preview, `labels.changed`, `labels.page` and `labels.words`, `deal_id` in both `change_hours`, `before_booking.asking`, the event for every change, the key that stays, and `badge` in a task's receipt. `free_line` and the poster's notice have other words since then. For a thing `labels` and `waits_first` have them too, in the words that the apps show today; `blocked.fix` is a task's alone.
+- **While the permission stands** the instruction's page and its row in Taken care of say what Pantopus does now: `sentence` "Pantopus books one helper for you, once, and holds your Visa ending in 4242 for it: $90 at most. It has until Tuesday at 5:15 AM.", and `promise` "I book one helper and hold your card, once, inside what you allowed. Nobody sees your limit."
 - **`automatic_booking` for the poster** has `seen` (whether they have opened it). `free_until` and `free_line` are `null` once that time is over, and `cancel` is `null` once the work has started. With "flexible" `free_line` is "Canceling the whole task is free until the work starts." After the poster has renewed the hold, `line` says "held on your card" without naming one.
 - **`ended_reservation`** is `{ title: "Alex isn’t booked yet", line: "Your card was declined. Book Alex yourself if it still fits." }` where nobody was reserved instead.
 - **Another hour than the task's own start,** where the task names one start and no window, isn't an agreement either: it asks, "Alex named another time than your task."
 - **`GET /api/ai/hold-receipts/:id`** for a task: `for: "task"`, `gig_id`, `headings: { price, confirmed, back }`, `badge`, and the fields of a thing. `free_until` is the card's, also after a new time, and `null` once it is over or the booking has ended. A thing's has `for: "item"` and `headings` too.
 - **Withdrawing while the bank is asked** answers `200` with "You’ve withdrawn. Nobody was booked." `POST …/abort-accept` is "Take this back" then; when the bank takes longer than ten seconds it answers `409 BEING_BOOKED`, and nobody is booked. Canceling the task answers `503` with a sentence in that case: the app sends the same request again, as after any answer that got lost, and finds it done.
 - **Moving a booked task** is a suggestion since WangPantopus/amber-lattice-4729#7637 (`POST …/new-time`): `409 TOO_SOON` comes from there, when it is suggested.
-- **The words of the permission** have two additions: for hours that reach into the night "Half an hour after the booking, or later after one at night, they can read my address …", and for silence "If I first open it after the work is done, I have three whole days from then, or support decides."
+- **The words of the permission** have three additions: "and whose home and identity are verified"; for hours that reach into the night "Half an hour after the booking, or later after one at night, they can read my address …", and for silence "If I first open it after the work is done, I have three whole days from then, or support decides."
 - **Support's list** (`GET /api/admin/payment-ops/task-endings`): `why` can be `not_opened` or `no_time`. **Our own mistakes** on work that has begun: `GET /api/admin/payment-ops/task-bookings` answers `{ bookings: [{ id, gig_id, title, poster, helper, amount_cents, payment_status, task_status, hold_ends_at, why: [], found_at }] }`; `POST …/task-bookings/:id` with `{ note }` marks one as looked at.
 - **`GET /api/public/deals-in-use`** has `books_helpers_by_itself: true` once anybody has the switch: the privacy page needs its sentence before that.
 
@@ -456,7 +484,7 @@ Checked against the server on December 27, 2026, on a local server with Stripe's
 
 **Order:** the key of a bid, the free time, the address and the start first, because they change nothing while the switch is off. Then what would hurt the first hold: S1 to S7. Then the permission, the hold and the booking, the second look. The apps last, from drawings made before.
 
-**Before a real card, the founder's alone:** a lawyer reads the words; one booking on staging with a test card; then one small task of their own; the switch.
+**Before a real card, the founder's alone:** Stripe Identity's live key and webhook in production, without which nobody can be booked by itself; a lawyer reads the words; one booking on staging with a test card; then one small task of their own; the switch.
 
 ## 15. The four parts
 
@@ -509,7 +537,7 @@ Read all of this page, and [13](./13-spending-rules.md) as it is with WangPantop
 | S17 | Never less than two hours before the work, or before the card can hold until 48 hours after it. The instruction lives long enough for that |
 | S18 | Never on an answer from before the last change of the task, words and photos too. A raised price in the same edit, a page that was open since before, and a new offer from an app that sends no key: reserved, not booked. A change without a key leaves the old one, which is never the key of a new text |
 | S19 | Never without agreed hours, and never when the helper wrote something that asks for an answer, in the bid or since |
-| S20 | Never a helper without a verified home, one whom Stripe has refused to pay out, one who has other work then, left this task before, or rests |
+| S20 | Never unless both have a verified home and a verified identity (section 3.1), at every step; never a helper whom Stripe has refused to pay out, one who has other work then, left this task before, or rests |
 | S21 | What can't be booked by itself is reserved for two hours as today, with the reason in `reservation.line`. The reason says nothing private about the helper |
 | S22 | A stop that comes before the booking wins, at any moment, and nobody hears of a booking. Canceling the task in that moment cancels it. Both ways to withdraw work, `DELETE …/bids/:b` and `…/my-bid` |
 | S23 | A hold and a booking are never apart for more than ten minutes. One hold for a permission, one booking for a task, whatever two phones and two servers do. The booking ends the instruction in the same step |
@@ -646,7 +674,7 @@ Played on a local server with a real database and Stripe's test cards, each as b
 Only what people will feel. Each can be changed with a word.
 
 1. **The helper gets the address half an hour after the booking, not at once.** Nobody has looked at who is coming until then.
-2. **Only helpers with a verified home are booked by themselves.** The same rule as for "Need now". Everybody else can still be picked by hand.
+2. **Decided by the founder: only when both, poster and helper, have a verified home and a verified identity** (section 3.1). Everybody else can still be picked by hand.
 3. **Only for the poster's own verified home, or for work that needs no visit.** Not for a parent's house or a shop.
 4. **When Pantopus isn't sure, it does what it does today:** it reserves the helper for two hours and the poster pays. It never takes the second best without asking.
 5. **A message from a helper that asks for something is read by the poster first.**

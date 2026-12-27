@@ -21,6 +21,7 @@ const words = require('../words');
 const hoursOf = require('./hours');
 const times = require('./taskTimes');
 const { HOUR, BRANDS, lengthOf, cardName, cardsOf, hasCard } = require('./cards');
+const verified = require('../verified');
 const { shared, stands, MOST } = require('./permission');
 const { DealError, DEAL_AUTO_HIRE, autoHireOn, OFF } = require('../switches');
 
@@ -38,7 +39,7 @@ const TEXTS = {
     return [
       `Pantopus may book one helper for “${about}” in my name by itself, and hold my ${card} for it once, without me being there. This ends on ${until}.`,
       `It costs ${purchase} at most: the helper’s whole price, and nothing is added to it. A higher price later needs my own yes.`,
-      `Pantopus only books somebody who confirmed everything my task asks for, for hours that fit it, and whose home is verified. ${remote ? '' : `Half an hour after the booking${night ? ', or later after one at night,' : ''} they can read my address and what I wrote about getting in. `}Until I have opened the booking, they can see that I haven’t.`,
+      `Pantopus only books somebody who confirmed everything my task asks for, for hours that fit it, and whose home and identity are verified. ${remote ? '' : `Half an hour after the booking${night ? ', or later after one at night,' : ''} they can read my address and what I wrote about getting in. `}Until I have opened the booking, they can see that I haven’t.`,
       hoursOf.taskSentences(hours, now, `never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there.`),
       'A hold is not a charge. I am charged when I confirm the work. If I have opened the booking and don’t answer, the work counts as confirmed three days after the helper says it’s done, or sooner if the bank’s hold ends before that. If I first open it after the work is done, I have three whole days from then, or support decides. I am told the day and the time before, by notice and by email, and can report a problem instead. If we don’t agree, if nobody answers, or if I never opened the booking, Pantopus’s support decides whether I am charged.',
       late ? `As for every task, two fees can be charged without that: ${late[0]} when I cancel the task more than ${late[1]} after the booking, and ${NO_SHOW}.` : `As for every task, one fee can be charged without that: ${NO_SHOW}.`,
@@ -51,7 +52,7 @@ const LABELS = Object.freeze({ per_purchase: 'For this booking', month: 'Monthly
   changed: 'Your task or its instructions have changed. Look at it again first.', page: 'Booking permission', words: 'What you allow' });
 // Where what refuses it can be changed: in the instructions, on the task itself, or nowhere (null): then there is only the way back.
 const FIXES = Object.freeze({ LIMIT_MISSING: 'instructions', NOT_HANDLING: 'instructions', TASK_CHANGED: 'instructions', SCOPE_UNSAID: 'task', NO_TIME: 'task' });
-const refusal = (problem) => problem && { code: problem.code, line: problem.line, fix: FIXES[problem.code] || null };
+const refusal = (problem) => problem && { code: problem.code, line: problem.line, fix: problem.fix || FIXES[problem.code] || null, ...(problem.needs ? { needs: problem.needs } : {}) };
 
 const notThere = () => new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
 const pathOf = (id) => `/api/ai/deals/${id}/hold-permission`;
@@ -99,7 +100,11 @@ async function whyNot(row, gig, now = Date.now()) {
   if (!config.limit_cents) return no('LIMIT_MISSING', 'Say the most you’d pay first.');
   if (config.repeat_id) return no('REPEATS', 'This was started by one that repeats. Set it up for this task yourself, and I can book one, too.');
   if (compare.changedSince(config, gig)) return no('TASK_CHANGED', 'Your task has changed. Review your instructions first.');
+  // What can never be booked for this task comes first: nobody is sent to verify themself for nothing. Then who they are and where they live, and only then whether this is that home.
   const never = fixedWork.whyNever(gig, { posterId: row.user_id, homes: await homes.verifiedHomeIds(row.user_id) });
+  if (never && never.code !== 'PLACE') return never;
+  const lacking = await verified.refusal(row.user_id, 'poster');
+  if (lacking) return lacking;
   if (never) return never;
   if (times.lastFor(gig) <= now) return no('TOO_SOON', 'It’s less than two hours until the work. Book somebody yourself.');
   const young = await gigEligibility.adultRefusal(row.user_id, 'book somebody');
@@ -245,7 +250,7 @@ function checkHours({ text_version: version, hours }) {
 async function chosen(user, id, body, now) {
   const { row, gig } = await mine(user, id);
   const problem = await whyNot(row, gig, now);
-  if (problem) throw new DealError(409, problem.code, problem.line);
+  if (problem) throw new DealError(409, problem.code, problem.line, { fix: refusal(problem).fix, ...(problem.needs ? { needs: problem.needs } : {}) });
   if (row.revision !== body.revision) throw CHANGED();
   const { hold } = body;
   // "Ask me before I pay" is how it is without this page: there is nothing to allow.
@@ -278,6 +283,7 @@ const NOT_GIVEN = {
   SWITCH_OFF: () => OFF.deals(), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'), SEARCH_CHANGED: CHANGED,
   NOT_OPEN: () => new DealError(409, 'NOT_OPEN', 'Somebody is chosen for this task already.'), REPEATS: () => new DealError(409, 'REPEATS', 'This was started by one that repeats. Set it up for this task yourself, and I can book one, too.'),
   MANDATE_OFF: ({ most }) => new DealError(409, 'MANDATE_OFF', most ? `You allow Pantopus ${words.dollars(most)} at most for hiring.` : 'You turned hiring off for Pantopus. Turn it on again first.'),
+  NOT_VERIFIED: () => new DealError(409, 'NOT_VERIFIED', verified.SAID.poster, { fix: 'verify' }),
   RESTING: ({ until, zone }) => new DealError(409, 'RESTING', restLine(until, zone)), BUSY: () => new DealError(409, ...BUSY),
 };
 /** Their yes, once they have proved that it is them. */

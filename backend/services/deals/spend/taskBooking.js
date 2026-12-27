@@ -67,15 +67,25 @@ async function waitingFor(row, now) {
 const runsOut = (value, zone, now) => { const at = words.at(value, zone); return at.hasSame(words.at(now, zone), 'day') ? `${at.hour >= 18 ? 'tonight' : 'today'} at ${words.hour(at)}` : near(value, zone, now); };
 const dayOf = (value, zone, now) => { const at = words.at(value, zone); const said = near(value, zone, now); return at.hasSame(words.at(now, zone), 'day') ? `at ${said}` : said.startsWith('tomorrow') ? said : `on ${said}`; };
 
-/** For the page of the instruction: what they allowed, and what that waits for. */
-async function forDeal(user, row, { at = Date.now() } = {}) {
-  const [allowed, waiting] = await Promise.all([permission.forPage(user, row), before(row, at)]);
-  return { permission: allowed, before_booking: waiting };
+/** What an instruction does while such a permission stands, in the place of "reserves one helper, and you pay": { sentence, promise }, or null. */
+async function doesFor(row, now = Date.now()) {
+  const watch = await permission.standing(row);
+  if (!watch) return null;
+  const { card, per_purchase_cents: most, zone } = watch.permission;
+  return {
+    sentence: `Pantopus books one helper for you, once, and holds your ${cardOf(card)} for it: ${words.dollars(most)} at most. It has until ${near(watch.expires_at, zone, now)}.`,
+    promise: 'I book one helper and hold your card, once, inside what you allowed. Nobody sees your limit.',
+  };
 }
-/** The line of its row in Taken care of: Map(rule id → line). One that can't be read leaves today's line there. */
+/** For the page of the instruction: what they allowed, what that waits for, and what the instruction does with it. */
+async function forDeal(user, row, { at = Date.now() } = {}) {
+  const [allowed, waiting, does] = await Promise.all([permission.forPage(user, row), before(row, at), doesFor(row, at)]);
+  return { permission: allowed, before_booking: waiting, does };
+}
+/** Its row in Taken care of: Map(rule id → { line, sentence, promise }). One that can't be read leaves today's words there. */
 async function linesFor(rows, now = Date.now()) {
   const mine = rows.filter((row) => row.config.role === 'poster' && row.enabled && row.config.auto);
-  const lines = await Promise.all(mine.map(async (row) => [row.id, (await before(row, now).catch((err) => { logger.warn('deals.booking_line_unread', { ruleId: row.id, error: err.message }); return null; }))?.line || null]));
+  const lines = await Promise.all(mine.map(async (row) => [row.id, await Promise.all([before(row, now), doesFor(row, now)]).then(([waits, does]) => (waits ? { line: waits.line, ...does } : null), (err) => { logger.warn('deals.booking_line_unread', { ruleId: row.id, error: err.message }); return null; })]));
   return new Map(lines.filter(([, line]) => line));
 }
 

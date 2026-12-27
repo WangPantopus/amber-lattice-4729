@@ -24,6 +24,7 @@ const standing = require('../../ai/rules');
 const compare = require('../compare');
 const dealStore = require('../store');
 const fixedWork = require('../fixedWork');
+const verified = require('../verified');
 const words = require('../words');
 const times = require('./taskTimes');
 const permission = require('./taskPermission');
@@ -72,7 +73,7 @@ const WHY = {
   OVER_MONTH: ({ left }) => `It would pass your monthly cap.${left == null ? '' : left ? ` ${words.dollars(left)} is left.` : ' Nothing is left.'}`, OVER_BOOKING: ({ most }) => (most ? `It’s over the ${words.dollars(most)} you allowed.` : 'It’s over what you allowed.'),
   CARD_CHANGED: () => 'Your card has changed since you allowed it.', TOO_SHORT: () => 'The bank would end the hold too early.', TOO_SOON: () => 'It’s less than two hours until the work.', RESTING: () => 'After two late cancellations I don’t book by myself for 30 days.',
   PROBLEM_OVERDUE: () => 'A person at Pantopus still has to look at something else of yours first.', HELPER_WROTE: ({ name }) => `${name} wrote something you should read first.`, NO_HOURS: ({ name, other }) => (other ? `${name} named another time than your task.` : `${name} hasn’t said from when to when.`),
-  BEFORE_CHANGE: ({ name, unsaid }) => (unsaid ? `${name} answered from an app that doesn’t say what they had read.` : `${name} answered before you changed the task.`), HOME_NOT_VERIFIED: ({ name }) => `${name}’s home isn’t verified.`,
+  BEFORE_CHANGE: ({ name, unsaid }) => (unsaid ? `${name} answered from an app that doesn’t say what they had read.` : `${name} answered before you changed the task.`), NOT_VERIFIED: () => 'I can only book by myself once your home and your identity are verified.',
   MONTH_UNKNOWN: () => 'I couldn’t count what you’ve spent this month.', HOURS: () => 'The bank answered too late for your hours.', ENDS_FIRST: ({ card }) => (card ? 'With this card I could book only when it’s too late for the work.' : 'Your hours begin too late for the work.'),
 };
 const whyLine = (code, more) => (WHY[code] || (({ name }) => `I couldn’t book ${name} by myself.`))(more);
@@ -93,6 +94,8 @@ const known = (refusal) => { if (refusal?.status === 503) throw new Error(`Not k
 async function posterProblem(row, gig) {
   const mine = await homes.verifiedHomeIds(row.user_id);
   if (gig.task_format !== 'remote' && !mine.includes(gig.origin_home_id)) return { code: 'HOME_LOST' };
+  // Also for work that needs no visit: who they are and where they live.
+  if (!(await verified.hasBoth(row.user_id))) return { code: 'NOT_VERIFIED' };
   if (fixedWork.whyNever(gig, { posterId: row.user_id, homes: mine }) || known(await gigEligibility.adultRefusal(row.user_id, 'book somebody'))) return { code: 'TASK_CHANGED' };
   return null;
 }
@@ -102,8 +105,8 @@ async function helperProblem(gig, bid) {
   if (known(await gigEligibility.takeRefusal(bid.user_id, gig)) || known(await gigEligibility.payeeRefusal(bid.user_id))) return { code: 'NOT_SURE' };
   const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', bid.user_id).maybeSingle();
   if (error) throw failed('Helper read failed', error);
-  // A business has no home of its own, and isn't booked by itself.
-  if (data?.account_type === 'business' || !(await homes.verifiedHomeIds(bid.user_id)).length) return { code: 'HOME_NOT_VERIFIED' };
+  // A business has no home of its own, and isn't booked by itself. That a helper hasn't verified their home or their identity is theirs alone to know.
+  if (data?.account_type === 'business' || !(await verified.hasBoth(bid.user_id))) return { code: 'NOT_SURE' };
   return null;
 }
 
@@ -158,7 +161,7 @@ async function consider(row, bid, { owner, why, now = Date.now() }) {
   const agreed = hoursOf(gig, bid);
   if (agreed && isEarly(watch, plan, agreed, bid, now)) return { waits: true };
   const own = await posterProblem(row, gig);
-  if (own) return over(row, gig, watch, own.code);
+  if (own) return own.code === 'NOT_VERIFIED' ? ask(own.code) : over(row, gig, watch, own.code);
   const theirs = agreed ? await helperProblem(gig, bid) : { code: 'NO_HOURS', other: Boolean(bid.starts_at) };
   if (theirs) return ask(theirs.code, theirs);
   if (!(await itemHold.isStill(watch.permission.card))) return ask('CARD_CHANGED');
@@ -240,7 +243,7 @@ async function whyNotNow(attempt, intent) {
   const gig = await permission.gigOf(attempt.terms_snapshot.gig_id).catch(() => null);
   if (!row || !gig) return null; // (The database sees that by itself.)
   const own = await posterProblem(row, gig);
-  if (own) return own.code === 'HOME_LOST' ? own.code : 'NOT_SURE';
+  if (own) return ['HOME_LOST', 'NOT_VERIFIED'].includes(own.code) ? own.code : 'NOT_SURE';
   const theirs = await helperProblem(gig, await bidOf(attempt));
   if (theirs) return theirs.code;
   return await itemHold.isCard(intent, attempt.terms_snapshot.card) ? null : 'CARD_CHANGED';
