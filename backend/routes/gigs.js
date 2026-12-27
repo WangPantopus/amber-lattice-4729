@@ -24,6 +24,7 @@ const {
   getTeamMembersWithPermissions,
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
+const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
   logisticsDetailsSchema,
@@ -451,21 +452,6 @@ const PRIVATE_TASK_FIELDS = ['access_notes', 'special_instructions', 'pickup_add
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'logistics_details', 'event_details'];
-// What is written for whoever does the work, about the people and the place: who is cared for and how, how to get in, the car on
-// the road. Everybody else reads the rest of these answers (how many, how heavy, which hours) and decides by that.
-const PRIVATE_ANSWERS = {
-  care_details: ['agesOrDetails', 'specialNeeds', 'emergencyNotes', 'preferredHelperId'],
-  logistics_details: ['accessInstructions'],
-  event_details: ['venueDetails'],
-  urgent_details: ['roadsideVehicleNotes'],
-};
-function hidePrivateAnswers(shown) {
-  for (const [field, keys] of Object.entries(PRIVATE_ANSWERS)) {
-    if (!shown[field] || typeof shown[field] !== 'object') continue;
-    const open = Object.fromEntries(Object.entries(shown[field]).filter(([key]) => !keys.includes(key)));
-    shown[field] = Object.keys(open).length ? open : null;
-  }
-}
 const TASK_LIFECYCLE_TIMES = ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at', 'updated_at'];
 const ASSIGNED_WORKER_HIDDEN = 'assigned';
 // Where a task was entered from and whom its poster had in mind stay with the people of the task, taken or not. So does
@@ -499,7 +485,7 @@ function listedGig(gig, viewerId) {
   const shown = redactGigTracking(gig, partOfIt, viewerId);
   if (partOfIt) return shown;
   for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
-  hidePrivateAnswers(shown);
+  gigAnswers.hidePrivateAnswers(shown);
   hideTaskOrigin(shown);
   if (shown.accepted_by) {
     for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
@@ -516,7 +502,7 @@ function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = nul
     for (const key of ['completion_note', 'completion_photos', 'completion_checklist',
       'owner_confirmation_note', 'owner_satisfaction', 'payment_id', 'payment_status', 'cancellation_fee',
       ...PRIVATE_TASK_FIELDS]) delete safe[key];
-    hidePrivateAnswers(safe);
+    gigAnswers.hidePrivateAnswers(safe);
     hideTaskOrigin(safe);
     if (safe.accepted_by) {
       for (const key of ASSIGNED_TASK_FIELDS) delete safe[key];
@@ -3859,7 +3845,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
       gig.bid_count = bidCount || 0;
     }
 
-    const taskZone = currentUserId && gig.exact_location && await scopeOn(req.user) ? gigZone(gig) : null;
+    const placeZone = gig.exact_location ? gigZone(gig) : null;
+    const taskZone = currentUserId && placeZone && await scopeOn(req.user) ? placeZone : null;
     delete gig.exact_location;
     delete gig.approx_location;
 
@@ -3890,6 +3877,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
         .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
     }
     const shown = serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId });
+    // What the poster filled in, as one list that every app shows the same way.
+    const isHelper = Boolean(currentUserId) && String(gig.accepted_by) === String(currentUserId);
+    Object.assign(shown, gigAnswers.listFor({ ...gig, time_zone: placeZone }, { partOfIt: canViewPrivateWork, poster: canViewPrivateWork && !isHelper }));
     // Between "done" and "confirmed" both sides read what happens without an answer, and until when.
     const confirming = require('../services/gigConfirm');
     if (canViewPrivateWork && confirming.isWaiting(gig)) {
@@ -5523,7 +5513,7 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, started_at, title, scheduled_start, last_worker_reminder_at')
+      .select('id, user_id, status, accepted_by, started_at, title, scheduled_start, time_window_start, time_window_end, last_worker_reminder_at')
       .eq('id', gigId)
       .single();
 
@@ -5569,7 +5559,9 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
       });
     }
 
-    const scheduledStartText = gig.scheduled_start ? ` The start was planned for ${require('../services/gigConfirm').timeWords(gig.scheduled_start)}.` : '';
+    // The same time a no-show goes by; unread, the reminder goes out without one.
+    const agreedStart = await agreedStartOf(gig).catch((err) => { logger.warn('Remind worker: agreed time not read', { gigId, error: err.message }); return null; });
+    const scheduledStartText = agreedStart ? ` The start ${Date.parse(agreedStart) > nowMs ? 'is' : 'was'} planned for ${require('../services/gigConfirm').timeWords(agreedStart)}.` : '';
 
     // Claim this reminder before sending it (compare-and-set on the timestamp this request read):
     // of two requests at once, such as a re-send, only one reminds the worker.
@@ -6170,6 +6162,9 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
       .from('Gig')
       .update({
         scheduled_start: newStart.toISOString(),
+        // The helper is told one exact time: the window of the old day is over, on every page and for a no-show.
+        time_window_start: newStart.toISOString(),
+        time_window_end: null,
         schedule_type: 'scheduled',
         // A reschedule resets the worker's on-my-way state.
         worker_ack_status: null,
@@ -6197,11 +6192,8 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
         userId: gig.accepted_by,
         type: 'gig_rescheduled',
         title: 'Task rescheduled',
-        // No recipient timezone is stored, so name the zone (as the start
-        // reminder does) rather than print the server's clock as local time.
-        body: `"${gig.title}" was moved to ${newStart.toLocaleString('en-US', {
-          weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC',
-        })} UTC${note ? ` — ${note}` : ''}`,
+        // Pacific Time, named, as every other notice about a task writes it (services/gigConfirm.js).
+        body: `“${gig.title}” was moved to ${require('../services/gigConfirm').timeWords(newStart)}${note ? `. ${note}` : ''}`,
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, scheduled_start: newStart.toISOString() },
       }).catch(() => {});
@@ -7298,17 +7290,8 @@ router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => 
 // ================================
 
 // The report command must enforce the same waiting rules as its read-only preview.
-// When the two agreed that work starts: the task's own time, the end of its window, or the time in the offer that was
-// picked. Without one nobody is late: a report ends the task, without a fee and without a mark against anybody (the
-// founder, December 27, 2026).
-async function agreedStartOf(gig) {
-  const own = gig.scheduled_start || gig.time_window_end || gig.time_window_start;
-  if (own || !gig.accepted_by) return own || null;
-  const { data: bid, error } = await supabaseAdmin.from('GigBid').select('starts_at')
-    .eq('gig_id', gig.id).eq('user_id', gig.accepted_by).in('status', ['accepted', 'assigned']).not('starts_at', 'is', null).limit(1).maybeSingle();
-  if (error) throw new Error(`The agreed time could not be read: ${error.message}`);
-  return bid?.starts_at || null;
-}
+// When the two agreed that work starts, for both sides and for "Please start": services/gigAgreedStart.js.
+const { agreedStartOf } = require('../services/gigAgreedStart');
 /** What a report does, for the window before it, in the reader's own words. */
 function noShowConsequences(gig, { isPoster, agreed }) {
   const cents = Math.round((parseFloat(gig.price) || 0) * 100);

@@ -139,7 +139,7 @@ export default function VerifyResidencyPage() {
     try {
       await uploadSession.assertCurrent();
       let claimId = savedClaim.current || existingClaimId;
-      let claimCreateErr: { statusCode?: number; data?: { code?: string } } | null = null;
+      let claimCreateErr: { statusCode?: number; data?: { code?: string; error?: string } } | null = null;
 
       if (!claimId) {
         try {
@@ -151,7 +151,7 @@ export default function VerifyResidencyPage() {
           await uploadSession.assertCurrent();
           savedClaim.current = claimId;
         } catch (claimErr: unknown) {
-          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string } };
+          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string; error?: string } };
           console.warn('[Evidence] Failed to create claim:', claimErr);
         }
       }
@@ -178,6 +178,7 @@ export default function VerifyResidencyPage() {
         toast.error(
           blockedByOther
             ? 'A verification for this address is already in progress. If that is yours, wait for the decision; otherwise contact Support.'
+            : code === 'CLAIM_TOO_SOON' && claimCreateErr?.data?.error ? claimCreateErr.data.error
             : 'A new residency request cannot be started right now. Check your requests in My Homes or contact Support.'
         );
         setSubmitting(false);

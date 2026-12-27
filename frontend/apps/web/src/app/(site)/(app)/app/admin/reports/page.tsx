@@ -48,7 +48,7 @@ function targetHref(report: AdminReport): string | null {
   }
   if (report.kind === 'gig') return `/app/gigs/${report.target_id}`;
   if (report.kind === 'train') return (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/support-trains/${report.target_id}`;
-  if (report.kind === 'listing') return (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/marketplace/${report.target_id}`;
+  if (report.kind === 'listing') return !report.target_id || (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/marketplace/${report.target_id}`;
   const username = (report.target as ReportPerson | null)?.username;
   return username ? `/${username}` : null;
 }
@@ -101,7 +101,7 @@ function TargetSummary({ report }: { report: AdminReport }) {
       <p className="text-xs text-app-text-muted">
         {report.kind === 'message' ? 'Sent by ' : 'Posted by '}{writerLabel(t, by)}
         {t.archived ? ' · archived' : ''}
-        {t.status ? ` · ${String(t.status).replace(/_/g, ' ')}` : ''}
+        {t.status ? ` · ${report.kind === 'listing' && !report.target_id ? 'deleted by its seller since' : String(t.status).replace(/_/g, ' ')}` : ''}
       </p>
     </div>
   );
@@ -364,7 +364,7 @@ export default function AdminReportsPage() {
                             Remove post
                           </button>
                         )}
-                        {report.kind === 'listing' && report.target && (report.target as { status?: string }).status !== 'taken down' && (
+                        {report.kind === 'listing' && report.target && report.target_id && (report.target as { status?: string }).status !== 'taken down' && (
                           <button
                             onClick={() => removeListing(report)}
                             disabled={acting === key}

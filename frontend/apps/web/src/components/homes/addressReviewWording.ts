@@ -147,7 +147,7 @@ export function headline(c: Case) {
     case 'probation_dispute': return `${name} proved the address, and the household said no`;
     case 'moved_out_report': return `${personName(c.reporter)} says ${name} moved out`;
     case 'removal_vote': return `The household voted to remove ${name}, who contests it`;
-    case 'owner_objection': return `${personName(c.reporter)} says ${name} doesn’t own this home`;
+    case 'owner_objection': return `${personName(c.reporter)} objected to ${name} as this home’s owner`;
     case 'sale_recorded': return `This home was sold, and ${name} hasn’t said if they still live here`;
     case 'address_watch': return c.person ? `${name} asked to live here and was flagged` : 'Requests to live here were flagged';
     case 'postcard_report': return `Someone here didn’t ask for ${name}’s postcard`;

@@ -20,6 +20,7 @@ import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
 import GigStopDialog from './GigStopDialog';
+import NoShowModal from './NoShowModal';
 import type { GigStopAction } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 
@@ -447,7 +448,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               className="w-full mt-3 bg-orange-50 text-orange-700 py-2 rounded-lg hover:bg-orange-100 font-medium border border-orange-200 text-sm"
             >
               <AlertTriangle className="w-4 h-4 inline-block" /> Report a no-show
-              {noShowCheck.minutes_overdue > 0 && (
+              {noShowCheck.agreed_time !== false && noShowCheck.minutes_overdue > 0 && (
                 <span className="ml-1 text-orange-500">({noShowCheck.minutes_overdue}min overdue)</span>
               )}
             </button>
@@ -798,82 +799,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         document.body,
       )}
 
-      {/* ─── No-Show Report Modal ─── */}
-      {showNoShowModal && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4">
-          <div className="bg-app-surface rounded-2xl max-w-md w-full shadow-xl">
-            <div className="px-6 pt-6 pb-3">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl"><AlertTriangle className="w-8 h-8 inline-block" /></span>
-                <div>
-                  <h2 className="text-lg font-bold text-app-text">Report No-Show</h2>
-                  <p className="text-sm text-app-text-secondary">
-                    {isOwner
-                      ? 'The worker didn\'t show up or start work as expected.'
-                      : 'The poster is unresponsive and the gig can\'t proceed.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 py-4 space-y-4">
-              <div className="bg-orange-50 border border-orange-200 rounded-lg p-3">
-                <p className="text-sm font-medium text-orange-800">What happens when you report:</p>
-                <ul className="text-xs text-orange-700 mt-1 space-y-1 list-disc pl-4">
-                  <li>The gig will be cancelled</li>
-                  <li>A 25% no-show fee may apply to the no-show party</li>
-                  <li>Their reliability score will be reduced</li>
-                  <li>The no-show is recorded on their profile</li>
-                </ul>
-              </div>
-
-              {noShowCheck && (
-                <div className="bg-app-surface-raised rounded-lg p-3">
-                  <p className="text-xs text-app-text-secondary">
-                    {noShowCheck.minutes_overdue > 0 && (
-                      <span>Worker is <strong>{noShowCheck.minutes_overdue} min</strong> overdue. </span>
-                    )}
-                    {noShowCheck.hours_since_accept > 0 && (
-                      <span>Accepted <strong>{noShowCheck.hours_since_accept}h</strong> ago with no response. </span>
-                    )}
-                    {noShowCheck.expected_start && (
-                      <span>Expected start: {new Date(noShowCheck.expected_start).toLocaleString()}</span>
-                    )}
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-sm font-medium text-app-text-strong mb-1">Additional details (optional)</label>
-                <textarea
-                  value={noShowDescription}
-                  onChange={(e) => setNoShowDescription(e.target.value)}
-                  placeholder="Describe what happened..."
-                  rows={3}
-                  className="w-full border border-app-border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                />
-              </div>
-            </div>
-
-            <div className="px-6 py-4 flex gap-3 justify-end border-t border-app-border-subtle">
-              <button
-                onClick={() => { setShowNoShowModal(false); setNoShowDescription(''); }}
-                className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm"
-              >
-                Go Back
-              </button>
-              <button
-                onClick={handleReportNoShow}
-                disabled={reportingNoShow}
-                className="px-5 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 font-medium text-sm disabled:opacity-50"
-              >
-                {reportingNoShow ? 'Reporting…' : 'Report No-Show'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      {/* ─── No-Show Report Modal ─── What a report leads to is the server's own sentences. */}
+      <NoShowModal open={showNoShowModal} isOwner={isOwner} noShowCheck={noShowCheck as React.ComponentProps<typeof NoShowModal>['noShowCheck']}
+        noShowDescription={noShowDescription} onChangeDescription={setNoShowDescription} reportingNoShow={reportingNoShow}
+        onSubmit={() => void handleReportNoShow()} onClose={() => { setShowNoShowModal(false); setNoShowDescription(''); }} />
 
       {stopAction && currentUserId && canCancel && <GigStopDialog
         key={`${currentUserId}:${gigId}:${stopAction}`} actorId={currentUserId}

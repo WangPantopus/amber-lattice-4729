@@ -2761,6 +2761,7 @@ public struct HubTabRoot: View {
                     onVerifyResidency: { homeId in
                         Task { @MainActor in push(.residencyStatus(homeId: homeId)) }
                     },
+                    onSendResidencyDocument: { homeId in Task { @MainActor in push(.verifyResidency(homeId: homeId)) } },
                     onOpenWaitingRoom: { homeId in
                         Task { @MainActor in push(.waitingRoom(homeId: homeId)) }
                     }

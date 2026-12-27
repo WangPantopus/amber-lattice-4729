@@ -104,6 +104,11 @@ public final class PulseComposeSession {
         return !title.isEmpty || model.selectedPlaceTag != nil || model.postLayers?.bar(several: false).any == true
     }
 
+    /// Closed for good, discarded or gone on as a Moment: nothing is left to bring back.
+    fileprivate func dropUnsent() {
+        if draft?.model.keepsUnsent == true { PulseUnsentPostStore.clear() }
+    }
+
     /// "Moment" was taken: what the bar placed on the first photo goes with the draft, as on ✕.
     fileprivate func dropPostLayers() {
         draft?.model.postLayers?.drop()
@@ -292,6 +297,7 @@ public struct PulseComposeFlowView: View {
         guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let held = current.heldForStudio
         current.dropPostLayers()
+        current.dropUnsent()
         onCancel()
         ReinventedCreateSwitch.shared.openMoment(held)
     }
@@ -341,13 +347,28 @@ public struct PulseComposeFlowView: View {
                     model.fromPulse = true
                     model.making = current.studioDraft?.making
                 }
+                if onWords, startsEmpty {
+                    model.keepsUnsent = true
+                    // Nothing came with it: the post left unsent on this phone comes back.
+                    let isEmpty = studioBody == nil && studioPhotos.isEmpty && studio?.place == nil && target == nil
+                    if isEmpty, let unsent = PulseUnsentPostStore.read() { model.takeUp(unsent) }
+                }
                 return model
             },
             managesDismiss: false,
-            onCancel: onCancel,
+            onCancel: {
+                current.dropUnsent()
+                onCancel()
+            },
             onPosted: onPosted,
             onChangeTarget: changeTarget
         )
+    }
+
+    /// The person's own new post, with nothing filled in for it.
+    private var startsEmpty: Bool {
+        editingPostId == nil && quoting == nil && taskShare == nil
+            && prefillTitle == nil && prefillBody == nil && prefillDraft == nil && prefillPhotos.isEmpty
     }
 
     /// The first step reached by a quote's "Change": Back returns to the words, where X there would drop them. Nil for

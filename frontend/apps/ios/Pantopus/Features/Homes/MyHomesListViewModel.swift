@@ -53,6 +53,8 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     private let onFindHome: @Sendable () -> Void
     private let onUploadOwnershipEvidence: (@Sendable (String) -> Void)?
     private let onVerifyResidency: (@Sendable (String) -> Void)?
+    /// "Send another document" after one that wasn't approved: the page that takes it.
+    private let onSendResidencyDocument: (@Sendable (String) -> Void)?
     private let onOpenWaitingRoom: (@Sendable (String) -> Void)?
     private var generation = 0
     private var visible = false
@@ -82,6 +84,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         onFindHome: @escaping @Sendable () -> Void = {},
         onUploadOwnershipEvidence: (@Sendable (String) -> Void)? = nil,
         onVerifyResidency: (@Sendable (String) -> Void)? = nil,
+        onSendResidencyDocument: (@Sendable (String) -> Void)? = nil,
         onOpenWaitingRoom: (@Sendable (String) -> Void)? = nil
     ) {
         self.api = api
@@ -93,6 +96,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         self.onFindHome = onFindHome
         self.onUploadOwnershipEvidence = onUploadOwnershipEvidence
         self.onVerifyResidency = onVerifyResidency
+        self.onSendResidencyDocument = onSendResidencyDocument ?? onVerifyResidency
         self.onOpenWaitingRoom = onOpenWaitingRoom
     }
 
@@ -668,7 +672,7 @@ private extension MyHomesListViewModel {
         let open: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in
                 guard let self, self.current(revision) else { return }
-                if claim.isResident { self.onVerifyResidency?(claim.homeId) } else { self.onUploadOwnershipEvidence?(claim.homeId) }
+                if claim.isResident { self.onSendResidencyDocument?(claim.homeId) } else { self.onUploadOwnershipEvidence?(claim.homeId) }
             }
         }
         let waits = claim.waits()
