@@ -862,7 +862,7 @@ const CANCELLATION_POLICIES = {
   },
   strict: {
     label: 'Strict',
-    description: '10% fee after acceptance. 50% after work starts.',
+    description: 'Free within 10 minutes of acceptance. After that, 10% fee.',
     grace_minutes_after_accept: 10,
     fee_zone1_pct: 0.1, // 10% after grace
     fee_zone2_pct: 0.5, // 50% after start

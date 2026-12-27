@@ -777,7 +777,7 @@ export default function GigDetailsPage() {
                         ({
                           flexible: 'Free cancellation anytime before work starts.',
                           standard: 'Free within 1 hour of acceptance. 5% fee after.',
-                          strict: '10% fee after acceptance. 50% after work starts.',
+                          strict: 'Free within 10 minutes of acceptance. 10% fee after.',
                         } as Record<string, string>)[gig.cancellation_policy] || ''
                       }
                     </p>
