@@ -49,27 +49,19 @@ enum CardReplyWords {
 
 // MARK: - Keeping it
 
-/// Keeps a half-written answer on this phone (`CardAnswerStore`): back on the card's page the next time it opens.
-struct KeepsCardAnswer: ViewModifier {
-    let cardId: String
-    @Binding var words: String
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                if words.isEmpty, let user = Self.user { words = CardAnswerStore.read(card: cardId, user: user) }
-            }
-            .onChange(of: words) { _, words in
-                if let user = Self.user { CardAnswerStore.save(words, card: cardId, user: user) }
-            }
+/// A half-written answer kept on this phone (`CardAnswerStore`), for whoever is signed in: back on the card's page the
+/// next time it opens.
+@MainActor
+enum KeptCardAnswer {
+    static func read(_ cardId: String) -> String {
+        user.map { CardAnswerStore.read(card: cardId, user: $0) } ?? ""
     }
 
-    /// The answer went.
-    static func forget(_ cardId: String) {
-        if let user { CardAnswerStore.save("", card: cardId, user: user) }
+    /// Empty words: it went, or there's nothing of it to keep.
+    static func save(_ words: String, for cardId: String) {
+        if let user { CardAnswerStore.save(words, card: cardId, user: user) }
     }
 
-    /// Whose answer it is.
     private static var user: String? {
         if case let .signedIn(user) = AuthManager.shared.state { return user.id }
         return nil
@@ -145,6 +137,8 @@ struct CardTableReplySheet: View {
         }
         .task { await readSignature() }
         .onAppear { sounds.preload() }
+        // Kept from here, where the words are read anyway: the card's page below isn't made anew with every letter.
+        .onChange(of: text) { KeptCardAnswer.save(text, for: cardId) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cardReplySheet")
     }
