@@ -67,6 +67,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
     /// badge (hidden when the person turns the badge off); an explicit
     /// `verified` flag wins when present. `nil` for rooms.
     public let isVerified: Bool?
+    /// For `.conversation` rows: the other one is a business, which goes by its whole name.
+    public private(set) var isBusiness = false
     /// The last message replied to a Moment (Moments contract "Chat"): the
     /// row says "Replied to your Moment" or "Replied to their Moment".
     public let lastMessageMoment: ChatMomentRefDTO?
@@ -78,6 +80,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
         case otherParticipantName = "other_participant_name"
         case otherParticipantAvatar = "other_participant_avatar"
         case otherParticipantIdentity = "other_participant_identity"
+        case otherParticipantIsBusiness = "other_participant_is_business"
         case roomIds = "room_ids"
         case totalUnread = "total_unread"
         case notificationsEnabled = "notifications_enabled"
@@ -138,6 +141,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             gigId = nil
             homeId = nil
             roomIds = (try? c.decodeIfPresent([String].self, forKey: .roomIds)) ?? []
+            isBusiness = try c.decodeIfPresent(Bool.self, forKey: .otherParticipantIsBusiness) ?? false
             // Identity is a nested object emitted by the local-identity
             // serializer. Decode only the keys we render.
             if let identityContainer = try? c.nestedContainer(
@@ -184,6 +188,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             try c.encodeIfPresent(name, forKey: .otherParticipantName)
             try c.encodeIfPresent(avatarURL, forKey: .otherParticipantAvatar)
             try c.encode(roomIds, forKey: .roomIds)
+            if isBusiness { try c.encode(true, forKey: .otherParticipantIsBusiness) }
             var identity = c.nestedContainer(keyedBy: IdentityKeys.self, forKey: .otherParticipantIdentity)
             try identity.encodeIfPresent(identityKind, forKey: .identityKind)
             try identity.encodeIfPresent(isVerified, forKey: .verified)
@@ -870,8 +875,13 @@ public struct ChatChangesResponse: Decodable, Sendable {
     public let untilCursors: [String: Int64]
     public let readReceipts: [ChatRealtimeRead]?
     public let messageReadReceipts: [ChatMessageReadReceipt]?
-    /// A chat with one person: what this person reads where the message box is while they block the other one.
-    public var blockRefusal: ChatSendRefusal?
+    /// A chat with one person: whether this person blocks the other one. Nil when the server couldn't tell.
+    public var block: ChatBlock?
+}
+
+/// What somebody who blocks the other person reads where the message box is; nil while they don't.
+public struct ChatBlock: Decodable, Sendable {
+    public let refusal: ChatSendRefusal?
 }
 
 public struct ChatMessageReadReceipt: Decodable, Sendable {

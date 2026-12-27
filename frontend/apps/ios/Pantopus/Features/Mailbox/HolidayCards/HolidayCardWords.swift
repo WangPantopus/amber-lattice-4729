@@ -488,3 +488,11 @@ extension HolidayCardWords {
             + "needed — and join free anytime to keep it or write back. The email never shows your note."
     }
 }
+
+extension HolidayCardWords {
+    /// The signed-in person's first name, for "From" on a card; empty while their account has no name.
+    @MainActor static var ownFirstName: String {
+        let name = MailPieceRecipient.personName
+        return name == "You" ? "" : firstName(name)
+    }
+}

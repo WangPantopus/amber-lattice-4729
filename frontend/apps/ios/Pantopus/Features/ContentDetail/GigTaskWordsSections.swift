@@ -27,6 +27,58 @@ struct GigBlockedCard: View {
     }
 }
 
+/// A new time for a booked task: the helper says yes or no, the poster reads what became of it and can suggest another.
+struct GigNewTimeCard: View {
+    let newTime: GigNewTimeDTO
+    let onSuggest: @MainActor () -> Void
+    let onAnswer: @MainActor (_ answer: String) async -> GigDetailViewModel.StepOutcome
+
+    @State private var isSending = false
+    @State private var failure: String?
+
+    private var title: String {
+        guard newTime.state == "asked" else { return "The time of this task" }
+        return newTime.mine == true ? "You suggested a new time" : "Does another time work for you?"
+    }
+
+    var body: some View {
+        if let line = newTime.line {
+            GigNoteCard(title: title, text: line, identifier: "gigDetail.newTime") { answers }
+        }
+    }
+
+    @ViewBuilder private var answers: some View {
+        Group {
+            if newTime.allows("yes") {
+                GigNoteButton(title: "Yes, that works", identifier: "gigDetail.newTime.yes") { send("yes") }
+            }
+            if newTime.allows("no") {
+                GigNoteButton(title: "I can’t then", isQuiet: true, identifier: "gigDetail.newTime.no") { send("no") }
+            }
+            if newTime.allows("suggest") {
+                GigNoteButton(title: "Suggest another time", isQuiet: true, identifier: "gigDetail.newTime.suggest") { onSuggest() }
+            }
+            if newTime.allows("withdraw") {
+                GigNoteButton(title: "Take it back", isQuiet: true, identifier: "gigDetail.newTime.withdraw") { send("withdraw") }
+            }
+        }
+        .disabled(isSending)
+        if let failure {
+            Text(failure).font(.system(size: 13)).foregroundStyle(Theme.Color.error).accessibilityIdentifier("gigDetail.newTime.error")
+        }
+    }
+
+    private func send(_ answer: String) {
+        guard !isSending else { return }
+        isSending = true
+        failure = nil
+        Task {
+            if case let .failed(message) = await onAnswer(answer) { failure = message }
+            isSending = false
+        }
+    }
+}
+
 /// A suggestion to end the task that is open: what a yes means, and the answers this reader can give.
 struct GigEndingCard: View {
     let ending: GigEndingDTO

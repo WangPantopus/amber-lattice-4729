@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.gigs.GigStepResponse
 import app.pantopus.android.data.api.models.gigs.RebookableGigsResponse
 import app.pantopus.android.data.api.models.gigs.ReportProblemBody
 import app.pantopus.android.data.api.models.gigs.SuggestEndingBody
+import app.pantopus.android.data.api.models.gigs.SuggestNewTimeBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GigExtrasApi
@@ -49,6 +50,20 @@ class GigExtrasRepository
 
         /** `GET /api/gigs/rebookable` — completed tasks the poster can rebook. */
         suspend fun rebookable(): NetworkResult<RebookableGigsResponse> = safeApiCall { api.rebookable() }
+
+        /** `POST /api/gigs/:gigId/new-time`: the old time stands until the helper says yes. */
+        suspend fun suggestNewTime(
+            gigId: String,
+            start: String,
+            note: String?,
+        ): NetworkResult<GigStepResponse> = safeApiCall { api.suggestNewTime(gigId, SuggestNewTimeBody(start, note)) }
+
+        /** `POST /api/gigs/:gigId/new-time/:id/answer`: yes, no or withdraw. */
+        suspend fun answerNewTime(
+            gigId: String,
+            id: String,
+            answer: String,
+        ): NetworkResult<GigStepResponse> = safeApiCall { api.answerNewTime(gigId, id, AnswerEndingBody(answer)) }
 
         /** `POST /api/gigs/:gigId/problem`: stops the three days and writes to support. */
         suspend fun reportProblem(

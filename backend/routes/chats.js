@@ -1079,18 +1079,18 @@ async function personChatRoomIds(userId, otherUserId, asBusinessUserId) {
 /**
  * What whoever blocked the other person reads where the message box is, or null. Only they get it: the other one never
  * learns of it. With nobody blocked either way (remembered for a minute, never past a block or an unblock) nothing is
- * read. A check that fails leaves it out: sends are still checked when they arrive.
+ * read. `undefined` when the check fails, which isn't "nobody is blocked": sends are still checked when they arrive.
  */
 async function blockedByMe(userId, otherUserId) {
   try {
     if (!(await recentBlockedUserIds(userId)).has(otherUserId) || !await hasBlocked(userId, otherUserId)) return null;
     return { code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them in Settings, under Blocked users.' };
   } catch (_) {
-    return null;
+    return undefined;
   }
 }
 
-/** @param {object} o.extra  Added to the answer: `blockRefusal` of a chat with one person. */
+/** @param {object} o.extra  Added to the answer: `block` of a chat with one person. */
 async function respondWithChatChanges(req, res, roomIds, identityUserId, snapshot, { holdCursor = false, extra = null } = {}) {
   const params = req.method === 'POST' ? (req.body || {}) : req.query;
   let receiptIds = params.readMessageIds;
@@ -2054,8 +2054,10 @@ async function personChatChanges(req, res) {
     const params = req.method === 'POST' ? (req.body || {}) : req.query;
     const asBusinessUserId = params.asBusinessUserId ? String(params.asBusinessUserId) : null;
     // The scope read carries each room's revisions, so the catch-up needs no second snapshot read.
-    // A chat the app knows already asks only for what is new: a block, and its end, belong to that.
-    const extra = asBusinessUserId ? null : blockedByMe(req.user.id, req.params.otherUserId).then((blockRefusal) => ({ blockRefusal }));
+    // A chat the app knows already asks only for what is new: a block, and its end, belong to that. Left out when the
+    // check failed, so the app keeps what it shows.
+    const extra = asBusinessUserId ? null : blockedByMe(req.user.id, req.params.otherUserId)
+      .then((refusal) => (refusal === undefined ? {} : { block: { refusal } }));
     const rooms = await personChatRooms(req.user.id, req.params.otherUserId, asBusinessUserId);
     return await respondWithChatChanges(req, res, rooms.map((room) => room.id), asBusinessUserId || req.user.id, {
       cursors: Object.fromEntries(rooms.map((room) => [room.id, room.message_revision])),
@@ -3260,9 +3262,10 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
     // Who wrote each group's last line.
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
+    const peopleRead = Promise.resolve(peopleIds.length ? supabaseAdmin.from('User')
+      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] });
     const [identities, planStates, trains, lastMoments, writers, blocks, addedLines] = await Promise.all([
-      loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] }),
+      loadLocalIdentityMapForIds(peopleIds, peopleRead),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).
@@ -3280,6 +3283,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
       groupChats.addedYouLines(page.entries, userId),
     ]);
     if (trains.error) throw trains.error;
+    const businesses = new Set(((await peopleRead).data || []).filter((row) => row.account_type === 'business').map((row) => row.id));
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
     const muted = new Set(preferences.data?.chat_muted_user_ids || []);
     const blocked = new Set([...(blocks[0]?.data || []).map((row) => row.blocked_user_id),
@@ -3303,6 +3307,8 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
           other_participant_username: identity?.handle || null,
           other_participant_avatar: identity?.avatarUrl || null,
           other_participant_identity: identity || null,
+          // A chat with a business: the apps call it by its whole name, a person by the first.
+          ...(businesses.has(entry.other_id) ? { other_participant_is_business: true } : {}),
           ...(blocked.has(entry.other_id) ? { blocked: true, last_message_preview: 'You blocked them', last_message_moment: null } : {}),
           room_ids: entry.room_ids, _type: 'conversation' };
       }

@@ -64,7 +64,7 @@ export default function NewTime({ gigId, view, onChanged }: { gigId: string; vie
           <label htmlFor={`${field}-note`} className="block text-sm text-app-text">Anything to add? They read this.</label>
           <textarea id={`${field}-note`} value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={500} disabled={busy}
             className="block w-full rounded-lg border border-app-border bg-app-surface p-2 text-sm" />
-          <p className="text-xs text-app-text-secondary">{view.old_start ? 'The time you agreed on stands until they say yes.' : 'It counts once they say yes.'}</p>
+          {view.rule && <p className="text-sm text-app-text-secondary">{view.rule}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy} className={MAIN}>{busy ? 'Sending…' : 'Suggest it'}</button>
             <button type="button" disabled={busy} onClick={() => { setOpen(false); setError(''); }} className={QUIET}>Never mind</button>

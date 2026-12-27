@@ -576,14 +576,14 @@ router.get('/item-problems', async (req, res) => {
 });
 
 router.post('/item-problems/:offerId', async (req, res) => {
-  const { what, note, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
+  const { what, note, to_both: toBoth, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
   const said = typeof note === 'string' ? note.trim() : '';
   const instant = (value) => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
   if (!REFUND_ROW.test(req.params.offerId) || !['begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle'].includes(what) || said.length > 1000 || !instant(startsAt) || !instant(endsAt) || (requestId != null && !REFUND_ROW.test(String(requestId)))) {
     return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
   }
   try {
-    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, startsAt, endsAt, requestId });
+    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, toBoth: toBoth === true, startsAt, endsAt, requestId });
     auditLog(`item_problem_${what}`, req.user.id, { offer_id: req.params.offerId });
     return res.json({ problem });
   } catch (err) {

@@ -56,7 +56,7 @@ public struct GigDetailView: View {
     // Phase 5b — lifecycle completers
     @State private var showRunningLateSheet = false
     @State private var showChangeOrderSheet = false
-    /// Phase 6b — reschedule (cancel sheet's "Reschedule instead" path)
+    /// Phase 6b — a new time for a booked task
     @State private var showRescheduleSheet = false
     /// Non-nil while the "Share to feed" composer is presented.
     @State private var shareToFeedTarget: PulseTaskShare?
@@ -120,6 +120,9 @@ public struct GigDetailView: View {
                 onMessageCounterparty: { openChat() },
                 scrollFooter: { lifecycleFooter }
             )
+            .leadsWith {
+                if newTimeIsAsked { newTimeCard.padding(.bottom, Spacing.s4) }
+            }
         }
         // The task is right under it, with its offers and its Edit.
         .opensInsights($insights, own: ["see_offers": { _ in }, "edit_task": { _ in }])
@@ -464,6 +467,8 @@ public struct GigDetailView: View {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
             }
             activePanel
+            // While one waits for its answer it stands at the top of the page.
+            if !newTimeIsAsked { newTimeCard }
             endingCard
             if let stage = viewModel.newPriceStage {
                 GigNewPriceCard(
@@ -599,6 +604,20 @@ public struct GigDetailView: View {
     private var suggestsEnding: (@MainActor () -> Void)? {
         guard viewModel.rawGig?.words?.ending?.allows("ask") == true else { return nil }
         return { isEnding = true }
+    }
+
+    private var newTimeIsAsked: Bool {
+        viewModel.rawGig?.words?.newTime?.state == "asked"
+    }
+
+    @ViewBuilder private var newTimeCard: some View {
+        if let newTime = viewModel.rawGig?.words?.newTime {
+            GigNewTimeCard(newTime: newTime, onSuggest: { showRescheduleSheet = true }, onAnswer: { answer in
+                let outcome = await viewModel.answerNewTime(answer)
+                if case .done = outcome { toast = ToastMessage(text: GigDetailViewModel.newTimeWords(answer), kind: .success) }
+                return outcome
+            })
+        }
     }
 
     @ViewBuilder private var endingCard: some View {
@@ -940,8 +959,8 @@ public struct GigDetailView: View {
                 }
             )
         }
-        if viewModel.canRescheduleTask {
-            items.append(ContentDetailOverflowItem(label: "Reschedule task", icon: .calendar, identifier: "gigDetail.reschedule") {
+        if viewModel.canSuggestNewTime {
+            items.append(ContentDetailOverflowItem(label: "Suggest a new time", icon: .calendar, identifier: "gigDetail.reschedule") {
                 showRescheduleSheet = true
             })
         }
@@ -1332,12 +1351,12 @@ private struct GigLifecycleSheets: ViewModifier {
         content
             .sheet(isPresented: $showRescheduleSheet) {
                 GigRescheduleSheet(
+                    rule: viewModel.rawGig?.words?.newTime?.rule,
+                    startsWith: viewModel.newTimeToBeginWith,
                     onSubmit: { newStart, note in
-                        let error = await viewModel.rescheduleTask(scheduledStart: newStart, note: note)
-                        if error == nil {
-                            toast = ToastMessage(text: "Task rescheduled", kind: .success)
-                        }
-                        return error
+                        if case let .failed(message) = await viewModel.suggestNewTime(newStart, note: note) { return message }
+                        toast = ToastMessage(text: "Your suggestion is out.", kind: .success)
+                        return nil
                     },
                     onDismiss: { showRescheduleSheet = false }
                 )

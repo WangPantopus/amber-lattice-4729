@@ -31,6 +31,18 @@ struct ChatOutboxMessage: Codable, Identifiable {
     var threadKey: String {
         "\(destination)|\(targetId)|\(businessUserId ?? "")"
     }
+
+    /// What the list of chats says while this message still waits on the phone: "Not sent yet: See you at five".
+    /// Nil for one on its way right now.
+    func unsentLine(isOnline: Bool) -> String? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let what = !words.isEmpty ? words : attachments.count == 1 && attachments[0].isImage ? "a photo" : "your message"
+        switch status {
+        case .failed, .refused: return "Not sent: \(what)"
+        case .retrying: return "Not sent yet: \(what)"
+        case .queued: return isOnline ? nil : "Not sent yet: \(what)"
+        }
+    }
 }
 
 struct ChatOutboxAttachment: Codable, Identifiable, Equatable {

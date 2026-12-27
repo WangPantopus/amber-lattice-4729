@@ -94,6 +94,7 @@ fun GigLifecycleSections(
     viewModel: GigDetailViewModel,
     /** Compare bids and the one sheet; null while `gig_scope` is off. */
     deals: GigDealRoutes? = null,
+    onSuggestNewTime: () -> Unit = {},
 ) {
     val bids by viewModel.bids.collectAsStateWithLifecycle()
     val bidsReadError by viewModel.bidsReadError.collectAsStateWithLifecycle()
@@ -282,6 +283,7 @@ fun GigLifecycleSections(
             onEndTask = if ("ask" in ending?.can.orEmpty()) ({ endSheetVisible = true }) else null,
         )
     }
+    GigNewTime(viewModel, asked = false, onSuggest = onSuggestNewTime)
     ending?.let {
         GigEndingCard(it) { answer, submit ->
             if (submit.begin()) viewModel.answerEnding(answer, onFailure = submit::fail) { submit.end() }
@@ -2414,21 +2416,17 @@ private fun cancellationFeeCopy(preview: CancellationPreviewResponse): String {
     }
 }
 
-// MARK: - P6b · reschedule instead of cancelling
+// MARK: - P6b · a new time for a booked task
 
-/**
- * P6b — poster moves an assigned task to a new future start
- * (`POST /reschedule`, `backend/routes/gigs.js:6405`). Offered from the
- * cancel sheet while the preview's `can_reschedule` gate allows it;
- * reuses [FutureDateTimePickerDialogs] plus an optional note that lands
- * in the worker's `gig_rescheduled` notification.
- */
+/** The poster suggests another start; the one they agreed on stands until the helper says yes. */
 @Composable
 fun GigRescheduleSheetContent(
     initialStart: LocalDateTime?,
     onConfirm: (LocalDateTime, String?) -> Unit,
     onCancel: () -> Unit,
     errorText: String? = null,
+    /** What stands until the helper says yes, in the server's words. */
+    rule: String? = null,
 ) {
     var pickedStart by remember { mutableStateOf<LocalDateTime?>(null) }
     var note by remember { mutableStateOf("") }
@@ -2442,13 +2440,13 @@ fun GigRescheduleSheetContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
         Text(
-            text = "Reschedule this task",
+            text = "Suggest a new time",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = "Pick a new start time — your helper will be notified.",
+            text = listOfNotNull("Your helper says yes or no.", rule).joinToString(" "),
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2523,7 +2521,7 @@ fun GigRescheduleSheetContent(
                 onClick = onCancel,
             )
             SheetPrimaryButton(
-                label = "Reschedule",
+                label = "Suggest it",
                 enabled = pickedStart != null,
                 modifier = Modifier.weight(1f).testTag("gigDetail.rescheduleSheet.confirm"),
                 onClick = { pickedStart?.let { onConfirm(it, note.trim().ifEmpty { null }) } },
