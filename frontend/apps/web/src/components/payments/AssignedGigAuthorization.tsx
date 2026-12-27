@@ -8,14 +8,16 @@ import { termsFor, verifyProgress, type Progress, type Terms } from './assignedA
 
 type Props = { gigId: string; actorId: string; payeeId: string | null; onAuthorized?: () => void;
   /** The hold of a task under way ends soon, or is gone: the same amount is held again. */
-  again?: 'renew' | 'again' };
+  again?: 'renew' | 'again';
+  /** The work is marked done: with the hold, the three days to answer begin again. */
+  done?: boolean };
 
 /** A renewal that didn't go through leaves the hold from before as it is. */
 const stays = (from: Progress | null) => (from?.holdUntil ? ` The one you have now stays, until ${from.holdUntil}.` : '');
 
 /** Assigned-gig recovery shares one exact payment snapshot across status, SDK
  * confirmation and receipt verification. Only an explicit continue can mutate. */
-export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAuthorized, again }: Props) {
+export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAuthorized, again, done = false }: Props) {
   const [terms, setTerms] = useState<Terms | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [checkout, setCheckout] = useState<Progress | null>(null);
@@ -145,7 +147,7 @@ export default function AssignedGigAuthorization({ gigId, actorId, payeeId, onAu
     : renewing ? `Work not done in time? ${amount} is held anew first, and only then is the hold you have now let go. Your bank may show both for a short time. Nothing is charged.`
     : progress.authorizationReady ? `${amount} is held on your card, and charged once the work is confirmed.`
     : progress.authorizationAvailableAt ? `You can hold ${amount} again from ${new Date(progress.authorizationAvailableAt).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.`
-    : progress.canRetry ? `Nothing is held at the moment. ${amount} is held on your card again, and charged once the work is confirmed.`
+    : progress.canRetry ? `Nothing is held at the moment. ${amount} is held on your card again, and charged once the work is confirmed.${done ? ' If you don’t answer or report a problem within three days, it counts as confirmed.' : ''}`
     : null;
 
   return (
