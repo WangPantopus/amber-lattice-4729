@@ -164,7 +164,9 @@ final class OrderTrackerModel {
                 BusinessesEndpoints.startInquiry(businessId: order.business.id, subject: "Order \(order.orderNumber)")
             )
             chat = BookingChat(
-                personId: order.business.id, name: order.business.name, roomId: answer.roomId,
+                personId: order.business.id,
+                name: order.business.name,
+                roomId: answer.roomId,
                 firstWords: "About order \(order.orderNumber): "
             )
         } catch {

@@ -105,12 +105,6 @@ enum HolidayCardWords {
         return together || called ? words.joined(separator: " ") : first
     }
 
-    /// The signed-in person's first name, for "From" on a card; empty while their account has no name.
-    @MainActor static var ownFirstName: String {
-        let name = MailPieceRecipient.personName
-        return name == "You" ? "" : firstName(name)
-    }
-
     /// Said with the name after it, never alone.
     private static let goesWithAName: Set<String> = [
         "the", "my", "your", "our", "aunt", "auntie", "aunty", "uncle", "cousin", "grandma", "grandpa", "granny", "nana",
@@ -492,5 +486,13 @@ extension HolidayCardWords {
         }
         return "They get an email saying you sent them a \(card). They can open and read it right away — no account "
             + "needed — and join free anytime to keep it or write back. The email never shows your note."
+    }
+}
+
+extension HolidayCardWords {
+    /// The signed-in person's first name, for "From" on a card; empty while their account has no name.
+    @MainActor static var ownFirstName: String {
+        let name = MailPieceRecipient.personName
+        return name == "You" ? "" : firstName(name)
     }
 }

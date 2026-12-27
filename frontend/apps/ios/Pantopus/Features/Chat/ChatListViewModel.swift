@@ -519,13 +519,16 @@ public final class ChatListViewModel {
                 }
             }
         }
-        if unsentTask == nil {
-            unsentTask = Task { [weak self] in
-                for await _ in ChatOutbox.shared.events() {
-                    guard let self, !Task.isCancelled else { return }
-                    let lines = Self.unsentLines(ChatOutbox.shared.messages, isOnline: NetworkMonitor.shared.isOnline)
-                    if lines != unsent { unsent = lines }
-                }
+        listenForUnsent()
+    }
+
+    private func listenForUnsent() {
+        guard unsentTask == nil else { return }
+        unsentTask = Task { [weak self] in
+            for await _ in ChatOutbox.shared.events() {
+                guard let self, !Task.isCancelled else { return }
+                let lines = Self.unsentLines(ChatOutbox.shared.messages, isOnline: NetworkMonitor.shared.isOnline)
+                if lines != unsent { unsent = lines }
             }
         }
     }
