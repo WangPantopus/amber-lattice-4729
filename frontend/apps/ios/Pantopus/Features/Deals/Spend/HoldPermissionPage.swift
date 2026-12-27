@@ -56,6 +56,7 @@ struct HoldPermissionPage: View {
                 .onChange(of: model.step) { proxy.scrollTo("hold.top", anchor: .top) }
                 .bringsRefusalIntoSight(model.refusedField == nil ? model.refusal : nil)
             }
+            saveHours
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
@@ -99,7 +100,7 @@ struct HoldPermissionPage: View {
                         changing = HoursOfDeal(id: model.dealId)
                     }
                 case .payment: HoldPaymentStep(model: model, sheet: sheet)
-                case .hours: hours(sheet.hold.hours)
+                case .hours: HoldHoursStep(words: sheet.hold.hours, draft: $model.draft, saysDefault: true)
                 case .words:
                     if let words = model.words {
                         HoldWordsStep(
@@ -117,16 +118,14 @@ struct HoldPermissionPage: View {
 }
 
 private extension HoldPermissionPage {
-    func hours(_ words: HoldHoursWords) -> some View {
-        HoldHoursStep(words: words, opensWith: model.hours ?? words.hours, saysDefault: true) { draft in
-            DealBottomBar(
-                primary: DealAct(title: "Save hours", isEnabled: draft.isPossible(words), identifier: "hold.saveHours") {
-                    model.hours = draft.value
-                    _ = model.goBack()
-                },
-                quiet: DealAct(title: "Back", identifier: "hold.hours.back") { _ = model.goBack() },
-                isInline: true
-            )
+    /// Pinned under the hours alone: they count once they are saved, and nothing there has to be read first.
+    @ViewBuilder var saveHours: some View {
+        if model.stage == .ready, model.step == .hours, let words = model.sheet?.hold.hours {
+            DealBottomBar(primary: DealAct(
+                title: "Save hours",
+                isEnabled: model.draft.isPossible(words),
+                identifier: "hold.saveHours"
+            ) { model.saveHours() })
         }
     }
 }
@@ -324,8 +323,7 @@ private struct HoldPaymentStep: View {
                 identifier: "hold.hours"
             ) {
                 Keyboard.close()
-                model.edited()
-                model.step = .hours
+                model.openHours()
             }
             // Read before they agree, not only behind the row.
             if let about = hold.hours.about { HoldRowWords(text: about).accessibilityIdentifier("hold.hours.about") }

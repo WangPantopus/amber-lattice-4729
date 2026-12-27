@@ -67,10 +67,12 @@ struct MyItemOfferSheet: View {
                     }
                     if let outdated { corrected(outdated) }
                     if isCountered { counter }
-                    if let hoursSaid { DealCard(title: hoursSaid, identifier: "myOffer.hoursSaid") }
+                    if kept?.now == nil { saidOfHours }
                     if let kept {
                         KeptForBuyerLead(kept: kept, canPay: pay != nil, onHandover: onHandover) { changing = $0 }
                     }
+                    // A card that is held since is the larger news.
+                    if kept?.now != nil { saidOfHours }
                     DealOverline(text: "Your offer")
                     DealRowGroup(rows: rows, identifier: "myOffer.rows")
                     if let words = DealTimes.note(zone: zone, place: "the item") { DealNote(text: words) }
@@ -109,6 +111,10 @@ struct MyItemOfferSheet: View {
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("myOffer")
+    }
+
+    @ViewBuilder private var saidOfHours: some View {
+        if let hoursSaid { DealCard(title: hoursSaid, identifier: "myOffer.hoursSaid") }
     }
 
     /// One that only names a price, from an older app, has no more to say.

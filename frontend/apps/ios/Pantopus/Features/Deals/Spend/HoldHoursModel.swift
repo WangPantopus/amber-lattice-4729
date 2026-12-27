@@ -39,8 +39,11 @@ final class HoldHoursModel {
     private(set) var stage = Stage.reading
     private(set) var now: HoldHoursNow?
     var step = Step.hours
-    /// What they chose last, while it is not theirs yet.
-    private(set) var hours: HoldHours?
+    /// What they are choosing, while it is not theirs yet.
+    var draft = HoldHoursDraft.usual {
+        didSet { if draft != oldValue { edited() } }
+    }
+
     private(set) var words: HoldPermissionWords?
     private var chosen: HoldHoursBody?
     private(set) var busy: Busy?
@@ -88,7 +91,9 @@ final class HoldHoursModel {
         throw APIError.notFound
     }
 
+    /// It opens with the hours that they have. Read again, what they chose stays.
     private func take(_ fresh: HoldHoursNow) {
+        if now == nil { draft = HoldHoursDraft(fresh.hours.hours) }
         now = fresh
         stage = .ready
     }
@@ -107,10 +112,10 @@ final class HoldHoursModel {
 
     // MARK: The words
 
-    func readWords(for hours: HoldHours) async {
+    func readWords() async {
         guard busy == nil, let now else { return }
+        let hours = draft.value
         edited()
-        self.hours = hours
         busy = .words
         defer { busy = nil }
         let body = HoldHoursBody(revision: now.revision, textVersion: now.textVersion, hours: hours)
@@ -193,7 +198,7 @@ final class HoldHoursModel {
         let said = DealWords.words(for: error)
         let code = DealWords.code(of: error)
         // Tried again after a lost answer, they are theirs already.
-        if code == "HOURS_SAME", isUnsure, hours == chosen?.hours {
+        if code == "HOURS_SAME", isUnsure, draft.value == chosen?.hours {
             end = Self.changed
             return
         }
@@ -220,6 +225,6 @@ final class HoldHoursModel {
         }
         step = .hours
         // Why they can't be changed now stands in place of the button then, and that they are theirs already under it.
-        refusal = now?.blocked == nil && now?.hours.hours != hours ? said : nil
+        refusal = now?.blocked == nil && now?.hours.hours != draft.value ? said : nil
     }
 }

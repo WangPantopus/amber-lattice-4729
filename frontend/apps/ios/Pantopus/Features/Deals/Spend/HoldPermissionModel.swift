@@ -38,7 +38,9 @@ final class HoldPermissionModel {
     var perPurchase = ""
     var month = ""
     /// The default, until they choose others. Nil before anything was read.
-    var hours: HoldHours?
+    private(set) var hours: HoldHours?
+    /// The hours while they are being chosen. They count once they are saved.
+    var draft = HoldHoursDraft.usual
     var isChoosingCard = false
     /// Something is allowed already, and they want to allow something else.
     var isChanging = false
@@ -276,6 +278,20 @@ final class HoldPermissionModel {
         guard case let APIError.clientError(_, body) = error, let data = body?.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return json[key] as? String
+    }
+
+    // MARK: The hours
+
+    func openHours() {
+        guard let hours else { return }
+        edited()
+        draft = HoldHoursDraft(hours)
+        step = .hours
+    }
+
+    func saveHours() {
+        hours = draft.value
+        _ = goBack()
     }
 
     // MARK: Going back

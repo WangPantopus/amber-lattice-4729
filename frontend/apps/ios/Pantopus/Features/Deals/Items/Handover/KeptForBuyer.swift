@@ -21,14 +21,9 @@ struct KeptForBuyerLead: View {
             HandoverCard(now: now, kept: kept, isSeller: false, onOpen: onHandover)
         } else if let pay = kept.pay {
             // When Pantopus holds the card by itself, or why it doesn't. The step that is theirs fits to it, and comes after it.
-            if let words = kept.beforeHold { DealNote(text: words).accessibilityIdentifier("myOffer.beforeHold") }
+            if let words = kept.beforeHold { line(words).accessibilityIdentifier("myOffer.beforeHold") }
             if let change = kept.changeHours { ChangeHoursButton(link: change, onHours: onHours) }
-            Text(pay.line)
-                .scaledFont(16)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 2)
-                .accessibilityIdentifier("myOffer.payStep")
+            line(pay.line).accessibilityIdentifier("myOffer.payStep")
             if !canPay {
                 DealCard(
                     title: "We can\u{2019}t open the card form right now. Try again in a moment.",
@@ -39,6 +34,14 @@ struct KeptForBuyerLead: View {
         } else if let lead = kept.lead {
             DealCard(title: lead, line: kept.line, tone: .info, identifier: "myOffer.kept")
         }
+    }
+
+    private func line(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(16)
+            .foregroundStyle(Theme.Color.appText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 2)
     }
 }
 

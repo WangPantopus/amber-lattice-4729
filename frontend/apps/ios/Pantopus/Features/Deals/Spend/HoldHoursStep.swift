@@ -8,43 +8,25 @@
 
 import SwiftUI
 
-struct HoldHoursStep<Buttons: View>: View {
+/// What is chosen. The button that goes on is pinned under it by the page: turned hours count for nothing before that.
+struct HoldHoursStep: View {
     private enum Part: String {
         case week, weekend
     }
 
     let words: HoldHoursWords
+    @Binding var draft: HoldHoursDraft
     /// The server refused one of the two: said at that one.
     var refused: (day: String, words: String)?
+    /// Why it couldn't go on, where neither of the two is the reason.
+    var refusal: String?
     /// Before they agree it says what holds unless they change it.
     var saysDefault = false
-    /// They can only be read now.
-    var isLocked = false
-    /// Something was changed: what was refused was about something else.
-    let onEdit: () -> Void
-    let buttons: (HoldHoursDraft) -> Buttons
-    @State private var draft: HoldHoursDraft
+    /// They can only be read now, for this reason.
+    var locked: String?
     @State private var open: Part?
     /// The clock that stands open: "week.from".
     @State private var turning: String?
-
-    init(
-        words: HoldHoursWords,
-        opensWith hours: HoldHours,
-        refused: (day: String, words: String)? = nil,
-        saysDefault: Bool = false,
-        isLocked: Bool = false,
-        onEdit: @escaping () -> Void = {},
-        @ViewBuilder buttons: @escaping (HoldHoursDraft) -> Buttons
-    ) {
-        self.words = words
-        self.refused = refused
-        self.saysDefault = saysDefault
-        self.isLocked = isLocked
-        self.onEdit = onEdit
-        self.buttons = buttons
-        _draft = State(initialValue: HoldHoursDraft(hours))
-    }
 
     var body: some View {
         WideColumns {
@@ -59,35 +41,34 @@ struct HoldHoursStep<Buttons: View>: View {
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
+                if let locked { DealCard(title: locked, tone: .warning, identifier: "hold.hours.blocked") }
                 if draft.hasAny, let any = words.any { HoldAnyTimeNote(words: any) }
                 DealCard(title: words.anyHour.title ?? "", line: words.anyHour.line, tone: .good, identifier: "hold.anyHour")
                 if let line = draft.waits(words) {
                     let title = words.waits?.title ?? "Waits for your hours"
                     DealCard(title: title, line: line.dotsStay, tone: .info, identifier: "hold.waits")
                 }
-                buttons(draft)
+                HoldRefusal(words: refusal)
             }
             .placeColumn(.trailing, order: 1)
         }
-        .onChange(of: draft) { onEdit() }
     }
 
+    /// The range, with its clocks under it, and "Any time" in its place.
     private func day(_ part: Part, _ day: Binding<HoldHoursDraft.Day>) -> some View {
         let now = day.wrappedValue
         return PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            if isLocked {
-                DealRow(label: said(now), value: "", identifier: "hold.hours.\(part.rawValue)")
-            } else {
-                DealRow(label: said(now), value: "Change", opens: true, isOpen: open == part, identifier: "hold.hours.\(part.rawValue)") {
-                    withAnimation(.easeInOut(duration: 0.2)) { (open, turning) = (open == part ? nil : part, nil) }
-                }
-            }
-            if open == part, !isLocked {
-                if words.any != nil {
-                    PlaceRowDivider()
-                    anyTime(part, day.isAny)
-                }
-                if !now.isAny {
+            if locked != nil {
+                DealRow(label: now.isAny ? "Any time" : said(now), value: "", identifier: "hold.hours.\(part.rawValue)")
+            } else if !now.isAny {
+                DealRow(
+                    label: said(now),
+                    value: "Change",
+                    opens: true,
+                    isOpen: open == part,
+                    identifier: "hold.hours.\(part.rawValue)"
+                ) { withAnimation(.easeInOut(duration: 0.2)) { (open, turning) = (open == part ? nil : part, nil) } }
+                if open == part {
                     PlaceRowDivider()
                     clock("From", day.from, "\(part.rawValue).from")
                     PlaceRowDivider()
@@ -100,11 +81,15 @@ struct HoldHoursStep<Buttons: View>: View {
             if let words = problem(part, now) {
                 HoldRowWords(text: words, isProblem: true).accessibilityIdentifier("hold.hours.\(part.rawValue).problem")
             }
+            if locked == nil, let any = words.any {
+                if !now.isAny { PlaceRowDivider() }
+                anyTime(any.title ?? "Any time", part, day.isAny)
+            }
         }
     }
 
     private func said(_ day: HoldHoursDraft.Day) -> String {
-        day.isAny ? "Any time" : "From \(HoldClock.words(day.from)) to \(HoldClock.words(day.to))"
+        "From \(HoldClock.words(day.from)) to \(HoldClock.words(day.to))"
     }
 
     /// What the server refused is said until it is changed.
@@ -112,10 +97,10 @@ struct HoldHoursStep<Buttons: View>: View {
         day.problem(least: words.leastMinutes ?? 60) ?? (refused?.day == part.rawValue ? refused?.words : nil)
     }
 
-    private func anyTime(_ part: Part, _ isAny: Binding<Bool>) -> some View {
+    private func anyTime(_ title: String, _ part: Part, _ isAny: Binding<Bool>) -> some View {
         Toggle(isOn: isAny.animation(.easeInOut(duration: 0.2))) {
-            Text(words.any?.title ?? "Any time")
-                .scaledFont(16, weight: .semibold)
+            Text(title)
+                .scaledFont(15)
                 .foregroundStyle(Theme.Color.appText)
         }
         .tint(Theme.Color.primarySolid)

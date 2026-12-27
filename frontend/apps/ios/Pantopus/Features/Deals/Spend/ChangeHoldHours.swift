@@ -53,7 +53,7 @@ private struct ChangeHoldHours: View {
 
     /// They chose others, and nothing is changed yet.
     private var holdsWork: Bool {
-        model.step == .words
+        model.step == .words || model.now.map { $0.blocked == nil && $0.hours.hours != model.draft.value } ?? false
     }
 
     var body: some View {
@@ -76,6 +76,7 @@ private struct ChangeHoldHours: View {
                 .onChange(of: model.step) { proxy.scrollTo("hold.top", anchor: .top) }
                 .bringsRefusalIntoSight(model.refusedDay == nil ? model.refusal : nil)
             }
+            button
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -114,32 +115,32 @@ private struct ChangeHoldHours: View {
         }
     }
 
+    /// While they can't be changed the ones they have are shown, whatever was being chosen.
     private func hours(_ now: HoldHoursNow) -> some View {
         HoldHoursStep(
             words: now.hours,
-            opensWith: model.hours ?? now.hours.hours,
+            draft: now.blocked == nil ? $model.draft : .constant(HoldHoursDraft(now.hours.hours)),
             refused: model.refusedDay.flatMap { day in model.refusal.map { (day, $0) } },
-            isLocked: now.blocked != nil,
-            onEdit: { model.edited() },
-            buttons: { draft in
-                if let blocked = now.blocked {
-                    DealCard(title: blocked.line, tone: .warning, identifier: "hold.hours.blocked")
-                } else {
-                    let isSame = draft.value == now.hours.hours
-                    HoldRefusal(words: model.refusedDay == nil ? model.refusal : nil)
-                    DealBottomBar(
-                        primary: DealAct(
-                            title: now.save,
-                            isEnabled: NetworkMonitor.shared.isOnline && !isSame && draft.isPossible(now.hours),
-                            isBusy: model.busy == .words,
-                            identifier: "hold.saveHours"
-                        ) { Task { await model.readWords(for: draft.value) } },
-                        why: NetworkMonitor.shared.isOnline ? (isSame ? "These are your hours already." : nil) : DealWords.offline,
-                        isNextStep: NetworkMonitor.shared.isOnline,
-                        isInline: true
-                    )
-                }
-            }
+            refusal: model.refusedDay == nil ? model.refusal : nil,
+            locked: now.blocked?.line
         )
+    }
+
+    /// Always in sight: whoever turns a clock and closes the sheet has changed nothing.
+    @ViewBuilder private var button: some View {
+        if model.stage == .ready, model.step == .hours, let now = model.now, now.blocked == nil {
+            let isOnline = NetworkMonitor.shared.isOnline
+            let isSame = model.draft.value == now.hours.hours
+            DealBottomBar(
+                primary: DealAct(
+                    title: now.save,
+                    isEnabled: isOnline && !isSame && model.draft.isPossible(now.hours),
+                    isBusy: model.busy == .words,
+                    identifier: "hold.saveHours"
+                ) { Task { await model.readWords() } },
+                why: isOnline ? (isSame ? "These are your hours already." : nil) : DealWords.offline,
+                isNextStep: isOnline
+            )
+        }
     }
 }

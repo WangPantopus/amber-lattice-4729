@@ -46,7 +46,6 @@ struct HoldPermissionCard: View {
                 identifier: "deal.permission",
                 action: onOpen
             )
-            if let hours = permission.hours { standing(hours) }
             if let takeBack = permission.takeBack {
                 DealQuietButton(
                     act: DealAct(title: takeBack.label, isBusy: isBusy, identifier: "deal.permission.takeBack") { asks = true },
@@ -57,6 +56,8 @@ struct HoldPermissionCard: View {
                     Button(takeBack.confirm.no, role: .cancel) {}
                 } message: { Text(takeBack.confirm.body) }
             }
+            // After the way back, which is about all of it.
+            if let hours = permission.hours { standing(hours) }
         }
     }
 
@@ -70,7 +71,6 @@ struct HoldPermissionCard: View {
             identifier: "deal.permission.hours",
             action: hours.change == nil ? nil : onHours
         )
-        .padding(.top, Spacing.s1)
     }
 
     private func run() async {

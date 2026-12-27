@@ -85,6 +85,9 @@ struct HoldHoursDraft: Equatable {
         }
     }
 
+    /// Before anything was read. Never "Any time", which is only ever somebody's choice.
+    static let usual = HoldHoursDraft(HoldHours(week: .range(from: "08:00", to: "21:00"), weekend: .range(from: "08:00", to: "21:00")))
+
     var week: Day
     var weekend: Day
 
