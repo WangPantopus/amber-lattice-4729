@@ -419,8 +419,11 @@ async function describeCredits(credits) {
   });
 }
 
-/** Redeem one session credit against a booking (atomic optimistic decrement). */
-async function redeemForBooking({ bookingId, creditId, userId }) {
+/**
+ * Redeem one session credit against a booking (atomic optimistic decrement). A booking billed meanwhile takes none;
+ * `oldBillId` is the cancelled bill it may have.
+ */
+async function redeemForBooking({ bookingId, creditId, userId, oldBillId = null }) {
   const { data: credit } = await supabaseAdmin.from('PackageCredit').select('*').eq('id', creditId).maybeSingle();
   if (!credit || credit.buyer_user_id !== userId) return { success: false, error: 'CREDIT_NOT_FOUND' };
   const paidCheck = await verifyCreditPayment(credit);
@@ -444,12 +447,13 @@ async function redeemForBooking({ bookingId, creditId, userId }) {
     .update({ package_credit_id: creditId })
     .eq('id', bookingId)
     .is('package_credit_id', null)
+    .or(`balance_invoice_id.is.null${oldBillId ? `,balance_invoice_id.eq.${oldBillId}` : ''}`)
     .select('id');
   if (bErr || !linked || !linked.length) {
-    // Booking gone, or a credit is already applied — give back this request's session. An increment, never a write of
+    // Booking gone, billed meanwhile, or a credit is already applied — give back this request's session. An increment, never a write of
     // the count read earlier: sibling bookings may have used sessions of this pack since.
     await restoreCredit(creditId, bookingId);
-    return { success: false, error: 'ALREADY_APPLIED', message: 'A credit is already applied to this booking.' };
+    return { success: false, error: 'BOOKING_CHANGED', message: 'This booking just changed. Please try again.' };
   }
   return { success: true, remaining: credit.remaining - 1 };
 }

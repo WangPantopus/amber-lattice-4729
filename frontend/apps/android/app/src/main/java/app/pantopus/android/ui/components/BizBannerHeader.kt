@@ -66,7 +66,7 @@ private val LOGO_PROTRUDE = 34.dp
  *
  * @param name Business display name.
  * @param handle `@handle` (rendered in the sky link color).
- * @param locality Neighbourhood / city, shown with a map-pin glyph.
+ * @param locality Neighbourhood / city, shown with a map-pin glyph; blank for a business without a place, which shows none.
  * @param logoInitials Logo monogram. Falls back to initials derived from [name].
  * @param logoIcon Optional glyph rendered in the logo instead of initials.
  * @param verified Shows the logo verified disc + "· Verified" chip suffix.
@@ -155,29 +155,31 @@ fun BizBannerHeader(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Box(
-                    modifier =
-                        Modifier
-                            .size(3.dp)
-                            .clip(CircleShape)
-                            .background(PantopusColors.appTextMuted),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.MapPin,
-                        contentDescription = null,
-                        size = 11.dp,
-                        strokeWidth = 2f,
-                        tint = PantopusColors.appTextSecondary,
+                if (locality.isNotBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(3.dp)
+                                .clip(CircleShape)
+                                .background(PantopusColors.appTextMuted),
                     )
-                    Text(
-                        text = locality,
-                        color = PantopusColors.appTextSecondary,
-                        fontSize = 12.sp,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        PantopusIconImage(
+                            icon = PantopusIcon.MapPin,
+                            contentDescription = null,
+                            size = 11.dp,
+                            strokeWidth = 2f,
+                            tint = PantopusColors.appTextSecondary,
+                        )
+                        Text(
+                            text = locality,
+                            color = PantopusColors.appTextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
             Row(
@@ -373,7 +375,7 @@ private fun accessibility(
 ): String {
     var label = "$name, ${identity.displayName}"
     if (verified) label += ", verified"
-    label += ", $locality"
+    if (locality.isNotBlank()) label += ", $locality"
     status?.let { label += ", ${it.label}" }
     return label
 }

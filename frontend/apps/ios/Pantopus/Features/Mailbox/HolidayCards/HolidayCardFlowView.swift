@@ -97,8 +97,8 @@ struct HolidayCardFlowView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             header
-            // A photo shared to Mail from another app waits for "Write on the back".
-            ShareInCardPhotoNote()
+            // A photo shared to Mail from another app waits for "Write on the back": only while a card can be written.
+            if viewModel.today == nil, viewModel.step != .sent, viewModel.cards?.open != false { ShareInCardPhotoNote() }
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {

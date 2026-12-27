@@ -22,7 +22,7 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
-const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, cancelOutcome } = require('../services/scheduling/bookingMoney');
+const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, standingBill, priceOf, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
@@ -1887,7 +1887,7 @@ router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: 
 router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.string().uuid().required() })), asyncHandler(async (req, res) => {
   const { data: booking } = await supabaseAdmin
     .from('Booking')
-    .select('id, invitee_user_id, payment_id, package_credit_id, event_type_id, owner_type, owner_id, status')
+    .select('id, invitee_user_id, payment_id, balance_invoice_id, package_credit_id, event_type_id, owner_type, owner_id, status, policy_snapshot')
     .eq('id', req.params.id)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: 'NOT_FOUND' });
@@ -1895,9 +1895,15 @@ router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.s
   if (booking.package_credit_id) return res.status(409).json({ error: 'ALREADY_APPLIED' });
   if (booking.payment_id) return res.status(409).json({ error: 'ALREADY_PAID', message: 'This booking is already being paid for.' });
   if (!['pending', 'confirmed'].includes(booking.status)) return res.status(409).json({ error: 'BAD_STATE', message: 'This booking can no longer take a credit.' });
+  // One visit is paid once: with a session, through its quote, or with its bill. One that costs nothing takes none.
+  if (booking.policy_snapshot?.quote_id) return res.status(409).json({ error: 'PAID_BY_QUOTE', message: 'This visit is paid through its quote.' });
+  if (!(priceOf(booking) > 0)) return res.status(422).json({ error: 'CREDIT_NOT_NEEDED', message: "There's nothing to pay for this, so your package keeps its session." });
+  const bill = await standingBill(booking);
+  if (bill?.status === 'paid') return res.status(409).json({ error: 'ALREADY_PAID', message: 'This visit is already paid for.' });
+  if (bill) return res.status(409).json({ error: 'ALREADY_BILLED', message: 'There is a bill for this visit already. To use a session instead, ask the business to cancel the bill first.' });
   const refusal = await packages.creditRefusal({ creditId: req.body.credit_id, userId: req.user.id, target: booking });
   if (refusal) return res.status(refusal.status).json({ error: refusal.error, message: refusal.message });
-  const result = await packages.redeemForBooking({ bookingId: booking.id, creditId: req.body.credit_id, userId: req.user.id });
+  const result = await packages.redeemForBooking({ bookingId: booking.id, creditId: req.body.credit_id, userId: req.user.id, oldBillId: booking.balance_invoice_id });
   if (!result.success) return res.status(409).json({ error: result.error, message: result.message });
   res.json({ ok: true, remaining: result.remaining });
 }));

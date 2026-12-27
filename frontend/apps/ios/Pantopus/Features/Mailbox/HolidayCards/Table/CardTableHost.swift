@@ -178,7 +178,7 @@ private struct MailCardTablePage: View {
     @State private var senderBlocked = false
     /// Write back (experience plan Part 3): the sheet to write on, and the joined card once written.
     @State private var writingBack = false
-    /// What's written of it stays when the sheet is put away, as on Android and the web.
+    /// What's written of it stays when the sheet is put away, and when the app is closed (`KeptCardAnswer`).
     @State private var answer = ""
     @State private var joined: CardReplyPair?
 
@@ -264,6 +264,7 @@ private struct MailCardTablePage: View {
                 ) { joined = nil }
             }
             .modifier(CardTableTravelReader(viewModel: viewModel, model: model))
+            .onAppear { if answer.isEmpty { answer = KeptCardAnswer.read(viewModel.mailId) } }
     }
 
     /// The card and its reply (experience plan Part 3): "Write back to {first name}" when the server says this reader
@@ -287,6 +288,8 @@ private struct MailCardTablePage: View {
             // Opened from the welcome strip's "Write back" (cards-next 4.1): straight to the reply.
             if CardTableWriteBackIntent.take(viewModel.mailId) { writingBack = true }
         } else if let reply = exchange.reply, let pair = CardReplyPair(exchange) {
+            // It went: nothing of it to keep on this phone.
+            KeptCardAnswer.save("", for: viewModel.mailId)
             // The row drops the day (the joined card shows it); VoiceOver still hears it.
             model.writeBack = CardTableMenuItem(
                 title: "You wrote back",

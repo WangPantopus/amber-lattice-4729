@@ -174,3 +174,31 @@ export function clearCardDraft(): void {
     localStorage.removeItem(PUBLIC_KEY);
   } catch { /* storage unavailable */ }
 }
+
+/** Answers being written on cards' backs ("Write back"), kept in this tab like the card's draft: the words by card. */
+const ANSWERS_KEY = 'pantopus:card-answers';
+
+function readAnswers(): Record<string, string> {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(ANSWERS_KEY) || 'null') as Record<string, unknown> | null;
+    return Object.fromEntries(Object.entries(kept ?? {}).filter((entry): entry is [string, string] => isText(entry[1], 1000)));
+  } catch {
+    return {};
+  }
+}
+
+export function readCardAnswer(cardId: string): string {
+  return readAnswers()[cardId] ?? '';
+}
+
+/** Empty words: sent, or nothing to keep any more. */
+export function saveCardAnswer(cardId: string, words: string): void {
+  const answers = readAnswers();
+  if (words.trim()) answers[cardId] = words; else delete answers[cardId];
+  try { sessionStorage.setItem(ANSWERS_KEY, JSON.stringify(answers)); } catch { /* storage unavailable: nothing is kept */ }
+}
+
+/** On sign-out. */
+export function clearCardAnswers(): void {
+  try { sessionStorage.removeItem(ANSWERS_KEY); } catch { /* storage unavailable */ }
+}
