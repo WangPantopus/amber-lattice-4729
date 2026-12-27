@@ -121,7 +121,7 @@ public struct GigDetailView: View {
                 scrollFooter: { lifecycleFooter }
             )
             .leadsWith {
-                if newTimeIsAsked { newTimeCard }
+                if newTimeIsAsked { newTimeCard.padding(.bottom, Spacing.s4) }
             }
         }
         // The task is right under it, with its offers and its Edit.
@@ -1352,6 +1352,7 @@ private struct GigLifecycleSheets: ViewModifier {
             .sheet(isPresented: $showRescheduleSheet) {
                 GigRescheduleSheet(
                     rule: viewModel.rawGig?.words?.newTime?.rule,
+                    startsWith: viewModel.newTimeToBeginWith,
                     onSubmit: { newStart, note in
                         if case let .failed(message) = await viewModel.suggestNewTime(newStart, note: note) { return message }
                         toast = ToastMessage(text: "Your suggestion is out.", kind: .success)

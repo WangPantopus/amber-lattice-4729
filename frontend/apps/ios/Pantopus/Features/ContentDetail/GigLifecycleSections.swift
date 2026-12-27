@@ -1205,12 +1205,25 @@ struct GigRescheduleSheet: View {
     let onSubmit: @MainActor (Date, String?) async -> String?
     let onDismiss: @MainActor () -> Void
 
-    @State private var newStart = Self.defaultStart()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var newStart: Date
     /// Another day or time was picked than the one it opens with.
     @State private var startPicked = false
     @State private var noteText = ""
     @State private var submitting = false
     @State private var errorText: String?
+
+    init(
+        rule: String?,
+        startsWith: Date?,
+        onSubmit: @escaping @MainActor (Date, String?) async -> String?,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.rule = rule
+        self.onSubmit = onSubmit
+        self.onDismiss = onDismiss
+        _newStart = State(initialValue: startsWith.flatMap { $0 > .now ? $0 : nil } ?? Self.defaultStart())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -1223,18 +1236,7 @@ struct GigRescheduleSheet: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            DatePicker(
-                "New start",
-                selection: $newStart,
-                in: Date.now...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .datePickerStyle(.compact)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Theme.Color.appText)
-            .tint(Theme.Color.primary600)
-            .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
-            .onChange(of: newStart) { _, _ in startPicked = true }
+            startPicker
             TextField("Add a note for your helper (optional)", text: $noteText, axis: .vertical)
                 .lineLimit(2...3)
                 .font(.system(size: 13.5))
@@ -1264,7 +1266,7 @@ struct GigRescheduleSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.height(420), .large])
+        .presentationDetentsFittingContentOnIPad([.height(typeSize.isAccessibilitySize ? 560 : 420), .large])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
         .sendsOnCommandReturn("Suggest It", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }
@@ -1272,6 +1274,35 @@ struct GigRescheduleSheet: View {
         // While it is being sent it stays, on a phone too: only it says when that failed.
         .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape("Back", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// With large text the date alone fills the width: its name stands above it.
+    @ViewBuilder private var startPicker: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("New start").accessibilityHidden(true)
+                picker.labelsHidden()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.appText)
+        } else {
+            picker
+        }
+    }
+
+    private var picker: some View {
+        DatePicker(
+            "New start",
+            selection: $newStart,
+            in: Date.now...,
+            displayedComponents: [.date, .hourAndMinute]
+        )
+        .datePickerStyle(.compact)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(Theme.Color.appText)
+        .tint(Theme.Color.primary600)
+        .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
+        .onChange(of: newStart) { _, _ in startPicked = true }
     }
 
     /// Nothing picked, typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.

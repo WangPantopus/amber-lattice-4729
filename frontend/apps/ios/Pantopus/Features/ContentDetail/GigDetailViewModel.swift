@@ -2384,6 +2384,11 @@ public extension GigDetailViewModel {
         rawGig?.words?.newTime?.allows("suggest") == true
     }
 
+    /// Where another suggestion begins: at the one that is open, else at the time they agreed on.
+    var newTimeToBeginWith: Date? {
+        DealTimes.date(rawGig?.words?.newTime?.start ?? rawGig?.words?.newTime?.oldStart)
+    }
+
     // MARK: - Realtime (gig:<eventType> room)
 
     /// Room event suffixes `emitGigUpdate` fires (gigs.js / gigsV2.js):
