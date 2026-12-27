@@ -9,6 +9,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const homes = require('./dispatch/homes');
 const { createNotification } = require('./notificationService');
+const { tellPoster } = require('./gigSides');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const { userTimeZone } = require('./ai/chatContext');
 const { localParts, zonedInstant } = require('./plans/planRules');
@@ -161,8 +162,7 @@ async function notifyOffer(gig, bid, { idempotencyKey = null } = {}) {
   const title = gig.title || 'your task';
   const suggested = isSuggested(bid);
   const by = new Date(bid.expires_at).toLocaleString('en-US', { timeZone: await userTimeZone(gig.user_id), weekday: 'short', hour: 'numeric', minute: '2-digit' });
-  return createNotification({
-    userId: gig.user_id,
+  return tellPoster(gig, {
     type: 'bid_received',
     title: suggested ? `${name} suggests ${money(bid.bid_amount)}` : `${name} will do it for ${money(bid.bid_amount)}`,
     body: suggested ? `"${title}": ${String(bid.message).trim().slice(0, 140)}` : `"${title}". Pick someone by ${by}.`,
@@ -222,8 +222,7 @@ async function remindToPick() {
   const { data: gigs, error: gigError } = await supabaseAdmin.from('Gig').select('id, user_id, title').in('id', [...first.keys()]).eq('status', 'open');
   if (gigError) throw new Error(gigError.message);
   for (const gig of gigs || []) {
-    await createNotification({
-      userId: gig.user_id,
+    await tellPoster(gig, {
       type: 'bid_expiring',
       title: 'Someone is waiting for your answer',
       body: `Pick someone for "${gig.title}" soon. The first offer lapses within ${REMIND_HOURS} hours.`,

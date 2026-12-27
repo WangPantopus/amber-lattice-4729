@@ -44,6 +44,8 @@ data class PlanGuestRow(
     val inviteId: String? = null,
     val requestId: String? = null,
     val removal: PlanGuestRemoval? = null,
+    /** Not in: there is only an invitation to take back. */
+    val onlyInvited: Boolean = false,
     /** How many come with this row: adults (or people) and kids. */
     val adults: Int = 1,
     val kids: Int = 0,
@@ -146,7 +148,11 @@ data class PlanGuestsUi(
         }
 
     /** "Maybe". */
-    val maybe: List<PlanGuestRow> get() = rows.filter { it.state == STATE_MAYBE }.map { inviteRow(it, plan?.people.orEmpty()) }
+    val maybe: List<PlanGuestRow>
+        get() =
+            rows.filter { it.state == STATE_MAYBE }.map { row ->
+                inviteRow(row, plan?.people.orEmpty()).let { it.copy(onlyInvited = it.removal == PlanGuestRemoval.Invite) }
+            }
 
     /** "Haven't answered": accounts, addresses, opened text invites, then one row a text invite nobody opened. */
     val noAnswer: List<PlanGuestRow>
@@ -172,6 +178,7 @@ data class PlanGuestsUi(
                         channel = row.channel.takeIf { row.person == null },
                         inviteId = row.id,
                         removal = PlanGuestRemoval.Invite.takeIf { row.canCancel },
+                        onlyInvited = true,
                     )
                 }
             val unopened =

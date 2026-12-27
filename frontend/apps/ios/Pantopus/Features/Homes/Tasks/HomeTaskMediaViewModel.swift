@@ -155,7 +155,7 @@ final class HomeTaskMediaViewModel: Identifiable {
             removedUploadId = nil
             attemptedUpload = false
             error = nil
-            notice = "Private attachment saved."
+            notice = "Saved."
         } catch {
             if current(revision), self.pendingUpload?.id == id,
                case let APIError.clientError(status, message) = error,
@@ -209,7 +209,7 @@ final class HomeTaskMediaViewModel: Identifiable {
             accept(result)
             self.pendingRemoval = nil
             error = nil
-            notice = "Attachment removed. Its history remains."
+            notice = "Removed."
         } catch { fail(error, revision: revision) }
     }
 

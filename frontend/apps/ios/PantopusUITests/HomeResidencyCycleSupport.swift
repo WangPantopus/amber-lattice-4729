@@ -67,10 +67,8 @@ extension HomeResidencyHistoryJourneyUITests {
     }
 
     func cycleAcknowledgeReview() throws {
+        // Done closes the page.
         try press("homeResidencyReview.acknowledge")
-        let ids = ["homeResidencyReview.empty", "homeResidencyReview.noPendingClaim"]
-        try reveal(app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ids)).firstMatch)
-        try press("homeResidencyReview.close")
         // Nothing is saved any more, so Review claims no longer offers the residency recovery link.
         XCTAssertFalse(element("homeClaimReview.residencyRecovery").waitForExistence(timeout: 2))
         try press("homeClaimReview.residencyHistory")

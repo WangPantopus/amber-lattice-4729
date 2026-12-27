@@ -251,8 +251,14 @@ struct HomeResidencyReviewView: View {
                     let isDone = pending.receipt != nil && !model.isRecoveringAnotherClaim
                     Task {
                         await model.acknowledge()
+                        guard isDone, model.pending == nil, model.error == nil else { return }
                         // Beside the queue the next request takes its place.
-                        if isDone, model.pending == nil, model.error == nil { besideList?.close() }
+                        if let besideList {
+                            besideList.close()
+                        } else {
+                            model.suspend()
+                            dismiss()
+                        }
                     }
                 }
                 .accessibilityIdentifier("homeResidencyReview.acknowledge")

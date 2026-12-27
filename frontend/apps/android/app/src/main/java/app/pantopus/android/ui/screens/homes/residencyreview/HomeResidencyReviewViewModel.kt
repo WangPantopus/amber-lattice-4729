@@ -37,6 +37,8 @@ data class HomeResidencyReviewUiState(
     val reason: String = "",
     val error: String? = null,
     val acknowledgedHistory: HomeResidencyHistoryReference? = null,
+    /** Done was pressed on the answer to this request: the page closes. After one left over from another request it stays. */
+    val finished: Boolean = false,
 ) {
     val canEdit: Boolean get() = !working && !storageFailed && pending == null && review?.canDecide(review.actorId) == true
     val canSubmit: Boolean get() =
@@ -158,12 +160,15 @@ class HomeResidencyReviewViewModel
                         }.getOrNull()
                     }
                 }
+            val finishes = reference != null && !recoveringAnotherClaim
             val revision = generation
             _state.update { it.copy(action = initialAction, role = HomeResidencyReviewRole.Member, reason = "") }
             perform {
                 coordinator.acknowledge(requestedClaim)
                 session.requireCurrent()
-                if (current(revision) && coordinator.pending == null) _state.update { it.copy(acknowledgedHistory = reference) }
+                if (current(revision) && coordinator.pending == null) {
+                    _state.update { it.copy(acknowledgedHistory = reference, finished = finishes) }
+                }
             }
         }
 
@@ -186,6 +191,7 @@ class HomeResidencyReviewViewModel
                     pending = null,
                     receiptJson = null,
                     acknowledgedHistory = null,
+                    finished = false,
                 )
             }
             job =

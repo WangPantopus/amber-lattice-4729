@@ -17,6 +17,8 @@ import app.pantopus.android.data.api.models.homes.PropertyRecordSectionDto
 import app.pantopus.android.data.api.models.homes.RecordProblemRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.data.homes.RefusedFact
+import app.pantopus.android.data.homes.refusedFact
 import app.pantopus.android.data.store.HomeStoreKeys
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.data.store.Stored
@@ -72,6 +74,10 @@ class PropertyDetailsViewModel
         private val _savingFacts = MutableStateFlow(false)
         val savingFacts: StateFlow<Boolean> = _savingFacts.asStateFlow()
 
+        /** The one of many boxes the last save was refused for, until the next try. */
+        private val _refusedFact = MutableStateFlow<RefusedFact?>(null)
+        val refusedFact: StateFlow<RefusedFact?> = _refusedFact.asStateFlow()
+
         /** "Add from a document": where reading the household's report stands, and what it found. */
         private val _documents = MutableStateFlow(HouseholdDocumentsState())
         val documents: StateFlow<HouseholdDocumentsState> = _documents.asStateFlow()
@@ -123,8 +129,11 @@ class PropertyDetailsViewModel
         ) {
             if (_savingFacts.value || changes.isEmpty()) return
             _savingFacts.value = true
+            _refusedFact.value = null
             viewModelScope.launch {
-                val saved = homesRepository.updateHouseholdFacts(homeId, changes) is NetworkResult.Success
+                val answer = homesRepository.updateHouseholdFacts(homeId, changes)
+                val saved = answer is NetworkResult.Success
+                _refusedFact.value = (answer as? NetworkResult.Failure)?.error?.refusedFact()
                 _savingFacts.value = false
                 if (saved) read(force = true)
                 onDone(saved)

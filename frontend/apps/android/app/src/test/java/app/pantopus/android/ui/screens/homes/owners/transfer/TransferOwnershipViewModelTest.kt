@@ -140,7 +140,7 @@ class TransferOwnershipViewModelTest {
     @Test
     fun cta_label_uses_recipient_local_part() {
         val vm = makeViewModel()
-        assertEquals("Initiate transfer", vm.state.value.ctaLabel)
+        assertEquals("Transfer ownership", vm.state.value.ctaLabel)
         vm.updateRecipientEmail("maya.fortune@example.com")
         assertEquals("Transfer ownership to maya.fortune", vm.state.value.ctaLabel)
     }

@@ -86,7 +86,7 @@ class HomeTaskMediaControllerTest {
             controller.upload(id)
             controller.upload(id)
             assertNull(controller.state.value.pending)
-            assertEquals("Private attachment saved.", controller.state.value.notice)
+            assertEquals("Saved.", controller.state.value.notice)
             coVerify(exactly = 1) { f.repository.upload(any(), any(), id, any(), any(), any()) }
         }
 
@@ -206,7 +206,7 @@ class HomeTaskMediaControllerTest {
             controller.retryRemoval(f.home)
             controller.retryRemoval(f.uploadId)
             assertNull(controller.state.value.removing)
-            assertEquals("Attachment removed. Its history remains.", controller.state.value.notice)
+            assertEquals("Removed.", controller.state.value.notice)
             coVerify(exactly = 2) { f.repository.remove(f.server, f.task, f.uploadId) }
         }
 

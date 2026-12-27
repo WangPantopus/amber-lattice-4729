@@ -216,6 +216,8 @@ fun BodyReactionsBody(
      * moderator removed); null keeps the composer and the empty-thread prompts.
      */
     repliesClosedNote: String? = null,
+    /** The reader wrote this post: nobody is asked to be the first to answer themself. */
+    isOwnPost: Boolean = false,
     /**
      * Instant Screens: the post shows from its feed card while its comments load. The bar counts the card's
      * [loadingCommentCount], and placeholder rows stand where the comments will be.
@@ -368,7 +370,7 @@ fun BodyReactionsBody(
                     when {
                         replyingToName != null -> "Reply to $replyingToName..."
                         composerPlaceholder != null -> composerPlaceholder
-                        comments.isEmpty() && !placeholders -> "Be the first to reply..."
+                        comments.isEmpty() && !placeholders && !isOwnPost -> "Be the first to reply..."
                         else -> "Add a comment"
                     },
                 requestFocus = focusComposer,
@@ -424,8 +426,8 @@ fun BodyReactionsBody(
             CommentPlaceholders(count = loadingCommentCount, modifier = Modifier.padding(horizontal = Spacing.s4))
         } else if (repliesClosedNote == null) {
             EmptyThreadState(
-                intent = intent,
-                prompts = intent.quickReplyPrompts,
+                subcopy = if (isOwnPost) "You’ll get a notice when somebody replies." else emptySubcopy(intent),
+                prompts = if (isOwnPost) emptyList() else intent.quickReplyPrompts,
                 onPromptTap = { onComposerTextChange(it.label) },
                 modifier = Modifier.padding(horizontal = Spacing.s4),
             )
@@ -981,7 +983,7 @@ private fun CommentRow(
 
 @Composable
 private fun EmptyThreadState(
-    intent: PostIntent,
+    subcopy: String,
     prompts: List<PostQuickReplyPrompt>,
     onPromptTap: (PostQuickReplyPrompt) -> Unit,
     modifier: Modifier = Modifier,
@@ -1028,13 +1030,13 @@ private fun EmptyThreadState(
             verticalArrangement = Arrangement.spacedBy(Spacing.s1),
         ) {
             Text(
-                text = "Be the first to reply",
+                text = if (prompts.isEmpty()) "No replies yet" else "Be the first to reply",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
             )
             Text(
-                text = emptySubcopy(intent),
+                text = subcopy,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 color = PantopusColors.appTextSecondary,
