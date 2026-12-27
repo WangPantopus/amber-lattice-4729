@@ -47,6 +47,35 @@ enum CardReplyWords {
     }
 }
 
+// MARK: - Keeping it
+
+/// Keeps a half-written answer on this phone (`CardAnswerStore`): back on the card's page the next time it opens.
+struct KeepsCardAnswer: ViewModifier {
+    let cardId: String
+    @Binding var words: String
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if words.isEmpty, let user = Self.user { words = CardAnswerStore.read(card: cardId, user: user) }
+            }
+            .onChange(of: words) { _, words in
+                if let user = Self.user { CardAnswerStore.save(words, card: cardId, user: user) }
+            }
+    }
+
+    /// The answer went.
+    static func forget(_ cardId: String) {
+        if let user { CardAnswerStore.save("", card: cardId, user: user) }
+    }
+
+    /// Whose answer it is.
+    private static var user: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { return user.id }
+        return nil
+    }
+}
+
 // MARK: - Writing it
 
 /// The cream sheet to write back on, over the table.
