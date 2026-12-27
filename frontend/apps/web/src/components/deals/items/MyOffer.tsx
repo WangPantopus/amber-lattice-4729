@@ -15,6 +15,7 @@ import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, FIELDS, InfoCard, Lines, Note, OpenRow, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
+import { hoursPathOf } from '../hold/paths';
 import PurchaseReceipt from '../hold/PurchaseReceipt';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
@@ -125,6 +126,9 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   /** The one step that is missing (drawing 83A). */
   const pay = handover && !holdEnded ? null : kept?.pay ?? null;
   const byItself = kept ? cardWords(offer) : null;
+  /** Pantopus waits for their hours: the way to change them, right under the sentence that says so. */
+  const hoursTo = kept?.change_hours ? hoursPathOf(kept.change_hours.path) : null;
+  const changeHours = kept?.change_hours && hoursTo ? <Link href={hoursTo} className={TEXT_BUTTON} data-testid="myOffer.changeHours">{kept.change_hours.label}</Link> : null;
   const [holding, setHolding] = useState(false);
   const letGo = async () => {
     if (!(await askFirst({ title: 'Release this reservation?', description: 'It’s on sale again, and the seller is told. Nothing was charged.', confirmLabel: kept?.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
@@ -154,9 +158,9 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           {pay ? (
             <div className="space-y-2.5" data-testid="myOffer.payStep">
               {holdEnded ? <InfoCard tone="warn" title={holdEnded.title} line={holdEnded.line} testId="myOffer.holdEnded" /> : null}
-              {byItself ? <InfoCard tone="plain" title={byItself} testId="myOffer.byItself" /> : null}
+              {byItself ? <InfoCard tone="plain" title={byItself} testId="myOffer.byItself">{changeHours}</InfoCard> : null}
               <p className="px-1 text-[16px] leading-6 text-app-text">{offer.badge ? null : <><strong className="font-bold">{pay.title}</strong><br /></>}{pay.line}</p>
-              {kept?.before_hold && !byItself ? <Note testId="myOffer.beforeHold">{kept.before_hold}</Note> : null}
+              {kept?.before_hold && !byItself ? <><Note testId="myOffer.beforeHold">{kept.before_hold}</Note>{changeHours}</> : null}
               {offer.checkout?.can_continue === false ? <InfoCard tone="plain" title={PAID[offer.checkout.state] ?? 'We can’t open the card form right now. Try again in a moment.'} status testId="myOffer.pay" />
                 : <button type="button" onClick={() => setHolding(true)} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.hold">{pay.button}</button>}
               <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{pay.note}</p>
