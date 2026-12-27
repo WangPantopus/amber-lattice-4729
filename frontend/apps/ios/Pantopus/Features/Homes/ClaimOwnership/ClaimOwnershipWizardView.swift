@@ -196,7 +196,10 @@ public struct ClaimOwnershipWizardView: View {
         case .upload:
             ClaimUploadStep(viewModel: viewModel) { openedSlot = $0 }
         case .success:
-            ClaimSuccessStep(outcomeNote: viewModel.submissionOutcomeNote)
+            ClaimSuccessStep(
+                outcomeNote: viewModel.submissionOutcomeNote,
+                isBeingRead: !(viewModel.isBillCheck && viewModel.billResult == "unreadable")
+            )
         }
     }
 
