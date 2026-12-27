@@ -1007,7 +1007,7 @@ export interface HandoverProblemRow {
   listing_id: string;
   payment_id: string | null;
   title: string;
-  /** "held", "charged", "checking" or "over". */
+  /** "held", "charged", "checking", "ended" (the hold is over, and the seller had given it away) or "over". */
   state: string;
   amount_text: string | null;
   buyer: { id: string; name: string | null };

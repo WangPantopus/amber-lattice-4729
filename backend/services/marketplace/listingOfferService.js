@@ -1459,6 +1459,13 @@ async function soldByBuyer(listingId, soldAt) {
   return Boolean(data?.length);
 }
 
+/** Whether somebody said that something is wrong with a sale of this item, and nobody has settled it: keep_reported_sale in the database. Throws when unread. */
+async function hasOpenProblem(listingId) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('status, ending, handover').eq('listing_id', listingId).not('handover->problem', 'is', null).is('handover->problem->>solved_at', null);
+  if (error) throw new Error(`Problems of a listing unread: ${error.message}`);
+  return data.some((offer) => offer.ending === 'charged' || (!offer.ending && offer.status === 'accepted') || Boolean(offer.handover.handed_over_at));
+}
+
 /**
  * Before a listing is deleted, and its offers with it: what it was sold for says so itself, so the seller is still paid.
  * Throws when that can't be saved (503), while its buyer's card may still be being charged, or while its buyer can still say that something is
@@ -1469,16 +1476,14 @@ const WRONG_FOR_MS = 48 * 60 * 60 * 1000;
 async function keepSales(listingId) {
   const unsaved = () => refusal(503, 'LISTING_BUSY', "We couldn't delete this listing just now. Please try again in a moment.");
   await settleListingSale(listingId);
-  const { data: open, error } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listingId).eq('ending', 'charged').not('handover->problem', 'is', null).is('handover->problem->>solved_at', null).limit(1);
-  if (error) throw unsaved();
-  if (open.length) throw refusal(409, 'PROBLEM_OPEN', 'The buyer said that something is wrong with it. You can delete this once that’s settled.');
+  if (await hasOpenProblem(listingId).catch(() => { throw unsaved(); })) throw refusal(409, 'PROBLEM_OPEN', 'Something is wrong with this sale, and somebody at Pantopus looks at it. You can delete this once that’s settled.');
   // For two days after a card was charged its buyer can say so (end_item_offer), and the offer they say it on would be gone with the listing.
   const { data: fresh, error: freshError } = await supabaseAdmin.from('ListingOffer').select('seller_id, completed_at').eq('listing_id', listingId).eq('status', 'completed').eq('ending', 'charged')
-    .is('reversal', null).gt('completed_at', new Date(Date.now() - WRONG_FOR_MS).toISOString()).order('completed_at', { ascending: false }).limit(1);
+    .or('reversal.is.null,reversal.neq.refunded').gt('completed_at', new Date(Date.now() - WRONG_FOR_MS).toISOString()).order('completed_at', { ascending: false }).limit(1);
   if (freshError) throw unsaved();
   if (fresh.length) {
     const from = new Date(Date.parse(fresh[0].completed_at) + WRONG_FOR_MS).toISOString();
-    throw Object.assign(refusal(409, 'SALE_FRESH', `You can delete this from ${await untilWords(fresh[0].seller_id, from)}. Until then its buyer can say that something is wrong with it.`), { details: { from } });
+    throw Object.assign(refusal(409, 'SALE_FRESH', `You can delete this from ${await untilWords(fresh[0].seller_id, from)}. Until then its buyer can say that something is wrong with it. It’s sold and off sale already, so nobody else finds it.`), { details: { from } });
   }
   let payments;
   try {
@@ -1947,7 +1952,7 @@ async function endHeld({ marked = false } = {}) {
         ended += 1;
         const title = done.title || 'your item'; const had = Boolean(offer.handover?.received_at);
         await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:buyer`, title: `The time for ${title} is over`, body: `${had ? 'You said that you have it, and your payment didn’t go through. Your card isn’t charged.' : 'Nobody confirmed that you have it, so your card isn’t charged.'}${HOLD_GOES(released)}` });
-        await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:seller`, title: `The time for ${title} is over`, body: `${await getUserName(offer.buyer_id, offer.seller_id)} ${had ? `said that they have it, and the payment didn’t go through. You haven’t been paid.${done.back ? '' : ' It isn’t back on sale by itself: if you still have it, you can put it back.'}` : 'didn’t confirm that they have it, so you haven’t been paid.'}${done.back ? ' It’s back on sale.' : !had && offer.handover?.handed_over_at ? ' You said that they have it, so it isn’t back on sale. If you still have it, you can put it back.' : ''}` });
+        await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:seller`, title: `The time for ${title} is over`, body: `${await getUserName(offer.buyer_id, offer.seller_id)} ${had ? `said that they have it, and the payment didn’t go through. You haven’t been paid.${done.back ? '' : ' It isn’t back on sale by itself: if you still have it, you can put it back.'}` : 'didn’t confirm that they have it, so you haven’t been paid.'}${done.back ? ' It’s back on sale.' : !had && offer.handover?.handed_over_at ? `${offer.handover.problem && !offer.handover.problem.solved_at ? ' Somebody at Pantopus still looks at it.' : ''} You said that they have it, so it isn’t back on sale. If you still have it, you can put it back.` : ''}` });
       } catch (err) {
         logger.warn('A held card was not looked at', { paymentId: payment.id, error: err.message });
       }
@@ -2077,7 +2082,7 @@ module.exports = {
   settleListingSale,
   soldByBuyer,
   promisedTo,
-  keepSales,
+  keepSales, hasOpenProblem,
   settleUnfinishedSales,
   releaseCheckouts,
   isBeingPaid,

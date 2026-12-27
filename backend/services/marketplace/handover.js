@@ -204,7 +204,7 @@ function endedView(listing, offer, { seller, who, price, problem, ms }) {
   // They have it, the charge failed until the bank's end, and nobody was paid: it isn't put back on sale by itself (end_item_offer).
   if (seller && note.by === 'clock' && offer.handover?.received_at) return { state: 'canceled', title: 'The time is over', line: `${who} said that they have it, and the payment didn’t go through. You haven’t been paid.${away ? ' It isn’t back on sale: if you still have it, you can put it back.' : ''}` };
   // Their seller said that they have it, and nobody confirmed: "Don't hand it over" would come too late (end_item_offer).
-  if (seller && note.by === 'clock' && offer.handover?.handed_over_at) return { state: 'canceled', title: 'The time is over', line: `You said that ${who === 'The buyer' ? 'the buyer' : who} has it, and they didn’t confirm. You haven’t been paid.${away ? ' It isn’t back on sale: if you still have it, you can put it back.' : ''}` };
+  if (seller && note.by === 'clock' && offer.handover?.handed_over_at) return { state: 'canceled', title: 'The time is over', line: `You said that ${who === 'The buyer' ? 'the buyer' : who} has it, and they didn’t confirm. You haven’t been paid.${problem ? ' Somebody at Pantopus still looks at it.' : ''}${away ? ' It isn’t back on sale: if you still have it, you can put it back.' : ''}` };
   // Nobody called it off when only the time ran out (17-founder-review.md, 1.4).
   return { state: 'canceled', title: note.by === 'clock' ? 'The time is over' : 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
 }
