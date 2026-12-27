@@ -16,6 +16,7 @@ import { sellerIsVerifiedNeighbor } from '../../constants';
 import type { ListingDetail } from '@pantopus/types';
 import type { deals } from '@pantopus/api';
 import Badge from '@/components/deals/Badge';
+import { listingDollars } from '@/lib/listingPrice';
 
 interface ListingInfoProps {
   listing: ListingDetail;
@@ -39,7 +40,7 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
               <div>
                 <span className="text-2xl font-bold text-amber-600">WANTED</span>
                 {listing.budget_max && (
-                  <span className="ml-2 text-lg text-app-text-secondary">Budget up to ${Number(listing.budget_max).toFixed(0)}</span>
+                  <span className="ml-2 text-lg text-app-text-secondary">Budget up to {listingDollars(listing.budget_max)}</span>
                 )}
               </div>
             ) : (
@@ -63,7 +64,7 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
                 {listing.status.replace(/_/g, ' ')}
               </span>
             )}
-            {formatExpiration(listing.expires_at) && (
+            {listing.status === 'active' && formatExpiration(listing.expires_at) && (
               <span className={`px-3 py-1 rounded-full text-xs font-bold ${
                 formatExpiration(listing.expires_at) === 'Expired' ? 'bg-red-100 text-red-700' : 'bg-amber-50 text-amber-700'
               }`}>
@@ -202,7 +203,7 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
             <p className="text-xs text-app-text-secondary mb-0.5">Posted</p>
             <p className="text-sm font-medium text-app-text">{formatDate(listing.created_at)}</p>
           </div>
-          {listing.expires_at && (
+          {listing.status === 'active' && listing.expires_at && (
             <div>
               <p className="text-xs text-app-text-secondary mb-0.5">Listing expires</p>
               <p className="text-sm font-medium text-app-text">{formatDate(listing.expires_at)}</p>

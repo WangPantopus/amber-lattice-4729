@@ -192,6 +192,7 @@ const createListingSchema = Joi.object({
   isAddressAttached: Joi.boolean().default(false),
   isWanted: Joi.boolean().default(false),
   budgetMax: Joi.number().min(0).optional().allow(null),
+  isNegotiable: Joi.boolean().default(false),
   // Geocode provenance (optional, threaded from geo.resolve)
   geocodeProvider: Joi.string().max(50).allow('', null).optional(),
   geocodeAccuracy: Joi.string().max(50).allow('', null).optional(),
@@ -256,6 +257,7 @@ const updateListingSchema = Joi.object({
   description: Joi.string().max(5000).allow(null, ''),
   price: Joi.number().min(0).allow(null),
   budgetMax: Joi.number().min(0).allow(null),
+  isNegotiable: Joi.boolean(),
   isFree: Joi.boolean(),
   category: Joi.string().valid(...LISTING_CATEGORIES),
   subcategory: Joi.string().max(100).allow(null, ''),
@@ -324,6 +326,7 @@ const FIELD_MAP = {
   isAddressAttached: 'is_address_attached',
   isWanted: 'is_wanted',
   budgetMax: 'budget_max',
+  isNegotiable: 'is_negotiable',
   geocodeProvider: 'geocode_provider',
   geocodeAccuracy: 'geocode_accuracy',
   geocodePlaceId: 'geocode_place_id',
@@ -401,6 +404,8 @@ function normalizeListing(row) {
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
     budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
+    // Only beside a price: something given away has none to talk about.
+    is_negotiable: Boolean(row.is_negotiable && !row.is_free && !row.is_wanted),
     expires_at: row.expires_at || null,
     carousel_score: row.carousel_score || null,
     // What a seller of food has to give, for buyers to read. A listing moved out of food keeps them stored, not shown.
@@ -636,6 +641,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       is_address_attached: Boolean(homeId && isAddressAttached),
       is_wanted: isWanted || false,
       budget_max: budgetMax || null,
+      is_negotiable: Boolean(req.body.isNegotiable),
       expires_at: expiresAt,
       // Trade fields
       open_to_trades: openToTrades || false,
@@ -1423,7 +1429,7 @@ router.post('/:id/refresh', verifyToken, async (req, res) => {
       if (Date.now() - lastRefresh < cooldownMs) {
         const nextRefresh = new Date(lastRefresh + cooldownMs);
         return res.status(429).json({
-          error: `Refresh cooldown active. Try again after ${nextRefresh.toISOString()}`,
+          error: `You can refresh a listing once every ${REFRESH_COOLDOWN_DAYS} days.`,
           next_refresh_at: nextRefresh.toISOString(),
         });
       }
@@ -2715,7 +2721,7 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
     // Verify listing exists and requester is the author
     const { data: listing, error: listingErr } = await supabaseAdmin
       .from('Listing')
-      .select('id, user_id, title, location_address')
+      .select('id, user_id, title, location_address, location_name, location_precision')
       .eq('id', listingId)
       .single();
 
@@ -2725,6 +2731,10 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
 
     if (String(listing.user_id) !== String(authorId)) {
       return res.status(403).json({ error: 'Only the listing author can reveal the address' });
+    }
+    // One posted without an address has none to share: nobody is told that they have it.
+    if (!listing.location_address) {
+      return res.status(409).json({ error: 'This listing has no address. Add it under Edit, or write it here in the chat.', code: 'NO_ADDRESS' });
     }
 
     const { data: existingGrant, error: existingGrantErr } = await supabaseAdmin
@@ -2775,7 +2785,7 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
       // Send system message in the seller and buyer's direct chat (the one only the two of them are in, opened
       // as a first message would open it), on the listing's topic when there is one.
       try {
-        const address = listing.location_address || 'the exact address';
+        const address = listing.location_address;
         const u1 = authorId < granteeUserId ? authorId : granteeUserId;
         const u2 = authorId < granteeUserId ? granteeUserId : authorId;
 

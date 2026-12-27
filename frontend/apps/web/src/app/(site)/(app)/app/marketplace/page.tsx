@@ -153,11 +153,14 @@ export default function MarketplacePage() {
   const [activeBounds, setActiveBounds] = useState<Bounds | null>(null);
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [areaName, setAreaName] = useState<string | null>(null);
+  /** The town alone: what a listing posted here says of its place. */
+  const [town, setTown] = useState<string | null>(null);
   const [radiusMiles, setRadiusMiles] = useState(DEFAULT_RADIUS_MILES);
 
   const [locationResolved, setLocationResolved] = useState(false);
   const [locationVersion, setLocationVersion] = useState(0);
   const [choosingLocation, setChoosingLocation] = useState(false);
+  const [askForPlace, setAskForPlace] = useState(false);
 
   // ── UI state ─────────────────────────────────────────────────
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -468,11 +471,12 @@ export default function MarketplacePage() {
   useEffect(() => {
     let cancelled = false;
 
-    const applyLocation = (loc: { latitude: number; longitude: number }, areaRadius = DEFAULT_RADIUS_MILES, name: string | null = null) => {
+    const applyLocation = (loc: { latitude: number; longitude: number }, areaRadius = DEFAULT_RADIUS_MILES, name: string | null = null, itsTown: string | null = null) => {
       if (cancelled) return;
       // A saved search looks as far as it was saved to, until another area is chosen.
       const radius = (locationVersion === 0 && opened.within) || areaRadius;
       setAreaName(name);
+      setTown(itsTown);
       setLocationResolved(true);
       setUserLocation(loc);
       setRadiusMiles(radius);
@@ -491,7 +495,8 @@ export default function MarketplacePage() {
           applyLocation(
             { latitude: vl.latitude, longitude: vl.longitude },
             vl.radiusMiles || DEFAULT_RADIUS_MILES,
-            [vl.city, vl.state].filter(Boolean).join(', ') || vl.label || null
+            [vl.city, vl.state].filter(Boolean).join(', ') || vl.label || null,
+            [vl.city, vl.state].filter(Boolean).join(', ') || null
           );
           return;
         }
@@ -499,7 +504,9 @@ export default function MarketplacePage() {
         // Fall back to browser geolocation below.
       }
 
-      if (!navigator.geolocation) {
+      // Where they are, when this browser shares it already, or on their tap ("Use my location"): it is never asked for by itself.
+      const shared = askForPlace || (await navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((one) => one.state === 'granted', () => false));
+      if (!navigator.geolocation || !shared) {
         applyFallbackLocation();
         return;
       }
@@ -519,7 +526,7 @@ export default function MarketplacePage() {
     return () => {
       cancelled = true;
     };
-  }, [locationVersion, opened.within]);
+  }, [locationVersion, opened.within, askForPlace]);
 
   useEffect(() => {
     if (viewMode !== 'grid' || !userLocation || activeTab === 'global') return;
@@ -843,7 +850,10 @@ export default function MarketplacePage() {
   if (!userLocation && locationResolved) return (
     <div className="p-6 text-center text-app-text-secondary">
       <p>Choose a location to see nearby listings.</p>
-      <button className="mt-3 text-primary-600 font-semibold" onClick={() => setChoosingLocation(true)}>Choose location</button>
+      <div className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-2">
+        <button className="min-h-[44px] text-primary-600 font-semibold" onClick={() => setChoosingLocation(true)}>Choose location</button>
+        <button className="min-h-[44px] text-primary-600 font-semibold" onClick={() => { setAskForPlace(true); setLocationVersion((v) => v + 1); }}>Use my location</button>
+      </div>
       {choosingLocation && <ChangeLocationModal onClose={() => setChoosingLocation(false)} onLocationChanged={() => setLocationVersion(v => v + 1)} />}
     </div>
   );
@@ -938,6 +948,7 @@ export default function MarketplacePage() {
             onClose={() => setShowCreateModal(false)}
             onCreated={handleListingCreated}
             userLocation={userLocation}
+            areaName={town}
             snapSellBootstrap={snapSellBootstrap}
             onSnapSellBootstrapConsumed={handleSnapSellBootstrapConsumed}
           />
@@ -1130,6 +1141,7 @@ export default function MarketplacePage() {
           onClose={() => setShowCreateModal(false)}
           onCreated={handleListingCreated}
           userLocation={userLocation}
+          areaName={town}
           snapSellBootstrap={snapSellBootstrap}
           onSnapSellBootstrapConsumed={handleSnapSellBootstrapConsumed}
         />

@@ -177,6 +177,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     const seen = on ? offers : (offers || []).filter((offer) => heldByUs.has(offer.id));
     const views = seen.length ? await dealItems.viewsOf(listing, seen, { reader: isSeller ? 'seller' : 'buyer' }) : null;
     const reserving = on && await itemReserveOn(req.user);
+    // Of a sale that is done: whether this person said already how it was. Unread, their page doesn't ask.
+    const over = (offers || []).filter((offer) => offer.status === 'completed').map((offer) => offer.id);
+    const { data: said, error: saidErr } = over.length
+      ? await supabaseAdmin.from('TransactionReview').select('offer_id').eq('reviewer_id', userId).in('offer_id', over.slice(0, 100)) : { data: [], error: null };
+    if (saidErr) logger.warn('Reviews of a sale unread', { listingId, error: saidErr.message });
+    const reviewed = saidErr ? null : new Set(said.map((one) => one.offer_id));
     const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)).catch(unread(null)) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
@@ -197,6 +203,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         const kept = shown ? itemReserve.view(listing, offer, { reader, byItself, heldAt: held?.held_at, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
+        ...(offer.status === 'completed' && reviewed ? { review_left: reviewed.has(offer.id) } : {}),
         ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // "See permission and receipt", for good: the buyer's alone, and null for a card they held themself.
