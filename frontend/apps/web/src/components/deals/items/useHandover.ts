@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dealItems, getAuthToken } from '@pantopus/api';
-import { useBadges } from '@/contexts/BadgeContext';
+import { useNotices } from '../useNotices';
 import { statusOf } from '../words';
 
 const KEY = ['items', 'handover'] as const;
@@ -39,14 +39,7 @@ export function useHandover(listingId: string, enabled: boolean, offerId: string
   });
   const offer = one(query.data?.offers);
   const now = offer?.reservation?.now;
-  const { socket } = useBadges();
-  const waits = enabled && !!now;
-  useEffect(() => {
-    if (!waits || !socket) return undefined;
-    const again = () => { void client.invalidateQueries({ queryKey: [...KEY, listingId] }); };
-    socket.on('notification:new', again);
-    return () => { socket.off('notification:new', again); };
-  }, [waits, socket, client, listingId]);
+  useNotices(enabled && !!now, () => { void client.invalidateQueries({ queryKey: [...KEY, listingId] }); });
   const times = [offer?.checkout?.confirm?.opens_at, now?.cancel?.free_until, now?.code?.show_from].map((at) => Date.parse(at ?? '')).filter((at) => at > Date.now());
   const next = times.length ? Math.min(...times) : null;
   useEffect(() => {

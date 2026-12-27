@@ -2,13 +2,13 @@
 
 /**
  * Two people who have a task together, and one of them blocks the other (the founder's rule of December 27, 2026): their
- * messages stop at once (direct_message_block_admission), and whoever blocked is offered a way out of the task. Before the
+ * messages stop at once (direct_message_block_admission), so do notes on the task (wordsPass), and whoever blocked is offered a way out of the task. Before the
  * start the poster calls it off with its usual terms, or the helper lets it go; after the start it ends by agreement
  * (services/gigEnding.js). The other side isn't told of the block. Nothing happens to the task by itself.
  */
 
 const db = require('../config/supabaseAdmin');
-const { hasBlocked } = require('./blockService');
+const { hasBlocked, isBlocked } = require('./blockService');
 const { hasStarted, isOpen } = require('./gigEnding');
 
 const COLUMNS = 'id, title, status, user_id, accepted_by, worker_completed_at, owner_confirmed_at, ending';
@@ -51,4 +51,20 @@ async function onTask(gig, readerId) {
   return wayOut(gig, readerId, await require('../utils/listingCreatorIdentity').loadTaskPersonName(other, 'them', readerId));
 }
 
-module.exports = { after, onTask };
+/**
+ * Whether what one of the two writes about their task may reach the other. Across a block what they do still counts (running
+ * late, a change, ending it), their own words don't; support reads them. Not known counts as no. The helper's note with
+ * finished work does pass: it is the proof that the poster judges the work by.
+ */
+async function wordsPass(gig) {
+  try { return !(await isBlocked(gig.user_id, gig.accepted_by)); } catch { return false; }
+}
+
+/** Why a task was called off, as `readerId` may read it: across a block "other" stays, the words after it don't. */
+async function reasonFor(gig, readerId) {
+  const reason = gig.cancellation_reason;
+  const wroteIt = String(gig.cancelled_by) === String(readerId);
+  return wroteIt || !String(reason || '').startsWith('other: ') || (await wordsPass(gig)) ? reason : 'other';
+}
+
+module.exports = { after, onTask, wordsPass, reasonFor };

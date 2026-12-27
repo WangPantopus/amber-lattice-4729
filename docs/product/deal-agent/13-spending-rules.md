@@ -1,6 +1,7 @@
 # How Pantopus may spend: the approved rules
 
-**Approved by the founder on December 25, 2026**, to be built switched off, for Marketplace items only. Turning it on, each step of the trial and anything about hiring need a word of their own.
+**Approved by the founder on December 25, 2026**, to be built switched off, for Marketplace items only. Turning it on and anything about hiring need a word of their own.
+**Changed by the founder on December 27, 2026:** the limits of the trial are gone (section 2), and the hours are each person's own (section 3). What protects each person stays.
 **The page for reading:** [13-spending-design.html](./13-spending-design.html). **The design:** [Revision 2](./design-revision-2.html), pages 8, 12, 13, 25 and 26. **The list to tick:** [01-checklist.md](./01-checklist.md), 08.5, 12, 13, 25.1 and 26.1. **What it stands on:** [07-items-contract.md](./07-items-contract.md), section 5.1: only the buyer's own yes charges a held card.
 
 **The founder's words**, sent to the lead in the chat on December 25, 2026, as a table of the five decisions the lead had asked for, each with a mark: "Build it switched off, Marketplace items only: Approve" · "$250 per purchase, $500 monthly: Approve for the pilot" · "No overnight automatic holds: Approve with adjustable hours" · "Pantopus pays for its own mistakes: Approve with safeguards" · "Exclude hiring for now: Approve". And on the first: "Absolutely. We need to develop and test the capability before trusting it with real purchases." The conditions that came with it are worked into the sections below. Until then every page here said that 5C and 5D wait for the founder; for items that is over, for hiring (5D) it still holds.
@@ -15,7 +16,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - Everything is counted in one step in the database, and any doubt stops it and asks.
 - Hiring is not part of this. No card is ever held for a task by these rules.
 
-## 2. The limits of the trial
+## 2. The limits
 
 | Limit | At most | Counted |
 |---|---|---|
@@ -23,21 +24,29 @@ Where this page and the design differ, this page is newer. What the lead added t
 | One person, one calendar month | $500, by their own clock | everything they paid or have held by card in Pantopus, also by hand, once each. A hold counts in the month it was placed, as long as it is open also in the next, and in the month it is charged |
 | Open automatic holds of one person | 1 | until it is let go, charged, or known not to exist |
 | Automatic purchases for one search | 1 | a permission is used up by its first hold, also by one that was canceled. If nothing was bought, the person may give a new one for the same search, in the same way (lead) |
-| People in the trial | 20 | everyone who was ever let in, not only those who are in now |
-| Length of the trial | 30 days | from the day the founder opens it, written down once. Turning the switch off and on again doesn't start it anew |
-| All of the trial together | $10,000 | every automatic hold and charge of the 30 days, across a change of month. One that Stripe has confirmed as let go or given back counts no more |
 
-- **A person can choose less, never more.** The numbers above are the most the database accepts, whatever a setting says.
+**Gone since December 27, 2026 (the founder: "let's drop them all for now"):**
+
+- at most twenty people, thirty days, and $10,000 for all of them together;
+- only for people on a list. The switch can be on for everybody, for our own people or for a list, as every other one (section 14);
+- somebody named who looks at problems, without whom the database refused to turn it on. An email comes when something is reported (section 9).
+
+**What stays:** everything in the table above, 8 AM to 9 PM unless somebody chooses otherwise (section 3), credit cards only (section 4), the permission and its record (sections 5 and 11), the thirty days of rest after two late cancellations (section 6), only the buyer's own yes charges, never for hiring, and the stop by itself (section 10).
+
+- **A person can choose less, never more.** The numbers above are the most the database accepts, whatever a setting says. The founder can set lower ones for everybody (`per_purchase_cents` and `month_cents` in `FeatureFlag.limits`), in whole cents: the database refuses anything else. **A lower number that is taken out counts as $250 or $500 again.** One that can't be read all the same is a doubt like any other: a hold whose month can't be counted is let go, and its buyer is asked.
 - **Money counts as free again only when Stripe has confirmed that it went back.** Not because time passed, and not on anybody's word.
 - **Whose clock:** the time zone of the buyer's home, written into the permission. Travelling changes nothing.
 - **As built, not counted:** stamps, appeal packets and memberships, which are paid at Stripe without a payment of ours. The buyer's words say so. (lead to confirm)
 - **Buying by hand** counts toward the $500 but is never stopped by it. Something that the bank had approved by hand before an automatic hold, and that reaches us only after that was written, lets it go: for an hour, and before the handover begins. That is no mistake. What they buy by hand afterwards never takes a hold away, at no minute. Which came first is Stripe's to say, by the time of each charge. While it can't, nothing happens, that is kept on the hold, and it is asked again every two minutes until it can or the handover begins. Otherwise the hour counts from when the hold was written, and a number that the founder lowers afterwards holds for the next one. The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
-- The person, the trial and the item are counted **in one step under one lock**. Two searches or two phones can't slip under a limit together.
+- The person and the item are counted **in one step, each under its own lock**. Two searches or two phones can't slip under a limit together, and different people don't wait for each other.
 
 ## 3. When it may buy
 
 - **Default: 8 AM to 9 PM** by the buyer's clock, every day, and **the whole 30 minutes lie inside**. The last hold is confirmed at 8:30 PM. One that the bank confirms later is let go again, and the buyer is asked.
-- A person can **narrow** it, apart for Monday to Friday and Saturday to Sunday: "9 AM to 7 PM" and "10 AM to 8 PM". Never wider than 8 to 9. At least an hour. With "until 7 PM" the last hold is at 6:30 PM.
+- **The hours are the person's own (the founder, December 27, 2026).** Narrower, wider, past midnight, or "Any time", apart for Monday to Friday and Saturday to Sunday. A range has at least an hour. With "until 7 PM" the last hold is at 6:30 PM. Before they agree the sheet says that Pantopus reserves only from 8 AM to 9 PM unless they change that, and that they can turn it off. What the apps read and send: [20](./20-hold-hours-contract.md).
+- **"Any time" says so, and is never understood.** It is a value of its own. Hours that are missing or can't be read are no permission. With it a hold can come while they sleep, and the 30 minutes without a reason may pass before they see it. The sheet and the permission's words say that. Until the handover they can still cancel, with a reason.
+- **Past midnight the hours belong to the day on which they begin** (lead): Friday 6 PM to 2 AM is a weekday's. The clock on the wall counts, also when the clocks change.
+- **They can be changed after they agreed**, on the page of the search or where an offer waits for them: read, proved and allowed like the first time. A new permission takes the place of the old one in one step, with the same card, limits and end. Never while a card is held or the bank is being asked. A yes that waits is looked at again at once.
 - **Outside these hours it goes on looking and negotiating.** Only the hold waits: "I found one. I can reserve it from 9 AM."
 - **If an offer ends during the night,** Pantopus may ask the seller once to keep it open until noon the next day: always noon, so that the seller learns nothing about the buyer's hours. It says no more than that: no yes, no promise, no reason. The seller's quiet hours hold here too. If they don't answer or say no, it is gone and the search goes on.
 - **As built:** the question is never needed. What Pantopus sends is an offer, at any hour, and the seller's yes to it keeps the item for a week without a card. Only the hold waits for the hours. (lead to confirm)
@@ -50,7 +59,7 @@ Read before the sheet is shown, and once more right before the hold. `brand` and
 | The card | What the sheet says |
 |---|---|
 | Credit | It may be chosen |
-| Debit or prepaid, or Stripe doesn't say | It can't be chosen in the trial: "Automatic purchases need a credit card for now. A hold on a debit card locks money in your account. You can still pay with this one yourself." |
+| Debit or prepaid, or Stripe doesn't say | It can't be chosen: "Automatic purchases need a credit card for now. A hold on a debit card locks money in your account. You can still pay with this one yourself." |
 | Visa | "The bank keeps a hold on this card for under five days. I can reserve something at most 3 days and 18 hours before you get it." |
 | Mastercard, American Express, Discover | "The bank keeps a hold on this card for about a week. I can reserve something at most 6 days before you get it." |
 
@@ -71,18 +80,18 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **The agreed hour is at least an hour after the hold,** so that the 30 minutes and the way there fit in between. (lead) "I can reserve it from 8 AM" is only said when that hour can be kept, before the seller's yes ends too.
 - **Only a complete match:** every must-have confirmed by the seller for this version of the listing, the whole total under the limit, a set time for the handover, a public listing, a seller who can be paid by card. No substitute, nothing private, nothing "probably".
 - **Consent.** The words cover what Stripe asks of a payment with nobody there ([Stripe](https://docs.stripe.com/payments/save-and-reuse)): that Pantopus may start it for them, how often and until when (once, until Friday at 6 PM), how the amount comes about (the price, delivery and fees, at most $250), and how to cancel. Each version of the words has a number and never changes afterwards.
-- **A lawyer reads these words before the first real card.** Until then only test cards.
+- **A lawyer reads these words (version 4) before the first real card.** Until then only test cards.
 
 **As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. The permission itself keeps which offer that was (`AgentWatch.used_for`), so it is used also when the offer is older than the permission or its listing is deleted. A yes to something that its seller then sold to somebody else, with no card held, is nobody's agreement. A counter-offer that the buyer accepts is theirs, also at the same price. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: it is read at Stripe right before the hold and compared again with what the bank held, and they are asked.
 
-**What it sent goes with the permission (lead, December 26, 2026).** Whatever ends it, in the same step in the database an offer that nobody has said yes to is withdrawn. The seller reads that and no reason. As a second net the database refuses a seller's yes to an offer whose permission is over. An offer made by hand stays.
+**What it sent goes with the permission (lead, December 26, 2026).** Whatever ends it, in the same step in the database an offer that nobody has said yes to is withdrawn. (When the switch goes off, and when a permission runs out, the next round does it, every two minutes.) The seller reads that and no reason. As a second net the database refuses a seller's yes to an offer whose permission is over. An offer made by hand stays.
 
 **A pause never cancels an agreement** (the founder's drawing 83B). For a yes that no card is held for yet:
 
 | What ends the permission | What becomes of the yes |
 |---|---|
 | "Take this back", "Stop looking", deleting a search that runs | Canceled in the same step, after a question that says so. Nobody keeps a thing for somebody who has left |
-| A pause of the search, "Pause all", deleting one that is over or paused, a change, a switch, the end of the 30 days, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
+| A pause of the search, "Pause all", deleting one that is over or paused, a change, a switch, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
 | The card was declined, the hours were over, or any other doubt | The same: it stands, and the buyer is asked |
 
 What was said of an offer is kept on the offer itself, so somebody who deletes a notice isn't told again. While they pay it by hand, nothing is said at all. A search that a repeating one started can't have a permission: it is given for one search that somebody began themself.
@@ -165,12 +174,13 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 | At once | Both are told, and so is the person at Pantopus whose turn it is |
 | Within 24 hours, and at the latest 12 hours before the hold ends (lead) | A person has begun. The handover may be only a day before the hold's end, so 24 hours alone could come too late. For something reported late there are always at least two hours to begin (lead) |
 | Half of that time is over and nobody has begun (lead) | It goes to the founder |
-| Overdue | **No new automatic hold for anybody** until somebody has begun |
+| Overdue | **No new automatic hold for the two people of that sale** until somebody has begun. Everybody else's go on (since December 27, 2026) |
 | The hold ends | It is let go. **Never charged because it is about to end** |
 
 - What the person can do: let the hold go, bring both to an agreed time, or ask the buyer once more to confirm. They can't charge the card.
 - If a seller kept to the agreement and is left without item and money, the person proposes to the founder that Pantopus pays them. Each such payment is the founder's own.
-- **Without a named person who can begin within 24 hours, the switch can't be turned on.** The database refuses it.
+- **Whoever it is hears by email**, at once and again as above: every account with the role `admin`. Nobody has to be named for the switch, and nobody has to look by themself every day.
+- **What the two read:** the buyer, when it is about a sale of theirs, "A person at Pantopus still has to look at another sale of yours first." When it is about the seller, only that it couldn't be held.
 
 ## 10. When Pantopus made the mistake
 
@@ -188,23 +198,30 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - **Only held, and the handover time hasn't begun:** it is let go at once and nobody pays. **Later:** a person looks first, because the seller may have handed it over already.
 - **Charged:** the buyer chooses: give the item back and get everything back, or keep it as bought. A seller who kept to the agreement keeps their money either way, and Pantopus pays. A person looks at each case first: nobody keeps money automatically. (lead)
 - **$250 is the most one purchase can be, not the most a mistake can cost.** Several people can be hit at once, and in a dispute at the bank Stripe takes the amount and its fees from Pantopus's own account ([Stripe](https://docs.stripe.com/connect/disputes)).
-- **It stops by itself, for everybody.** Right after each hold and once an hour, a second piece of code that shares nothing with the first compares every automatic hold with its permission. Anything that nobody allowed: what is only held is let go as above, the switch goes off in the database in the same step, and the founder is told. Turning it on again is the founder's.
+- **It stops by itself, for everybody.** Right after each hold and once an hour, a second piece of code that shares nothing with the first compares every automatic hold with its permission. Anything that nobody allowed: first the switch goes off in the database, in a step of its own that waits for nothing of the sale. Then the founder is told, and what is only held is let go as above. Turning it on again is the founder's.
 - **What isn't a mistake:** it judges by the moment the hold was sent. One that the bank confirmed too late, one shorter than promised, and one whose permission was taken back while it was on its way are ordinary, if they are let go within five minutes. If not, they are a mistake.
 - "Pantopus AI Purchase Protection" as a promise in the app is an idea for later. No app says it before a lawyer has read it.
 
 **As built (December 26, 2026):**
 
-- After a stop a list of people alone doesn't open it again, also not an admin's. The founder writes the time of the stop into `limits.cleared` in the database, together with the list.
+- A stop turns off every way in which it can be on: for everybody, for our own people and the list. After it an admin's button alone doesn't open it again, whoever it is for. The founder writes the time of the stop into `limits.cleared` in the database, before or together with turning it on. New numbers written meanwhile don't lose the stop.
+- **First off, then the rest.** Somebody else can have the rows of that sale for a while. The switch and the email don't wait for them. Which purchase it was about is kept (`limits.unsettled`), and what is left to do about it, marking it, letting it go and telling both, is tried again every two minutes until it is through.
+- **It writes the switch and nothing else.** Permissions that are over with it are ended afterwards, five thousand at a time, so a stop takes as long for one permission as for a hundred thousand (section 14).
+- **A stop wins over a hold of the same moment.** Holds share the switch while they are written. The stop waits for those few and for nothing else, later ones wait behind it, and its own time is after the last of them: none is written later, and it gets through however many there are. The same is so for every change of a switch by hand. One whose bank is still being asked is let go at the answer. When the stop can't get through within five seconds, it is tried again.
 - The five minutes count from the moment a hold had to go. Something paid by hand that we heard of less than ten minutes before the hold is no mistake either.
 - The email about a stop is sent again every hour until it has gone out, and a hold that Stripe wouldn't let go of is tried again every two minutes.
 - A mistake of ours that a person looks at stays open when the buyer confirms meanwhile.
 - A sale that is marked done without a card while the bank is asked lets the hold go at the bank's answer. Only a yes to this very card counts as confirmed.
-- Within a minute of a change of the trial's numbers the higher one counts, since the clocks of our machines are two.
+- Within a minute of a change of the highest numbers the higher one counts, since the clocks of our machines are two.
+- Before it stops anything it judges a second time, with everything read anew: the switches and the numbers first, the payment last. A round over many holds takes a while, and somebody may cancel or confirm in the middle of it. Somebody's own cancellation is never a mistake of ours.
+- It looks again at every hold of the last quarter of an hour in each round of two minutes, so that one isn't left to the hourly look when the server stopped right after it.
+- It reads each buyer's and each seller's own holds, however many there are in all. At Stripe it looks at everybody who allowed a hold or had one in the last nine days.
+- A hold that was sent while the switch was off for its buyer, after a stop or otherwise, is one that nobody allowed. That goes for each of the six switches it needs (section 14), also when one is on for our own people alone, and from the first moment: there is no minute in which it isn't looked at. Since when one is on or off as it is stands in its `limits.changed_at`, which only the database writes. One that was sent under a permission from before the switch last went off is the same mistake, also when it was on again by then.
 - It also sees an offer that its seller never accepted, and a payment that lost its hold's number.
 - What it lets go is decided under the sale's own lock at that moment, and for two minutes nobody can confirm it: as everywhere else a hold goes.
 - One that may not stay goes also after the handover has begun, when neither side was ever told of a hold, as after a long stop of the server.
 - A hold at Stripe that we have no record of is let go, its buyer is told, and the email about it is sent again until it is out.
-- It judges by what was so when the hold was sent: a block, shopping turned off, a pause (which ends the permission, so it is seen after it has ended) and the trial's numbers as they were then (`limits.was`).
+- It judges by what was so when the hold was sent: a block, shopping turned off, a pause (which ends the permission, so it is seen after it has ended) and the highest numbers as they were then (`limits.was`).
 - **What it doesn't see:** a block that was lifted since, a mandate that was changed twice, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
 
 ## 11. What is kept about each purchase
@@ -235,7 +252,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 | What is there | What it lacks for this |
 |---|---|
 | `AgentSpendMandate`: one for each person and kind of spending, with limits for a purchase, a day, seven days and a month | It pays only businesses on a list, and an empty list means nobody. A private seller is on no list. Writing each seller in just before paying would turn the check into nothing |
-| `reserve_mandate_spend`: locks the mandate and counts in one step | It counts only its own holds: not what was bought by hand, not one hold at a time, not the trial, not the hours |
+| `reserve_mandate_spend`: locks the mandate and counts in one step | It counts only its own holds: not what was bought by hand, not one hold at a time, not the hours |
 | `AgentWatch`: a wish with an end | No place for what the person agreed to |
 | `AgentAttempt`: one hold, its frozen terms, "sent or not", what Stripe said, no deleting while money is open | Once money is free again its terms can be changed. No record of what happened when |
 | `claim_attempt_dispatch`: a hold is sent once, never after a pause | It reads the mandate and the pause, not the permission, the switch or the hours. And it needs a "wallet" key that no code sets today. Not used here: the new function sets aside and claims in one step |
@@ -247,14 +264,17 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 1. `AgentSpendMandate.seller_scope`: `listed` (as today, the default) or `public_listings`. Only the new function below accepts the second. `reserve_mandate_spend` stays as it is and never pays a private seller.
 2. `AgentWatch.permission` (jsonb): section 11's first point. Never changes once written.
 3. `AgentAttempt.events` (jsonb): only longer, never different. And its terms stay frozen after the money is settled too.
-4. `FeatureFlag.limits` (jsonb): when the trial opened (written once), everybody who was ever let in (only longer), who looks at problems, and lower numbers if wanted. The highest ones are in the function.
-5. `reserve_item_hold(...)`: locks the switch's row, the person's row with the pause (`UserNotificationPreferences`, which Autopilot's own functions lock too, so nothing slips past it from there), the search, the mandate, the watch, the attempt, then the listing and the offer in the order our other steps use. Refuses unless all of sections 2 to 6 hold at that moment, with a code for each, and claims the sending in the same step. **A retry after a stop repeats every check.** The switch is read there, so "off" works at once and not a minute later. `enabled_globally` and `enabled_for_internal_team` are refused. The other five switches are read there as well. Somebody without a settings row gets one first, as it reads without one, so that a pause in that moment has something to wait for. An open payment page counts for the month, also one from last month and one whose first card was declined, unless Stripe says at that moment that nobody approved anything there.
+4. `FeatureFlag.limits` (jsonb): lower numbers if wanted, what they were before (`was`), since when it is on or off as it is (`changed_at`), when somebody lost it and who kept it (`offs`), a stop with its reason, and the purchases it still has to settle (`unsettled`). Only the database writes the last four. The other five switches have `changed_at`, too. The highest numbers are in the function. What the trial kept there (`opened_at`, `ever`, `looks_after`, `total_cents`) stays and is read by nothing.
+5. `reserve_item_hold(...)`: shares the switch with the other holds and takes its turn with whoever changes it (`wait_for_item_holds`), then waits for every other automatic hold of this person that is being written, whatever it is for (`one_hold_at_a_time`, before any row), and then locks the person's row with the pause (`UserNotificationPreferences`, which Autopilot's own functions lock too, so nothing slips past it from there), the search, the mandate (one for a person: under it the month and the one open hold are counted), the watch, the attempt, then the listing and the offer in the order our other steps use. Refuses unless all of sections 2 to 6 hold at that moment, with a code for each, and claims the sending in the same step. **A retry after a stop repeats every check.** The switch is read there, so "off" works at once and not a minute later. The other five switches are read there as well. Somebody without a settings row gets one first, as it reads without one, so that a pause in that moment has something to wait for. An open payment page counts for the month, also one from last month and one whose first card was declined, unless Stripe says at that moment that nobody approved anything there.
 6. `end_item_offer(…)`: section 7's one row. **The row is the accepted offer** (`ListingOffer`), because a card held by hand has no attempt; `AgentAttempt` points to it. It answers who won.
-7. `stop_item_holds(why)`: turns the switch off. It can't turn it on.
+7. `stop_item_holds(why)`: turns the switch off for everybody, in every way in which it can be on. It can't turn it on. `stop_item_holds_for(payment, why)` is the same for one purchase, which it writes down; `mark_item_hold_stopped` does the sale's part, and `hold_stop_settled` says that all is done.
+8. `hold_switch_since(person, moment)`: whether they have had the switch without a break since then. Every step that uses a permission asks it with the moment at which it was given. `end_permissions_over(most)` writes down in portions what is over.
+
+**Without the trial (December 27, 2026):** one step of its own, `20261229290107_item_holds_for_everybody.sql`. It replaces the functions that asked for the trial, adds the turn at the switch, and five indexes, since what was read for twenty people is read for everybody now.
 
 **What an offer keeps is in the second step.** The first one locks the switches, which every step of the server reads, also from inside a sale. So it touches nothing that people write. The second takes the settings, the searches, the permissions, the payments and the offers at one instant, or none of them, and tries again for ten seconds. If they are never free, it fails and changes nothing: run it again.
 
-**Going back to an older server.** Not as long as an offer has a note in `rule_told`. An older one hands the seller the whole row of an offer, and with it "Your card was declined", "It would pass your monthly cap" and from when the buyer's hours begin. So, in this order: the list of `deal_auto_hold` is emptied; nothing goes back until no offer with a note is accepted and open; then the founder empties `rule_told` in the database, and the older server can go out. `sent_by_rule` and `sent_by_revision` stay: they say no more than that a search sent the offer, and without them the second look would later take a purchase for one that nobody had sent. If it has to be at once, the Marketplace is closed with it, so that nobody opens such a page. The two steps in the database can stay: the older server writes nothing of theirs.
+**Going back to an older server.** Not as long as an offer has a note in `rule_told`. An older one hands the seller the whole row of an offer, and with it "Your card was declined", "It would pass your monthly cap" and from when the buyer's hours begin. So, in this order: `deal_auto_hold` is turned off, for everybody and with its list; nothing goes back until no offer with a note is accepted and open; then the founder empties `rule_told` in the database, and the older server can go out. `sent_by_rule` and `sent_by_revision` stay: they say no more than that a search sent the offer, and without them the second look would later take a purchase for one that nobody had sent. If it has to be at once, the Marketplace is closed with it, so that nobody opens such a page. The steps in the database can stay: the older server writes nothing of theirs. **Its second look still knows the trial, and no hours of one's own.** It finds that every hold of the last 45 days was outside the trial, and one under "Any time" outside the hours. The database takes neither for a mistake (`stop_for_item_hold`; the hours it checks itself): nothing is stopped or let go for it and nobody is told, and the older server writes an error in its log for each, once an hour. Every other reason stops it as before.
 
 **When it can go in.** Its step needs the tables from Autopilot, which are on `dev` and not on `feature/deal-agent` yet (the README says why). So the step is written and tried on a local database first, and goes in when our steps are renumbered, after the founder's big update.
 
@@ -262,25 +282,25 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 
 ## 14. Switches
 
-`deal_auto_hold`, off. It needs `deal_reserve`, `deal_items`, `deal_agent` and the Marketplace. Only the people on its list have it, 20 at most, never everybody.
+`deal_auto_hold`, off. It needs `deal_reserve`, `deal_items`, `deal_negotiation`, `deal_agent`, `taken_care_of` and the Marketplace. It can be on for everybody, for our own people or for a list. **Only after the release that brings the end of the trial has gone through completely:** the second look of an older server still knows the trial, would take the first hold for one that nobody had allowed, and stop it for everybody.
+
+**Whoever loses it loses an unused permission for a thing** (`AgentWatch.kind`; one for something else goes by a switch of its own) at that moment: everybody when it goes off, and those who aren't on the list when it goes from everybody to a list. **Time decides, not a round that has to come by:** a permission given before the switch last went off for that person is over, also when it is on again a second later and nobody has written it down yet. Whoever kept the switch keeps the permission. Any other change of the switch, its numbers or its text leaves the permissions alone.
 
 **Off means:** no new hold, no new permission. What is held keeps its page, its buttons, its receipt and its notices for both, also with items off or the Marketplace closed. A correction by the seller lets it go then too, and once the handover has begun it still has to be looked at first. While that is closed, no notice asks for something that nobody can open then: it says what is true. Whether they got it is asked again once it is open. A buyer who hasn't answered the seller isn't asked again by itself: a person looks at that one. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again. **Any other switch it needs** counts as off too, asked again right before the bank is: a yes that waited overnight isn't held in the morning when one of them went off.
 
 ## 15. In what order
 
 1. The one row that decides (section 7), cancelling, the buyer's confirmation, the code, "Something is wrong". It serves a card held by hand too, so it comes with 5B.
-2. The permission, the card, the hours, the limits and the trial's ceiling.
+2. The permission, the card, the hours and the limits.
 3. The hold itself, and the second piece of code that watches it.
 4. The person at Pantopus: the list of open problems with its deadlines.
 5. A search of the whole home.
 6. The apps, from drawings made before.
 
-**Proof before the founder tries it**, with test cards against a real local database: every pair of section 7 at the same moment, two phones, two searches near a limit, a hold from last month, the last minute of a month, 8:29 and 8:31 PM, a clock change, a stop of the server between any two steps, Stripe silent, Stripe slow, Stripe saying yes after we gave up and both went home, a buyer who takes it and cancels, a seller who says too early that they have it, a declined card, a card that wants the person, a permission taken back while the hold is being placed, a hold shorter than promised, and each mistake of section 10 made on purpose to see it stop.
+**Proof before the founder tries it**, with test cards against a real local database: every pair of section 7 at the same moment, two phones, two searches near a limit, a hold from last month, the last minute of a month, 8:29 and 8:31 PM, a clock change, a stop of the server between any two steps, Stripe silent, Stripe slow, Stripe saying yes after we gave up and both went home, a buyer who takes it and cancels, a seller who says too early that they have it, a declined card, a card that wants the person, a permission taken back while the hold is being placed, a hold shorter than promised, somebody who cancels while the hourly look runs, a stop while somebody else has the sale's rows, a switch that goes off and on again within a round, a number that can't be read, and each mistake of section 10 made on purpose to see it stop.
 
 ## 16. What only the founder can do, before a real card
 
-- Name who looks at problems within 24 hours, every day of the trial.
 - Have a lawyer read the permission's words and Stripe's rules for a payment with nobody there.
 - Try it on staging with test cards, then buy one small thing.
-- Choose the 20 people and the day it opens.
-- Turn it on. After a stop: with `limits.cleared`, section 10.
+- Turn it on, for a list first or for everybody. After a stop: with `limits.cleared`, section 10.

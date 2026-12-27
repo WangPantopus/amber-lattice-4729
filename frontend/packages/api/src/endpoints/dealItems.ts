@@ -10,7 +10,7 @@ import type { RepeatTerms, Suggestion, Used } from './dealLearning';
 import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill, StartedByRepeat } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
-import type { HoldPermission } from './dealHolds';
+import type { HoldPermission, HoursLink } from './dealHolds';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
 import type { ItemRef, PrivateMatch, PrivateProposal } from './privateItems';
 import type { DealControl, DealProblem, MoneyRow, TalkControl, TalkMoney, TalkPerson } from './deals';
@@ -212,6 +212,8 @@ export interface ItemReservation {
   pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;
   /** The buyer's, while nothing is held: when Pantopus holds the card by itself, or why it doesn't; without an agreed hour, a caution about that. */
   before_hold?: string | null;
+  /** Under it, while Pantopus waits for their hours. */
+  change_hours?: HoursLink | null;
   others_see?: { title: string; line: string };
   now?: HandoverNow | null;
 }

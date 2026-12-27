@@ -21,9 +21,9 @@ function TransferContent() {
     if (!buyerEmail.trim()) { toast.warning("Please enter the buyer's email"); return; }
 
     const yes = await confirmStore.open({
-      title: 'Confirm Transfer',
-      description: 'When the transfer is initiated, your ownership access is removed and you remain a household member. The buyer receives a pending ownership claim and must verify ownership before gaining owner access. Other owners may need to approve first.',
-      confirmLabel: 'Initiate Transfer',
+      title: 'Transfer ownership?',
+      description: 'You stop being an owner at once and stay a household member. The new owner has to show that they own the home before they become its owner. With another owner, one of them has to agree first. This can’t be undone.',
+      confirmLabel: 'Transfer ownership',
       variant: 'destructive',
     });
     if (!yes) return;
@@ -35,7 +35,7 @@ function TransferContent() {
         toast.info(res.message || 'Transfer requires approval from other owners');
         router.back();
       } else {
-        toast.success('Transfer initiated. You are now a household member; the buyer must verify ownership.');
+        toast.success('Done. You are a household member now; the new owner has to show that they own the home.');
         // The seller is now a member and can no longer open Owners.
         router.replace(`/app/homes/${homeId}/dashboard`);
       }
@@ -73,7 +73,7 @@ function TransferContent() {
 
         <button type="submit" disabled={submitting || !buyerEmail.trim()}
           className="w-full flex items-center justify-center gap-2 py-3.5 bg-amber-700 text-white rounded-xl font-bold text-base hover:bg-amber-800 disabled:opacity-50 transition mt-2">
-          {submitting ? 'Processing...' : <><ArrowLeftRight className="w-4 h-4" /> Initiate Transfer</>}
+          {submitting ? 'Processing...' : <><ArrowLeftRight className="w-4 h-4" /> Transfer ownership</>}
         </button>
       </form>
     </div>

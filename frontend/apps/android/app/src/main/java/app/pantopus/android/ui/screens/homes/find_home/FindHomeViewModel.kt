@@ -52,7 +52,10 @@ sealed interface FindHomeOutboundEvent {
     ) : FindHomeOutboundEvent
 
     /** Empty-state / "add missing address" CTA → the Add Home wizard. */
-    data object OpenAddHome : FindHomeOutboundEvent
+    data class OpenAddHome(
+        /** What was typed here, so the next page doesn't ask for it again; empty when nothing was. */
+        val typed: String,
+    ) : FindHomeOutboundEvent
 
     /**
      * Invite code resolved — hand the raw token to the shared
@@ -191,7 +194,7 @@ class FindHomeViewModel
         }
 
         fun addMissingHome() {
-            pendingEvent.value = FindHomeOutboundEvent.OpenAddHome
+            pendingEvent.value = FindHomeOutboundEvent.OpenAddHome(trimmedQuery)
         }
 
         fun toggleInviteSection() {

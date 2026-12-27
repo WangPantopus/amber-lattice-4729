@@ -2912,7 +2912,11 @@ public struct YouTabRoot: View {
                     currentUserId: signedInUser?.id,
                     currentUserName: signedInUser?.displayName ?? MadeUpUsername.chosen(signedInUser?.username)
                 )
-            )
+            ) {
+                // Handed over: past the owners' list too, which only owners may open.
+                pop()
+                if path.last == .homeOwners(homeId: homeId) { pop() }
+            }
         case let .homeClaimReview(homeId):
             HomeClaimReviewView(
                 homeId: homeId
