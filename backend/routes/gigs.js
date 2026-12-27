@@ -3867,6 +3867,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
       const blocked = await require('../services/blockedTasks').onTask(gig, currentUserId).catch(() => null);
       if (blocked) shown.blocked = blocked;
     }
+    // Across a block the other's own words stay away (services/blockedTasks.js).
+    if (canViewPrivateWork && gig.accepted_by) {
+      if (shown.cancellation_reason) shown.cancellation_reason = await require('../services/blockedTasks').reasonFor({ ...gig, cancellation_reason: shown.cancellation_reason }, currentUserId);
+      if (shown.owner_confirmation_note && isHelper && !(await require('../services/blockedTasks').wordsPass(gig))) shown.owner_confirmation_note = null;
+    }
     res.json({ gig: shown });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });
@@ -5669,7 +5674,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     const updatePayload = {
       worker_ack_status: status,
       worker_ack_eta_minutes: status === 'running_late' ? (eta_minutes || null) : null,
-      worker_ack_note: note ? String(note).slice(0, 1000) : null,
+      worker_ack_note: note && (await require('../services/blockedTasks').wordsPass(gig)) ? String(note).slice(0, 1000) : null,
       worker_ack_updated_at: nowIso,
     };
 
@@ -6034,7 +6039,8 @@ router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheCloc
 async function endingView(gig, readerId) {
   const side = String(gig.accepted_by) === String(readerId) ? 'worker' : 'owner';
   const other = await loadTaskPersonName(...(side === 'worker' ? [gig.user_id, 'The poster', gig.accepted_by] : [gig.accepted_by, 'Your helper', gig.user_id]));
-  return require('../services/gigEnding').viewFor(gig, { side, other });
+  const quiet = Boolean(gig.ending?.note) && !(await require('../services/blockedTasks').wordsPass(gig));
+  return require('../services/gigEnding').viewFor(gig, { side, other, quiet });
 }
 const endingRoute = (act) => async (req, res) => {
   try {
@@ -6191,7 +6197,7 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
         type: 'gig_rescheduled',
         title: 'Task rescheduled',
         // Pacific Time, named, as every other notice about a task writes it (services/gigConfirm.js).
-        body: `“${gig.title}” was moved to ${require('../services/gigConfirm').timeWords(newStart)}${note ? `. ${note}` : ''}`,
+        body: `“${gig.title}” was moved to ${require('../services/gigConfirm').timeWords(newStart)}${note && (await require('../services/blockedTasks').wordsPass(gig)) ? `. ${note}` : ''}`,
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, scheduled_start: newStart.toISOString() },
       }).catch(() => {});
@@ -6278,7 +6284,10 @@ router.get('/:gigId/change-orders', verifyToken, async (req, res) => {
 
     if (isWorker) await readsTheBusiness(gig, orders);
     await hydrateTaskPeople(orders, ['requester', 'reviewer']);
-    res.json({ change_orders: (orders || []).map(serializeGigChangeOrderForViewer) });
+    // Across a block the change itself stands there, the other's words don't.
+    const quiet = orders?.length ? !(await require('../services/blockedTasks').wordsPass(gig)) : false;
+    res.json({ change_orders: (orders || []).map((order) => serializeGigChangeOrderForViewer(
+      quiet && String(order.requested_by) !== String(userId) ? { ...order, description: 'A change to this task' } : order)) });
   } catch (err) {
     logger.error('Change orders fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch change orders' });
@@ -6470,7 +6479,8 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
         title: newPrice
           ? `${requesterName} asks for ${gigPriceRules.money(Number(gig.price) + safeAmountChange)}`
           : `Change request on "${gigTitle}"`,
-        body: newPrice ? `"${gigTitle}" is bigger than described: ${description.trim().slice(0, 140)}` : `${requesterName} requested a ${changeLabel}: "${description.trim().slice(0, 80)}${description.length > 80 ? '…' : ''}"`,
+        body: !(await require('../services/blockedTasks').wordsPass(gig)) ? (newPrice ? `"${gigTitle}" is bigger than described.` : `${requesterName} requested a ${changeLabel}.`)
+          : newPrice ? `"${gigTitle}" is bigger than described: ${description.trim().slice(0, 140)}` : `${requesterName} requested a ${changeLabel}: "${description.trim().slice(0, 80)}${description.length > 80 ? '…' : ''}"`,
         icon: '📝',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, change_order_id: order?.id, change_type: type },
@@ -6791,7 +6801,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
     const { data: gig, error } = await supabaseAdmin
       .from('Gig')
       .select(
-        'id, status, created_at, accepted_at, started_at, worker_completed_at, owner_confirmed_at, cancelled_at, cancellation_reason, accepted_by, user_id'
+        'id, status, created_at, accepted_at, started_at, worker_completed_at, owner_confirmed_at, cancelled_at, cancellation_reason, cancelled_by, accepted_by, user_id'
       )
       .eq('id', gigId)
       .single();
@@ -6871,7 +6881,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       status,
       is_cancelled: isCancelled,
       // Why is for the two people of the task alone, and a private reason for nobody.
-      cancellation_reason: isParticipant ? gigStop.shownReason(gig.cancellation_reason) : null,
+      cancellation_reason: isParticipant ? await require('../services/blockedTasks').reasonFor({ ...gig, cancellation_reason: gigStop.shownReason(gig.cancellation_reason) }, viewerId) : null,
       steps,
     });
   } catch (err) {
