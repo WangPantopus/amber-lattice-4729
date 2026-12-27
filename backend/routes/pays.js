@@ -587,6 +587,9 @@ async function assertStillAccepted({ checkout, result }) {
 
 // ============ CONNECT ACCOUNT ROUTES ============
 
+/** What a person gave us, as Stripe wants it. */
+const personOf = (user) => ({ first_name: user.first_name, last_name: user.last_name, phone: normalizeUsNumber(user.phone_number) });
+
 /**
  * POST /api/payments/connect/account
  * Create Stripe Connect account for user
@@ -599,7 +602,7 @@ router.post('/connect/account', verifyToken, validate(createConnectAccountSchema
     // Get user email (use admin client — RLS restricts User reads)
     const { data: user } = await supabaseAdmin
       .from('User')
-      .select('email, name')
+      .select('email, name, first_name, last_name, phone_number')
       .eq('id', userId)
       .single();
 
@@ -610,7 +613,9 @@ router.post('/connect/account', verifyToken, validate(createConnectAccountSchema
     const result = await stripeService.createConnectAccount(userId, {
       email: user.email,
       country: country,
-      business_type: businessType
+      business_type: businessType,
+      // A person's own account. Whoever begins here may sell something, so nothing is said about what they do.
+      ...(businessType === 'individual' ? { person: personOf(user) } : {}),
     });
     
     if (!result.success) {
@@ -670,8 +675,8 @@ router.post('/connect/onboarding', verifyToken, async (req, res) => {
 
 /**
  * POST /api/payments/payout-setup
- * The one button of "Add your bank account" (services/payoutSetup.js): makes the account for payouts alone when there is
- * none, and answers with Stripe's page. `gig_id`: the task it was pressed on, where Stripe leads back to.
+ * The one button of "Add your bank account" (services/payoutSetup.js): makes the account when there is none, with what we know
+ * filled in, and answers with Stripe's page. `gig_id`: the task it was pressed on, where Stripe leads back to.
  */
 router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.string().uuid() })), async (req, res) => {
   try {
@@ -681,13 +686,12 @@ router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.stri
     if (error || !user) throw error || new Error('User not found');
     if (!(await payoutSetup.accountOf(userId))) {
       await stripeService.createConnectAccount(userId, {
-        payoutsOnly: true, email: user.email,
-        person: { first_name: user.first_name, last_name: user.last_name, phone: normalizeUsNumber(user.phone_number) },
+        email: user.email, person: personOf(user), profile: payoutSetup.TASK_HELPER_PROFILE,
       });
     }
     const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
     const back = req.body.gig_id ? `${clientUrl}/app/gigs/${req.body.gig_id}?payout=` : `${clientUrl}/app/wallet?payout=`;
-    const link = await stripeService.createAccountLink(userId, `${back}back`, `${back}again`, { payoutsOnly: true });
+    const link = await stripeService.createAccountLink(userId, `${back}back`, `${back}again`);
     res.json({ url: link.url, expires_at: link.expiresAt });
   } catch (err) {
     logger.error('Payout setup could not be opened', { userId: req.user.id, error: err.message });

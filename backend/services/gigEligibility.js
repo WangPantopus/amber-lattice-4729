@@ -19,8 +19,10 @@ const { adultStatus } = require('./adultAttestation');
 const { listedAsMinor } = require('./dispatch/homes');
 const { licenceForAll } = require('./dispatch/candidates');
 const { canonicalGigCategory } = require('./magicTaskService');
+const { accountOf, isRejected } = require('./payoutSetup');
 
 const refuse = (status, code, error) => ({ status, body: { error, code } });
+const CANNOT_BE_PAID = 'Stripe can’t pay you out, so you can’t take paid tasks right now. Contact support, and we’ll look at it with you.';
 const UNAVAILABLE = refuse(503, 'ELIGIBILITY_UNAVAILABLE', "We couldn't check this right now. Please try again.");
 
 // The task categories that name a kind of work in dispatch/trades.js. No registry we read lists home inspectors, so
@@ -107,7 +109,21 @@ async function takeRefusal(userId, gig, doing = 'bid on tasks') {
   return (await adultRefusal(userId, doing)) || licenceRefusal(userId, gig);
 }
 
+/**
+ * Whether this person can ever be paid out, before they offer on a paid task or take one. No account, or a setup that isn't
+ * finished, is no reason: the money waits in their wallet and they are asked once they were picked (services/payoutSetup.js).
+ * Only whom Stripe has refused is. reserve_instant_gig asks the same. The poster never reads any of it.
+ */
+async function payeeRefusal(userId) {
+  try {
+    return isRejected(await accountOf(userId)) ? refuse(403, 'payout_required', CANNOT_BE_PAID) : null;
+  } catch (err) {
+    logger.warn('gig.payee_check_failed', { userId, error: err.message });
+    return UNAVAILABLE;
+  }
+}
+
 /** The columns of a Gig that licenceRefusal reads. */
 const LICENCE_COLUMNS = 'category, description, requires_license, license_type';
 
-module.exports = { adultRefusal, licenceRefusal, takeRefusal, licencesNeeded, LICENCE_COLUMNS };
+module.exports = { adultRefusal, licenceRefusal, takeRefusal, payeeRefusal, licencesNeeded, LICENCE_COLUMNS, CANNOT_BE_PAID };

@@ -51,7 +51,6 @@ function PaymentSettingsPageContent() {
   const onboardingStatus = searchParams.get("onboarding");
 
   const [accountError, setAccountError] = useState<string | null>(null);
-  const [openingMore, setOpeningMore] = useState(false);
   const [payoutSetup, setPayoutSetup] = useState<api.payments.PayoutSetup | null>(null);
   // One function for good: the balance card reads the wallet again whenever this changes.
   const walletLoaded = useCallback((wallet: { balance: number }, setup?: api.payments.PayoutSetup | null) => {
@@ -93,16 +92,6 @@ function PaymentSettingsPageContent() {
     }
   };
 
-  const handleMore = async () => {
-    setOpeningMore(true);
-    try {
-      window.location.href = (await api.payments.refreshStripeAccountLink()).accountLink;
-    } catch (err: any) {
-      setAccountError(err?.message || "Stripe can’t be reached right now. Try again in a moment.");
-      setOpeningMore(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -112,7 +101,7 @@ function PaymentSettingsPageContent() {
   }
 
   const isOnboarded =
-    stripeAccount?.payouts_enabled && (stripeAccount?.charges_enabled || stripeAccount?.payouts_only);
+    stripeAccount?.payouts_enabled && stripeAccount?.charges_enabled;
 
   return (
     <div className="bg-app-surface-raised min-h-screen">
@@ -355,7 +344,7 @@ function PaymentSettingsPageContent() {
                     </div>
                     <div className="flex-1">
                       <p className="font-medium text-green-800">
-                        {stripeAccount?.payouts_only ? "Your bank account is added" : "Stripe account connected"}
+                        Your bank account is added
                       </p>
                       <p className="text-sm text-green-600">
                         Payouts are enabled. Wallet withdrawals are sent to your
@@ -364,21 +353,8 @@ function PaymentSettingsPageContent() {
                     </div>
                   </div>
 
-                  {/* Added for tasks alone: whoever sells or sends requests for money answers a few more questions first. */}
-                  {stripeAccount?.payouts_only && (
-                    <div className="rounded-lg border border-app-border p-4" data-testid="payouts-only-more">
-                      <p className="text-sm text-app-text">
-                        What you earn with tasks is paid out to it. To sell things, send requests for money or offer
-                        paid plans, Stripe asks a few more questions.
-                      </p>
-                      <button onClick={handleMore} disabled={openingMore} className="mt-2 text-sm font-semibold text-primary-600 hover:underline disabled:opacity-50">
-                        {openingMore ? "Opening Stripe…" : "Answer them"}
-                      </button>
-                    </div>
-                  )}
-
                   {/* Account details */}
-                  <div className={stripeAccount?.payouts_only ? "hidden" : "grid grid-cols-2 gap-4"}>
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="p-4 bg-app-surface-raised rounded-lg">
                       <p className="text-xs text-app-text-secondary uppercase tracking-wider">
                         Card Payments

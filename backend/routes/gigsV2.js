@@ -123,6 +123,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       return res.status(409).json({ code: 'expired', error: 'This task is no longer accepting helpers' });
     }
     if (gigPrice > 0 && !replay) {
+      const unpayable = await gigEligibility.payeeRefusal(helperId);
+      if (unpayable) return res.status(unpayable.status).json(unpayable.body);
       try {
         customerId = await stripeService.getOrCreateCustomer(gig.user_id);
         const rate = await stripeService.getEffectiveFeeRate(helperId);
@@ -149,7 +151,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         wrong_mode: [400, 'This task does not use instant accept'],
         self_accept: [400, 'You cannot accept your own task'],
         blocked: [403, 'You cannot accept this task'],
-        payout_required: [403, 'Add your bank account first, then you can take paid tasks.'],
+        payout_required: [403, gigEligibility.CANNOT_BE_PAID],
         assigned: [409, 'This task has already been assigned'],
         changed: [409, 'This task has changed. Refresh it before accepting.'],
         expired: [409, 'This task is no longer accepting helpers'],
