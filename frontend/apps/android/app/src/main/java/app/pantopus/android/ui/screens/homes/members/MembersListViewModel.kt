@@ -937,6 +937,8 @@ class MembersListViewModel
                         null
                     },
                 body = joined,
+                // A note says what the claim opens and what to do: always whole.
+                bodyMaxLines = if (note != null) Int.MAX_VALUE else 2,
                 subtitleIcon = role.icon,
                 bodyIcon = if (note != null) PantopusIcon.ShieldAlert else joined?.let { PantopusIcon.Clock },
                 inlineChip =

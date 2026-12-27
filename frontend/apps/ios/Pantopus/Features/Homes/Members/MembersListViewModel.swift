@@ -757,7 +757,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         let bodyText = notes.isEmpty ? joinedText(for: occ) : notes.joined(separator: " ")
         let target = actionTarget(for: occ, name: name)
         let hasActions = !target.assignableRoles.isEmpty || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
-        return RowModel(
+        var row = RowModel(
             id: occ.userId,
             title: name,
             subtitle: role.label,
@@ -783,6 +783,8 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             bodyIcon: notes.isEmpty ? (bodyText == nil ? nil : .clock) : .shieldAlert,
             inlineChip: RowChip(text: role.label, icon: role.icon, tint: chipTint)
         )
+        row.bodyIsWhole = !notes.isEmpty
+        return row
     }
 
     /// The person whose profile a row opens (a member, a guest, someone asking to join); nil for an invitation or an entry
