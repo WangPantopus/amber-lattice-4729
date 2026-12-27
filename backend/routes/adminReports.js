@@ -62,6 +62,27 @@ const excerpt = (text) => {
   return clean.length > 160 ? `${clean.slice(0, 157)}…` : clean;
 };
 
+// A report keeps the title and the first words of a post, a reply or an item as they were when it was made (the database writes them, `left(…, 500)`).
+const KEPT_CHARACTERS = 500;
+const firstWords = (text) => [...String(text || '')].slice(0, KEPT_CHARACTERS).join('');
+
+/** What it said when it was reported, for one that was changed since: `said` is what it says now. Nothing while the two are the same. */
+function whenReported(row, said) {
+  if (!said) return {};
+  const title = row.reported_title ?? row.item_title ?? null;
+  const words = row.reported_words ?? row.item_words ?? null;
+  if (title === null && words === null) return {};
+  const same = (title || '') === (said.title || '') && (words || '') === firstWords(said.words);
+  return same ? {} : { when_reported: { title: title || null, words: words || '' } };
+}
+
+/** What the admin's page gets of a target: without `said`, which is only compared here. */
+const shown = (target) => {
+  if (!target) return null;
+  const { said, ...rest } = target;
+  return rest;
+};
+
 async function usersById(ids) {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return {};
@@ -136,6 +157,7 @@ async function targetsFor(kind, ids) {
     ]);
     return Object.fromEntries((data || []).map((p) => [p.id, {
       id: p.id,
+      said: { title: p.title, words: p.content },
       title: p.title || null,
       excerpt: excerpt(p.content),
       post_type: p.post_type || null,
@@ -165,6 +187,7 @@ async function targetsFor(kind, ids) {
       const post = postsById.get(r.post_id);
       return [r.id, {
         id: r.id,
+        said: { words: r.comment },
         excerpt: excerpt(r.comment),
         deleted: Boolean(r.is_deleted),
         moderation_state: r.moderation_state,
@@ -197,6 +220,7 @@ async function targetsFor(kind, ids) {
     const sellers = await usersById((data || []).map((l) => l.user_id));
     return Object.fromEntries((data || []).map((l) => [l.id, {
       id: l.id,
+      said: { title: l.title, words: l.description },
       title: l.title || null,
       excerpt: excerpt(l.description),
       status: l.taken_down_at ? 'taken down' : l.status || null,
@@ -321,7 +345,8 @@ router.get('/', async (req, res) => {
           created_at: r.created_at,
           resolved_at: r.resolved_at || null,
           target_id: r[target],
-          target: targets[r[target]] || gone[r.id] || (kind === 'listing' && !r[target] ? deletedItem(r) : null),
+          target: shown(targets[r[target]]) || gone[r.id] || (kind === 'listing' && !r[target] ? deletedItem(r) : null),
+          ...whenReported(r, targets[r[target]]?.said),
           reporter: reporters[r.reported_by] || null,
           closable: true,
           ...(shared.has(r.id) ? { shared_card: shared.get(r.id) } : {}),

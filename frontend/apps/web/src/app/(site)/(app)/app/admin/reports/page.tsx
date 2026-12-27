@@ -333,6 +333,12 @@ export default function AdminReportsPage() {
                     <span className="text-xs text-app-text-muted ml-auto">{formatTimeAgo(report.created_at)}</span>
                   </div>
                   <TargetSummary report={report} />
+                  {report.when_reported && (
+                    <p className="mt-2 text-sm text-app-text whitespace-pre-wrap break-words rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/30" data-testid="admin-report-before">
+                      <span className="font-medium">When it was reported: </span>
+                      {[report.when_reported.title, report.when_reported.words].filter(Boolean).join('\n') || 'no words'}
+                    </p>
+                  )}
                   {report.details && (
                     <p className="mt-2 text-sm text-app-text whitespace-pre-wrap rounded-lg bg-app-surface-sunken px-3 py-2">{report.details}</p>
                   )}
