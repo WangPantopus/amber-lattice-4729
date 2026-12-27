@@ -152,6 +152,13 @@ sealed interface MembersListEvent {
         val target: MemberActionTarget,
     ) : MembersListEvent
 
+    /** "Roommate" or "Tenant" on the row of somebody invited as either. */
+    data class ConfirmTenantOrRoommate(
+        val userId: String,
+        val name: String,
+        val answer: TenantOrRoommate,
+    ) : MembersListEvent
+
     data class ConfirmRemove(
         val userId: String,
         val name: String,
@@ -950,8 +957,9 @@ class MembersListViewModel
             val hasActions =
                 target.assignableRoles.isNotEmpty() || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
             val reported = movedOut?.reported?.contains(occ.userId) == true
+            val asked = canManageMembers && occ.roleQuestion == "tenant_or_roommate"
             val note =
-                listOfNotNull(claimNote(occ.claimReview), MOVED_OUT_NOTE.takeIf { reported })
+                listOfNotNull(claimNote(occ.claimReview), TenantOrRoommate.QUESTION.takeIf { asked }, MOVED_OUT_NOTE.takeIf { reported })
                     .joinToString(" ")
                     .ifEmpty { null }
             val joined =
@@ -981,6 +989,7 @@ class MembersListViewModel
                     } else {
                         null
                     },
+                footer = if (asked) tenantOrRoommateFooter(occ.userId, name) else null,
                 body = joined,
                 // A note says what the claim opens and what to do: always whole.
                 bodyMaxLines = if (note != null) Int.MAX_VALUE else 2,
@@ -998,6 +1007,20 @@ class MembersListViewModel
                     ),
             )
         }
+
+        private fun tenantOrRoommateFooter(
+            userId: String,
+            name: String,
+        ) = RowFooter(
+            actions =
+                TenantOrRoommate.entries.map { answer ->
+                    RowFooterAction(
+                        title = answer.title,
+                        variant = CompactButtonVariant.Ghost,
+                        onClick = { _pendingEvent.value = MembersListEvent.ConfirmTenantOrRoommate(userId, name, answer) },
+                    )
+                },
+        )
 
         /** The line a viewer who proved the address sees on a claim member's row (same copy as web and iOS). */
         internal fun claimNote(review: MemberClaimReviewDto?): String? =

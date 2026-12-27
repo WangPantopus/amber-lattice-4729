@@ -54,8 +54,9 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
         MemberRole.parse(rawValue)
     }
 
+    /// Beside "Member" the word "Resident" alone doesn't say what sets the two apart.
     public var label: String {
-        displayRole.label
+        self == .leaseResident ? "Resident (tenant)" : displayRole.label
     }
 
     public var icon: PantopusIcon {
@@ -83,6 +84,35 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
     public static func parse(_ raw: String?) -> HomeAssignableRole? {
         guard let raw, !raw.isEmpty else { return nil }
         return HomeAssignableRole(rawValue: raw.lowercased())
+    }
+}
+
+/// The answer to "Invited as tenant or roommate. Which is it?" (`OccupantDTO.roleQuestion`): a role given on Members, the
+/// member's again for a roommate. The words are the website's.
+struct TenantOrRoommateAnswer: Equatable {
+    let userId: String
+    let name: String
+    let isTenant: Bool
+
+    static let question = "Invited as tenant or roommate. Which is it? Until you say so, the documents stay closed to them."
+
+    var role: HomeAssignableRole {
+        isTenant ? .leaseResident : .member
+    }
+
+    var title: String {
+        isTenant ? "Tenant" : "Roommate"
+    }
+
+    var body: String {
+        isTenant
+            ? "Does \(name) rent this home? They become a resident: tasks, who lives here, the Wi-Fi and the emergency information, "
+            + "without the documents."
+            : "Does \(name) share this home with the household? They can then also open the documents marked for members."
+    }
+
+    var confirm: String {
+        isTenant ? "Yes, a tenant" : "Yes, a roommate"
     }
 }
 

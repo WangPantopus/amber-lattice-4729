@@ -86,8 +86,9 @@ enum class HomeAssignableRole(
     val displayRole: MemberRole
         get() = MemberRole.parse(wire)
 
+    /** Beside "Member" the word "Resident" alone doesn't say what sets the two apart. */
     val label: String
-        get() = displayRole.label
+        get() = if (this == LeaseResident) "Resident (tenant)" else displayRole.label
 
     val icon: PantopusIcon
         get() = displayRole.icon
@@ -110,6 +111,33 @@ private fun withExtras(
     all: String,
     launch: String,
 ): String = if (LaunchFeatures.householdExtras) all else launch
+
+/**
+ * The answer to "Invited as tenant or roommate. Which is it?"
+ * (`OccupantDto.roleQuestion`): a role given on Members, the member's
+ * again for a roommate. The words are the website's.
+ */
+enum class TenantOrRoommate(
+    val role: HomeAssignableRole,
+    val title: String,
+    val confirm: String,
+) {
+    Roommate(HomeAssignableRole.Member, "Roommate", "Yes, a roommate"),
+    Tenant(HomeAssignableRole.LeaseResident, "Tenant", "Yes, a tenant"),
+    ;
+
+    fun body(name: String): String =
+        when (this) {
+            Roommate -> "Does $name share this home with the household? They can then also open the documents marked for members."
+            Tenant ->
+                "Does $name rent this home? They become a resident: tasks, who lives here, the Wi-Fi and the emergency " +
+                    "information, without the documents."
+        }
+
+    companion object {
+        const val QUESTION = "Invited as tenant or roommate. Which is it? Until you say so, the documents stay closed to them."
+    }
+}
 
 /** Pure rank rules, shared by the view-model and its tests. */
 object HomeRoleAssignment {
