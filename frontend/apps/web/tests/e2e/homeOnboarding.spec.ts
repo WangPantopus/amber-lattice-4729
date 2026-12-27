@@ -400,7 +400,7 @@ test.describe('TEST 1B: Existing claimed home', () => {
     const nextBtn = page.getByRole('button', { name: /next|continue/i });
     await nextBtn.click();
 
-    await expect(page.getByText('Claim this home')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('Ask to join this home')).toBeVisible({ timeout: 5000 });
 
     const reviewBtn = page.getByRole('button', { name: /review claim/i });
     await reviewBtn.click();
