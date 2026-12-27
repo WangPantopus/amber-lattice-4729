@@ -36,6 +36,28 @@ public extension DealEndpoints {
         Endpoint(method: .delete, path: "/api/ai/deals/\(dealId)/hold-permission")
     }
 
+    /// `GET …/hold-permission/hours`: the hours they have. 404 where nothing is allowed.
+    static func holdHours(dealId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/ai/deals/\(dealId)/hold-permission/hours", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST …/hold-permission/hours/preview`: the exact words for other hours. Nothing is changed by it.
+    static func holdHoursWords(dealId: String, body: HoldHoursBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/ai/deals/\(dealId)/hold-permission/hours/preview", body: body)
+    }
+
+    /// `POST …/hold-permission/hours`: their yes to other hours, with a proof of its own.
+    static func changeHoldHours(dealId: String, body: HoldHoursBody, stepUpToken: String) -> Endpoint {
+        var endpoint = Endpoint(
+            method: .post,
+            path: "/api/ai/deals/\(dealId)/hold-permission/hours",
+            body: body,
+            headers: [APIClient.stepUpHeader: stepUpToken]
+        )
+        endpoint.asksForProofAgain = false
+        return endpoint
+    }
+
     /// `GET /api/ai/hold-receipts/:offerId`: "See permission and receipt", for the buyer alone.
     static func holdReceipt(offerId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/ai/hold-receipts/\(offerId)", cachePolicy: .reloadIgnoringLocalCacheData)

@@ -39,6 +39,8 @@ struct DealPageView: View {
     @State private var picked: String?
     @State private var isJobBeside = false
     @State private var breakdown: WeekendBreakdown?
+    /// "Change hours", for the permission that stands.
+    @State private var hours: HoldHoursLink?
     /// An offer or a question Pantopus would have sent, for the poster to send.
     @State private var beginning: GigTalkBeginning?
     @State private var begun: GigTalkBegun?
@@ -105,6 +107,7 @@ struct DealPageView: View {
             onDone: { changed() },
             onSaid: { model.toast = ToastMessage(text: $0, kind: $1) }
         ))
+        .changesHoldHours($hours) { said($0, $1) }
         .repeats($repeating) { id in
             changed()
             if id != model.id { over = .deal(id) }
@@ -411,7 +414,13 @@ private extension DealPageView {
     }
 
     func holdPermission(_ permission: HoldPermission) -> some View {
-        HoldPermissionCard(dealId: model.id, permission: permission, onOpen: { over = .hold }, onSaid: { said($0, $1) })
+        HoldPermissionCard(
+            dealId: model.id,
+            permission: permission,
+            onOpen: { over = .hold },
+            onHours: { hours = $0 },
+            onSaid: { said($0, $1) }
+        )
     }
 
     /// Allowed, or taken back, here or on the permission's own page.

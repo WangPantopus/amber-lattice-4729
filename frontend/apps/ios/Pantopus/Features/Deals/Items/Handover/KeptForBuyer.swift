@@ -14,6 +14,7 @@ struct KeptForBuyerLead: View {
     /// The card's form can be opened now.
     let canPay: Bool
     let onHandover: () -> Void
+    let onHours: (HoldHoursLink) -> Void
 
     var body: some View {
         if let now = kept.now {
@@ -21,6 +22,7 @@ struct KeptForBuyerLead: View {
         } else if let pay = kept.pay {
             // When Pantopus holds the card by itself, or why it doesn't. The step that is theirs fits to it, and comes after it.
             if let words = kept.beforeHold { DealNote(text: words).accessibilityIdentifier("myOffer.beforeHold") }
+            if let change = kept.changeHours { ChangeHoursButton(link: change, onHours: onHours) }
             Text(pay.line)
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appText)

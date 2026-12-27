@@ -29,6 +29,8 @@ struct HoldPermissionCard: View {
     let permission: HoldPermission
     /// Nil on its own page.
     var onOpen: (() -> Void)?
+    /// "Change hours".
+    let onHours: (HoldHoursLink) -> Void
     /// Taken back, or why it couldn't be. The page is read again either way.
     let onSaid: (String, ToastKind) -> Void
     @State private var asks = false
@@ -44,6 +46,7 @@ struct HoldPermissionCard: View {
                 identifier: "deal.permission",
                 action: onOpen
             )
+            if let hours = permission.hours { standing(hours) }
             if let takeBack = permission.takeBack {
                 DealQuietButton(
                     act: DealAct(title: takeBack.label, isBusy: isBusy, identifier: "deal.permission.takeBack") { asks = true },
@@ -55,6 +58,20 @@ struct HoldPermissionCard: View {
                 } message: { Text(takeBack.confirm.body) }
             }
         }
+    }
+
+    /// When it may be held, and the way to other hours.
+    private func standing(_ hours: HoldHoursStanding) -> some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            if let change = hours.change, change.dealId != nil {
+                DealRow(label: "Hours", value: hours.text, note: change.label, opens: true, identifier: "deal.permission.hours") {
+                    onHours(change)
+                }
+            } else {
+                DealRow(label: "Hours", value: hours.text, identifier: "deal.permission.hours")
+            }
+        }
+        .padding(.top, Spacing.s1)
     }
 
     private func run() async {

@@ -21,7 +21,10 @@ struct MyItemOfferSheet: View {
     let onHandover: () -> Void
     /// The step went through, or not: the page behind reads its listing again either way.
     let onStep: (MyItemOfferModel.Step) -> Void
+    /// Pantopus may hold the card at other hours now, or not any more: the offer is read again.
+    let onHours: (String, ToastKind) -> Void
     let onClose: () -> Void
+    @State private var changing: HoldHoursLink?
 
     private var outdated: ItemOfferView.Outdated? {
         offer.view?.outdated
@@ -62,7 +65,9 @@ struct MyItemOfferSheet: View {
                     }
                     if let outdated { corrected(outdated) }
                     if isCountered { counter }
-                    if let kept { KeptForBuyerLead(kept: kept, canPay: pay != nil, onHandover: onHandover) }
+                    if let kept {
+                        KeptForBuyerLead(kept: kept, canPay: pay != nil, onHandover: onHandover) { changing = $0 }
+                    }
                     DealOverline(text: "Your offer")
                     DealRowGroup(rows: rows, identifier: "myOffer.rows")
                     if let words = DealTimes.note(zone: zone, place: "the item") { DealNote(text: words) }
@@ -92,6 +97,7 @@ struct MyItemOfferSheet: View {
         }
         .background(Theme.Color.appBg)
         .modifier(AsksAboutOffer(model: model, onYes: onStep))
+        .changesHoldHours($changing, onEnd: onHours)
         .keepsTypedWords(false, isBusy: model.busy != nil)
         .closesOnEscape(enabled: model.busy == nil, perform: onClose)
         .presentationDetentsFittingContentOnIPad([.large])

@@ -56,6 +56,8 @@ struct HandoverView: View {
     @Environment(\.scenePhase) private var phase
     /// Under another page it doesn't read.
     @State private var screen = ScreenOnTop()
+    /// "Change hours", where Pantopus waits for them.
+    @State private var changing: HoldHoursLink?
 
     init(model: HandoverModel, places: HandoverPlaces) {
         _model = State(initialValue: model)
@@ -109,6 +111,10 @@ struct HandoverView: View {
         .onChange(of: phase) { _, now in if now == .active, screen.isOnTop { Task { await model.read() } } }
         .sheet(item: $model.sheet) { HandoverSheet(sheet: $0, model: model) }
         .modifier(AsksAtHandover(model: model))
+        .changesHoldHours($changing) { words, kind in
+            if kind == .error { model.said = .init(step: .hold, words: words) }
+            Task { await model.read() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover")
     }
@@ -138,11 +144,11 @@ struct HandoverView: View {
                     top(offer, now)
                         .padding(.bottom, Spacing.s4)
                         .placeColumn(.leading, order: 0)
-                    HandoverActions(model: model, offer: offer, now: now, places: places)
+                    HandoverActions(model: model, offer: offer, now: now, places: places) { changing = $0 }
                         .placeColumn(.trailing, order: 1)
                 }
             } else if let offer = model.offer, offer.status == "accepted", let kept = offer.reservation {
-                HandoverKept(model: model, offer: offer, kept: kept, places: places)
+                HandoverKept(model: model, offer: offer, kept: kept, places: places) { changing = $0 }
             } else {
                 HandoverIsOver(model: model, onLookAgain: places.onLookAgain)
             }

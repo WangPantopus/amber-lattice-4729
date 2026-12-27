@@ -1,0 +1,203 @@
+//
+//  HoldHoursModel.swift
+//  Pantopus
+//
+//  "Change hours" (`docs/product/deal-agent/20-hold-hours-contract.md`, section 3): the hours of a permission that stands, changed as it
+//  was allowed: the exact words, a proof, and the yes. Card, limits and search stay as they were.
+//
+
+import Observation
+import SwiftUI
+
+@Observable
+@MainActor
+final class HoldHoursModel {
+    enum Stage: Equatable {
+        case reading, ready, unread(String)
+    }
+
+    enum Step {
+        case hours, words
+    }
+
+    enum Busy {
+        case words, changing
+    }
+
+    /// Nothing is left to do here: said on the page behind, which reads again.
+    struct End: Equatable {
+        let words: String
+        let isChanged: Bool
+    }
+
+    let dealId: String
+    private(set) var stage = Stage.reading
+    private(set) var now: HoldHoursNow?
+    var step = Step.hours
+    /// What they chose last, while it is not theirs yet.
+    private(set) var hours: HoldHours?
+    private(set) var words: HoldPermissionWords?
+    private var chosen: HoldHoursBody?
+    private(set) var busy: Busy?
+    private(set) var refusal: String?
+    /// The one of the two that a refusal is about.
+    private(set) var refusedDay: String?
+    private(set) var end: End?
+    /// An answer to these very hours got lost: they may count already.
+    private var isUnsure = false
+    @ObservationIgnored private let api: APIClient
+    @ObservationIgnored private let prove: @MainActor () async throws -> HoldProof
+
+    init(
+        dealId: String,
+        api: APIClient = .shared,
+        prove: @escaping @MainActor () async throws -> HoldProof = { try await AuthManager.shared.proveForHold() }
+    ) {
+        self.dealId = dealId
+        self.api = api
+        self.prove = prove
+    }
+
+    // MARK: Reading
+
+    func read() async {
+        if now == nil { stage = .reading }
+        do {
+            try await take(fresh())
+        } catch APIError.notFound {
+            end = End(words: Self.over, isChanged: false)
+        } catch {
+            guard !Task.isCancelled else { return }
+            if now == nil { stage = .unread(DealWords.reading(error)) }
+        }
+    }
+
+    private func fresh() async throws -> HoldHoursNow {
+        try await api.request(DealEndpoints.holdHours(dealId: dealId))
+    }
+
+    private func take(_ fresh: HoldHoursNow) {
+        now = fresh
+        stage = .ready
+    }
+
+    private static func isGone(_ error: any Error) -> Bool {
+        if case APIError.notFound = error { return true }
+        return false
+    }
+
+    private static let over = "This permission is over. You can allow a new one."
+
+    func edited() {
+        (refusal, refusedDay) = (nil, nil)
+    }
+
+    // MARK: The words
+
+    func readWords(for hours: HoldHours) async {
+        guard busy == nil, let now else { return }
+        edited()
+        self.hours = hours
+        busy = .words
+        defer { busy = nil }
+        let body = HoldHoursBody(revision: now.revision, textVersion: now.textVersion, hours: hours)
+        do {
+            words = try await api.request(DealEndpoints.holdHoursWords(dealId: dealId, body: body))
+            if chosen?.hours != hours { isUnsure = false }
+            chosen = body
+            step = .words
+        } catch {
+            await refused(error)
+        }
+    }
+
+    func goBack() {
+        edited()
+        step = .hours
+    }
+
+    // MARK: The yes
+
+    func change() async {
+        guard busy == nil, let words, var body = chosen else { return }
+        guard NetworkMonitor.shared.isOnline else {
+            refusal = DealWords.offline
+            return
+        }
+        edited()
+        busy = .changing
+        defer { busy = nil }
+        do {
+            // One proof for one try, also when the last one came to nothing.
+            let proof = try await prove()
+            body.textKey = words.textKey
+            body.verifiedBy = proof.verifiedBy
+            let answer: HoldPermissionResponse = try await api.request(
+                DealEndpoints.changeHoldHours(dealId: dealId, body: body, stepUpToken: proof.token)
+            )
+            isChanged(answer.permission?.hours?.text)
+        } catch {
+            if HoldProofWords.isAbout(error) {
+                refusal = HoldProofWords.said(error, nothingDone: "Your hours are as they were.")
+            } else {
+                await afterYes(error)
+            }
+        }
+    }
+
+    private func isChanged(_ text: String?) {
+        let said = text ?? chosen.map { HoldClock.words($0.hours) } ?? ""
+        end = End(words: "Your hours are changed: \(said).", isChanged: true)
+    }
+
+    /// The answer was lost, or it was a no. What stands now is read before anything is said.
+    private func afterYes(_ error: any Error) async {
+        // A proof is good once: a request that arrives twice is refused the second time, although the first counted.
+        let isAboutProof = DealWords.refused(error) == .person
+        guard DealWords.refused(error) == nil || isAboutProof, !Self.isGone(error) else {
+            // Tried again after a lost answer, they are theirs already.
+            if isUnsure, DealWords.code(of: error) == "HOURS_SAME" { return isChanged(nil) }
+            return await refused(error)
+        }
+        isUnsure = true
+        do {
+            let fresh = try await fresh()
+            take(fresh)
+            // The hours they had were others, or there would have been nothing to change.
+            if fresh.hours.hours == chosen?.hours { return isChanged(nil) }
+            refusal = isAboutProof ? "I couldn\u{2019}t tell that it\u{2019}s you. Try again."
+                : "That didn\u{2019}t go through. Your hours are as they were. Try again."
+        } catch APIError.notFound {
+            // Used, or over: the page behind shows which.
+            end = End(words: DealWords.unsure, isChanged: false)
+        } catch {
+            refusal = DealWords.unsure
+        }
+    }
+
+    /// Said where it belongs. What changed under them is read again first.
+    private func refused(_ error: any Error) async {
+        let said = DealWords.words(for: error)
+        if DealWords.code(of: error) == "HOURS_INVALID" {
+            step = .hours
+            (refusal, refusedDay) = (said, HoldPermissionModel.field(of: error, "day"))
+            return
+        }
+        guard DealWords.refused(error) != nil || Self.isGone(error) else {
+            refusal = said
+            return
+        }
+        do {
+            try await take(fresh())
+        } catch APIError.notFound {
+            end = End(words: Self.isGone(error) ? Self.over : said, isChanged: false)
+            return
+        } catch {
+            refusal = said
+            return
+        }
+        step = .hours
+        // Why they can't be changed now stands in place of the button then.
+        refusal = now?.blocked == nil ? said : nil
+    }
+}

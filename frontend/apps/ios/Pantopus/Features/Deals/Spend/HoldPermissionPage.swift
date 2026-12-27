@@ -11,10 +11,12 @@ import SwiftUI
 
 struct HoldPermissionPage: View {
     @State private var model: HoldPermissionModel
+    /// "Change hours", for what stands already.
+    @State private var changing: HoldHoursLink?
     private let onBack: @MainActor () -> Void
     /// Allowed, as the server says it.
     private let onAllowed: @MainActor (HoldPermission) -> Void
-    /// Taken back here: the search's page says so.
+    /// Taken back here, or with other hours: the search's page says so.
     private let onTakenBack: @MainActor (String) -> Void
 
     init(
@@ -63,6 +65,13 @@ struct HoldPermissionPage: View {
         .onChange(of: model.stage) { _, stage in
             if stage == .gone { Task { await DealAgentFlags.shared.recheck() } }
         }
+        .changesHoldHours($changing) { words, kind in
+            if kind == .success { return onTakenBack(words) }
+            Task {
+                await model.read()
+                model.say(words)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hold.permission")
     }
@@ -85,22 +94,47 @@ struct HoldPermissionPage: View {
         case .ready:
             if let sheet = model.sheet {
                 switch model.step {
-                case .reserve: HoldReserveStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack)
+                case .reserve:
+                    HoldReserveStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack) { changing = $0 }
                 case .payment: HoldPaymentStep(model: model, sheet: sheet)
-                case .hours: HoldHoursStep(model: model, hours: sheet.hold.hours)
-                case .words: if let words = model.words { HoldWordsStep(model: model, words: words, onAllowed: onAllowed) }
+                case .hours: hours(sheet.hold.hours)
+                case .words:
+                    if let words = model.words {
+                        HoldWordsStep(
+                            words: words,
+                            isBusy: model.busy == .allowing,
+                            refusal: model.refusal,
+                            onYes: { Task { if let given = await model.allow() { onAllowed(given) } } },
+                            onBack: { _ = model.goBack() }
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+private extension HoldPermissionPage {
+    func hours(_ words: HoldHoursWords) -> some View {
+        HoldHoursStep(words: words, opensWith: model.hours ?? words.hours, saysDefault: true) { draft in
+            DealBottomBar(
+                primary: DealAct(title: "Save hours", isEnabled: draft.isPossible(words), identifier: "hold.saveHours") {
+                    model.hours = draft.value
+                    _ = model.goBack()
+                },
+                quiet: DealAct(title: "Back", identifier: "hold.hours.back") { _ = model.goBack() },
+                isInline: true
+            )
+        }
+    }
+}
+
 /// Why it couldn't go on. It stands over the buttons, unless a row says it.
 struct HoldRefusal: View {
-    let model: HoldPermissionModel
+    let words: String?
 
     var body: some View {
-        if let words = model.refusal, model.refusedField == nil {
+        if let words {
             DealCard(title: words, tone: .warning, identifier: "hold.refusal").id(RefusalInSight.place)
         }
     }
@@ -112,6 +146,7 @@ private struct HoldReserveStep: View {
     let sheet: HoldPermissionSheet
     let onAsk: @MainActor () -> Void
     let onTakenBack: @MainActor (String) -> Void
+    let onHours: @MainActor (HoldHoursLink) -> Void
 
     var body: some View {
         WideColumns {
@@ -137,7 +172,7 @@ private struct HoldReserveStep: View {
                     ) { model.reserves.toggle() }
                     HoldNote(words: sheet.reserve.note)
                     DealNote(text: sheet.reserve.footer)
-                    HoldRefusal(model: model)
+                    HoldRefusal(words: model.refusedField == nil ? model.refusal : nil)
                     DealBottomBar(
                         primary: DealAct(title: sheet.reserve.next, isEnabled: model.reserves, identifier: "hold.next") {
                             model.edited()
@@ -160,14 +195,14 @@ private struct HoldReserveStep: View {
     /// Something is allowed already: what, with the way to take it back right under it. Nothing here looks like a yes that is missing.
     @ViewBuilder
     private func stands(_ given: HoldPermission) -> some View {
-        HoldPermissionCard(dealId: model.dealId, permission: given) { words, kind in
+        HoldPermissionCard(dealId: model.dealId, permission: given, onHours: onHours) { words, kind in
             if kind == .success { onTakenBack(words) } else { model.say(words) }
         }
         if let text = given.text {
             DealOverline(text: "What you allowed")
             DealNote(text: text)
         }
-        HoldRefusal(model: model)
+        HoldRefusal(words: model.refusedField == nil ? model.refusal : nil)
         if sheet.blocked == nil {
             DealQuietButton(act: DealAct(title: "Allow something else instead", identifier: "hold.change") {
                 model.edited()
@@ -191,6 +226,9 @@ private struct HoldPaymentStep: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 DealHeading(text: hold.title)
                 rows
+                if let hours = model.hours, [hours.week, hours.weekend].contains(.any), let any = hold.hours.any {
+                    HoldAnyTimeNote(words: any)
+                }
                 if hold.blocked == nil, let none = hold.noCard { addCard(none) }
             }
             .padding(.bottom, Spacing.s3)
@@ -211,7 +249,7 @@ private struct HoldPaymentStep: View {
                 if let line = model.card?.line { DealNote(text: line).accessibilityIdentifier("hold.card.line") }
                 ForEach(hold.notes.filter { $0.title == nil }, id: \.self) { DealNote(text: $0.line) }
                 if hold.blocked == nil, let line = model.monthLine { HoldMonthNote(line: line) }
-                HoldRefusal(model: model)
+                HoldRefusal(words: model.refusedField == nil ? model.refusal : nil)
                 DealBottomBar(
                     primary: DealAct(
                         title: hold.allow,
@@ -275,7 +313,7 @@ private struct HoldPaymentStep: View {
             PlaceRowDivider()
             DealRow(
                 label: "Hours",
-                value: HoldClock.words(model.hours),
+                value: HoldClock.words(model.hours ?? hold.hours.hours),
                 problem: model.problem("hours"),
                 opens: true,
                 identifier: "hold.hours"
@@ -284,6 +322,8 @@ private struct HoldPaymentStep: View {
                 model.edited()
                 model.step = .hours
             }
+            // Read before they agree, not only behind the row.
+            if let about = hold.hours.about { HoldRowWords(text: about).accessibilityIdentifier("hold.hours.about") }
         }
     }
 
@@ -313,10 +353,12 @@ private struct HoldPaymentStep: View {
 }
 
 /// The exact words, then the proof.
-private struct HoldWordsStep: View {
-    let model: HoldPermissionModel
+struct HoldWordsStep: View {
     let words: HoldPermissionWords
-    let onAllowed: @MainActor (HoldPermission) -> Void
+    let isBusy: Bool
+    let refusal: String?
+    let onYes: @MainActor () -> Void
+    let onBack: @MainActor () -> Void
 
     var body: some View {
         WideColumns {
@@ -333,17 +375,15 @@ private struct HoldWordsStep: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if let line = words.line { HoldMonthNote(line: line) }
                 DealNote(text: "Next you confirm that it\u{2019}s you: with your face, your finger, or your password.")
-                HoldRefusal(model: model)
+                HoldRefusal(words: refusal)
                 DealBottomBar(
                     primary: DealAct(
                         title: words.button,
                         isEnabled: NetworkMonitor.shared.isOnline,
-                        isBusy: model.busy == .allowing,
+                        isBusy: isBusy,
                         identifier: "hold.allow"
-                    ) {
-                        Task { if let given = await model.allow() { onAllowed(given) } }
-                    },
-                    quiet: DealAct(title: "Not now", identifier: "hold.notNow") { _ = model.goBack() },
+                    ) { onYes() },
+                    quiet: DealAct(title: "Not now", identifier: "hold.notNow") { onBack() },
                     why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
                     isInline: true
                 )

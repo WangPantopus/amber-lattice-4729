@@ -20,6 +20,7 @@ struct HandoverKept: View {
     let offer: ListingOfferDTO
     let kept: ItemReservation
     let places: HandoverPlaces
+    let onHours: (HoldHoursLink) -> Void
     @State private var showsOther = false
 
     /// "$230 · Delivered Saturday": the server's title, with the amount as the largest thing.
@@ -77,7 +78,9 @@ struct HandoverKept: View {
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
-            if let pay = kept.pay { HandoverHold(model: model, pay: pay, beforeHold: kept.beforeHold) }
+            if let pay = kept.pay {
+                HandoverHold(model: model, pay: pay, beforeHold: kept.beforeHold, change: kept.changeHours, onHours: onHours)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .dealResultFrame()

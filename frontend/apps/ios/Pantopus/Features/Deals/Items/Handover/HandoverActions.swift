@@ -13,6 +13,7 @@ struct HandoverActions: View {
     let offer: ListingOfferDTO
     let now: HandoverNow
     let places: HandoverPlaces
+    let onHours: (HoldHoursLink) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -39,7 +40,13 @@ struct HandoverActions: View {
         if let confirm = model.confirm { HandoverConfirm(model: model, confirm: confirm) }
         // The hold ended: the card once more.
         if let pay = offer.reservation?.pay, now.state == "hold_ended" {
-            HandoverHold(model: model, pay: pay, beforeHold: offer.reservation?.beforeHold)
+            HandoverHold(
+                model: model,
+                pay: pay,
+                beforeHold: offer.reservation?.beforeHold,
+                change: offer.reservation?.changeHours,
+                onHours: onHours
+            )
         }
         if let ask = now.dontHave { wayOut(ask, .dontHave) }
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
@@ -195,11 +202,15 @@ struct HandoverHold: View {
     let pay: ItemReservation.Pay
     /// "No time is agreed yet. If you cancel, we first ask the seller ..."
     var beforeHold: String?
+    /// Pantopus waits for their hours.
+    let change: HoldHoursLink?
+    let onHours: (HoldHoursLink) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             // What a cancellation would take is read before the hold.
             if let beforeHold { DealNote(text: beforeHold) }
+            if let change { ChangeHoursButton(link: change, onHours: onHours) }
             HandoverButton(model: model, title: pay.button, step: .hold) { Task { await model.run(.hold) } }
             DealNote(text: pay.note)
         }

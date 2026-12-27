@@ -37,7 +37,8 @@ final class HoldPermissionModel {
     /// Dollars as they are typed: they can choose less, never more.
     var perPurchase = ""
     var month = ""
-    var hours = HoldHours(week: .init(from: "", to: ""), weekend: .init(from: "", to: ""))
+    /// The default, until they choose others. Nil before anything was read.
+    var hours: HoldHours?
     var isChoosingCard = false
     /// Something is allowed already, and they want to allow something else.
     var isChanging = false
@@ -86,7 +87,7 @@ final class HoldPermissionModel {
         if isFirst {
             perPurchase = DealMoney.typed(cents: fresh.hold.perPurchase.cents)
             month = DealMoney.typed(cents: fresh.hold.month.cents)
-            hours = HoldHours(week: fresh.hold.hours.week, weekend: fresh.hold.hours.weekend)
+            hours = fresh.hold.hours.hours
         }
         // The card stands in sight and in the words. One that can't be used is never the one that is chosen.
         if card?.can != true { cardId = fresh.hold.cards.first(where: \.can)?.id }
@@ -175,9 +176,8 @@ final class HoldPermissionModel {
 
     private func body(_ sheet: HoldPermissionSheet, withHold: Bool) -> HoldPermissionBody? {
         guard withHold else { return HoldPermissionBody(revision: sheet.revision, hold: nil) }
-        guard let card, card.can, let one = DealMoney.cents(typed: perPurchase), let month = DealMoney.cents(typed: month) else {
-            return nil
-        }
+        guard let card, card.can, let hours,
+              let one = DealMoney.cents(typed: perPurchase), let month = DealMoney.cents(typed: month) else { return nil }
         return HoldPermissionBody(revision: sheet.revision, hold: .init(
             cardId: card.id, perPurchaseCents: one, monthCents: month, textVersion: sheet.hold.textVersion, hours: hours
         ))
@@ -204,12 +204,12 @@ final class HoldPermissionModel {
                 DealEndpoints.allowHold(dealId: dealId, body: body, stepUpToken: proof.token)
             )
             return answer.permission
-        } catch let error as StepUpError {
-            refusal = Self.words(for: error)
-        } catch HoldProofError.nothingToProveWith {
-            refusal = "This takes a phone that knows you by your face or finger, or a password for your account."
         } catch {
-            return await afterYes(error)
+            if HoldProofWords.isAbout(error) {
+                refusal = HoldProofWords.said(error, nothingDone: "Nothing is allowed yet.")
+            } else {
+                return await afterYes(error)
+            }
         }
         return nil
     }
@@ -244,18 +244,6 @@ final class HoldPermissionModel {
         return nil
     }
 
-    private static func words(for error: StepUpError) -> String? {
-        switch error {
-        // They closed it themselves.
-        case .cancelled: nil
-        case .invalidPassword: "That password isn\u{2019}t right. Nothing is allowed yet."
-        case .rateLimited: "Too many tries. Wait a little, then try again."
-        case .network: DealWords.offline
-        case .unavailable: "We couldn\u{2019}t check that it\u{2019}s you. Nothing is allowed yet."
-        case let .server(words): words
-        }
-    }
-
     /// Said where it belongs. What changed under them is read again, and what they chose is chosen anew.
     private func refused(_ error: any Error) async {
         if case APIError.notFound = error { return await read() }
@@ -283,10 +271,11 @@ final class HoldPermissionModel {
         (refusal, refusedField) = (said, field)
     }
 
-    private static func field(of error: any Error) -> String? {
+    /// The row a refusal names, and for the hours which of the two: `week` or `weekend`.
+    static func field(of error: any Error, _ key: String = "field") -> String? {
         guard case let APIError.clientError(_, body) = error, let data = body?.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["field"] as? String
+        return json[key] as? String
     }
 
     // MARK: Going back
@@ -314,6 +303,27 @@ enum HoldTakenBack {
             return .success(answer.permission)
         } catch {
             return .failure(DealSaid(words: DealWords.words(for: error)))
+        }
+    }
+}
+
+/// Why they couldn't prove that it is them. Nil where they closed it themselves.
+enum HoldProofWords {
+    static func isAbout(_ error: any Error) -> Bool {
+        error is StepUpError || error is HoldProofError
+    }
+
+    static func said(_ error: any Error, nothingDone: String) -> String? {
+        guard let stepUp = error as? StepUpError else {
+            return "This takes a phone that knows you by your face or finger, or a password for your account."
+        }
+        return switch stepUp {
+        case .cancelled: nil
+        case .invalidPassword: "That password isn\u{2019}t right. \(nothingDone)"
+        case .rateLimited: "Too many tries. Wait a little, then try again."
+        case .network: DealWords.offline
+        case .unavailable: "We couldn\u{2019}t check that it\u{2019}s you. \(nothingDone)"
+        case let .server(words): words
         }
     }
 }
