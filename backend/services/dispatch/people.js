@@ -508,4 +508,5 @@ module.exports = {
   POOLS, COUNT_FLOOR, COUNT_CAP, MAX_ASKED, MIN_OFFER_CENTS, MAX_OFFER_CENTS,
   poolOfMode, poolAllows, eligibleCount, priceHint, route, send, accept, afterAccepted, onPaymentEvent, releaseHeld, roomOf, firstNameOf,
   isAdult: (userId) => helpers.isAdult(userId),
+  ageKnown: (userId) => helpers.ageKnown(userId),
 };

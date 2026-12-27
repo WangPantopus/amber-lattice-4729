@@ -159,6 +159,7 @@ function refundableOf(payment, credit = null) {
   const base = { kind, left_cents: Math.max(0, left), tip_cents: tip };
   const closed = (reason, text) => ({ ...base, can_refund: false, can_partial: false, full_allowed: false, max_partial_cents: 0,
     closed_reason: reason, closed_text: text });
+  if (payment.sold_type === 'gift_card') return closed('gift_card', 'A gift card can’t be refunded here. Write to Pantopus and we’ll look at it with you.');
   if (payment.gig_id || !REFUNDABLE_KINDS.includes(kind)) return closed('not_business_payment', 'This payment is refunded from where it was made.');
   if (left <= 0 || payment.payment_status === 'refunded_full') return closed('refunded', 'This payment is already refunded.');
   // A disputed payment (even one the business won) is refunded by Pantopus support: the bank has been involved.
@@ -516,7 +517,10 @@ async function noticeRefund(payment, refund, { businessId, name }) {
 async function onRefundRecorded(payment) {
   // All of a gift card's purchase back to its buyer (a dispute, or a refund Pantopus made; a business can't refund one
   // here) voids what is left on the card (Phase C1). Never throws.
-  if (payment?.metadata?.type === 'gift_card') await require('../businessCommerce/giftCards').onPurchaseRefunded(payment);
+  if (payment?.metadata?.type === 'gift_card') {
+    await require('../businessCommerce/giftCards').onPurchaseRefunded(payment);
+    if (payment.payer_id) await require('../businessCustomers').recountBusinessCustomer(payment.payee_id, payment.payer_id);
+  }
   // A home on a street day shows its refund, whoever made it.
   if (payment?.metadata?.crew_day_booking_id) await require('../crewDay/money').onRefundRecorded(payment);
   if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;

@@ -8,6 +8,7 @@ import { ArrowLeft, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { dispatchGoods } from '@pantopus/api';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
+import { askingAdult } from '@/lib/askingAdult';
 import { dispatchKeys, dispatchPath, useDispatchGate } from '@/lib/dispatch';
 import { primaryHomeQuery } from '@/lib/primaryHome';
 import { CARD, FIELD, PRIMARY, usePhotoPicker } from './itemParts';
@@ -71,7 +72,7 @@ export default function SellItem() {
     setSuggestNote(null);
     try {
       const ids = (await picker.upload()).slice(0, 3);
-      const answer = await api.dispatchGoods.draftFromPhotos({ photo_file_ids: ids, home_id: home.id, ...(specs.title ? { hint: specs.title } : {}) });
+      const answer = await askingAdult(() => api.dispatchGoods.draftFromPhotos({ photo_file_ids: ids, home_id: home.id, ...(specs.title ? { hint: specs.title } : {}) }));
       const s = answer.suggested ?? {};
       setSpecs((now) => ({
         ...now,
@@ -95,7 +96,8 @@ export default function SellItem() {
     const floorCents = mode === 'item_sale' && floor.trim() ? parseDollars(floor) : null;
     const dayCents = mode === 'item_rent' ? parseDollars(perDay) : null;
     const depositCents = mode === 'item_rent' && deposit.trim() ? parseDollars(deposit) : 0;
-    if (!specs.title?.trim() || specs.title.trim().length < 3) return setProblem('Give it a name.');
+    const title = specs.title?.trim() ?? '';
+    if (title.length < 3) return setProblem('Give it a name.');
     if (picker.count === 0) return setProblem('Add at least one photo.');
     if (categories.length > 0 && !specs.category) return setProblem('Pick a category.');
     if (mode === 'item_sale' && (!askCents || askCents < 500)) return setProblem('Set a price of $5 or more.');
@@ -112,14 +114,14 @@ export default function SellItem() {
         ...(mode === 'item_rent' || mode === 'item_borrow' ? { max_days: maxDays } : {}),
         verified_only: verifiedOnly, allow_runner: allowRunner, access_kind: accessKind, pickup_windows: windows,
       };
+      const made = await askingAdult(() => api.dispatchGoods.createItem({
+        route_mode: mode, home_id: home.id,
+        item_specs: { ...specs, title, photo_file_ids: ids, photos: undefined, comps: undefined },
+        terms, client_request_id: attempt.current,
+      }));
       if (keepDefaults) {
         void api.dispatchGoods.putSellingDefaults({ verified_only: verifiedOnly, allow_runner: allowRunner, access_kind: accessKind, pickup_windows: windows }).catch(() => {});
       }
-      const made = await api.dispatchGoods.createItem({
-        route_mode: mode, home_id: home.id,
-        item_specs: { ...specs, title: specs.title.trim(), photo_file_ids: ids, photos: undefined, comps: undefined },
-        terms, client_request_id: attempt.current,
-      });
       const id = made.dispatch.id;
       let shown = made.dispatch;
       try {
