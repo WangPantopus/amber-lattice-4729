@@ -287,6 +287,7 @@ module.exports = {
   applyLocationPrivacy,
   applyLocationPrivacyBatch,
   applyLocationPrivacyWithSearchPoints,
+  areaName,
   fetchGrantsForViewer,
   isPointInBounds,
   listingSearchPoint,

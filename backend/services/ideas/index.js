@@ -94,8 +94,8 @@ async function readAll(sources, until) {
 
 const timed = (read, from, to) => (read || []).filter(({ at }) => at >= from && at <= to);
 
-function thingsOn({ user, where, now, opens }) {
-  const read = { user, where, now, from: now, to: now.plus(NEXT_WITHIN), opens };
+function thingsOn({ user, where, now, opens, reader }) {
+  const read = { user, where, now, from: now, to: now.plus(NEXT_WITHIN), opens, reader };
   const canOpenPlans = !opens || opens.has('plan');
   return {
     plans: [SOURCE_MS, () => (canOpenPlans ? plansToJoin(read) : [])],
@@ -335,12 +335,12 @@ const TODAY_TO = { hours: 4 };
  * at a decent hour, near the place Today shows. Never a café: one is open every day, and that would only fill the space.
  * Null when there is none, and when anything couldn't be read: a missing idea is nothing to report.
  */
-async function todaysIdea({ user, opens: names = null, now: at = new Date() }) {
+async function todaysIdea({ user, opens: names = null, now: at = new Date(), reader = null }) {
   try {
     const where = await placeFor(user, null);
     if (!where.point) return null;
     const now = DateTime.fromJSDate(at, { zone: where.timeZone });
-    const { of } = await readAll(thingsOn({ user, where, now, opens: names }), Date.now() + SOURCE_MS);
+    const { of } = await readAll(thingsOn({ user, where, now, opens: names, reader }), Date.now() + SOURCE_MS);
     const soon = timed([...(of.plans || []), ...(of.events || [])], now.plus(TODAY_FROM), now.plus(TODAY_TO))
       .filter((one) => one.at.hasSame(now, 'day') && one.at.hour >= 7 && (one.at.hour < 21 || (one.at.hour === 21 && one.at.minute === 0)))
       .sort((a, b) => a.at - b.at || Number(Boolean(b.friend)) - Number(Boolean(a.friend)));

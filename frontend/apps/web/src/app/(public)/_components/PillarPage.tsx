@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import type { IconName } from '../../_components/HomeIcons';
 import type { PillarKey } from '../_lib/pillars';
@@ -59,6 +60,8 @@ export interface PillarContent {
   more?: string;
   /** The hero's action: the address box, or the app (with a link to the lookup). */
   action: 'lookup' | 'app';
+  /** Where to start on the web, over the app buttons; the first one stands out. Each asks for an account and then opens its page. */
+  start?: { href: string; label: string }[];
   /** The funnel route a lookup started here records. */
   route: string;
   glance: Glance[];
@@ -103,6 +106,15 @@ export default function PillarPage({ c, heroExtra }: { c: PillarContent; heroExt
               <h1 className={styles.h1}>{c.title}</h1>
               <p className={styles.lede}>{c.lede}</p>
               {c.more ? <p className={styles.more}>{c.more}</p> : null}
+              {c.start ? (
+                <div className={styles.heroActions}>
+                  {c.start.map((one, i) => (
+                    <Link key={one.href} className={i === 0 ? styles.btnStart : styles.btnQuiet} href={`/register?redirectTo=${encodeURIComponent(one.href)}`}>
+                      {one.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
               {c.action === 'lookup' ? <PillarLookup route={c.route} /> : <AppButtons />}
             </div>
             <div className={styles.heroVisual}>{c.clip ? <PillarClip {...c.clip} eager /> : c.visual}</div>

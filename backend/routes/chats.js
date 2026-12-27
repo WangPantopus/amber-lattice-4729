@@ -309,7 +309,7 @@ async function verifiedBusinessIdentity(asBusinessUserId, actorUserId) {
   return (await canReplyAsBusiness(asBusinessUserId, actorUserId)) ? [String(asBusinessUserId)] : [];
 }
 
-// Whether an assigned task's gig room is closed to this actor (services/chatGigRoomAccess).
+// Whether a task's gig room is closed to this actor (services/chatGigRoomAccess).
 async function gigRoomClosed(roomId, actorUserId, asBusinessUserId) {
   return isGigRoomClosedTo(roomId, actorUserId, await verifiedBusinessIdentity(asBusinessUserId, actorUserId));
 }
@@ -2371,7 +2371,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     }
     logger.info('message_send_start', { requestId, roomId, userId, messageType });
     let senderUserId = userId;
-    let committedRetryMessage = null;
 
     // Everything that can be read before the message is written starts at once: each round trip here is time both
     // people wait. The answers are still applied in the order below, so each refusal is the one the sequential
@@ -2404,9 +2403,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (settled(await closedCheck)) {
       return res.status(403).json({ error: 'Not a participant' });
     }
-
-    // ─── Pre-bid message limit for gig chats ───
-    const PRE_BID_MESSAGE_LIMIT = 3;
 
     const room = settled(await roomRead);
     if (!room) return res.status(404).json({ error: 'Room not found' });
@@ -2477,53 +2473,17 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     }
 
     if (room && room.type === 'gig' && room.gig_id) {
-      // Check if user is the gig poster or has a bid
+      // The room is the owner's and the accepted worker's (closedCheck above). A business's people write as it.
       const { gig } = room;
-
       const ownerCtx = gig
         ? await getGigOwnerMessagingContext(gig.user_id, userId)
-        : { isOwnerActor: false, messageSenderUserId: userId };
-      const isGigOwner = ownerCtx.isOwnerActor;
+        : { messageSenderUserId: userId };
       if (asBusinessUserId && String(asBusinessUserId) !== String(ownerCtx.messageSenderUserId || userId)) {
         return res.status(403).json({ error: 'This business cannot send in this task chat' });
       }
       senderUserId = ownerCtx.messageSenderUserId || userId;
-      const isAcceptedWorker = gig && gig.accepted_by && String(gig.accepted_by) === String(userId);
-
-      if (!isGigOwner && !isAcceptedWorker) {
-        // Check for a bid
-        const { data: userBid } = await supabaseAdmin
-          .from('GigBid')
-          .select('id')
-          .eq('gig_id', room.gig_id)
-          .eq('user_id', userId)
-          .in('status', ['pending', 'accepted', 'countered'])
-          .maybeSingle();
-
-        if (!userBid) {
-          // Pre-bid user — enforce message limit
-          const { count } = await supabaseAdmin
-            .from('ChatMessage')
-            .select('id', { count: 'exact', head: true })
-            .eq('room_id', roomId)
-            .eq('user_id', userId);
-
-          if ((count || 0) >= PRE_BID_MESSAGE_LIMIT) {
-            // The accepted last message can be retried after its response was lost.
-            committedRetryMessage = clientMessageId ? await retryMessage(clientMessageId, roomId, senderUserId, userId) : null;
-            if (!committedRetryMessage) {
-              return res.status(429).json({
-                error: `You can send up to ${PRE_BID_MESSAGE_LIMIT} messages before placing a bid. Place a bid to continue chatting.`,
-                code: 'PRE_BID_LIMIT',
-                messages_sent: count || 0,
-                messages_limit: PRE_BID_MESSAGE_LIMIT,
-              });
-            }
-          }
-        }
-      }
     }
-    
+
     // Validate and expand attachment payload.
     let attachmentPayload = [];
     if (fileIds && fileIds.length > 0) {
@@ -2644,7 +2604,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     const answerRetry = async (existing) => res.json({ message: serializeChatMessageForViewer(existing,
       { people: await senderPeople || new Map(), viewerId: userId }) });
     // A retry whose first try was stored finds it when the insert below meets the same client_message_id (23505).
-    if (committedRetryMessage) return answerRetry(committedRetryMessage);
 
     // Insert message
     const messageId = randomUUID();

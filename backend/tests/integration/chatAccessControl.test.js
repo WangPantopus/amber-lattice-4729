@@ -505,23 +505,18 @@ describe('Removed participant — send and react', () => {
 });
 
 // ============================================================
-// 10. Pre-bid user CANNOT send more than 3 messages in gig chat
+// 10. Before somebody is picked, a task's room is its poster's alone
 // ============================================================
 
-describe('Pre-bid message limit in gig chat', () => {
-  test('non-poster, non-bidder CANNOT exceed 3 messages', async () => {
-    // Set up the gig — U2 is poster, U1 has no bid
+describe("Who may write in a task's room", () => {
+  test('someone who asks CANNOT write in it', async () => {
+    // U2 is the poster; nobody is picked
     seedTable('Gig', [
       { id: GIG_ID, user_id: U2, accepted_by: null },
     ]);
     seedTable('GigBid', []);
 
-    // U1 already sent 3 messages
-    seedTable('ChatMessage', [
-      { id: 'gig-msg-1', room_id: ROOM_GIG, user_id: U1, message: 'Msg 1', type: 'text', deleted: false },
-      { id: 'gig-msg-2', room_id: ROOM_GIG, user_id: U1, message: 'Msg 2', type: 'text', deleted: false },
-      { id: 'gig-msg-3', room_id: ROOM_GIG, user_id: U1, message: 'Msg 3', type: 'text', deleted: false },
-    ]);
+    seedTable('ChatMessage', []);
 
     const { app } = createApp();
 
@@ -531,16 +526,14 @@ describe('Pre-bid message limit in gig chat', () => {
       .set('x-test-user-id', U1)
       .send({
         roomId: ROOM_GIG,
-        messageText: 'Fourth message — should fail',
+        messageText: 'Is it still open?',
         messageType: 'text',
       });
 
-    expect(res.status).toBe(429);
-    expect(res.body.code).toBe('PRE_BID_LIMIT');
-    expect(res.body.messages_limit).toBe(3);
+    expect(res.status).toBe(403);
   });
 
-  test('gig poster CAN send unlimited messages', async () => {
+  test('the poster CAN write', async () => {
     seedTable('Gig', [
       { id: GIG_ID, user_id: U1, accepted_by: null },
     ]);
@@ -563,7 +556,7 @@ describe('Pre-bid message limit in gig chat', () => {
     expect(res.status).toBe(201);
   });
 
-  test('accepted worker CAN bypass pre-bid limit', async () => {
+  test('the accepted worker CAN write', async () => {
     seedTable('Gig', [
       { id: GIG_ID, user_id: U2, accepted_by: U1 },
     ]);
