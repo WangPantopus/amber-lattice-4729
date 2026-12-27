@@ -4,7 +4,7 @@
 // start again, change, stop. A change is said only after the server confirmed it, and starting again always shows the
 // current terms first.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { ai, dealItems, deals, gigs, privateItems } from '@pantopus/api';
@@ -120,8 +120,8 @@ function ResumeBody({ id, dealId, role, onStarted, onClose, onEdit }: { id: stri
  * The buttons of one deal. `onRow`: on a row of the list, beside its name. `skipOpen`: on its own page. `onGone`: it was
  * deleted elsewhere.
  */
-export default function DealControls({ controls, dealId, revision, about, role, listingId = null, onRow = false, skipOpen = false, first = null, busy = false, onGone }: {
-  controls: deals.DealControl[]; dealId: string; revision: number; about: string; role: DealRole; /** A seller's: the item it is about, where the page has it. */ listingId?: string | null; onRow?: boolean; skipOpen?: boolean; /** The one that leads here, whatever its order: "Change search" when nothing fits. */ first?: string | null; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
+export default function DealControls({ controls, dealId, revision, about, role, listingId = null, onRow = false, skipOpen = false, first = null, changing = false, busy = false, onGone }: {
+  controls: deals.DealControl[]; dealId: string; revision: number; about: string; role: DealRole; /** A seller's: the item it is about, where the page has it. */ listingId?: string | null; onRow?: boolean; skipOpen?: boolean; /** Its sheet opens by itself, once: they came to change it. */ changing?: boolean; /** The one that leads here, whatever its order: "Change search" when nothing fits. */ first?: string | null; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
 }) {
   const router = useRouter();
   const changed = useDealsChanged();
@@ -144,6 +144,14 @@ export default function DealControls({ controls, dealId, revision, about, role, 
       toast.error(isRefusal(error) ? reasonOf(error) : NOT_LOADED);
     } finally { setWorking(null); }
   };
+  const came = useRef(false);
+  useEffect(() => {
+    if (!changing || came.current) return;
+    came.current = true;
+    // Said once in the address: going back to this page doesn't open it again.
+    router.replace(dealPath(dealId));
+    void edit();
+  });
   const run = async (control: deals.DealControl) => {
     if (working || busy) return;
     if (control.kind === 'deal_resume') { setResuming(true); return; }

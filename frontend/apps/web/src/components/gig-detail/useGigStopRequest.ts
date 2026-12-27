@@ -201,9 +201,11 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
   async function chooseReason(reason: GigStopReason | null, from: GigStopPreview | null = preview) {
     chosenReason.current = reason;
     const waives = waivesFee(from, reason);
-    waivedFor.current = waives ? reason : null;
+    // An emergency isn't a late cancellation: whether it is one is read again for that reason, too.
+    const again = waives || (!!from?.late_line && !!reason && PRIVATE_REASONS.includes(reason));
+    waivedFor.current = again ? reason : null;
     if (from === preview) setError('');
-    if (!reason || !waives || !from) { setWaived(null); return; }
+    if (!reason || !again || !from) { setWaived(null); return; }
     setWaived({ reason, preview: null });
     try {
       const value = await api.gigs.getGigStopPreview(gigId, from.action, reason);
@@ -211,7 +213,7 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
       const verified = verifyStopPreview(value, gigId, actorId, from.action, serverSession.current);
       setWaived({ reason, preview: verified });
       // Used up in the meantime, on another task: this reading says so in the place of the promise, and has to be read first.
-      if (verified.terms.policyFeeCents > 0) { setBusy(true); await readFirst(); if (mounted.current && !working.current) setBusy(false); }
+      if (waives && verified.terms.policyFeeCents > 0) { setBusy(true); await readFirst(); if (mounted.current && !working.current) setBusy(false); }
     } catch (cause) {
       if (current() && waivedFor.current === reason) setError(cause instanceof Error ? cause.message : 'Could not confirm task action details. Check again before continuing.');
     }

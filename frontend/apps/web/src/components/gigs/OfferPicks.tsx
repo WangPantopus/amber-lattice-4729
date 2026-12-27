@@ -10,6 +10,7 @@ import * as api from '@pantopus/api';
 import { gigBidCheckoutUrl } from '@/components/gig-detail/GigBidCheckout';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { By } from '@/components/deals/OfferCard';
+import Badge from '@/components/deals/Badge';
 import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
@@ -35,7 +36,7 @@ interface Offer {
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
 
-export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false }: { gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
+export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false, asked = null }: { /** The one Pantopus asks the poster's bank for by itself: there is no payment of theirs to finish. */ asked?: api.deals.ComparedBid | null; gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
   const router = useRouter();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,7 +120,8 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
             {offer.by_pantopus && <p className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {name.split(' ')[0]}</By></p>}
             {offer.message && <p className="text-sm text-app-text-strong">{offer.message}</p>}
             {offer.status === 'accepted' && <p className="text-sm font-semibold text-green-700">Picked</p>}
-            {gigStatus === 'open' && WAITING.includes(offer.status) && (
+            {offer.id === asked?.id && <Badge badge={asked?.badge} />}
+            {gigStatus === 'open' && WAITING.includes(offer.status) && offer.id !== asked?.id && (
               <div className="flex gap-2 pt-1">
                 {offer.status !== 'pending_payment' && (
                   <button type="button" disabled={busy !== null} onClick={() => void pass(offer, name)}

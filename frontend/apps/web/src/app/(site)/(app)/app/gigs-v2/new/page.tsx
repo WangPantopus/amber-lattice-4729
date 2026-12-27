@@ -56,12 +56,15 @@ function UndoToast({
   undoWindowMs,
   onUndone,
   stay = false,
+  next = null,
 }: {
   gigId: string;
   undoWindowMs: number;
   onUndone: () => void;
   /** Something here still waits for the poster: the task doesn't open by itself. */
   stay?: boolean;
+  /** Opens in the place of the task, once "Undo" is over. */
+  next?: string | null;
 }) {
   const router = useRouter();
   const [phase, setPhase] = useState<'countdown' | 'notifying'>('countdown');
@@ -84,9 +87,9 @@ function UndoToast({
 
   useEffect(() => {
     if (phase !== 'notifying' || stay) return;
-    const t = setTimeout(() => router.push(`/app/gigs-v2/${gigId}`), 2000);
+    const t = setTimeout(() => router.push(next ?? `/app/gigs-v2/${gigId}`), 2000);
     return () => clearTimeout(t);
-  }, [phase, gigId, router, stay]);
+  }, [phase, gigId, router, stay, next]);
 
   const handleUndo = async () => {
     if (undoing) return;
@@ -502,6 +505,7 @@ function QuickComposerContent() {
           undoWindowMs={postResult.gig.undo_window_ms ?? 10000}
           onUndone={handleUndone}
           stay={starting?.state === 'failed' || starting?.state === 'working'}
+          next={starting?.gigId === postResult.gig.id ? starting.next : null}
         />
       </div>
     );

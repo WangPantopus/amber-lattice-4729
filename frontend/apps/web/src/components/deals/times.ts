@@ -94,3 +94,8 @@ export function lengthText(hours: number | null | undefined): string | null {
   const whole = Math.floor(minutes / 60);
   return `about ${whole} ${whole === 1 ? 'hour' : 'hours'}${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
 }
+/** From when the helper of an automatic booking reads the address: "The address comes at 4:32 PM.", with the day when that isn't today there. */
+export function addressComes(at: string, zone?: Zone): string {
+  const [then, now] = [new Date(at), new Date()];
+  return `The address comes ${toField(then, zone).slice(0, 10) === toField(now, zone).slice(0, 10) ? `at ${hourText(then, zone)}` : `on ${momentText(then, zone).replace(' · ', ' at ')}`}.`;
+}

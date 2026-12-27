@@ -15,11 +15,13 @@ export interface BidGig {
   hours: number | null;
   /** The clock at the task ("America/Los_Angeles"): every time in a bid is meant there. */
   zone: string | null;
+  /** Which version of the task the page shows. It goes back unchanged with what they answer. */
+  readKey?: string;
 }
 export const bidGigOf = (gig: Record<string, unknown>): BidGig => ({
   id: String(gig.id), title: String(gig.title ?? ''), status: String(gig.status ?? ''), category: (gig.category as string) ?? null, price: Number(gig.price) || 0, style: String(gig.price_style ?? 'open_bids'),
   requirements: (Array.isArray(gig.requirements) ? gig.requirements : []) as deals.RequirementRow[], scopeVersion: Number(gig.scope_version) || 1,
-  opens: (gig.time_window_start ?? gig.scheduled_start ?? null) as string | null, closes: (gig.time_window_end ?? null) as string | null, hours: Number(gig.estimated_duration) || null, zone: (gig.time_zone as string) || null,
+  opens: (gig.time_window_start ?? gig.scheduled_start ?? null) as string | null, closes: (gig.time_window_end ?? null) as string | null, hours: Number(gig.estimated_duration) || null, zone: (gig.time_zone as string) || null, readKey: (gig.read_key as string) || undefined,
 });
 
 export interface BidDraft {

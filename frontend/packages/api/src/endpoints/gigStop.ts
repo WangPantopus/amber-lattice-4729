@@ -32,6 +32,10 @@ export interface GigStopPreview {
   unavailableReason: string | null;
   financialAction: GigStopFinancialAction | 'review';
   activeRequestId: string | null;
+  /** Whether a reason has to be given. An older server doesn't say it: then only calling the whole task off asks for one. */
+  reason_needed?: boolean;
+  /** It counts as a late cancellation, with the reason that was asked for: read right before the tap. */
+  late_line?: string | null;
   /** What the other person of the task is told, as the server lists it for this action. */
   reasons?: { key: GigStopReason; label: string }[];
   /** What only Pantopus reads. `key` null: no reason is sent. */

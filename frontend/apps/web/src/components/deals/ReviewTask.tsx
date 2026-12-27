@@ -3,7 +3,7 @@
 // "Review task" (screen 13): what everyone will see, apart from what only the poster sees. "Post task" is the first time
 // anything is published. And right after it, the instructions are turned on, or the poster is told they weren't.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
@@ -13,7 +13,7 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';
-import { TaskInstructions } from './Instructions';
+import { TaskInstructions, nextPage } from './Instructions';
 import type { Asked } from './JobIncludes';
 import { levelOf } from './negotiate';
 import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
@@ -97,19 +97,23 @@ export default function ReviewTask({ open, onClose, task, mine, level = 'assist'
   );
 }
 
-type Starting = { gigId: string; terms: deals.PosterTerms; state: 'working' | 'on' | 'failed'; why: string | null; /** Everything is paused: nothing can start before it is resumed. */ paused?: boolean };
+type Starting = { gigId: string; terms: deals.PosterTerms; state: 'working' | 'on' | 'failed'; why: string | null; /** Everything is paused: nothing can start before it is resumed. */ paused?: boolean; /** Whether it may also book is asked on a page of its own, in the place of the task's. */ next?: string | null };
 
 /** Turns on what the poster chose, once the task is up. The task stands whatever comes of it. */
 export function useStartAfterPosting() {
   const client = useQueryClient();
   const [now, setNow] = useState<Starting | null>(null);
+  /** The page that comes next, for whoever goes on right after `start`. */
+  const next = useRef<string | null>(null);
   const start = useCallback(async (gigId: string, terms: deals.PosterTerms): Promise<boolean> => {
+    next.current = null;
     setNow({ gigId, terms, state: 'working', why: null });
     try {
       const preview = await previewAsking(() => deals.previewForTask(gigId, terms));
       if (!preview.card_id) { setNow({ gigId, terms, state: 'failed', why: preview.problems[0]?.line ?? null }); return false; }
-      await deals.startDeal(preview.card_id);
-      setNow({ gigId, terms, state: 'on', why: preview.ends_line });
+      const saved = await deals.startDeal(preview.card_id);
+      next.current = nextPage(saved.id, gigId, preview.levels);
+      setNow({ gigId, terms, state: 'on', why: preview.ends_line, next: next.current });
       needsYouChanged(client);
       return true;
     } catch (error) {
@@ -117,7 +121,7 @@ export function useStartAfterPosting() {
       return false;
     }
   }, [client]);
-  return { starting: now, start };
+  return { starting: now, start, next };
 }
 
 /** After "Post task": what became of the instructions, and the way to the task. */

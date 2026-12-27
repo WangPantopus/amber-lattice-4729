@@ -19,6 +19,7 @@ import { previewAsking } from './adult';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
 import { keepRepeat } from './learn/handed';
+import { allowForTaskPath } from './hold/paths';
 import { REPEAT_TASKS_PATH } from './learn/paths';
 import SuggestionCard from './learn/SuggestionCard';
 import UsedHere from './learn/Uses';
@@ -242,6 +243,9 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
   );
 }
 
+/** After "Handle everything" there may be one thing more to allow, on a page of its own: whether Pantopus also books (`then`; 21-hiring-hold-contract.md, section 12). What was saved stays, whatever is done there. */
+export const nextPage = (ruleId: string, gigId: string, levels: deals.LevelChoice[] | undefined): string | null => (levels?.some((one) => one.chosen && one.then?.kind === 'hold_permission') ? allowForTaskPath(ruleId, gigId) : null);
+
 /** For a task that is posted: read back by the server, then turned on or changed as it was shown. `rule`: the one being changed. */
 export function TaskInstructions({ gigId, when = null, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null, said }: { gigId: string; /** `start` was filled in by what they said in the assistant: these fields. */ said?: string[]; /** "Saturday, 9 AM–noon", where the page knows it. */ when?: string | null; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
@@ -318,13 +322,15 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
       const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewForTask(gigId, terms, read.rule, from.left));
       if (!preview.card_id) { setProblems(preview.problems); return; }
       if (!samePermission(back.read, preview)) { back.again(); setFailure('What I may do has changed. Read it once more.'); return; }
-      await deals.startDeal(preview.card_id);
+      const saved = await deals.startDeal(preview.card_id);
       toast.success(preview.ends_line ? `On. ${preview.ends_line}` : 'On.');
       void client.invalidateQueries({ queryKey: COMPARE_KEY });
       void client.invalidateQueries({ queryKey: DEAL_KEY });
       needsYouChanged(client);
-      onSaved?.();
+      const next = nextPage(saved.id, gigId, preview.levels);
+      if (!next) onSaved?.();
       onClose();
+      if (next) router.push(next);
     } catch (error) {
       setFailure(reasonOf(error)); setPaused(codeOf(error) === 'PAUSED_ALL');
       if (hasRunOut(error)) back.again();

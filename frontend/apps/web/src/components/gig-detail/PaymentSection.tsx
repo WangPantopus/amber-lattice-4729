@@ -18,6 +18,8 @@ interface PaymentSectionProps {
   paymentStatusFromGig: string;
   gigStatus?: string;
   actorId?: string;
+  /** The bid that Pantopus asks the poster's bank for by itself (21-hiring-hold-contract.md, section 6), or null. undefined while that isn't known. */
+  asked?: string | null;
   onChanged?: () => void;
   /** Whether the payer's bank has sent a refund of it back: "Refunded" isn't the whole of it then. */
   onRefundReturned?: (returned: boolean) => void;
@@ -27,7 +29,7 @@ export default function PaymentSection(props: PaymentSectionProps) {
   return <ScopedPaymentSection key={`${props.actorId ?? ''}:${props.gigId}`} {...props} />;
 }
 
-function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, gigStatus, actorId, onChanged, onRefundReturned }: PaymentSectionProps) {
+function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, gigStatus, actorId, asked, onChanged, onRefundReturned }: PaymentSectionProps) {
   const search = useSearchParams();
   const paymentReturn = search.get('payment');
   const [gigPayment, setGigPayment] = useState<Payment | null>(null);
@@ -59,7 +61,7 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
 
   return (
     <>
-      {actorId && isOwner && <GigBidCheckout gigId={gigId} actorId={actorId} onAccepted={() => {
+      {actorId && isOwner && <GigBidCheckout gigId={gigId} actorId={actorId} asked={asked} onAccepted={() => {
         setRefresh((value) => value + 1);
         onChanged?.();
       }} />}
