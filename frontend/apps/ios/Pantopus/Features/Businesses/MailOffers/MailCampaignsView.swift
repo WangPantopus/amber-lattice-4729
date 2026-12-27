@@ -26,11 +26,14 @@ struct MailCampaignsView: View {
     private let access: MailOffersAccess
     private let isVerified: Bool
     private let onBack: @MainActor () -> Void
+    /// A new one of this kind to start with ("Write them a free note"), once.
+    @State private var starts: String?
     /// Opens the punch card, where this screen has a way to it.
     private let onPunchCard: (@MainActor () -> Void)?
 
     init(
         businessId: String,
+        starts: String? = nil,
         businessName: String,
         access: MailOffersAccess,
         isVerified: Bool,
@@ -38,6 +41,7 @@ struct MailCampaignsView: View {
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: MailCampaignsViewModel(businessId: businessId))
+        _starts = State(initialValue: starts)
         self.businessName = businessName
         var access = access
         access.setsPunchCard = onPunchCard != nil && access.manages
@@ -130,7 +134,12 @@ struct MailCampaignsView: View {
         .refreshFailureToast($viewModel.refreshError)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.screen")
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            guard let kind = starts, access.manages, isVerified, composer == nil else { return }
+            starts = nil
+            openComposer(draft: nil, startsAs: kind)
+        }
     }
 
     /// `beside`: a tap opens a campaign's numbers beside the list.
@@ -242,13 +251,21 @@ struct MailCampaignsView: View {
         if closing.isUnavailable { onBack() }
     }
 
-    /// `startsWith`: the kind of discount a new coupon starts with, when the totals suggested one.
-    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil, said: String? = nil, startsWith: String? = nil) {
+    /// `startsAs`: the kind of mail a new one is, when the button that opened it was for that. `startsWith`: the kind of
+    /// discount a new coupon starts with, when the totals suggested one.
+    private func openComposer(
+        draft: MailCampaignDTO?,
+        on step: MailComposerStep? = nil,
+        said: String? = nil,
+        startsAs: String? = nil,
+        startsWith: String? = nil
+    ) {
         composer = MailCampaignComposerViewModel(
             businessId: viewModel.businessId,
             businessName: businessName,
             isVerified: isVerified,
             draft: draft,
+            startsAs: startsAs,
             opensOn: step
         )
         if let said, let step { composer?.madeFrom = (said, step) }

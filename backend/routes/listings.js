@@ -342,6 +342,10 @@ const FIELD_MAP = {
   preorderFulfillmentDate: 'preorder_fulfillment_date',
 };
 
+// When it was sold, only while it is. The row keeps it after that (it says which offer's sale sold it), and an app that
+// is given it shows the item as sold, without its button to make an offer or to put it back on sale.
+const soldAtOf = (row) => (['sold', 'traded'].includes(row.status) ? row.sold_at : null);
+
 // A seller whose account can't be read is a Pantopus member. The nearby search's own seller columns (username, user_name,
 // user_profile_picture) are their account's and are never shown: a listing names its seller only as
 // hydrateListingCreatorIdentities does.
@@ -379,7 +383,7 @@ function normalizeListing(row) {
     available_until: row.available_until,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    sold_at: row.sold_at,
+    sold_at: soldAtOf(row),
     // An RPC's distance_meters is measured from the stored point; the radius
     // routes set it from the shown point (showPickedListings).
     distance_meters: null,
@@ -1888,7 +1892,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
     if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer && !takenBack) await listingOfferService.releaseCheckouts(id);
 
-    res.json({ message: `Listing marked as ${status}`, listing });
+    res.json({ message: `Listing marked as ${status}`, listing: { ...listing, sold_at: soldAtOf(listing) } });
   } catch (err) {
     logger.error('Listing status update error', { error: err.message });
     if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}), ...(err.details || {}) });

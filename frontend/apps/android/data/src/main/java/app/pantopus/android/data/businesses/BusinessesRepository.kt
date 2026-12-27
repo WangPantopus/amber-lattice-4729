@@ -22,6 +22,8 @@ import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationReq
 import app.pantopus.android.data.api.models.businesses.EndorseBusinessRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
 import app.pantopus.android.data.api.models.businesses.MyEndorsementsDto
+import app.pantopus.android.data.api.models.businesses.OwnerLetterDto
+import app.pantopus.android.data.api.models.businesses.OwnerLetterRequest
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryResponse
@@ -100,6 +102,14 @@ open class BusinessesRepository
         /** Wave F — banded verified-home reach (`GET /:businessId/local-potential`). */
         open suspend fun localPotential(businessId: String): NetworkResult<BusinessLocalPotentialDto?> =
             safeApiCall { api.localPotential(businessId).localPotential }
+
+        /** How often the letter about the business comes to its owner's Mail. */
+        open suspend fun ownerLetter(businessId: String): NetworkResult<OwnerLetterDto> = safeApiCall { api.ownerLetter(businessId) }
+
+        open suspend fun setOwnerLetter(
+            businessId: String,
+            choice: String,
+        ): NetworkResult<OwnerLetterDto> = safeApiCall { api.setOwnerLetter(businessId, OwnerLetterRequest(choice)) }
 
         /** P1-C — owner reviews list behind the reply composer, newest first, [limit] to a page (50 at most). */
         open suspend fun reviews(

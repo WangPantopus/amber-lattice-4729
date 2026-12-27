@@ -142,6 +142,35 @@ struct MailReadForYouNote: View {
     }
 }
 
+/// The buttons under Pantopus's own letter. Each opens a page in the app, as a notification's link does.
+struct MailLetterButtons: View {
+    let actions: [MailLetterWay]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
+                let suggested = index == 0 && actions.count > 1
+                let shape = RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                Button { DeepLinkRouter.shared.handle(path: action.href) } label: {
+                    Text(action.label)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(suggested ? Theme.Color.appTextInverse : MailPaper.postalInk)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Spacing.s3)
+                        .padding(.vertical, Spacing.s2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(suggested ? Theme.Color.businessSolid : MailPaper.envelope, in: shape)
+                        .overlay(shape.strokeBorder(MailPaper.sheetEdge, lineWidth: suggested ? 0 : 1))
+                        .pointerLift(cornerRadius: Radii.md)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mailLetterAction.\(index)")
+            }
+        }
+    }
+}
+
 /// The letter on its paper: letterhead, the addresses and date, the text,
 /// and each enclosure with Open.
 struct MailLetterPaper: View {
@@ -172,6 +201,10 @@ struct MailLetterPaper: View {
                     }
                 }
                 .padding(.top, Spacing.s4)
+            }
+            if !letter.actions.isEmpty {
+                MailLetterButtons(actions: letter.actions)
+                    .padding(.top, Spacing.s5)
             }
             ForEach(letter.enclosures) { enclosure in
                 MailEnclosureSlip(

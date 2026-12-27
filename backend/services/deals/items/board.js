@@ -47,7 +47,7 @@ const ROLES = ['buyer', 'seller'];
 // What the job keeps for itself in a goal, beside what its owner said.
 const OWN_NOTES = Object.fromEntries(['card_id', 'accepted_offer', 'agreed', 'agreed_in', 'fresh', 'told', 'found', 'found_private', 'checked', 'checked_private', 'compared_at', 'best_cents', 'before', 'review_why'].map((key) => [key, undefined]));
 const isItemRole = (row) => ROLES.includes(row.config?.role);
-const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_accepted', 'deal_item_ended'];
+const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_accepted', 'deal_sent', 'deal_item_ended'];
 const dealLink = (row) => `pantopus://deals/${row.id}`;
 const offersLink = (listingId) => `pantopus://listings/${listingId}/offers`;
 /** The one thing a seller's goal is about, public or private, and where its offers are. */
@@ -70,15 +70,16 @@ async function talkingOf(rows, now = Date.now()) {
   return out;
 }
 
-/** What a buyer agreed on already, though the job hasn't looked since: Map(rule id → { badge }), the badge of the offer itself. Unread, nothing is said. */
+/** What a buyer agreed on already, though the job hasn't looked since: Map(rule id → { badge, bought }), the badge of the offer itself, and whether one is theirs by now. Unread, nothing is said. */
 async function tookOf(rows) {
   const out = new Map();
   await Promise.all(rows.filter((row) => row.config.role === 'buyer' && row.enabled).map(async (row) => {
     try {
       const [mine, hidden] = await Promise.all([find.offersOf(row, row.config), privately().mineOf(row)]);
-      if (!find.agreedIn({ mine, private: { mine: hidden } })) return;
+      const found = { mine, private: { mine: hidden } };
+      if (!find.agreedIn(found)) return;
       const offer = mine.find((one) => one.status === 'accepted');
-      out.set(row.id, { badge: offer ? await badges.ofOffer(offer.listing, offer, { reader: 'buyer' }) : null });
+      out.set(row.id, { badge: offer ? await badges.ofOffer(offer.listing, offer, { reader: 'buyer' }) : null, bought: Boolean(find.agreedIn(found, ['completed'])) });
     } catch (err) { logger.warn('deals.agreed_unread', { ruleId: row.id, error: err.message }); }
   }));
   return out;
@@ -194,6 +195,8 @@ function view(row, read, { now: at, paused }) {
   else if (over) line = `${buyer ? 'Search ended' : 'Ended'} ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone), now)}.`;
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : 'Paused. Review it to start again.';
+  // Theirs already, and the job ends it at its next look: they aren't asked again whether they have it.
+  else if (buyer && read.took.get(row.id)?.bought) line = 'You bought one. I stopped looking.';
   else if (buyer && held) line = `${mine?.status === 'accepted' ? 'I agreed on one, as you allowed' : 'You agreed on one'}, so I’m not looking for others. Tell me when it’s yours.`;
   else if (!buyer && held) line = `${config.accepted_offer && read.offersOf(thingId(config), 'accepted').some((offer) => offer.id === config.accepted_offer) ? 'I accepted an offer, as you set it up.' : 'You accepted an offer.'} If it falls through, I go on comparing.`;
   else if (settled) line = `Terms settled with ${name}. ${sent ? (buyer ? 'They accept next' : 'Their offer is in: you accept') : buyer ? 'Send your offer' : 'They send the offer next'}. Nothing is ${buyer ? 'bought' : 'sold'} yet.`;
@@ -241,6 +244,8 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_item_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? 'one that fits' : `${words.numberWord(run.outcome?.count || 0).toLowerCase()} that fit`}`, line: `${about} · ${time}`, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
   if (run.kind === 'deal_item_asked') return { kind: 'deal', title: `Asked a seller: ${about}`, line: time, link };
   if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.private_id ? privately().link(run.outcome.private_id) : run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
+  // The offer it sent in their name, inside what they allowed (../spend/reserve.js): the same words as under "What happened" on the search's page.
+  if (run.kind === 'deal_sent') return { kind: 'deal', title: `Sent ${clip(run.outcome?.name, 40) || 'a seller'} your ${run.outcome?.price ? `${run.outcome.price} ` : ''}offer: ${about}`, line: `As you allowed · ${time}`, link };
   if (run.kind === 'deal_accepted') return { kind: 'deal', title: `Accepted ${clip(run.outcome?.name, 40) || 'an'}’s ${run.outcome?.price || ''} offer: ${about}`, line: `As you set it up · ${time}`, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
   return { kind: 'deal', title: `${run.outcome?.role === 'seller' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
 }

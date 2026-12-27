@@ -186,6 +186,7 @@ final class MailCampaignComposerViewModel {
         businessName: String,
         isVerified: Bool,
         draft: MailCampaignDTO? = nil,
+        startsAs: String? = nil,
         opensOn: MailComposerStep? = nil,
         api: APIClient = .shared,
         checkout: CheckoutCoordinator = CheckoutCoordinator()
@@ -197,6 +198,7 @@ final class MailCampaignComposerViewModel {
         self.checkout = checkout
         deliverDate = Self.tomorrow()
         expiresOnDate = Calendar.current.date(byAdding: .day, value: 15, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        if let startsAs, draft == nil { format = startsAs }
         if let draft { startReopening(draft) }
         if let opensOn, !fundingStarted { step = opensOn }
         keepAnswers()

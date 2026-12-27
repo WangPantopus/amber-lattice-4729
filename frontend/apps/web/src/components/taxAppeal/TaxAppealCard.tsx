@@ -21,10 +21,12 @@ const PLAIN = 'inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-se
 export const keyOf = (action: TaxAppealAction) => `${action.kind}:${action.value_year ?? action.id}`;
 
 /** Where an action that opens one of our own pages goes; null for any other. */
-function pageOf({ kind, screen, home_id: home }: TaxAppealAction): string | null {
+function pageOf({ id: name, kind, screen, home_id: home }: TaxAppealAction): string | null {
   const id = home ? encodeURIComponent(home) : '';
   if (kind === 'add_home') return '/app/homes/new';
   if (kind === 'confirm_owner' && id) return `/app/homes/${id}/claim-owner/evidence`;
+  // My Homes has a residency claim's checklist, the ID check included, as Place's own banner does; the waiting room shows none of it.
+  if (name === 'residency_status') return '/app/homes';
   if (kind === 'claim_status' && id) return `/app/homes/${id}/waiting-room`;
   if (kind === 'open' && screen === 'money') return `/app/place/money${id ? `?home=${id}` : ''}`;
   if (kind === 'open' && screen === 'home_record' && id) return `/app/homes/${id}/record`;
