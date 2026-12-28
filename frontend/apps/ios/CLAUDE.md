@@ -250,7 +250,7 @@ A release is an `ios-vX.Y.Z` tag: GitHub builds, signs and uploads it to TestFli
 run fails are in [`docs/ci-cd.md`](../../../docs/ci-cd.md), "How long an iPhone release takes".
 
 **When GitHub has no Mac or is broken**, build on a Mac that is signed in to Xcode with an account on the Pantopus team
-(about 25 minutes, 20 GB):
+(about 20 minutes, 20 GB of disk):
 
 1. Cancel the GitHub run, so the two don't take the same build number.
 2. In a clean checkout of the release's commit, put the release's `STRIPE_PUBLISHABLE_KEY` and

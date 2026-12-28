@@ -264,8 +264,8 @@ targets:
         #
         # The compiler takes the files in batches, and every batch reads the
         # whole module again. 50 files a batch instead of 25 halves the batches
-        # (154 to 77 in December 2026) for about 16% less compiler time, and
-        # adds under 0.1 GB per process. More would crowd that runner.
+        # (154 to 77 in December 2026) for about 16% less compiler time, at
+        # 1.4 GB a process at most. More would crowd that runner.
         Release:
           SWIFT_COMPILATION_MODE: singlefile
           OTHER_SWIFT_FLAGS:

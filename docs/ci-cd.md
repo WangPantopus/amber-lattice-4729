@@ -107,6 +107,12 @@ Each limit, beside the longest that part has been measured at:
 
 When the build passes 100 minutes, look at this table again before the next release needs it.
 
+**What runs out next is memory, not time.** One compiler process (`SwiftEmitModule`) reads the declarations of the
+whole app and needs 6.4 GB, on a runner with 7 GB. Two thirds of a sample of its work was the compiler sorting its list of files
+again after each expanded macro (`@Observable`), so it grows faster than the app. No setting turns only that off. When
+it no longer fits, the ways out are GitHub's bigger paid Mac (14 GB), a build on our own Mac, or splitting the app into
+modules.
+
 - **It hangs.** `scripts/run-watched.rb` stops a build or upload that has gone quiet, names the program it was in, and
   the run shows the end of Xcode's own log.
 - **The upload fails.** The finished `.ipa` is kept first, for 7 days. "Re-run failed jobs" uploads it without

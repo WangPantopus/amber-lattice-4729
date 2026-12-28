@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the App Store version of the app on this Mac, for when GitHub has no Mac to give or is broken. About 25
+# Builds the App Store version of the app on this Mac, for when GitHub has no Mac to give or is broken. About 20
 # minutes. Xcode signs with the Apple account it is signed in to, so there is no key here and none to pass.
 #
 #   scripts/local-release.sh build  <version> <build number>    makes and checks the .ipa; sends nothing
