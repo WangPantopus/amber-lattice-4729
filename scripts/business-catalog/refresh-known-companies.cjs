@@ -23,7 +23,11 @@ const { fold } = require('../../backend/services/businessCatalog/format');
 
 const USER_AGENT = 'PantopusBot/1.0 (public records loader)';
 const OUT = path.join(__dirname, '../../backend/data/known-companies.ndjson');
-const MOST_FROM_WIKIDATA = 3000; // of each of the three questions
+const MOST_FROM_WIKIDATA = 9500; // of each of the three questions; its search goes no further than 10,000
+// Companies Wikidata files as a website or without a headquarters' question above, read by hand: LinkedIn, Instagram.
+const ALSO_READ = ['Q213660', 'Q209330'];
+// What people call a company, where neither its name, its other names nor its website's address says it.
+const ALSO_CALLED = { Q380: ['Facebook', 'WhatsApp'], Q7414: ['Disney'] };
 const LEAST_KNOWN = 5; // languages
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -105,7 +109,7 @@ const labelOf = (entity) => entity.labels?.en?.value || entity.labels?.mul?.valu
 const pointOf = (value) => (value ? [Number(value.latitude.toFixed(5)), Number(value.longitude.toFixed(5))] : null);
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
-async function fromWikidata() {
+async function fromWikidata(dir) {
   // Business, public company, enterprise, company, technology company, airline, retail chain, aircraft and film makers, …
   const kinds = ['Q4830453', 'Q891723', 'Q6881511', 'Q783794', 'Q18388277', 'Q1058914', 'Q507619', 'Q219577', 'Q22687', 'Q658255'];
   // Many well-known ones are filed under something else ("streaming service", "artificial intelligence company"): those with
@@ -115,7 +119,7 @@ async function fromWikidata() {
     'haswbstatement:P17=Q30 haswbstatement:P159 haswbstatement:P452',
     'haswbstatement:P159 haswbstatement:P5531',
   ];
-  const all = new Set();
+  const all = new Set(ALSO_READ);
   for (const srsearch of asked) {
     for (let offset = 0; offset < MOST_FROM_WIKIDATA; offset += 500) {
       const { query } = await wikidata({ action: 'query', list: 'search', srnamespace: '0', srlimit: '500', sroffset: String(offset), srprop: '',
@@ -127,8 +131,19 @@ async function fromWikidata() {
   const ids = [...all];
   log(`Wikidata: ${ids.length} to read`);
   const found = [];
-  for (const batch of chunks(ids, 50)) {
+  // It answers about ten questions a minute: what was read stays in the working folder, so a run that stopped goes on.
+  const kept = path.join(dir, 'wikidata-read.ndjson');
+  const read = new Set();
+  if (fs.existsSync(kept)) {
+    for (const line of fs.readFileSync(kept, 'utf8').split('\n').filter(Boolean)) {
+      const { ids: done, companies } = JSON.parse(line);
+      done.forEach((id) => read.add(id));
+      found.push(...companies);
+    }
+  }
+  for (const batch of chunks(ids.filter((id) => !read.has(id)), 50)) {
     const { entities } = await wikidata({ action: 'wbgetentities', ids: batch.join('|'), props: 'labels|aliases|claims|sitelinks', languages: 'en|mul' });
+    const before = found.length;
     for (const [id, entity] of Object.entries(entities)) {
       const claims = entity.claims || {};
       const label = labelOf(entity);
@@ -145,6 +160,7 @@ async function fromWikidata() {
         web: (claims.P856 || []).filter((claim) => claim.rank !== 'deprecated').map(valueOf).find(Boolean) || null,
       });
     }
+    fs.appendFileSync(kept, `${JSON.stringify({ ids: batch, companies: found.slice(before) })}\n`);
   }
   const places = new Map();
   for (const batch of chunks([...new Set(found.map((company) => company.place).filter(Boolean))], 50)) {
@@ -174,6 +190,18 @@ function plainName(name) {
 const domainOf = (web) => { try { return new URL(web).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; } };
 const startCase = (text) => (text === text.toUpperCase() ? text.toLowerCase().replace(/(?<![\p{L}'])\p{L}/gu, (letter) => letter.toUpperCase()) : text);
 
+/**
+ * The short name in a company's own web address: "meta" of Meta Platforms (meta.com), "ups" of United Parcel Service (ups.com).
+ * Only the first word of its name or its initials, so "corporate" and "movies" are not names; and no school, whose first word
+ * is mostly a surname ("smith" is a lot of businesses before it is Smith College).
+ */
+function nameInDomain(domain, label) {
+  if (!domain || domain.endsWith('.edu')) return null;
+  const short = domain.split('.').at(-2) || '';
+  const words = fold(label).split(' ').filter((word) => word !== 'the');
+  return short.length >= 3 && (short === words[0] || short === words.map((word) => word[0]).join('')) ? short : null;
+}
+
 function together(sec, known) {
   const out = [];
   const taken = new Set();
@@ -191,8 +219,9 @@ function together(sec, known) {
       if (key.length < 2 || (/^[A-Z.]{1,5}$/.test(name) && fold(label) !== key && weight < 60) || /^(www|https?) /.test(key)) continue;
       names.add(key);
     }
+    const also = [nameInDomain(domainOf(web), label), ...(ALSO_CALLED[id] || []).map(fold)].filter(Boolean);
     out.push({
-      id, name: label, names: [...names].slice(0, 12), weight, ...(web ? { domain: domainOf(web) } : {}), ...(at ? { at } : {}),
+      id, name: label, names: [...new Set([...also, ...names])].slice(0, 12), weight, ...(web ? { domain: domainOf(web) } : {}), ...(at ? { at } : {}),
       ...(filing ? { cik: filing.cik, legal: startCase(filing.legal), ...(filing.ein ? { ein: filing.ein } : {}), ...(filing.phone ? { phone: filing.phone } : {}), hq: filing.hq } : {}),
     });
   }
@@ -203,7 +232,7 @@ async function main() {
   const at = process.argv.indexOf('--out');
   const file = at > 0 ? path.resolve(process.argv[at + 1]) : OUT;
   const dir = process.env.KNOWN_COMPANIES_CACHE || fs.mkdtempSync(path.join(os.tmpdir(), 'known-companies-'));
-  const [sec, known] = await Promise.all([fromSec(dir), fromWikidata()]);
+  const [sec, known] = await Promise.all([fromSec(dir), fromWikidata(dir)]);
   const companies = together(sec, known);
   if (companies.length < 4000) throw new Error(`Only ${companies.length} companies: left ${file} as it is`);
   fs.writeFileSync(file, `${companies.map((company) => JSON.stringify(company)).join('\n')}\n`);
