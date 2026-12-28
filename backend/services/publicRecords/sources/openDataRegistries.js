@@ -1745,7 +1745,8 @@ const nyFoodRetail = {
         name: titleCase(name) || name,
         permit: { types: [row.operationtype], ...pointOf(row.georeference) },
         address: street,
-        address2: row.addressline2,
+        // Some second lines are only "###".
+        address2: /[a-z\d]/i.test(row.addressline2) ? row.addressline2 : null,
         city: titleCase(row.city),
         state: 'NY',
         zipcode: row.zipcode,
