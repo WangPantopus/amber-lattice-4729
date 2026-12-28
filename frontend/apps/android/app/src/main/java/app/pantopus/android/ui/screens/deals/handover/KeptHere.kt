@@ -128,14 +128,17 @@ class KeptHereViewModel
         fun load(listingId: String) {
             viewModelScope.launch {
                 (handover.offers(listingId) as? NetworkResult.Success)?.data?.let { offers ->
-                    _kept.value = offers.filter { it.reservation.isOpen }.maxByOrNull { it.updatedAt.orEmpty() }
+                    // What goes on comes first. Without that, what became of the last one, as on the iPhone: its time may have
+                    // ended after the seller gave the item away.
+                    val open = offers.filter { it.reservation.isOpen }
+                    _kept.value = open.ifEmpty { offers.filter { it.reservation?.now != null } }.maxByOrNull { it.updatedAt.orEmpty() }
                 }
                 _hasBadge.value = _kept.value?.badge != null
             }
         }
     }
 
-/** What was canceled is no longer kept: another offer may be the one that matters now. */
+/** What was canceled is no longer kept: where there is another offer, that is the one that matters now. */
 private val KeptReservationDto?.isOpen: Boolean
     get() = this != null && now?.state != HandoverNowDto.CANCELED
 

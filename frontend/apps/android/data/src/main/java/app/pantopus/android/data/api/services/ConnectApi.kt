@@ -6,9 +6,13 @@ import app.pantopus.android.data.api.models.connect.ConnectCreateAccountResponse
 import app.pantopus.android.data.api.models.connect.ConnectDashboardResponse
 import app.pantopus.android.data.api.models.connect.ConnectOnboardingRequest
 import app.pantopus.android.data.api.models.connect.ConnectOnboardingResponse
+import app.pantopus.android.data.api.models.connect.PayoutSetupLinkResponse
+import app.pantopus.android.data.api.models.connect.PayoutSetupRequest
+import app.pantopus.android.data.api.models.connect.PayoutSetupStatusResponse
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Query
 
 /**
  * Stripe Connect (Express) onboarding + payout-account routes from
@@ -36,4 +40,14 @@ interface ConnectApi {
     /** `POST /api/payments/connect/dashboard` — route `backend/routes/pays.js:265`. */
     @POST("api/payments/connect/dashboard")
     suspend fun dashboard(): ConnectDashboardResponse
+
+    @POST("api/payments/payout-setup")
+    suspend fun openPayoutSetup(
+        @Body request: PayoutSetupRequest,
+    ): PayoutSetupLinkResponse
+
+    @GET("api/payments/payout-setup")
+    suspend fun payoutSetup(
+        @Query("gig_id") gigId: String?,
+    ): PayoutSetupStatusResponse
 }

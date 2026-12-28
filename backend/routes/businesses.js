@@ -95,6 +95,7 @@ const {
 const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, pointOf } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
+const payoutSetup = require('../services/payoutSetup');
 const { calculateAndStoreCompleteness, calculateProfileCompleteness } = require('../utils/businessCompleteness');
 const { shouldBlockCoordinateOverwrite } = require('../utils/verifiedCoordinateGuard');
 const { generateNewBusinessSignal } = require('../services/businessSignalService');
@@ -5593,12 +5594,9 @@ router.post('/:businessId/stripe/refresh-link', verifyToken, async (req, res) =>
     const ownerId = await requirePrimaryOwner(req, res, 'Only the business owner can manage Stripe');
     if (!ownerId) return;
 
-    const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
     // The crew dashboard's Payments tab: /app/businesses/:id has no page of its own, so Stripe sent people to a 404.
-    const returnUrl = `${clientUrl}/app/businesses/${businessId}/dashboard?tab=payments&onboarding=success`;
-    const refreshUrl = `${clientUrl}/app/businesses/${businessId}/dashboard?tab=payments&onboarding=refresh`;
-
-    const result = await stripeService.createAccountLink(businessId, returnUrl, refreshUrl);
+    const tab = `/app/businesses/${businessId}/dashboard?tab=payments&onboarding=`;
+    const result = await stripeService.createAccountLink(businessId, ...payoutSetup.returnPages(req.body?.platform, [`${tab}success`, `${tab}refresh`]));
 
     res.json({ accountLink: result.url, expiresAt: result.expiresAt });
   } catch (err) {

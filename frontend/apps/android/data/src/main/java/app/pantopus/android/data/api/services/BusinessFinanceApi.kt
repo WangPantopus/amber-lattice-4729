@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceRequ
 import app.pantopus.android.data.api.models.businesses.InvoiceRecipientsResponse
 import app.pantopus.android.data.api.models.businesses.UpdateBusinessPrivateRequest
 import app.pantopus.android.data.api.models.businesses.VoidBusinessInvoiceRequest
+import app.pantopus.android.data.api.models.connect.ConnectOnboardingRequest
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
@@ -75,6 +76,7 @@ interface BusinessFinanceApi {
     @POST("api/businesses/{businessId}/stripe/refresh-link")
     suspend fun stripeRefreshLink(
         @Path("businessId") businessId: String,
+        @Body request: ConnectOnboardingRequest,
     ): BusinessStripeAccountLinkResponse
 
     /**

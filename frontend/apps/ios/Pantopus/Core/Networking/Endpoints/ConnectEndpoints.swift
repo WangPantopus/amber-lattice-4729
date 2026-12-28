@@ -23,7 +23,7 @@ public enum ConnectEndpoints {
 
     /// `POST /api/payments/connect/onboarding` — route `backend/routes/pays.js:213`.
     /// Returns a single-use Stripe-hosted Account Link URL to open in the
-    /// in-app browser. `returnUrl` / `refreshUrl` default server-side.
+    /// in-app browser.
     public static func onboarding(body: ConnectOnboardingRequest = .init()) -> Endpoint {
         Endpoint(method: .post, path: "/api/payments/connect/onboarding", body: body)
     }
@@ -33,6 +33,15 @@ public enum ConnectEndpoints {
     /// when the seller has no connected account yet.
     public static func accountStatus() -> Endpoint {
         Endpoint(method: .get, path: "/api/payments/connect/account")
+    }
+
+    /// Stripe's page for the bank account of whoever is paid for tasks; `gigId` is the task it was opened on.
+    static func openPayoutSetup(gigId: String?) -> Endpoint {
+        Endpoint(method: .post, path: "/api/payments/payout-setup", body: PayoutSetupBody(gigId: gigId))
+    }
+
+    static func payoutSetup(gigId: String?) -> Endpoint {
+        Endpoint(method: .get, path: "/api/payments/payout-setup", query: gigId.map { ["gig_id": $0] } ?? [:])
     }
 
     /// `POST /api/payments/connect/dashboard` — route `backend/routes/pays.js:265`.

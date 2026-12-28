@@ -420,6 +420,7 @@ fun GigDetailScreen(
         notice = {
             if (state is ContentDetailUiState.Loaded) {
                 GigNewTime(viewModel, asked = true) { showRescheduleSheet = true }
+                GigPayoutSetup(viewModel, showToast)
                 deals?.let { ways ->
                     // The discussion first, then their bid.
                     myTalk?.item?.let { MyTalkNotice(it, ways) }
@@ -714,7 +715,7 @@ private fun PayoutsFirstDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set up how you get paid first.") },
+        title = { Text("Add your bank account first.") },
         confirmButton = {
             TextButton(onClick = onSetUp, modifier = Modifier.testTag("gigDetail.setUpPayouts")) { Text("Go to Wallet") }
         },
