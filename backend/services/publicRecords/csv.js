@@ -102,4 +102,4 @@ async function* csvRows(input, { columns, optional = [], label = 'file' }) {
   if (!positions) throw new TruncatedFileError(`The ${label} is empty`);
 }
 
-module.exports = { csvRows, foldColumn, TruncatedFileError };
+module.exports = { csvRows, records, foldColumn, TruncatedFileError };

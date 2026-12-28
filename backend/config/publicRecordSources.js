@@ -69,8 +69,8 @@ const PIN_PROOFS = ['permit', 'one_nearby', 'nearby', 'same_address', 'land_use'
 const PIN_SIGN_OFF = { by: 'founder', signed_on: '2026-12-21' };
 
 /**
- * The founder's legal sign-off on the four coded state public-record feeds without an explicit open-data licence label
- * (or_sos, ny_dos, fl_sunbiz, wa_del_childcare), given on 2026-12-27.
+ * The founder's legal sign-off on free state and municipal public-record feeds without an explicit open-data licence
+ * label (or_sos, ny_dos, fl_sunbiz, wa_del_childcare, plus Wave 2D free state/municipal portals), given on 2026-12-27.
  */
 const REGISTRY_SIGN_OFF = { by: 'founder', signed_on: '2026-12-27' };
 
@@ -1528,13 +1528,697 @@ const SOURCES = {
       same_address: { 115: 'store', 116: 'store' },
     },
   },
+
+  // ── Wave 2D: Additional free ($0) federal, state, district & municipal public-record registries ─────────────────────
+  sba_loans: {
+    label: 'U.S. Small Business Administration',
+    kind: 'registration',
+    publisher: 'U.S. Small Business Administration (7(a) & 504 FOIA)',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      loans_7a: {
+        page: 'https://data.sba.gov/dataset/7-a-504-foia',
+        holds: 'Active and recent (FY2020+) SBA 7(a) small business borrowers nationwide, excluding charged-off and cancelled loans',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/publicdomain/label/1.0/', read_on: '2026-12-27' },
+      },
+      loans_504: {
+        page: 'https://data.sba.gov/dataset/7-a-504-foia',
+        holds: 'Active and recent (FY2020+) SBA 504 small business borrowers nationwide, excluding charged-off and cancelled loans',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/publicdomain/label/1.0/', read_on: '2026-12-27' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  dc_corp: {
+    label: 'DC Corporate Registration',
+    kind: 'registration',
+    publisher: 'District of Columbia Department of Licensing and Consumer Protection',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DC',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'opendata.dc.gov/corporate-registration',
+        page: 'https://opendata.dc.gov/pages/terms-of-use',
+        url: 'https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Business_Licensing_and_Grants_WebMercator/FeatureServer/0/query',
+        holds: 'Active DC-located corporate registrations (~65k; registered agent names are never fetched)',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-27' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  tx_tdlr: {
+    label: 'Texas TDLR Licensing',
+    kind: 'contractor_licence',
+    publisher: 'Texas Department of Licensing and Regulation',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.texas.gov/7358-krk7',
+        page: 'https://data.texas.gov/d/7358-krk7',
+        url: 'https://data.texas.gov/api/v3/views/7358-krk7/export.csv',
+        holds: 'Active Texas TDLR trade and occupational licenses (~1.01M; ~105k shops/contractors plus ~905k individual credentials findable by number only; owner names go to private_people)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of Texas open-data trade licensing portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  tx_insurance: {
+    label: 'Texas Dept. of Insurance',
+    kind: 'registration',
+    publisher: 'Texas Department of Insurance',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.texas.gov/3yqc-fcdt',
+        page: 'https://data.texas.gov/d/3yqc-fcdt',
+        url: 'https://data.texas.gov/api/v3/views/3yqc-fcdt/export.csv',
+        holds: 'Active Texas-based insurance agencies and brokerages (~23k organizations)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of Texas open-data insurance agency registry, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  fl_dbpr: {
+    label: 'Florida DBPR Licensing',
+    kind: 'contractor_licence',
+    publisher: 'Florida Department of Business and Professional Regulation',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'FL',
+    fetch: 'download',
+    files: {
+      construction: {
+        page: 'https://www2.myfloridalicense.com/construction-industry/public-records/',
+        url: 'https://www2.myfloridalicense.com/sto/file_download/extracts/CONSTRUCTIONLICENSE_1.csv',
+        holds: 'Active Florida construction contractor licenses (qualifiers without a company name are individual credentials; qualifier names go to private_people)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Florida Sunshine Law instant public-record extract, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+      cosmetology: {
+        page: 'https://www2.myfloridalicense.com/cosmetology/public-records/',
+        url: 'https://www2.myfloridalicense.com/sto/file_download/extracts/COSMETOLOGYLICENSE_1.csv',
+        holds: 'Active Florida cosmetology salons and individual credentials (salon owner names go to private_people; individual licensees are findable by number only)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Florida Sunshine Law instant public-record extract, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+      real_estate: {
+        page: 'https://www2.myfloridalicense.com/real-estate-commission/public-records/',
+        url: 'https://www2.myfloridalicense.com/sto/file_download/extracts/RealEstateCorpLicense.csv',
+        holds: 'Active Florida real estate corporations and brokerages',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Florida Sunshine Law instant public-record extract, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_liquor: {
+    label: 'New York Liquor Authority',
+    kind: 'liquor_licence',
+    publisher: 'New York State Liquor Authority',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/9s3h-dpkz',
+        page: 'https://data.ny.gov/d/9s3h-dpkz',
+        url: 'https://data.ny.gov/api/v3/views/9s3h-dpkz/export.csv',
+        holds: 'Active New York State Liquor Authority licenses (~58.6k restaurants, bars, stores, and producers)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_beauty: {
+    label: 'New York DOS Salons & Barbers',
+    kind: 'registration',
+    publisher: 'New York Department of State, Division of Licensing Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/y3u4-jbgh',
+        page: 'https://data.ny.gov/d/y3u4-jbgh',
+        url: 'https://data.ny.gov/api/v3/views/y3u4-jbgh/export.csv',
+        holds: 'Active New York appearance enhancement and barber businesses (~32.7k); license holder names go to private_people',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_contractors: {
+    label: 'New York DOL Contractors',
+    kind: 'contractor_licence',
+    publisher: 'New York State Department of Labor',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/i4jv-zkey',
+        page: 'https://data.ny.gov/d/i4jv-zkey',
+        url: 'https://data.ny.gov/api/v3/views/i4jv-zkey/export.csv',
+        holds: 'Active New York public-work contractor registry certificates (~15.6k); officer names go to private_people',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_food_retail: {
+    label: 'New York Retail Food Stores',
+    kind: 'registration',
+    publisher: 'New York State Department of Agriculture and Markets',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/9a8c-vfzj',
+        page: 'https://data.ny.gov/d/9a8c-vfzj',
+        url: 'https://data.ny.gov/api/v3/views/9a8c-vfzj/export.csv',
+        holds: 'Active New York retail food stores, groceries, and markets (~23.7k)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_food_service: {
+    label: 'New York Food Safety',
+    kind: 'registration',
+    publisher: 'New York State Department of Health',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'health.data.ny.gov/cnih-y5dw',
+        page: 'https://health.data.ny.gov/d/cnih-y5dw',
+        url: 'https://health.data.ny.gov/api/v3/views/cnih-y5dw/export.csv',
+        holds: 'Active New York food service establishments outside NYC (~21.6k); operator names go to private_people',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York Health Data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_realestate: {
+    label: 'New York DOS Real Estate',
+    kind: 'contractor_licence',
+    publisher: 'New York Department of State, Division of Licensing Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/yg7h-zjbf',
+        page: 'https://data.ny.gov/d/yg7h-zjbf',
+        url: 'https://data.ny.gov/api/v3/views/yg7h-zjbf/export.csv',
+        holds: 'Active New York real estate brokerages (~43k) and individual licensees (~103k findable by number only)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  mo_liquor: {
+    label: 'Missouri Alcohol & Tobacco Control',
+    kind: 'liquor_licence',
+    publisher: 'Missouri Division of Alcohol and Tobacco Control',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MO',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.mo.gov/yyhn-562y',
+        page: 'https://data.mo.gov/d/yyhn-562y',
+        url: 'https://data.mo.gov/api/v3/views/yyhn-562y/export.csv',
+        holds: 'Active Missouri alcohol licenses (~20k+ unique establishments); manager names go to private_people and manager phones are never read',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of Missouri open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  sd_biz: {
+    label: 'City of San Diego',
+    kind: 'registration',
+    publisher: 'City of San Diego Office of the City Treasurer',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        page: 'https://data.sandiego.gov/datasets/business-listings/',
+        url: 'https://seshat.datasd.org/business_tax_certificates/sd_businesses_active_datasd.csv',
+        holds: 'Active San Diego business tax certificates (~85k CA businesses with DBA and NAICS; individual owner names go to private_people)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of San Diego open-data portal, no licence label on dataset page. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  berkeley_biz: {
+    label: 'City of Berkeley',
+    kind: 'registration',
+    publisher: 'City of Berkeley Finance Department',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.cityofberkeley.info/rwnf-bu3w',
+        page: 'https://data.cityofberkeley.info/d/rwnf-bu3w',
+        url: 'https://data.cityofberkeley.info/api/v3/views/rwnf-bu3w/export.csv',
+        holds: 'Active Berkeley, CA business licenses (~12.1k with DBA and NAICS)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Berkeley open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  nyc_dcwp: {
+    label: 'NYC Dept. of Consumer & Worker Protection',
+    kind: 'registration',
+    publisher: 'City of New York Department of Consumer and Worker Protection',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.cityofnewyork.us/w7w3-xahh',
+        page: 'https://data.cityofnewyork.us/d/w7w3-xahh',
+        url: 'https://data.cityofnewyork.us/api/v3/views/w7w3-xahh/export.csv',
+        holds: 'Active NYC DCWP issued business licenses (~75k with trade name, category, and address)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "NYC Open Data public-record portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  nyc_food: {
+    label: 'NYC Food Safety',
+    kind: 'registration',
+    publisher: 'City of New York Department of Health and Mental Hygiene',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.cityofnewyork.us/43nn-pn8j',
+        page: 'https://data.cityofnewyork.us/d/43nn-pn8j',
+        url: 'https://data.cityofnewyork.us/resource/43nn-pn8j.json',
+        holds: 'Active NYC restaurants inspected within the past 3 years (~27k–31k unique establishments aggregated server-side by CAMIS)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "NYC Open Data public-record portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  tacoma_biz: {
+    label: 'City of Tacoma',
+    kind: 'registration',
+    publisher: 'City of Tacoma Tax and License Division',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'WA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'geohub.cityoftacoma.org/business-licenses',
+        page: 'https://geohub.cityoftacoma.org/',
+        url: 'https://services3.arcgis.com/SCwJH1pD8WSn5T5y/arcgis/rest/services/Business_Licenses/FeatureServer/0/query',
+        holds: 'Active Tacoma, WA business licenses (~22k, excluding rideshare/TNC driver entries)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Tacoma Open Data portal (standard disclaimer). Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  lasvegas_biz: {
+    label: 'City of Las Vegas',
+    kind: 'registration',
+    publisher: 'City of Las Vegas Business Licensing Division',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NV',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'opendataportal-lasvegas.opendata.arcgis.com/business-licenses',
+        page: 'https://opendataportal-lasvegas.opendata.arcgis.com/',
+        url: 'https://services1.arcgis.com/F1v0ufATbBQScMtY/arcgis/rest/services/Business_Licenses_OpenData/FeatureServer/0/query',
+        holds: 'Active City of Las Vegas business licenses (~60k NV businesses; owner names are never fetched)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Las Vegas Open Data portal (standard disclaimer). Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  tucson_biz: {
+    label: 'City of Tucson',
+    kind: 'registration',
+    publisher: 'City of Tucson Finance Department',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'AZ',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'gisdata.tucsonaz.gov/business-licenses',
+        page: 'https://gisdata.tucsonaz.gov/',
+        url: 'https://gis.tucsonaz.gov/arcgis/rest/services/PublicMaps/OpenData_EconomicDevelopment/MapServer/3/query',
+        holds: 'Active City of Tucson business licenses (~31.6k AZ businesses; home-occupation flag honored)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Tucson Open Data portal (standard disclaimer). Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  philly_biz: {
+    label: 'City of Philadelphia',
+    kind: 'registration',
+    publisher: 'City of Philadelphia Department of Licenses and Inspections',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'PA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'opendataphilly.org/business-licenses',
+        page: 'https://opendataphilly.org/datasets/licenses-and-inspections-business-licenses/',
+        url: 'https://phl.carto.com/api/v2/sql',
+        holds: 'Active Philadelphia commercial business licenses (~15k, excluding residential rental/vacant/dumpster permits; owner contact columns are never fetched)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Philadelphia OpenDataPhilly public-record feed. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  norfolk_biz: {
+    label: 'City of Norfolk',
+    kind: 'registration',
+    publisher: 'City of Norfolk Commissioner of the Revenue',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'VA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.norfolk.gov/dpi6-sct5',
+        page: 'https://data.norfolk.gov/d/dpi6-sct5',
+        url: 'https://data.norfolk.gov/api/v3/views/dpi6-sct5/export.csv',
+        holds: 'Active Norfolk, VA business licenses (~10.6k with NAICS); primary owner names go to private_people',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Norfolk Open Data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  de_food: {
+    label: 'Delaware Food Safety',
+    kind: 'registration',
+    publisher: 'State of Delaware Division of Public Health',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DE',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.delaware.gov/384s-wygj',
+        page: 'https://data.delaware.gov/d/384s-wygj',
+        url: 'https://data.delaware.gov/api/v3/views/384s-wygj/export.csv',
+        holds: 'Active Delaware food establishments inspected within the past 3 years (~3.5k unique)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-27' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  pgc_food: {
+    label: "Prince George's County Food Safety",
+    kind: 'registration',
+    publisher: "Prince George's County, MD Health Department",
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MD',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.princegeorgescountymd.gov/umjn-t2iz',
+        page: 'https://data.princegeorgescountymd.gov/d/umjn-t2iz',
+        url: 'https://data.princegeorgescountymd.gov/api/v3/views/umjn-t2iz/export.csv',
+        holds: "Active Prince George's County, MD food establishments inspected within the past 3 years (~3.5k unique)",
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Prince George's County open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  brla_food: {
+    label: 'East Baton Rouge Food Safety',
+    kind: 'registration',
+    publisher: 'City of Baton Rouge / Parish of East Baton Rouge',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'LA',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.brla.gov/ux2t-b9wr',
+        page: 'https://data.brla.gov/d/ux2t-b9wr',
+        url: 'https://data.brla.gov/api/v3/views/ux2t-b9wr/export.csv',
+        holds: 'Active East Baton Rouge Parish food establishments inspected within the past 3 years (~3k–6k unique)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-27' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  fairfax_food: {
+    label: 'Fairfax County Food Safety',
+    kind: 'registration',
+    publisher: 'Fairfax County, VA Health Department',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'VA',
+    fetch: 'download',
+    files: {
+      permits: {
+        dataset: 'data-fairfaxcountygis.opendata.arcgis.com/permitted-food-establishments',
+        page: 'https://www.fairfaxcounty.gov/gispub2/rest/services/Health/PermittedFoodEstablishments/FeatureServer/0',
+        url: 'https://www.fairfaxcounty.gov/gispub2/rest/services/Health/PermittedFoodEstablishments/FeatureServer/0/query',
+        holds: 'Active Fairfax County, VA permitted food establishments (~3.6k, excluding public schools, jails, and vending)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Fairfax County GIS Open Data portal (standard disclaimer). Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  louisville_food: {
+    label: 'Louisville Metro Food Safety',
+    kind: 'registration',
+    publisher: 'Louisville Metro Department of Public Health and Wellness',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'KY',
+    fetch: 'download',
+    files: {
+      permits: {
+        dataset: 'data.louisvilleky.gov/permitted-food-service-establishments',
+        page: 'https://data.louisvilleky.gov/',
+        url: 'https://services1.arcgis.com/79kfd2K6fskCAkyg/arcgis/rest/services/Louisville_Metro_KY_Permitted_Food_Service_Establishments/FeatureServer/0/query',
+        holds: 'Active Louisville Metro, KY permitted food service establishments (~3.4k)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Louisville Metro Open Data portal (standard disclaimer). Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
 };
 
 /** Registries left out on purpose. */
 const SKIPPED = [
   { name: 'Indiana Secretary of State business bulk data', reason: 'Paid: about $9,500 for the bulk file (plan, Layer B)' },
   { name: 'Washington Secretary of State corporations', reason: 'No bulk file is published (07-data-design §11); '
-    + 'the L&I and LCB files carry the UBI where it matters' },
+    + 'the L&I, LCB, Seattle and Tacoma files carry local WA registrations and UBIs where available' },
+  { name: 'Alaska Corporations bulk CSV', reason: 'Protected by DataDome anti-bot challenge (HTTP 403); never bypassed' },
+  { name: 'City of Chicago Open Data (business licenses & food inspections)', reason: 'Chicago Terms of Use require displaying a verbatim City of Chicago disclaimer on the app/site; deferred until added to public legal credits' },
+  { name: 'EPA Facility Registry Service (national_single.zip)', reason: '358 MB (~28 min download) containing millions of historical stormwater, brownfield, mine, and monitoring sites without an active-business status column' },
   { name: 'Other paid state bulk registries', reason: 'Skipped by the plan ("paid bulk registries are skipped"); '
     + 'each needs the founder\'s approval to buy' },
 ];
@@ -1551,6 +2235,28 @@ const LEGAL_CHECK = [
   { source: 'fl_sunbiz', file: 'quarterly_corporate', why: 'Offered "for informational purposes" only, through a public SFTP login; signed off by the founder on 2026-12-27' },
   { source: 'clark_food', file: 'sites', why: 'The county shows no licence label; signed off by the founder on 2026-12-21' },
   { source: 'or_olcc_liquor', file: 'licences', why: 'data.oregon.gov shows no licence label on srxe-qkm2; signed off by the founder on 2026-12-21' },
+  { source: 'tx_tdlr', file: 'active', why: 'data.texas.gov shows no licence label on 7358-krk7; signed off by the founder on 2026-12-27' },
+  { source: 'tx_insurance', file: 'active', why: 'data.texas.gov shows no licence label on 3yqc-fcdt; signed off by the founder on 2026-12-27' },
+  { source: 'fl_dbpr', file: 'construction', why: 'Florida Sunshine Law public-record extracts have no licence label; signed off by the founder on 2026-12-27' },
+  { source: 'ny_liquor', file: 'active', why: 'data.ny.gov shows no licence label on 9s3h-dpkz; signed off by the founder on 2026-12-27' },
+  { source: 'ny_beauty', file: 'active', why: 'data.ny.gov shows no licence label on y3u4-jbgh; signed off by the founder on 2026-12-27' },
+  { source: 'ny_contractors', file: 'active', why: 'data.ny.gov shows no licence label on i4jv-zkey; signed off by the founder on 2026-12-27' },
+  { source: 'ny_food_retail', file: 'active', why: 'data.ny.gov shows no licence label on 9a8c-vfzj; signed off by the founder on 2026-12-27' },
+  { source: 'ny_food_service', file: 'inspections', why: 'health.data.ny.gov shows no licence label on cnih-y5dw; signed off by the founder on 2026-12-27' },
+  { source: 'ny_realestate', file: 'active', why: 'data.ny.gov shows no licence label on yg7h-zjbf; signed off by the founder on 2026-12-27' },
+  { source: 'mo_liquor', file: 'active', why: 'data.mo.gov shows no licence label on yyhn-562y; signed off by the founder on 2026-12-27' },
+  { source: 'sd_biz', file: 'active', why: 'data.sandiego.gov shows no licence label on business-listings; signed off by the founder on 2026-12-27' },
+  { source: 'berkeley_biz', file: 'active', why: 'data.cityofberkeley.info shows no licence label on rwnf-bu3w; signed off by the founder on 2026-12-27' },
+  { source: 'nyc_dcwp', file: 'active', why: 'data.cityofnewyork.us shows no licence label on w7w3-xahh; signed off by the founder on 2026-12-27' },
+  { source: 'nyc_food', file: 'inspections', why: 'data.cityofnewyork.us shows no licence label on 43nn-pn8j; signed off by the founder on 2026-12-27' },
+  { source: 'tacoma_biz', file: 'active', why: 'City of Tacoma Open Data portal has standard disclaimer only; signed off by the founder on 2026-12-27' },
+  { source: 'lasvegas_biz', file: 'active', why: 'City of Las Vegas Open Data portal has standard disclaimer only; signed off by the founder on 2026-12-27' },
+  { source: 'tucson_biz', file: 'active', why: 'City of Tucson Open Data portal has standard disclaimer only; signed off by the founder on 2026-12-27' },
+  { source: 'philly_biz', file: 'active', why: 'OpenDataPhilly business licenses have no explicit licence label; signed off by the founder on 2026-12-27' },
+  { source: 'norfolk_biz', file: 'active', why: 'data.norfolk.gov shows no licence label on dpi6-sct5; signed off by the founder on 2026-12-27' },
+  { source: 'pgc_food', file: 'inspections', why: "data.princegeorgescountymd.gov shows no licence label on umjn-t2iz; signed off by the founder on 2026-12-27" },
+  { source: 'fairfax_food', file: 'permits', why: 'Fairfax County GIS Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
+  { source: 'louisville_food', file: 'permits', why: 'Louisville Metro Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
 ];
 
 const env = (key) => String(process.env[key] || '').trim();

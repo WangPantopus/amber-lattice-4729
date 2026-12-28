@@ -168,9 +168,31 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'pgh_food' THEN 7
   WHEN 'clark_food' THEN 7
   WHEN 'or_olcc_liquor' THEN 7
+  WHEN 'ny_liquor' THEN 7
+  WHEN 'mo_liquor' THEN 7
+  WHEN 'ny_beauty' THEN 7
+  WHEN 'ny_contractors' THEN 7
+  WHEN 'ny_food_retail' THEN 7
+  WHEN 'ny_food_service' THEN 7
+  WHEN 'nyc_food' THEN 7
+  WHEN 'de_food' THEN 7
+  WHEN 'pgc_food' THEN 7
+  WHEN 'brla_food' THEN 7
+  WHEN 'fairfax_food' THEN 7
+  WHEN 'louisville_food' THEN 7
   WHEN 'seattle_biz' THEN 7
   WHEN 'la_businesses' THEN 6
   WHEN 'sf_businesses' THEN 6
+  WHEN 'sd_biz' THEN 6
+  WHEN 'berkeley_biz' THEN 6
+  WHEN 'nyc_dcwp' THEN 6
+  WHEN 'tacoma_biz' THEN 6
+  WHEN 'lasvegas_biz' THEN 6
+  WHEN 'tucson_biz' THEN 6
+  WHEN 'philly_biz' THEN 6
+  WHEN 'norfolk_biz' THEN 6
+  WHEN 'tx_insurance' THEN 6
+  WHEN 'fl_dbpr' THEN 6
   WHEN 'denver_biz' THEN 6
   WHEN 'kcmo_biz' THEN 6
   WHEN 'brla_biz' THEN 6
@@ -183,6 +205,9 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'pa_sales_tax' THEN 6
   WHEN 'nppes' THEN 6
   WHEN 'fmcsa' THEN 6
+  WHEN 'sba_loans' THEN 5
+  WHEN 'tx_tdlr' THEN 5
+  WHEN 'ny_realestate' THEN 5
   WHEN 'irs_eo_bmf' THEN 5
   WHEN 'co_tradenames' THEN 5
   WHEN 'co_dora' THEN 5
@@ -195,6 +220,7 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'or_sos' THEN 4
   WHEN 'ny_dos' THEN 4
   WHEN 'fl_sunbiz' THEN 4
+  WHEN 'dc_corp' THEN 4
   WHEN 'wa_doh_health' THEN 3
   WHEN 'wa_cpa' THEN 3
   ELSE 2 END`;
@@ -264,6 +290,32 @@ const DEFAULT_REG_STATUS = {
   pgh_food: 'ACTIVE',
   clark_food: 'ACTIVE',
   or_olcc_liquor: 'ACTIVE',
+  sba_loans: 'ACTIVE',
+  dc_corp: 'ACTIVE',
+  tx_tdlr: 'ACTIVE',
+  tx_insurance: 'ACTIVE',
+  fl_dbpr: 'ACTIVE',
+  ny_liquor: 'ACTIVE',
+  ny_beauty: 'ACTIVE',
+  ny_contractors: 'ACTIVE',
+  ny_food_retail: 'ACTIVE',
+  ny_food_service: 'ACTIVE',
+  ny_realestate: 'ACTIVE',
+  mo_liquor: 'ACTIVE',
+  sd_biz: 'ACTIVE',
+  berkeley_biz: 'ACTIVE',
+  nyc_dcwp: 'ACTIVE',
+  nyc_food: 'ACTIVE',
+  tacoma_biz: 'ACTIVE',
+  lasvegas_biz: 'ACTIVE',
+  tucson_biz: 'ACTIVE',
+  philly_biz: 'ACTIVE',
+  norfolk_biz: 'ACTIVE',
+  de_food: 'ACTIVE',
+  pgc_food: 'ACTIVE',
+  brla_food: 'ACTIVE',
+  fairfax_food: 'ACTIVE',
+  louisville_food: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -310,6 +362,32 @@ const DEFAULT_REG_CATEGORY = {
   pgh_food: 'Food establishment',
   clark_food: 'Food establishment',
   or_olcc_liquor: 'Liquor licence',
+  sba_loans: 'Small business',
+  dc_corp: 'Business registration',
+  tx_tdlr: 'Trade license',
+  tx_insurance: 'Insurance agency',
+  fl_dbpr: 'Contractor',
+  ny_liquor: 'Liquor licence',
+  ny_beauty: 'Salon / barbershop',
+  ny_contractors: 'Contractor',
+  ny_food_retail: 'Retail food store',
+  ny_food_service: 'Food establishment',
+  ny_realestate: 'Real estate license',
+  mo_liquor: 'Liquor licence',
+  sd_biz: 'Business registration',
+  berkeley_biz: 'Business license',
+  nyc_dcwp: 'Business license',
+  nyc_food: 'Food establishment',
+  tacoma_biz: 'Business license',
+  lasvegas_biz: 'Business license',
+  tucson_biz: 'Business license',
+  philly_biz: 'Business license',
+  norfolk_biz: 'Business license',
+  de_food: 'Food establishment',
+  pgc_food: 'Food establishment',
+  brla_food: 'Food establishment',
+  fairfax_food: 'Food establishment',
+  louisville_food: 'Food establishment',
 };
 
 function compactSocialsSql(col) {

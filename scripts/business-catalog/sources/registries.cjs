@@ -118,6 +118,32 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
+  sba_loans: 'licence',
+  dc_corp: 'state_entity_id',
+  tx_tdlr: 'licence',
+  tx_insurance: 'licence',
+  fl_dbpr: 'licence',
+  ny_liquor: 'licence',
+  ny_beauty: 'licence',
+  ny_contractors: 'licence',
+  ny_food_retail: 'licence',
+  ny_food_service: 'licence',
+  ny_realestate: 'licence',
+  mo_liquor: 'licence',
+  sd_biz: 'licence',
+  berkeley_biz: 'licence',
+  nyc_dcwp: 'licence',
+  nyc_food: 'licence',
+  tacoma_biz: 'licence',
+  lasvegas_biz: 'licence',
+  tucson_biz: 'licence',
+  philly_biz: 'licence',
+  norfolk_biz: 'licence',
+  de_food: 'licence',
+  pgc_food: 'licence',
+  brla_food: 'licence',
+  fairfax_food: 'licence',
+  louisville_food: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
@@ -126,11 +152,20 @@ const COMPACT_REG_SOURCES = new Set([
   'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
   'fdic_banks', 'ncua_cu', 'usda_snap', 'sec_adv', 'usda_fsis',
   'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food', 'clark_food',
+  'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
+  'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
+  'louisville_food',
 ]);
 
-const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto']);
+const COMPACT_LIC_SOURCES = new Set([
+  'co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto',
+  'tx_tdlr', 'fl_dbpr', 'ny_contractors', 'ny_realestate',
+]);
 
-const INSPECTION_SOURCES = new Set(['king_health', 'moco_food', 'austin_food', 'pgh_food']);
+const INSPECTION_SOURCES = new Set([
+  'king_health', 'moco_food', 'austin_food', 'pgh_food',
+  'ny_food_service', 'nyc_food', 'de_food', 'pgc_food', 'brla_food', 'fairfax_food',
+]);
 
 function slimFacts(sourceKey, facts) {
   if (!facts || typeof facts !== 'object') return {};
