@@ -64,7 +64,8 @@ internal fun ClaimFindPage(
             ClaimNote(text = state.searchError, tone = ClaimNoteTone.Warning, testTag = "businessClaim.searchError")
         state.searched && state.results.isEmpty() ->
             ClaimNote(
-                text = "Nothing matched \"${state.query.trim()}\". Try the name as it's registered, a phone number, or a license number." +
+                text =
+                    "Nothing matched \"${state.query.trim()}\". Try the name as it's registered, a phone number, or a license number." +
                         if (state.existingBusinessId == null) " Or paste its website below." else "",
                 tone = ClaimNoteTone.Info,
                 testTag = "businessClaim.noResults",
@@ -228,12 +229,7 @@ internal fun ClaimIsThisYouPage(
     BusinessIdentityChip(isNew = state.existingBusinessId == null)
     HeadlineBlock("Is this you?")
     SubcopyBlock(
-        when {
-            picked.isFromWebsite -> "We read this on your website. You can change any of it later."
-            picked.source == "public_record" -> "We found this in ${picked.sourceLabel ?: "public records"}."
-            picked.source == "map_place" -> "We found this place on the map."
-            else -> "We found this business listing."
-        },
+        ClaimCopy.foundIn(picked),
     )
     val claimed = state.pickedRefusal?.code == BusinessClaimViewModel.CODE_RECORD_LINKED
     ClaimCard(modifier = Modifier.testTag("businessClaim.record")) {

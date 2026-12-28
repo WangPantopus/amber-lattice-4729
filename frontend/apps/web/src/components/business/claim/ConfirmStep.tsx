@@ -390,7 +390,7 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
               <div className="mt-2"><TextButton onClick={() => setAddingAddress(true)} testId="claim-add-address">{street ? 'Use another address' : 'Add an address'}</TextButton></div>
             </>
           )}
-          {location && <div className="mt-2"><SourceBadge source={candidate.source} label={candidate.source === 'map_place' ? 'On the map' : candidate.source_label} date={candidate.checked_on} /></div>}
+          {location && (city || street) && <div className="mt-2"><SourceBadge source={candidate.source} label={candidate.source === 'map_place' ? 'On the map' : candidate.source_label} date={candidate.checked_on} /></div>}
         </div>
       </div>
 
