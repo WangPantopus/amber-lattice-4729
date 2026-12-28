@@ -15,6 +15,7 @@
 //   --work                    scratch space (default <out>/work), deleted at the end
 //   --previous                a folder holding the last good build's ids.parquet and report.json; default the build that
 //                             <out>/search/current.json names
+//   --manual                  files a person downloaded, as <dir>/<source>/<file> (default <out>/manual)
 //   --atp-zip                 an AllThePlaces output.zip already downloaded
 //   --registry-file           an operator-downloaded file for a manual registry (e.g. fl_sunbiz:quarterly=<path>)
 //   --allow-unverified-terms  local measuring only: include registries awaiting legal terms sign-off
@@ -83,6 +84,7 @@ function parseArgs(argv) {
     else if (arg === '--states') opts.states = parseStates(argv[++i]);
     else if (arg === '--work') opts.work = argv[++i];
     else if (arg === '--raw') opts.raw = argv[++i];
+    else if (arg === '--manual') opts.manual = argv[++i];
     else if (arg === '--previous') opts.previous = argv[++i];
     else if (arg === '--month') opts.month = argv[++i];
     else if (arg === '--atp-zip') opts.atpZip = argv[++i];
@@ -106,6 +108,7 @@ function parseArgs(argv) {
   opts.out = path.resolve(opts.out);
   opts.work = path.resolve(opts.work || path.join(opts.out, 'work'));
   opts.raw = path.resolve(opts.raw || path.join(opts.out, 'raw'));
+  opts.manual = path.resolve(opts.manual || path.join(opts.out, 'manual'));
   opts.month = opts.month || new Date().toISOString().slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(opts.month)) throw new Error('--month is YYYY-MM');
   return opts;
@@ -238,6 +241,9 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'ny_dos' THEN 4
   WHEN 'fl_sunbiz' THEN 4
   WHEN 'dc_corp' THEN 4
+  WHEN 'va_sos' THEN 4
+  WHEN 'ia_sos' THEN 4
+  WHEN 'il_sos' THEN 4
   WHEN 'wa_doh_health' THEN 3
   WHEN 'wa_cpa' THEN 3
   ELSE 2 END`;
@@ -351,6 +357,8 @@ const DEFAULT_REG_STATUS = {
   longbeach_biz: 'ACTIVE',
   sacramento_biz: 'ACTIVE',
   anaheim_biz: 'ACTIVE',
+  ia_sos: 'ACTIVE',
+  il_sos: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -441,6 +449,8 @@ const DEFAULT_REG_CATEGORY = {
   longbeach_biz: 'Business license',
   sacramento_biz: 'Business license',
   anaheim_biz: 'Business license',
+  ia_sos: 'Business registration',
+  il_sos: 'Business registration',
 };
 
 function compactSocialsSql(col) {
@@ -516,7 +526,8 @@ async function main() {
     rawDir: opts.raw,
     workDir: opts.work,
     today,
-    givenFiles: opts.registryFiles,
+    // Files a person downloaded: publish.cjs manual brings them here from the bucket.
+    givenFiles: { ...registries.givenIn(opts.manual, log), ...opts.registryFiles },
     allowUnverifiedTerms: opts.allowUnverifiedTerms,
     log,
   });
@@ -1218,6 +1229,7 @@ async function main() {
         date: r.date, file: `raw/${r.key}/${r.date}/${path.basename(r.raw || r.file)}`,
         ...(r.rows != null ? { rows: r.rows, individuals: r.individuals } : {}),
         ...(r.kept_because ? { kept_because: r.kept_because } : {}),
+        ...(r.as_of ? { as_of: r.as_of } : {}),
       }])),
       registries_left_out: registriesLeftOut,
       census: { year: census.YEAR },

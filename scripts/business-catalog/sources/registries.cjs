@@ -160,6 +160,7 @@ const DEFAULT_ID_KEY = {
   longbeach_biz: 'licence',
   sacramento_biz: 'licence',
   anaheim_biz: 'licence',
+  ia_sos: 'state_entity_id',
 };
 
 const COMPACT_REG_SOURCES = new Set([
@@ -171,7 +172,7 @@ const COMPACT_REG_SOURCES = new Set([
   'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
   'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
   'louisville_food', 'ak_biz', 'chicago_biz', 'ny_tobacco', 'detroit_biz',
-  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz',
+  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz', 'ia_sos', 'il_sos',
 ]);
 
 const COMPACT_LIC_SOURCES = new Set([
@@ -508,7 +509,8 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
     });
     fs.renameSync(partial, file);
     log(`${key}: ${kept} rows (${individuals} individuals) -> ${(fs.statSync(file).size / 1e6).toFixed(1)} MB in ${Math.round((Date.now() - started) / 1000)} s`);
-    return { key, file, date: today, label: meta.label, kind: meta.kind, rows: kept, individuals };
+    // A list a person downloaded says how old it is.
+    return { key, file, date: today, label: meta.label, kind: meta.kind, rows: kept, individuals, ...(ctx.asOf ? { as_of: ctx.asOf } : {}) };
   } finally {
     // Delete raw CSV/zip downloads immediately so runner disk stays flat and private_people never lingers on disk.
     fs.rmSync(stageDir, { recursive: true, force: true });
@@ -605,7 +607,24 @@ async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}
   return results.filter((result) => result && !result.left_out);
 }
 
+/** The files a person downloads, by source: { il_sos: { corp_master: 'cdxallmst.zip', … } }. */
+const manualFiles = () => Object.fromEntries(Object.entries(readers).filter(([, reader]) => reader.manualFiles).map(([key, reader]) => [key, reader.manualFiles]));
+
+/** What of them is in `<dir>/<source>/`, as fetchRegistries takes it. A source missing one of its files is left out, and says so. */
+function givenIn(dir, log) {
+  const given = {};
+  for (const [key, files] of Object.entries(manualFiles())) {
+    const there = Object.entries(files).map(([role, name]) => [role, path.join(dir, key, name)]).filter(([, file]) => fs.existsSync(file));
+    const missing = Object.values(files).filter((name) => !there.some(([, file]) => path.basename(file) === name));
+    if (!missing.length) given[key] = Object.fromEntries(there);
+    else if (there.length) log(`${key}: left out, ${missing.join(' and ')} not there`);
+  }
+  return given;
+}
+
 module.exports = {
+  manualFiles,
+  givenIn,
   fetchRegistries,
   selectSources,
   sanitizeRecord,
