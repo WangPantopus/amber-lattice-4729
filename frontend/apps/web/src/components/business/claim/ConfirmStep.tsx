@@ -290,7 +290,7 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
 
       <div className="mt-5">
         <StepHeading title={fieldsBySource ? 'We filled in your page' : 'Your page'}>
-          {fieldsBySource ? `From ${sourceSummary}. Change anything before you publish.` : 'Check what your page says before you publish.'}
+          {fieldsBySource ? `From ${sourceSummary.replace(/\bYour website\b/, 'your website')}. Change anything before you publish.` : 'Check what your page says before you publish.'}
         </StepHeading>
       </div>
 
@@ -408,7 +408,7 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
       <div className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="claim-hours">
         {hours.length === 0 ? (
           <div>
-            <p className="text-sm text-app-text">No public record has your hours.</p>
+            <p className="text-sm text-app-text">We didn&apos;t find your hours.</p>
             <TextButton onClick={() => setHours(usualWeek())} testId="claim-add-hours">Add your hours</TextButton>
           </div>
         ) : (

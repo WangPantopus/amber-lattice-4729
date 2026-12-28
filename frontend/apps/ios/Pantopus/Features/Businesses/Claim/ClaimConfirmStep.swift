@@ -44,6 +44,9 @@ struct ClaimConfirmStep: View {
         if model.candidate?.isPublicRecord == true {
             return "From your state record. Change anything before you publish."
         }
+        if model.candidate?.isFromWebsite == true {
+            return "From your website. Change anything before you publish."
+        }
         return "From your business listing and website. Change anything before you publish."
     }
 
@@ -310,7 +313,7 @@ private struct ClaimHoursSection: View {
             if let source = model.page.hoursSource {
                 ClaimSourceFooter(icon: .clock, text: source.line)
             } else if !model.page.hoursFound {
-                Text("No public record has your hours. Set them here and your page shows them.")
+                Text("We didn\u{2019}t find your hours. Set them here and your page shows them.")
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -214,6 +214,40 @@ open class BusinessClaimViewModel
                 }
         }
 
+        fun setWebsite(value: String) {
+            _state.update { it.copy(website = value.take(MAX_WEBSITE), websiteError = null) }
+        }
+
+        /**
+         * "Fill in my page": the server reads the website, and its result opens at "Is this you?". When a list already has a
+         * business with that website, both are shown and the owner says which is theirs.
+         */
+        fun readWebsite() {
+            val address = _state.value.websiteShown.trim()
+            if (address.isEmpty() || _state.value.readingWebsite) return
+            _state.update { it.copy(readingWebsite = true, websiteError = null) }
+            viewModelScope.launch {
+                val result = claims.fromWebsite(address)
+                val now = _state.value
+                // Another result was picked, or the address changed, while the site was read.
+                val stillAsked = now.page == ClaimPage.Find && now.websiteShown.trim() == address
+                _state.update { it.copy(readingWebsite = false) }
+                if (!stillAsked) return@launch
+                when (result) {
+                    is NetworkResult.Failure -> _state.update { it.copy(websiteError = ClaimRefusal.from(result.error).message) }
+                    is NetworkResult.Success -> {
+                        val found = result.data.results
+                        if (found.size > 1) {
+                            searchJob?.cancel()
+                            _state.update { it.copy(results = found, searched = true, searching = false, searchError = null) }
+                        } else {
+                            found.firstOrNull()?.let(::pick)
+                        }
+                    }
+                }
+            }
+        }
+
         fun pick(result: BusinessFindResult) {
             val changed = _state.value.picked?.candidateId != result.candidateId
             if (changed) {
@@ -251,6 +285,8 @@ open class BusinessClaimViewModel
                 _state.update { it.copy(creating = false, businessId = businessId) }
                 val first = current.proofs.firstOrNull { it != ClaimProof.Document }
                 when {
+                    // A website alone proves nothing, and a document can wait: on to the page it filled in.
+                    picked.isFromWebsite -> skipForNow()
                     first == null -> _state.update { it.copy(page = ClaimPage.OtherWays, otherChoice = ClaimProof.Document) }
                     first.isPhone && liveCode(first, picked) != null ->
                         // A code already sent for this pick stays good: back on its page, not sent again.
@@ -679,7 +715,9 @@ open class BusinessClaimViewModel
                     if (current.verified) {
                         current.businessId?.let { events.value = ClaimEvent.OpenBusiness(it) }
                     } else {
-                        _state.update { it.copy(page = ClaimPage.OtherWays) }
+                        _state.update {
+                            it.copy(page = if (it.picked?.isFromWebsite == true) ClaimPage.IsThisYou else ClaimPage.OtherWays)
+                        }
                     }
             }
         }
@@ -824,6 +862,7 @@ open class BusinessClaimViewModel
             private const val MS = 1_000L
             private const val MIN_QUERY = 2
             private const val MAX_QUERY = 100
+            private const val MAX_WEBSITE = 300
             private const val MAX_NAME = 100
             private const val MAX_CATEGORY = 50
             private const val MAX_PHONE = 30
