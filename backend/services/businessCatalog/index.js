@@ -860,6 +860,22 @@ function headquartersOf(words, { state = null, city = null, placeOnly = false } 
   return [...lines.values()].slice(0, KNOWN_MOST);
 }
 
+/**
+ * For a list that is ordered elsewhere (services/businessMap/suggest.js): the headquarters on the map of the companies known
+ * by what was typed, and whether a name is one of theirs.
+ * @returns {{ places: object[], isOwn: (name: string) => boolean }}
+ */
+function headquarters(q, from = null) {
+  const words = fold(q).split(' ').filter(Boolean).slice(0, MAX_WORDS);
+  const seats = ready() && words.length ? headquartersOf(words, { placeOnly: true }) : [];
+  const typed = words.join(' ');
+  const companies = seats.map((seat) => seat.company);
+  return {
+    places: seats.map(({ handle, row }) => ({ ...placeOf(handle, row, from), headquarters: true })),
+    isOwn: (name) => fold(name) === typed || isNameOf(fold(name), companies),
+  };
+}
+
 /** Whether one of these companies is known by this (folded) name. */
 function isNameOf(name, companies) {
   return handles().some((handle) => extrasOf(handle).knownNames
@@ -1929,7 +1945,7 @@ function warmupHandle(handle) {
 }
 
 module.exports = {
-  status, missing, assertLoaded, search, byPhone, byNumber, byDomain, byId,
+  status, missing, assertLoaded, search, headquarters, AROUND_M, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
   foldedNames, rowsInCells, everyPlaceIn, textByRid, homeLikeIn, isChain, onMap, storefrontsAt,
