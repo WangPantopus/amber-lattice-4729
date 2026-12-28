@@ -21,6 +21,7 @@
  * names or emails are read or stored.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -948,22 +949,21 @@ const sbaLoans = {
   key: 'sba_loans',
   files: () => [
     { role: 'loans_7a', name: 'sba-7a-2020-present.csv', fetch: (dest) => fetchLatestSbaCsv(/7a.*FY2020.*Present/i, dest) },
+    { role: 'loans_7a_older', name: 'sba-7a-2010-2019.csv', fetch: (dest) => fetchLatestSbaCsv(/7a.*FY2010.*FY2019/i, dest) },
     { role: 'loans_504', name: 'sba-504-2010-present.csv', fetch: (dest) => fetchLatestSbaCsv(/504.*FY2010.*Present/i, dest) },
   ],
   async stage(ctx) {
     const { normalize: n } = ctx;
     const wantedStates = stateSet(ctx.scope);
     const seenBiz = new Set();
-    const seenId = new Set();
     let kept = 0;
-    let seq = 0;
-    for (const [role, prog] of [['loans_7a', '7A'], ['loans_504', '504']]) {
+    for (const [role, prog] of [['loans_7a', '7A'], ['loans_504', '504'], ['loans_7a_older', '7A']]) {
       const filePath = ctx.file(role);
       if (!filePath) continue;
       for await (const row of ctx.csvRows(filePath, {
         label: `SBA ${prog} FOIA`,
         columns: ['borrname', 'borrstreet', 'borrcity', 'borrstate', 'borrzip', 'loanstatus', 'approvalfy'],
-        optional: ['locationid', 'approvaldate', 'naicscode', 'naicsdescription', 'businesstype'],
+        optional: ['approvaldate', 'naicscode', 'naicsdescription', 'businesstype'],
       })) {
         const status = String(row.loanstatus || '').replace(/\s+/g, '').toUpperCase();
         // Keep active SBA loans (EXEMPT) plus recent FY2020+ paid-in-full loans; skip charged-off, cancelled, and old loans.
@@ -975,14 +975,12 @@ const sbaLoans = {
         const name = n.clean(row.borrname);
         if (!name) continue;
         const zip = n.zipcode(row.borrzip);
-        const dedupeKey = `${n.nameFolded(name)}|${st}|${zip || ''}`;
-        if (seenBiz.has(dedupeKey)) continue;
-        seenBiz.add(dedupeKey);
-        seq += 1;
-        const loc = String(row.locationid || '').replace(/\s+/g, '');
-        let id = loc ? `SBA${prog}${loc}` : `SBA${prog}R${seq}`;
-        if (seenId.has(id)) id = `SBA${prog}R${seq}`;
-        seenId.add(id);
+        // The file numbers no borrower: its LocationID is the lender's. The id has to come from the business itself, or the
+        // next quarter's file gives it, and the Pantopus id that follows it, to another business.
+        const key = `${n.nameFolded(name)}|${st}|${zip || ''}`;
+        if (seenBiz.has(key)) continue;
+        seenBiz.add(key);
+        const id = `SBA${crypto.createHash('sha1').update(key).digest('hex').slice(0, 16).toUpperCase()}`;
         const isSole = /individual|sole/i.test(String(row.businesstype || ''));
         const individual = isSole && looksLikePersonName(name);
         const formed = n.isoDate(row.approvaldate);
@@ -1001,7 +999,7 @@ const sbaLoans = {
           is_individual: individual,
           is_home_like: individual || undefined,
           individual_credential: false,
-          identifiers: { licence: id },
+          identifiers: {},
           facts: {
             registration: {
               entity_type: desc || 'Small business',

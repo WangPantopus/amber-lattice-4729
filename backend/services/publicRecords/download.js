@@ -131,6 +131,7 @@ async function socrataQueryToFile({ endpoint, select, where, dest, label = 'data
 /**
  * An ArcGIS FeatureServer / MapServer layer's rows matching `where`, only the `outFields` columns, fetched a page at a
  * time in `oidField` order into one NDJSON file at `dest`. Retries transient errors; rejects HTTP 200 JSON `{ error }`.
+ * `points: true` adds each feature's point as point_lat and point_lng.
  */
 async function arcgisQueryToFile({
   url,
@@ -139,6 +140,7 @@ async function arcgisQueryToFile({
   oidField = 'OBJECTID',
   pageSize = 2000,
   maxPages = 300,
+  points = false,
   dest,
   label = 'ArcGIS layer',
 }) {
@@ -153,6 +155,7 @@ async function arcgisQueryToFile({
         outFields,
         orderByFields: `${oidField} ASC`,
         resultRecordCount: String(pageSize),
+        ...(points ? { returnGeometry: 'true', outSR: '4326' } : { returnGeometry: 'false' }),
         f: 'json',
       });
       let json = null;
@@ -182,6 +185,7 @@ async function arcgisQueryToFile({
       const prevOid = lastOid;
       for (const feat of features) {
         const attrs = feat.attributes || {};
+        if (points && feat.geometry) Object.assign(attrs, { point_lat: feat.geometry.y, point_lng: feat.geometry.x });
         const oid = Number(attrs[oidField]);
         if (Number.isFinite(oid) && oid > lastOid) lastOid = oid;
         if (!out.write(`${JSON.stringify(attrs)}\n`)) {

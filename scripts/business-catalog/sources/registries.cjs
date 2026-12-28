@@ -118,7 +118,6 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
-  sba_loans: 'licence',
   dc_corp: 'state_entity_id',
   tx_tdlr: 'licence',
   tx_insurance: 'licence',
@@ -153,6 +152,14 @@ const DEFAULT_ID_KEY = {
   dc_alcohol: 'licence',
   moco_alcohol: 'licence',
   detroit_biz: 'licence',
+  dol_5500: 'ein',
+  va_sos: 'state_entity_id',
+  va_dpor: 'licence',
+  ca_abc: 'licence',
+  ca_cslb: 'licence',
+  longbeach_biz: 'licence',
+  sacramento_biz: 'licence',
+  anaheim_biz: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
@@ -164,11 +171,12 @@ const COMPACT_REG_SOURCES = new Set([
   'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
   'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
   'louisville_food', 'ak_biz', 'chicago_biz', 'ny_tobacco', 'detroit_biz',
+  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz',
 ]);
 
 const COMPACT_LIC_SOURCES = new Set([
   'co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto',
-  'tx_tdlr', 'fl_dbpr', 'ny_contractors', 'ny_realestate',
+  'tx_tdlr', 'fl_dbpr', 'ny_contractors', 'ny_realestate', 'va_dpor',
 ]);
 
 const INSPECTION_SOURCES = new Set([
@@ -575,11 +583,12 @@ async function fetchWithRetries(opts) {
   if (kept) return kept;
   if (CORE_REGISTRIES.has(opts.key)) throw lastErr;
   opts.log(`${opts.key}: skipped after 3 failed attempts (${lastErr.message})`);
-  return null;
+  return { key: opts.key, left_out: lastErr.message };
 }
 
-/** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }]. */
-async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, log }) {
+/** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }].
+ * `leftOut` gathers { key: why } for the sources that failed, for the build's report. */
+async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, leftOut = {}, log }) {
   const selected = selectSources({ states, givenFiles, allowUnverifiedTerms, log });
   const results = new Array(selected.length).fill(null);
   let cursor = 0;
@@ -592,7 +601,8 @@ async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}
     }
   });
   await Promise.all(workers);
-  return results.filter(Boolean);
+  for (const result of results) if (result?.left_out) leftOut[result.key] = result.left_out;
+  return results.filter((result) => result && !result.left_out);
 }
 
 module.exports = {

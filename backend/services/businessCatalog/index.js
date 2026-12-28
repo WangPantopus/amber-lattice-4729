@@ -356,7 +356,6 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
-  sba_loans: 'licence',
   dc_corp: 'state_entity_id',
   tx_tdlr: 'licence',
   tx_insurance: 'licence',
@@ -391,6 +390,14 @@ const DEFAULT_ID_KEY = {
   dc_alcohol: 'licence',
   moco_alcohol: 'licence',
   detroit_biz: 'licence',
+  dol_5500: 'ein',
+  va_sos: 'state_entity_id',
+  va_dpor: 'licence',
+  ca_abc: 'licence',
+  ca_cslb: 'licence',
+  longbeach_biz: 'licence',
+  sacramento_biz: 'licence',
+  anaheim_biz: 'licence',
 };
 
 const DEFAULT_STATUS = {
@@ -484,6 +491,15 @@ const DEFAULT_STATUS = {
   dc_alcohol: 'ACTIVE',
   moco_alcohol: 'ACTIVE',
   detroit_biz: 'ACTIVE',
+  dol_5500: 'ACTIVE',
+  irs_ptin: 'ACTIVE',
+  va_sos: 'ACTIVE',
+  va_dpor: 'ACTIVE',
+  ca_abc: 'ACTIVE',
+  ca_cslb: 'ACTIVE',
+  longbeach_biz: 'ACTIVE',
+  sacramento_biz: 'ACTIVE',
+  anaheim_biz: 'ACTIVE',
 };
 
 const DEFAULT_CATEGORY = {
@@ -565,6 +581,15 @@ const DEFAULT_CATEGORY = {
   dc_alcohol: 'Liquor license',
   moco_alcohol: 'Liquor license',
   detroit_biz: 'Business license',
+  dol_5500: 'Employer',
+  irs_ptin: 'Tax preparation',
+  va_sos: 'Business registration',
+  va_dpor: 'Professional license',
+  ca_abc: 'Liquor licence',
+  ca_cslb: 'Contractor',
+  longbeach_biz: 'Business license',
+  sacramento_biz: 'Business license',
+  anaheim_biz: 'Business license',
 };
 
 /** Loads optional registry_meta for one row (schema v2 only). */

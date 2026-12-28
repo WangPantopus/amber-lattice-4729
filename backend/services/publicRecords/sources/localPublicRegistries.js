@@ -993,7 +993,7 @@ const nycFood = {
       const params = new URLSearchParams({
         $select: 'camis,max(dba) as dba,max(boro) as boro,max(building) as building,max(street) as street,'
           + 'max(zipcode) as zipcode,max(phone) as phone,max(cuisine_description) as cuisine,'
-          + 'max(inspection_date) as last_date,max(grade) as grade',
+          + 'max(inspection_date) as last_date,max(grade) as grade,max(latitude) as lat,max(longitude) as lng',
         $group: 'camis',
         $limit: '60000',
       });
@@ -1025,6 +1025,8 @@ const nycFood = {
         source_id: id,
         kind: 'registration',
         name: titleCase(name) || name,
+        // Not yet inspected is not yet open.
+        permit: date ? { types: ['Restaurant'], lat: row.lat, lng: row.lng } : null,
         address: street,
         city,
         state: 'NY',
@@ -1374,6 +1376,7 @@ const deFood = {
       label: 'Delaware Food Inspections',
       columns: ['foodestablishmentname', 'foodestablishmentstreetaddress', 'foodestablishmentcity',
         'foodestablishmentzipcode', 'inspectiondate'],
+      optional: ['geocodedlocation'],
     })) {
       const name = n.clean(row.foodestablishmentname);
       const street = n.clean(row.foodestablishmentstreetaddress) || '';
@@ -1383,7 +1386,7 @@ const deFood = {
       const date = n.isoDate(row.inspectiondate) || '';
       const prev = latest.get(key);
       if (!prev || date >= prev.date) {
-        latest.set(key, { key, name, street, city: row.foodestablishmentcity, zip, date });
+        latest.set(key, { key, name, street, city: row.foodestablishmentcity, zip, date, point: /\((-?[\d.]+), (-?[\d.]+)\)\s*$/.exec(row.geocodedlocation) });
       }
     }
     let kept = 0;
@@ -1394,6 +1397,7 @@ const deFood = {
         source_id: id,
         kind: 'registration',
         name: titleCase(item.name) || item.name,
+        permit: { types: ['Food establishment'], lat: item.point?.[1], lng: item.point?.[2] },
         address: item.street,
         city: titleCase(item.city),
         state: 'DE',
@@ -1559,6 +1563,7 @@ const fairfaxFood = {
       oidField: 'OBJECTID',
       pageSize: 2000,
       maxPages: 15,
+      points: true,
       dest,
       label: 'Fairfax County Food Establishments',
     }),
@@ -1583,6 +1588,7 @@ const fairfaxFood = {
         source_id: id,
         kind: 'registration',
         name: titleCase(name) || name,
+        permit: { types: [row.CATEGORY_TYPE], lat: row.point_lat, lng: row.point_lng },
         address: row.PERMIT_ADDRESS,
         city: titleCase(row.PERMIT_CITY) || 'Fairfax',
         state: 'VA',
@@ -1647,6 +1653,7 @@ const louisvilleFood = {
         source_id: `LOU${id}`,
         kind: 'registration',
         name: titleCase(name) || name,
+        permit: { types: [row.subtype_description] },
         address: row.premise_address,
         city: titleCase(row.premise_city) || 'Louisville',
         state: 'KY',
@@ -1667,50 +1674,67 @@ const louisvilleFood = {
 };
 
 // ── 27. City of Chicago Active Business Licenses (~53k active; disclaimer on /about/data-sources) ────────────────────
+// The city writes a floor as a bare "1ST" after the street: "3053 N CALIFORNIA AVE 1ST".
+const chicagoStreet = (street) => String(street || '').trim()
+  .replace(/( (?:ST|AVE|BLVD|RD|DR|PL|PKWY|WAY|CT|LN|TER|PLZ|HWY)) (\d{1,2})(?:ST|ND|RD|TH)$/i, '$1 FL $2');
+
+// What a licence holder does somewhere else, or in somebody else's kitchen: no storefront at the address.
+const CHICAGO_AWAY = /shared kitchen|mobile food|peddler|caterer|pop-up|special event|wholesale food/i;
+
 const chicagoBiz = {
   key: 'chicago_biz',
   files: () => [{ role: 'active', name: 'chicago-biz.csv', url: config.SOURCES.chicago_biz.files.active.url }],
   async stage(ctx) {
     const { normalize: n } = ctx;
-    const seen = new Set();
-    let kept = 0;
+    // One row per place (account and site), whatever order its licences come in: a place's id must not change when it
+    // adds a licence or lets one go.
+    const places = new Map();
     for await (const row of ctx.csvRows(ctx.file('active'), {
       label: 'Chicago Active Business Licenses',
       columns: ['accountnumber', 'sitenumber', 'legalname', 'doingbusinessasname', 'address', 'city', 'state',
         'zipcode', 'licensedescription', 'businessactivity', 'licensenumber', 'licensetermstartdate',
         'licensetermexpirationdate', 'licensestatus'],
+      optional: ['latitude', 'longitude'],
     })) {
       if (ctx.scope.activeOnly && String(row.licensestatus || '').trim().toUpperCase() !== 'AAI') continue;
       const st = n.state(row.state) || 'IL';
       if (st !== 'IL') continue;
       const acct = String(row.accountnumber || '').replace(/\s/g, '');
-      const site = String(row.sitenumber || '').replace(/\s/g, '');
       const lic = String(row.licensenumber || '').replace(/\s/g, '');
-      const siteKey = acct ? `${acct}-${site || '1'}` : lic;
+      if (!acct && !lic) continue;
+      const exp = n.isoDate(row.licensetermexpirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      const key = acct ? `CHI${acct}-${String(row.sitenumber || '').replace(/\s/g, '') || '1'}` : `CHI${lic}`;
+      if (!places.has(key)) places.set(key, []);
+      places.get(key).push({ ...row, lic, exp, since: n.isoDate(row.licensetermstartdate) });
+    }
+    let kept = 0;
+    for (const [key, rows] of places) {
+      rows.sort((a, b) => (Number(a.lic) - Number(b.lic)) || a.lic.localeCompare(b.lic));
+      const [row] = rows;
       const dba = n.clean(row.doingbusinessasname);
       const legal = n.clean(row.legalname);
       const name = dba || legal;
-      if (!siteKey || !name || seen.has(siteKey)) continue;
-      const exp = n.isoDate(row.licensetermexpirationdate);
-      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
-      seen.add(siteKey);
+      if (!name) continue;
       const isInd = looksLikeIndividualSoleProp(legal, dba, null);
-      const formed = n.isoDate(row.licensetermstartdate);
+      const formed = rows.map((r) => r.since).filter(Boolean).sort()[0] || null;
+      const kinds = rows.map((r) => n.clean(r.licensedescription)).filter(Boolean);
       const more = await ctx.put({
-        source_id: lic || siteKey,
+        source_id: key,
         kind: 'registration',
         name: isInd ? name : (titleCase(name) || name),
-        address: isInd ? null : row.address,
+        permit: isInd || kinds.some((kind) => CHICAGO_AWAY.test(kind)) ? null : { types: kinds, lat: row.latitude, lng: row.longitude },
+        address: isInd ? null : chicagoStreet(row.address),
         city: titleCase(row.city) || 'Chicago',
         state: 'IL',
         zipcode: cleanZip(row.zipcode),
         status: 'ACTIVE',
         valid_from: formed,
-        valid_until: exp,
+        valid_until: rows.map((r) => r.exp).filter(Boolean).sort().pop() || null,
         is_individual: isInd,
         is_home_like: isInd || undefined,
         individual_credential: false,
-        identifiers: { licence: lic || siteKey },
+        identifiers: { licence: row.lic || null },
         facts: {
           registration: {
             entity_type: titleCase(row.licensedescription || row.businessactivity) || 'Business license',
@@ -1738,6 +1762,7 @@ const chicagoFood = {
       label: 'Chicago Food Inspections',
       columns: ['dbaname', 'akaname', 'license', 'facilitytype', 'address', 'city', 'state', 'zip',
         'inspectiondate', 'results'],
+      optional: ['latitude', 'longitude'],
     })) {
       const st = n.state(row.state) || 'IL';
       if (st !== 'IL') continue;
@@ -1760,6 +1785,9 @@ const chicagoFood = {
           zip,
           date,
           result,
+          type: n.clean(row.facilitytype),
+          lat: row.latitude,
+          lng: row.longitude,
           closed: /out of business/i.test(result),
         });
       }
@@ -1771,6 +1799,7 @@ const chicagoFood = {
         source_id: item.id,
         kind: 'registration',
         name: titleCase(item.name) || item.name,
+        permit: { types: [item.type], lat: item.lat, lng: item.lng },
         address: item.street,
         city: titleCase(item.city) || 'Chicago',
         state: 'IL',
@@ -1794,7 +1823,7 @@ const chicagoFood = {
 };
 
 // ── 29. DC ABRA Active Alcohol Licenses (~2.3k, CC0) ─────────────────────────────────────────────────────────────────
-const DC_ALCOHOL_FIELDS = 'OBJECTID,LICENSE,APPLICANT,TRADE_NAME,ADDRESS,ZIPCODE,STATUS,TYPE';
+const DC_ALCOHOL_FIELDS = 'OBJECTID,LICENSE,APPLICANT,TRADE_NAME,ADDRESS,ZIPCODE,STATUS,TYPE,LATITUDE,LONGITUDE';
 
 const dcAlcohol = {
   key: 'dc_alcohol',
@@ -1828,6 +1857,7 @@ const dcAlcohol = {
         source_id: id,
         kind: 'liquor_licence',
         name: titleCase(name) || name,
+        permit: { types: [row.TYPE], lat: row.LATITUDE, lng: row.LONGITUDE },
         address: row.ADDRESS,
         city: 'Washington',
         state: 'DC',

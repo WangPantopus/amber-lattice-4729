@@ -17,7 +17,7 @@
 const fs = require('node:fs');
 const readline = require('node:readline');
 const config = require('../../../config/publicRecordSources');
-const { records: csvRecords } = require('../csv');
+const { lineRecords } = require('../csv');
 const { arcgisQueryToFile } = require('../download');
 const { entityKind } = require('./registries');
 const { looksLikePersonName } = require('../normalize');
@@ -51,6 +51,12 @@ function looksLikeIndividualSoleProp(legalName, dbaName, ownershipType) {
   if (!text || isOrgName(text)) return false;
   // "LAST, FIRST" is a person's name whatever the words.
   return sole || /^[A-Z][A-Z'-]+,\s*[A-Z][A-Z'-]+(\s+[A-Z]\.?)?$/i.test(text) || looksLikePersonName(text);
+}
+
+/** The point of a Socrata georeference column: "POINT (-73.84593 40.78194)". */
+function pointOf(value) {
+  const [, lng, lat] = /POINT ?\((-?[\d.]+) (-?[\d.]+)\)/.exec(String(value || '')) || [];
+  return { lat, lng };
 }
 
 const titleCase = (text) => {
@@ -1427,7 +1433,7 @@ const flDbpr = {
     // 1) Construction contractors (22-column headerless CSV)
     if (ctx.file('construction')) {
       const stream = fs.createReadStream(ctx.file('construction'), { encoding: 'latin1', highWaterMark: 1 << 20 });
-      for await (const r of csvRecords(stream)) {
+      for await (const r of lineRecords(stream)) {
         if (r.length < 21) continue;
         if (ctx.scope.activeOnly && (r[13].trim() !== 'C' || r[14].trim() !== 'A')) continue;
         const st = n.state(r[9]) || 'FL';
@@ -1472,7 +1478,7 @@ const flDbpr = {
     // 2) Cosmetology salons (code CE) and individual cosmetology licensees (CL, FV, FS, FB, ...)
     if (ctx.file('cosmetology')) {
       const stream = fs.createReadStream(ctx.file('cosmetology'), { encoding: 'latin1', highWaterMark: 1 << 20 });
-      for await (const r of csvRecords(stream)) {
+      for await (const r of lineRecords(stream)) {
         if (r.length < 21) continue;
         if (ctx.scope.activeOnly && (r[13].trim() !== 'C' || r[14].trim() !== 'A')) continue;
         const st = n.state(r[9]) || 'FL';
@@ -1518,7 +1524,7 @@ const flDbpr = {
     // 3) Real Estate Corporations & Brokerages (21-column headerless CSV)
     if (ctx.file('real_estate')) {
       const stream = fs.createReadStream(ctx.file('real_estate'), { encoding: 'latin1', highWaterMark: 1 << 20 });
-      for await (const r of csvRecords(stream)) {
+      for await (const r of lineRecords(stream)) {
         if (r.length < 18) continue;
         if (ctx.scope.activeOnly && (!/^current$/i.test(r[12].trim()) || !/^active$/i.test(r[13].trim()))) continue;
         const st = n.state(r[8]) || 'FL';
@@ -1569,6 +1575,7 @@ const nyLiquor = {
       label: 'New York Liquor Authority file',
       columns: ['licensepermitid', 'description', 'legalname', 'dba', 'actualaddressofpremises',
         'additionaladdressinformation', 'city', 'statename', 'zipcode', 'originalissuedate', 'expirationdate'],
+      optional: ['georeference'],
     })) {
       const id = String(row.licensepermitid || '').replace(/\s/g, '');
       const name = n.clean(row.dba) || n.clean(row.legalname);
@@ -1584,6 +1591,7 @@ const nyLiquor = {
         source_id: id,
         kind: 'liquor_licence',
         name: titleCase(name) || name,
+        permit: { types: [row.description], ...pointOf(row.georeference) },
         address: row.actualaddressofpremises,
         address2: row.additionaladdressinformation,
         city: titleCase(row.city),
@@ -1722,6 +1730,7 @@ const nyFoodRetail = {
       label: 'New York Retail Food Stores file',
       columns: ['licensenumber', 'operationtype', 'entityname', 'dbaname', 'streetnumber', 'streetname',
         'addressline2', 'city', 'state', 'zipcode'],
+      optional: ['georeference'],
     })) {
       const st = n.state(row.state) || 'NY';
       if (st !== 'NY') continue;
@@ -1734,8 +1743,10 @@ const nyFoodRetail = {
         source_id: id,
         kind: 'registration',
         name: titleCase(name) || name,
+        permit: { types: [row.operationtype], ...pointOf(row.georeference) },
         address: street,
-        address2: row.addressline2,
+        // Some second lines are only "###".
+        address2: /[a-z\d]/i.test(row.addressline2) ? row.addressline2 : null,
         city: titleCase(row.city),
         state: 'NY',
         zipcode: row.zipcode,
@@ -1765,7 +1776,7 @@ const nyFoodService = {
       label: 'New York Food Service Establishments file',
       columns: ['nyshealthoperationid', 'facility', 'description', 'facilityaddress', 'city', 'zipcode', 'lastinspected',
         'permitexpirationdate'],
-      optional: ['permitteddba', 'permittedcorpname', 'permoperatorlastname', 'permoperatorfirstname', 'foodservicefacilitystate'],
+      optional: ['permitteddba', 'permittedcorpname', 'permoperatorlastname', 'permoperatorfirstname', 'foodservicefacilitystate', 'location1'],
     })) {
       const id = String(row.nyshealthoperationid || '').replace(/\s/g, '');
       const name = n.clean(row.permitteddba) || n.clean(row.facility) || n.clean(row.permittedcorpname);
@@ -1782,6 +1793,8 @@ const nyFoodService = {
           name,
           date,
           exp,
+          type: n.clean(row.description),
+          point: /\(?(-?\d+\.\d+)[, ]+(-?\d+\.\d+)\)?\s*$/.exec(row.location1 || ''),
           address: row.facilityaddress,
           city: row.city,
           zipcode: row.zipcode,
@@ -1799,6 +1812,7 @@ const nyFoodService = {
         source_id: item.id,
         kind: 'registration',
         name: titleCase(item.name) || item.name,
+        permit: item.date ? { types: [item.type], ...(item.point ? { lat: item.point[1], lng: item.point[2] } : {}) } : null,
         address: item.address,
         city: titleCase(item.city),
         state: 'NY',
@@ -1901,6 +1915,7 @@ const moLiquor = {
         source_id: id,
         kind: 'liquor_licence',
         name: titleCase(name) || name,
+        permit: { types: [row.primarytype] },
         address: street,
         city: titleCase(row.city),
         state: 'MO',
@@ -2033,6 +2048,7 @@ const flDbprHr = {
       if (!filePath) continue;
       for await (const row of ctx.csvRows(filePath, {
         label: `FL DBPR ${role}`,
+        oneRowPerLine: true,
         columns: ['licensenumber', 'licenseename', 'businessname', 'rankcode', 'primarystatuscode',
           'licenseexpirydate', 'locationstreetaddress', 'locationcity', 'locationstatecode', 'locationzipcode'],
         optional: ['locationaddressline2', 'primaryphonenumber', 'secondaryphonenumber', 'lastinspectiondate'],
@@ -2052,12 +2068,15 @@ const flDbprHr = {
         if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
         seen.add(id);
         const isMobile = !isLodging && (rank === 'MFDV' || rank === 'HTDG' || rank === 'CATR');
-        const lastInsp = n.isoDate(row.lastinspectiondate);
+        const inspected = n.isoDate(row.lastinspectiondate);
+        const lastInsp = inspected && inspected <= ctx.today ? inspected : null;
         const entityType = isLodging ? FL_HR_LODGE_LABELS[rank] : (FL_HR_FOOD_LABELS[rank] || 'Food establishment');
         const more = await ctx.put({
           source_id: id,
           kind: 'registration',
           name: titleCase(name) || name,
+          // Licensed and not yet inspected is not yet open.
+          permit: lastInsp ? { types: [rank] } : null,
           address: row.locationstreetaddress,
           address2: row.locationaddressline2,
           city: titleCase(row.locationcity),

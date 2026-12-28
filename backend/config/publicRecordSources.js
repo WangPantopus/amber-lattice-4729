@@ -64,7 +64,7 @@ const PIN_PROOFS = ['permit', 'one_nearby', 'nearby', 'same_address', 'land_use'
 /**
  * The founder's legal sign-off on map pins for unclaimed commercial storefronts from public permits, and on the two
  * permit feeds with no licence label (clark_food, or_olcc_liquor), given in the build request of 2026-12-21. Without it
- * no permit makes a pin.
+ * no permit makes a pin. On 2026-12-28 the founder asked for the lists added on 2026-12-27 to make pins by the same rules.
  */
 const PIN_SIGN_OFF = { by: 'founder', signed_on: '2026-12-21' };
 
@@ -1544,6 +1544,11 @@ const SOURCES = {
         holds: 'Active and recent (FY2020+) SBA 7(a) small business borrowers nationwide, excluding charged-off and cancelled loans',
         terms: { licence: US_GOV, link: 'https://www.usa.gov/publicdomain/label/1.0/', read_on: '2026-12-27' },
       },
+      loans_7a_older: {
+        page: 'https://data.sba.gov/dataset/7-a-504-foia',
+        holds: 'SBA 7(a) borrowers of FY2010 to FY2019 whose loan is still being repaid',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/publicdomain/label/1.0/', read_on: '2026-12-28' },
+      },
       loans_504: {
         page: 'https://data.sba.gov/dataset/7-a-504-foia',
         holds: 'Active and recent (FY2020+) SBA 504 small business borrowers nationwide, excluding charged-off and cancelled loans',
@@ -1697,6 +1702,14 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: clubs, caterers, producers and farms, wholesalers, shippers, vessels, stadiums, bed and breakfasts, and the
+    // extra bars and temporary permits a licensee holds beside its licence.
+    publishable_pin: {
+      nearby: {
+        Restaurant: 'restaurant_or_bar', 'Food & Beverage Business': 'restaurant_or_bar', 'Restaurant Brewer': 'brewpub', Cabaret: 'nightclub',
+        Hotel: 'hotel', 'Grocery Store': 'grocery_store', 'Drug Store': 'pharmacy', 'Liquor Store': 'liquor_store', 'Wine Store': 'liquor_store',
+      },
+    },
   },
 
   ny_beauty: {
@@ -1775,6 +1788,10 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: manufacturers, warehouses and other kinds that aren't a store.
+    publishable_pin: {
+      nearby: { Store: 'grocery_store' },
+    },
   },
 
   ny_food_service: {
@@ -1801,6 +1818,15 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, camps, day care, churches, meals for older people, commissaries.
+    publishable_pin: {
+      nearby: {
+        'Food Service Establishment - Restaurant': 'food_and_drink', 'Food Service Establishment - Food Service Establishment': 'food_and_drink',
+        'Food Service Establishment - Restaurant/Catering Operation': 'food_and_drink', 'Food Service Establishment - Tavern': 'bar',
+        'Food Service Establishment - Bakery': 'bakery', 'Food Service Establishment - Delicatessen': 'food_and_drink',
+        'Food Service Establishment - Ice Cream Store': 'ice_cream_shop', 'Food Service Establishment - Frozen Desserts': 'ice_cream_shop',
+      },
+    },
   },
 
   ny_realestate: {
@@ -1853,6 +1879,14 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: solicitors, shippers, wholesalers, producers, caterers, boats, fairs, and clubs ("Tax Exempt").
+    publishable_pin: {
+      nearby: {
+        'Retail by Drink': 'restaurant_or_bar', 'Retail by Drink - Resort': 'restaurant_or_bar', 'Beer & Light Wine by Drink': 'restaurant_or_bar',
+        'Beer by Drink': 'restaurant_or_bar',
+      },
+      same_address: { 'Original Package Liquor': 'store', 'Original Package - Beer Only': 'store' },
+    },
   },
 
   sd_biz: {
@@ -1956,6 +1990,10 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: a place not inspected yet.
+    publishable_pin: {
+      nearby: { Restaurant: 'food_and_drink' },
+    },
   },
 
   tacoma_biz: {
@@ -2108,6 +2146,10 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // The list has no kinds, so other storefronts have to be at the address.
+    publishable_pin: {
+      same_address: { 'Food establishment': 'food_and_drink' },
+    },
   },
 
   pgc_food: {
@@ -2182,6 +2224,13 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, child and adult care, hospitals, caterers, commissaries, hotel breakfasts.
+    publishable_pin: {
+      nearby: {
+        'Full Service Restaurant': 'restaurant', 'Fast Food Restaurant': 'food_and_drink', 'Carry Out Food Service': 'food_and_drink',
+        'Grocery Store Food Service': 'grocery_store', 'Convenience Store Food Service': 'convenience_store', Bakery: 'bakery',
+      },
+    },
   },
 
   louisville_food: {
@@ -2208,6 +2257,14 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, child care, hospitals, caterers, commissaries, mobile units, concessions.
+    publishable_pin: {
+      nearby: {
+        'FOOD SERVICE': 'food_and_drink', 'RETAIL-FOOD  10,000 SQ FT OR LESS': 'grocery_store', 'RETAIL-FOOD  10,001 SQ FT OR OVER': 'supermarket',
+        'SUPERMARKET WITH PROCESSING': 'supermarket', 'RETAIL BAKERY': 'bakery',
+      },
+      same_address: { 'PRE-PACKAGED RETAIL': 'store' },
+    },
   },
 
   // ── Wave 2E: Final free ($0) state, district & municipal registries ────────────────────────────────────────────────
@@ -2270,6 +2327,10 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // By its rank code. Kept off: food trucks and carts, caterers, bed and breakfasts, and a place not inspected yet.
+    publishable_pin: {
+      nearby: { SEAT: 'food_and_drink', NOST: 'food_and_drink', HOTL: 'hotel', MOTL: 'motel' },
+    },
   },
 
   chicago_biz: {
@@ -2297,6 +2358,15 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: the general "Limited Business License" and "Regulated Business License", which many hold at home, and
+    // whoever cooks, sells or caters elsewhere (the reader leaves those out).
+    publishable_pin: {
+      nearby: {
+        'Retail Food Establishment': 'food_and_drink', Tavern: 'bar', 'Consumption on Premises - Incidental Activity': 'restaurant_or_bar',
+        'Filling Station': 'gas_station',
+      },
+      same_address: { 'Package Goods': 'liquor_store' },
+    },
   },
 
   chicago_food: {
@@ -2324,6 +2394,13 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, day care, senior meals ("Golden Diner"), hospitals, shelters, shared kitchens, food trucks, caterers, wholesalers.
+    publishable_pin: {
+      nearby: {
+        Restaurant: 'food_and_drink', 'Grocery Store': 'grocery_store', Bakery: 'bakery', TAVERN: 'bar',
+      },
+      same_address: { Liquor: 'liquor_store' },
+    },
   },
 
   ny_tobacco: {
@@ -2398,6 +2475,14 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: clubs, caterers, vessels, arenas, internet sellers, makers, wholesalers, bed and breakfasts.
+    publishable_pin: {
+      nearby: {
+        Restaurant: 'restaurant', Tavern: 'bar', Nightclub: 'nightclub', Hotel: 'hotel', 'Retail - Liquor Store': 'liquor_store',
+        'Retail-Liquor Store': 'liquor_store', 'Retail - Full Service Grocery': 'grocery_store', 'Retail - Grocery': 'grocery_store',
+      },
+      same_address: { 'Retail - Class B': 'store' },
+    },
   },
 
   moco_alcohol: {
@@ -2447,6 +2532,251 @@ const SOURCES = {
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
+
+  // ── Added December 28, 2026, after a review of what the earlier waves left out (sources/additionalRegistries.js) ───────
+  dol_5500: {
+    label: 'U.S. Department of Labor',
+    kind: 'registration',
+    publisher: 'U.S. Department of Labor, Employee Benefits Security Administration',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      filings: {
+        page: 'https://www.dol.gov/agencies/ebsa/about-ebsa/our-activities/public-disclosure/foia/form-5500-datasets',
+        url: 'https://askebsa.dol.gov/FOIA%20Files',
+        holds: 'Employers with a benefit plan (Form 5500 and 5500-SF, the last three plan years): name, address, phone, EIN, industry. The person who signed is never read',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-28' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  irs_ptin: {
+    label: 'IRS tax preparers',
+    kind: 'registration',
+    publisher: 'Internal Revenue Service (PTIN holders, released under FOIA)',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      holders: {
+        page: 'https://www.irs.gov/tax-professionals/ptin-information-and-the-freedom-of-information-act',
+        url: 'https://www.irs.gov/pub/foia/foia-extract-consolidated.zip',
+        holds: 'Tax preparers\' firms: name, address, phone, website. A preparer\'s own name only tells whether the firm is a person; it is not kept',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-28' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  va_sos: {
+    label: 'Virginia State Corporation Commission',
+    kind: 'registration',
+    publisher: 'Virginia State Corporation Commission',
+    wave: 2,
+    cadence: 'quarterly',
+    national: false,
+    state: 'VA',
+    fetch: 'download',
+    files: {
+      llc: {
+        dataset: 'data.virginia.gov/llc-limited-liability-company',
+        page: 'https://data.virginia.gov/dataset/cdb25eb3-b177-42c6-97e9-be2b170fd778',
+        url: 'https://data.virginia.gov/dataset/cdb25eb3-b177-42c6-97e9-be2b170fd778/resource/6d55efe1-1784-414a-a38e-ce1f6b4be5fe/download/llc.csv',
+        as_of: '2024-12-02',
+        holds: 'Virginia LLCs (~389,000 active) as of December 2, 2024, the newest the state has published. Registered agents are not read',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'No licence shown; the State Corporation Commission\'s own files on the state\'s open data portal. Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+      corporation: {
+        dataset: 'data.virginia.gov/corporation',
+        page: 'https://data.virginia.gov/dataset/3c73d9b4-a544-4cd5-a25f-f522d32815f1',
+        url: 'https://data.virginia.gov/datastore/dump/9d79f14f-86cd-4ce2-b2da-2df005958e0d',
+        as_of: '2024-11-14',
+        holds: 'Virginia corporations (~209,000 active, those of other states included) as of November 14, 2024',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'No licence shown; the State Corporation Commission\'s own files on the state\'s open data portal. Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  va_dpor: {
+    label: 'Virginia DPOR',
+    kind: 'contractor_licence',
+    publisher: 'Virginia Department of Professional and Occupational Regulation',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'VA',
+    fetch: 'download',
+    files: {
+      current: {
+        page: 'https://www.dpor.virginia.gov/RegulantLists',
+        url: 'https://www.dpor.virginia.gov/RegulantLists',
+        holds: 'Current licences by board: contractors, salons, real estate and design firms (~88,000 with a business name) and people. The email column is never kept',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'No licence shown; the page offers the lists "free of charge in electronic format". Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ca_abc: {
+    label: 'California ABC',
+    kind: 'liquor_licence',
+    publisher: 'California Department of Alcoholic Beverage Control',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      licences: {
+        page: 'https://www.abc.ca.gov/licensing/licensing-reports/',
+        url: 'https://www.abc.ca.gov/wp-content/uploads/DailyExport-CSV.zip',
+        holds: 'Active California alcohol licences (~55,000 places) with trade name, type and premises address',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'No licence shown; the daily export the department offers for download. Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+    // By licence type. Kept off: clubs, makers, importers, wholesalers, shippers, bed and breakfasts and seasonal licences.
+    publishable_pin: {
+      nearby: { 41: 'restaurant', 47: 'restaurant', 87: 'restaurant', 42: 'bar', 48: 'bar', 61: 'bar', 40: 'bar', 75: 'brewpub' },
+      same_address: { 20: 'store', 21: 'store' },
+    },
+  },
+
+  ca_cslb: {
+    label: 'California CSLB',
+    kind: 'contractor_licence',
+    publisher: 'California Contractors State License Board',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      master: {
+        page: 'https://www.cslb.ca.gov/OnlineServices/DataPortal/ContractorList',
+        url: 'https://www.cslb.ca.gov/OnlineServices/DataPortal/ContractorList',
+        holds: 'License master: contractors whose licence is current, with business name, address, phone, classes and dates',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'No licence shown; the public data portal, "no charge for this service". Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  longbeach_biz: {
+    label: 'City of Long Beach',
+    kind: 'registration',
+    publisher: 'City of Long Beach Financial Management',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'maps.longbeach.gov Business Licenses Public View',
+        page: 'https://maps.longbeach.gov/',
+        url: 'https://services6.arcgis.com/yCArG7wGXGyWLqav/arcgis/rest/services/Business_Licenses_Public_View/FeatureServer/0/query',
+        holds: 'Active Long Beach business licences of businesses in the city, without landlords and cell sites',
+        terms: {
+          licence: 'City of Long Beach terms of use: a licence to copy, publish, adapt and exploit the data, commercially too',
+          link: 'https://maps.longbeach.gov/pages/termsofuse',
+          read_on: '2026-12-28',
+        },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+    // Kept off: everything that isn't a restaurant or a food shop, since many are held at home or for work done elsewhere.
+    publishable_pin: {
+      nearby: {
+        'Restaurant & Ready to Eat Foods': 'food_and_drink', 'Restaurant & Ready to Eat Foods with Alcohol': 'restaurant_or_bar',
+        'Food Retail Store': 'grocery_store', 'Food Retail Store w/ Alcohol': 'grocery_store',
+      },
+    },
+  },
+
+  sacramento_biz: {
+    label: 'City of Sacramento',
+    kind: 'registration',
+    publisher: 'City of Sacramento Revenue Division',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.cityofsacramento.org Business Operation Tax Information',
+        page: 'https://data.cityofsacramento.org/',
+        url: 'https://services5.arcgis.com/54falWtcpty3V47Z/arcgis/rest/services/account_data_with_header_NEW/FeatureServer/0/query',
+        holds: 'Active Sacramento business operation tax accounts, without landlords. The owner\'s name is never asked for',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'Subject to the city\'s Open Data Policy, for informational purposes; no licence label. Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  anaheim_biz: {
+    label: 'City of Anaheim',
+    kind: 'registration',
+    publisher: 'City of Anaheim',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data-anaheim.opendata.arcgis.com Business Licenses',
+        page: 'https://data-anaheim.opendata.arcgis.com/',
+        url: 'https://services3.arcgis.com/hPs600I3X0RTaaaq/arcgis/rest/services/Business_Licenses/FeatureServer/0/query',
+        holds: 'Active Anaheim business licences (~18,000). The city has taken home addresses out (AB 2184); the owner\'s name is never asked for',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-28',
+          note: 'City of Anaheim open data, no licence label. Added at the founder\'s request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
 };
 
 /** Registries left out on purpose. */
@@ -2456,8 +2786,11 @@ const SKIPPED = [
     + 'the L&I, LCB, Seattle and Tacoma files carry local WA registrations and UBIs where available' },
   { name: 'Alaska Corporations bulk CSV', reason: 'Protected by DataDome anti-bot challenge (HTTP 403); never bypassed (replaced by public GIS MapServer ak_biz)' },
   { name: 'Iowa Secretary of State business entities bulk CSV', reason: 'Legacy Socrata dataset (ez5t-3qay) was retired (HTTP 404); sos.iowa.gov currently offers interactive search only' },
-  { name: 'California CSLB Master Contractor list', reason: 'No static bulk CSV URL; generated only via stateful interactive ASP.NET WebForms portal' },
-  { name: 'EPA Facility Registry Service (national_single.zip)', reason: '358 MB (~28 min download) containing millions of historical stormwater, brownfield, mine, and monitoring sites without an active-business status column' },
+  { name: 'Philadelphia commercial activity licences', reason: 'An "active" licence never expires (two thirds of 533,000 are from before 2015), over half are people, and the address column is empty' },
+  { name: 'Orlando business tax receipts', reason: 'The city\'s terms forbid deriving addresses from the data' },
+  { name: 'Broward County business registry', reason: 'Most of its "active" rows are from 2009 to 2022, and the layer stops at 80,000 rows' },
+  { name: 'Illinois professional licences (IDFPR)', reason: 'Open Database License: share-alike, which the catalog keeps out; about 54,000 active businesses' },
+  { name: 'EPA facilities (FRS, ECHO)', reason: 'Permits and monitoring sites rather than businesses: construction sites, storm drains, mines. ECHO marks 1.68 million as active, but by their permit' },
   { name: 'Other paid state bulk registries', reason: 'Skipped by the plan ("paid bulk registries are skipped"); '
     + 'each needs the founder\'s approval to buy' },
 ];
@@ -2503,6 +2836,12 @@ const LEGAL_CHECK = [
   { source: 'fairfax_food', file: 'permits', why: 'Fairfax County GIS Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
   { source: 'louisville_food', file: 'permits', why: 'Louisville Metro Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
   { source: 'detroit_biz', file: 'active', why: 'City of Detroit Open Data portal has no licence label; signed off by the founder on 2026-12-27' },
+  { source: 'anaheim_biz', file: 'active', why: 'The city shows no licence label; added at the founder\'s request of 2026-12-28' },
+  { source: 'sacramento_biz', file: 'active', why: 'City open data policy, no licence label; added at the founder\'s request of 2026-12-28' },
+  { source: 'ca_cslb', file: 'master', why: 'The board shows no licence; added at the founder\'s request of 2026-12-28' },
+  { source: 'ca_abc', file: 'licences', why: 'The department shows no licence; added at the founder\'s request of 2026-12-28' },
+  { source: 'va_dpor', file: 'current', why: 'The department shows no licence; added at the founder\'s request of 2026-12-28' },
+  { source: 'va_sos', file: 'llc', why: 'data.virginia.gov shows no licence; added at the founder\'s request of 2026-12-28' },
 ];
 
 const env = (key) => String(process.env[key] || '').trim();
