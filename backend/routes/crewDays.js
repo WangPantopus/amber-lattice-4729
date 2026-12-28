@@ -180,6 +180,7 @@ router.post('/homes/:id/propose-dates', verifyToken, home('propose_dates', (id, 
 router.post('/homes/:id/on-the-way', verifyToken, home('on_the_way', (id, userId, body) => dayOf.onTheWay(id, userId, body)));
 router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf.startWork(id, userId)));
 router.post('/homes/:id/access-restored', verifyToken, home('access_restored', (id, userId) => dayOf.accessRestored(id, userId)));
+router.post('/homes/:id/skip', verifyToken, home('skip', (id, userId, body) => dayOf.skipStop(id, userId, body)));
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
 router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => dayOf.markDone(id, userId, body)));
 router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: req.body?.purpose === 'extra' ? 'extra' : 'done', buffer: req.file?.buffer }), 201));

@@ -36,7 +36,33 @@ const NAMED_REMIND_HOURS = 24;
 const NAMED_EXPAND_HOURS = 48;
 const NAMED_DAYS = 10;
 const PROPOSAL_DEFAULT_HOURS = 24;
-const PROPOSAL_NEIGHBOR_FALLBACK_HOURS = 24;
+// Remind starter halfway through the proposal window (12h on a 24h proposal), unlock neighbor fallback at 75% (18h on a 24h proposal).
+const PROPOSAL_REMIND_RATIO = 0.5;
+const PROPOSAL_FALLBACK_RATIO = 0.75;
+
+function proposalRemindAt(proposal) {
+  const start = Date.parse(proposal.created_at);
+  const end = Date.parse(proposal.expires_at);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return proposal.expires_at;
+  return new Date(start + Math.round((end - start) * PROPOSAL_REMIND_RATIO)).toISOString();
+}
+
+function proposalFallbackAt(proposal) {
+  const start = Date.parse(proposal.created_at);
+  const end = Date.parse(proposal.expires_at);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return proposal.expires_at;
+  return new Date(start + Math.round((end - start) * PROPOSAL_FALLBACK_RATIO)).toISOString();
+}
+
+/** Distinct service properties represented by a request plus its Street Interest Pool joiners. */
+function distinctHomeCount(request, joiners = []) {
+  const homes = new Set();
+  if (request) homes.add(String(request.request_home_id || request.created_by || request.id));
+  for (const row of joiners || []) {
+    homes.add(String(row.home_id || row.user_id));
+  }
+  return homes.size;
+}
 
 // "123 Maple Lane" → "Maple Lane": the street, never the house.
 function streetOf(line) {
@@ -169,9 +195,12 @@ async function storiesOf(ids) {
     if (kind === 'request_passed') story.passed.add(String(d.business_user_id));
     if (kind === 'request_started') story.started.set(String(d.business_user_id), String(d.crew_day_id));
   }
+  const reqMap = await store.daysById(ids);
   for (const id of ids) {
     const story = stories.get(String(id));
-    story.interestCount = (interestMap.get(String(id)) || []).length;
+    const req = reqMap.get(String(id));
+    const joiners = interestMap.get(String(id)) || [];
+    story.interestCount = Math.max(0, distinctHomeCount(req, joiners) - (req ? 1 : 0));
     story.proposals = proposalMap.get(String(id)) || [];
   }
   const days = await store.daysById([...stories.values()].flatMap((story) => [...story.started.values()]));
@@ -268,6 +297,7 @@ function formatProposalCard(proposal, crewFacts, { canChoose = false } = {}) {
     included: proposal.included || [],
     note: proposal.note || null,
     expires_at: proposal.expires_at,
+    neighbor_fallback_at: proposalFallbackAt(proposal),
     can_choose: canChoose,
     created_at: proposal.created_at,
   };
@@ -369,8 +399,9 @@ async function waitingFor(businessUserId) {
     const asked = street.map((one) => one.request);
     const interestRows = asked.flatMap((o) => interestMap.get(String(o.id)) || []);
     const starterHomes = new Set(asked.map((o) => String(o.request_home_id || o.id)));
-    const joinerUsers = new Set(interestRows.map((i) => String(i.user_id)));
-    const totalHere = starterHomes.size + joinerUsers.size;
+    const allHomes = new Set(starterHomes);
+    for (const joiner of interestRows) allHomes.add(String(joiner.home_id || joiner.user_id));
+    const totalHere = allHomes.size;
 
     const others = new Set(everyone.filter((o) => o.service === r.service && o.service !== 'other' && !starterHomes.has(String(o.request_home_id || o.id))
       && rules.distanceMeters(pointOf(o), pointOf(r)) <= NEAR_EACH_OTHER_M).map((o) => String(o.request_home_id || o.id))).size;
@@ -590,17 +621,25 @@ async function nearbyRequests(userId) {
   return near.slice(0, 20).map((r) => {
     const joiners = interestMap.get(String(r.id)) || [];
     const joined = joiners.some((j) => String(j.user_id) === String(userId));
+    const distinctHomes = distinctHomeCount(r, joiners);
+    const showCount = distinctHomes >= 2;
+    const serviceLabel = (rules.SERVICES[r.service] || rules.SERVICES.other).label;
     const pending = (proposalMap.get(String(r.id)) || []).filter((p) => Date.parse(p.expires_at) > Date.now());
-    const neighborCanChoose = joined && pending.some((p) => p.reminded_at != null || Date.now() - Date.parse(p.created_at) >= PROPOSAL_NEIGHBOR_FALLBACK_HOURS * HOUR_MS);
+    const neighborCanChoose = joined && pending.some((p) => Date.now() >= Date.parse(proposalFallbackAt(p)));
     return {
       id: r.id,
       service: r.service,
-      service_label: (rules.SERVICES[r.service] || rules.SERVICES.other).label,
+      service_label: serviceLabel,
       street_label: r.street_label,
       city: r.city,
       state: r.state,
       months: r.request_months || ['any'],
-      interested_homes: 1 + joiners.length,
+      // Hide counts at 1 home so a single requester's street activity stays private; surface counts once 2+ distinct homes join.
+      show_count: showCount,
+      interested_homes: showCount ? distinctHomes : null,
+      headline_text: showCount
+        ? `${distinctHomes} homes near ${r.street_label} want ${serviceLabel.toLowerCase()}`
+        : `Interested in ${serviceLabel.toLowerCase()} near ${r.street_label}?`,
       joined,
       advance_interest: isAdvance(r),
       active_from: r.active_from || null,
@@ -610,7 +649,7 @@ async function nearbyRequests(userId) {
   });
 }
 
-/** POST /requests/:id/interest: neighbor taps "Count me in" on an open street request. */
+/** POST /requests/:id/interest: neighbor taps "Count me in" on an open street request. Deduplicates by home_id so co-residents never double-count a stop. */
 async function joinInterest(requestId, userId, body = {}) {
   const request = await store.getDay(requestId, { kind: 'request' });
   if (!request || request.status !== 'requested' || request.business_user_id) {
@@ -626,6 +665,9 @@ async function joinInterest(requestId, userId, body = {}) {
   const home = body.home_id ? homes.find((h) => String(h.id) === String(body.home_id))
     : homes.find((h) => h.point && rules.distanceMeters(h.point, pointOf(request)) <= rules.RADIUS_M.max);
   if (!home?.point) throw new CrewDayError(422, 'HOME_REQUIRED', 'Add a home near this street to join.');
+  if (request.request_home_id && String(home.id) === String(request.request_home_id)) {
+    throw new CrewDayError(409, 'ALREADY_REQUESTED_HOME', 'Someone at your home already started this request.');
+  }
   if (rules.distanceMeters(home.point, pointOf(request)) > rules.RADIUS_M.max) {
     throw new CrewDayError(422, 'OUT_OF_AREA', `This request is for homes near ${request.street_label}.`);
   }
@@ -638,21 +680,28 @@ async function joinInterest(requestId, userId, body = {}) {
   }
 
   const { data: existing } = await supabaseAdmin.from('CrewDayInterest').select('id').eq('request_id', request.id).eq('user_id', userId).maybeSingle();
+  if (!existing && home.id) {
+    const { data: sameHome } = await supabaseAdmin.from('CrewDayInterest').select('id').eq('request_id', request.id).eq('home_id', home.id).maybeSingle();
+    if (sameHome) throw new CrewDayError(409, 'HOME_ALREADY_JOINED', 'Your home is already counted on this street request.');
+  }
   const { error } = await supabaseAdmin.from('CrewDayInterest').upsert({
     request_id: request.id,
     user_id: userId,
-    home_id: home.trusted ? home.id : null,
+    home_id: home.id || null,
     street_label: streetOf(home.line),
     latitude: home.point.latitude,
     longitude: home.point.longitude,
     months,
   }, { onConflict: 'request_id,user_id' });
-  if (error) throw store.unavailable('interest_join', error);
+  if (error) {
+    if (error.code === '23505') throw new CrewDayError(409, 'HOME_ALREADY_JOINED', 'Your home is already counted on this street request.');
+    throw store.unavailable('interest_join', error);
+  }
 
-  const { count: joinerCount } = await supabaseAdmin.from('CrewDayInterest').select('id', { count: 'exact', head: true }).eq('request_id', request.id);
-  const totalHomes = 1 + (joinerCount || 0);
+  const { data: allJoiners } = await supabaseAdmin.from('CrewDayInterest').select('home_id, user_id').eq('request_id', request.id);
+  const totalHomes = distinctHomeCount(request, allJoiners || []);
 
-  // When a street request hits 2+ interested homes for the first time (and is active), send priority alert to matched crews.
+  // When a street request hits 2+ distinct interested homes for the first time (and is active), send priority alert to matched crews.
   if (!existing && totalHomes === 2 && !isAdvance(request)) {
     const story = (await storiesOf([request.id])).get(String(request.id)) || noStory();
     const matched = await crews.forRequest(request, { limit: crews.INITIAL_TOLD }).catch(() => []);
@@ -668,8 +717,11 @@ async function joinInterest(requestId, userId, body = {}) {
 async function leaveInterest(requestId, userId) {
   const { error } = await supabaseAdmin.from('CrewDayInterest').delete().eq('request_id', requestId).eq('user_id', userId);
   if (error) throw store.unavailable('interest_leave', error);
-  const { count: joinerCount } = await supabaseAdmin.from('CrewDayInterest').select('id', { count: 'exact', head: true }).eq('request_id', requestId);
-  return { left: true, request_id: requestId, interested_homes: 1 + (joinerCount || 0) };
+  const [request, { data: allJoiners }] = await Promise.all([
+    store.getDay(requestId, { kind: 'request' }).catch(() => null),
+    supabaseAdmin.from('CrewDayInterest').select('home_id, user_id').eq('request_id', requestId),
+  ]);
+  return { left: true, request_id: requestId, interested_homes: distinctHomeCount(request, allJoiners || []) };
 }
 
 // ── Up to 3 Quick Crew Proposals (D4) ──────────────────────────
@@ -803,8 +855,10 @@ async function chooseProposal(proposalId, userId) {
     const { data: interest } = await supabaseAdmin.from('CrewDayInterest').select('id')
       .eq('request_id', request.id).eq('user_id', userId).maybeSingle();
     if (!interest) throw new CrewDayError(403, 'NOT_ALLOWED', 'Only the starter or an interested neighbor on this street can choose a proposal.');
-    const fallbackOpen = proposal.reminded_at != null || Date.now() - Date.parse(proposal.created_at) >= PROPOSAL_NEIGHBOR_FALLBACK_HOURS * HOUR_MS;
-    if (!fallbackOpen) throw new CrewDayError(409, 'STARTER_FIRST', 'The neighbor who started this request gets the first 24 hours to choose.');
+    const fallbackAt = proposalFallbackAt(proposal);
+    if (Date.now() < Date.parse(fallbackAt)) {
+      throw new CrewDayError(409, 'STARTER_FIRST', `The neighbor who started this request gets first choice until ${rules.formatDeadline(fallbackAt, request.timezone)}.`);
+    }
   }
 
   if (proposal.status === 'chosen' && proposal.crew_day_id) {
@@ -966,18 +1020,18 @@ async function runWaiting({ now = new Date() } = {}) {
     /* eslint-enable no-await-in-loop */
   }
 
-  // Expire pending proposals past expires_at, and send 24h starter reminder (unlocking neighbor fallback).
+  // Expire pending proposals past expires_at, and remind the starter halfway through the proposal window (hour 12 of 24) before neighbor fallback unlocks at 75% (hour 18).
   const at = now.toISOString();
   const { data: expired } = await supabaseAdmin.from('CrewDayProposal')
     .update({ status: 'expired', updated_at: at })
     .eq('status', 'pending').lte('expires_at', at).select('id');
   result.proposals_expired = (expired || []).length;
 
-  const remindBefore = new Date(now.getTime() - PROPOSAL_NEIGHBOR_FALLBACK_HOURS * HOUR_MS).toISOString();
   const { data: waitingProps } = await supabaseAdmin.from('CrewDayProposal').select('*')
-    .eq('status', 'pending').is('reminded_at', null).lte('created_at', remindBefore).gt('expires_at', at).limit(200);
+    .eq('status', 'pending').is('reminded_at', null).gt('expires_at', at).limit(200);
+  const dueToRemind = (waitingProps || []).filter((p) => now.getTime() >= Date.parse(proposalRemindAt(p)));
   const byReq = new Map();
-  for (const p of waitingProps || []) byReq.set(String(p.request_id), [...(byReq.get(String(p.request_id)) || []), p]);
+  for (const p of dueToRemind) byReq.set(String(p.request_id), [...(byReq.get(String(p.request_id)) || []), p]);
   const reqMap = await store.daysById([...byReq.keys()]);
   for (const [reqId, props] of byReq) {
     const req = reqMap.get(reqId);
@@ -1043,5 +1097,5 @@ module.exports = {
   create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link,
   answerFrom, fitCheck, decline, withdraw, runWaiting, keepLooking,
   nearbyRequests, joinInterest, leaveInterest, createProposal, withdrawProposal, chooseProposal, expandToAllCrews,
-  isAdvance,
+  isAdvance, proposalRemindAt, proposalFallbackAt,
 };

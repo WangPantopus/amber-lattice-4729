@@ -114,6 +114,30 @@ async function accessRestored(bookingId, userId) {
   return updated;
 }
 
+/**
+ * POST /homes/:id/skip { note? }: crew defers an unstarted stop (e.g. locked gate) to the back of today's route so it
+ * can proceed to the next stop and return later. Never marks the stop missed and never releases the card hold.
+ */
+async function skipStop(bookingId, userId, body = {}) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  if (booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', 'This visit has already started and cannot be skipped.');
+  const sameDay = (await store.bookingsByDay([day.id])).get(String(day.id))
+    .filter((b) => b.service_date === booking.service_date && ON_ROUTE.includes(b.status));
+  const maxPos = sameDay.reduce((max, b) => Math.max(max, Number(b.route_position) || 0), sameDay.length);
+  const note = bookings.text(body.note, 300);
+  const updated = await bookings.transition(booking, ON_ROUTE, {
+    status: 'booked',
+    eta_start: null,
+    eta_end: null,
+    route_position: maxPos + 1,
+  }, (q) => q.is('started_at', null));
+  await store.addEvent({
+    day, booking: updated, actorUserId: userId, actorRole: 'crew',
+    kind: 'stop_skipped', data: { route_position: updated.route_position, ...(note ? { note } : {}) }, visibleTo: 'crew',
+  });
+  return updated;
+}
+
 /** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
@@ -207,4 +231,4 @@ async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   return { path: await photos.store({ booking, purpose, buffer }) };
 }
 
-module.exports = { order, onTheWay, startWork, accessRestored, inReportGrace, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+module.exports = { order, onTheWay, startWork, accessRestored, skipStop, inReportGrace, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };

@@ -174,10 +174,10 @@ function crewActions(b, day, { canEdit, today, inGrace = false }) {
     const holds = b.hold_state !== 'failed' && day.confirmed_at && !b.missed_at;
     if ((today || inGrace) && holds) {
       if (!b.started_at && b.cant_get_in_at) {
-        // Locked gate: never make Start work primary; confirm access first or offer another time.
-        out.push(act('access_restored', 'We got in', 'primary'), act('cant_get_in', 'Nudge household again', 'quiet'));
+        // Locked gate: never make Start work primary; confirm access first, skip to next stop, or offer another time.
+        if (today) out.push(act('access_restored', 'We got in', 'primary'), act('skip', 'Skip for now', 'secondary'), act('cant_get_in', 'Nudge household again', 'quiet'));
       } else if (!b.started_at) {
-        if (today) out.push(act('on_the_way', b.status === 'on_the_way' ? 'Change arrival time' : 'On our way', b.status === 'on_the_way' ? 'secondary' : 'primary'), act('start', 'Start work', b.status === 'on_the_way' ? 'primary' : 'secondary'), act('cant_get_in', 'Can\'t get in'));
+        if (today) out.push(act('on_the_way', b.status === 'on_the_way' ? 'Change arrival time' : 'On our way', b.status === 'on_the_way' ? 'secondary' : 'primary'), act('start', 'Start work', b.status === 'on_the_way' ? 'primary' : 'secondary'), act('cant_get_in', 'Can\'t get in'), act('skip', 'Skip for now', 'quiet'));
         out.push(act('done', 'Add photos and report done', inGrace && !today ? 'primary' : 'secondary'));
       } else {
         out.push(act('done', 'Add photos and report done', 'primary'));
@@ -264,6 +264,7 @@ function threadLine(event, day, side) {
     case 'date_picked': return `${them} picked ${rules.formatDay(d.date)}.`;
     case 'gate_ready': return `${them} said the gate is ready.`;
     case 'access_restored': return `${the} got access to the home.`;
+    case 'stop_skipped': return 'Moved to the end of today\'s route to return later.';
     case 'cant_get_in': return `${the} couldn't get in: ${d.note}`;
     case 'on_the_way': return `${the} ${you ? 'is' : 'are'} on the way, expected ${rules.formatInstantWindow(d.eta_start, d.eta_end, day.timezone)}.`;
     case 'work_reported': return `${the} reported the work done.`;

@@ -56,16 +56,19 @@ There is no switch: once merged and released it is available, and it does nothin
     locks at first qualifying interaction on `CrewDayBooking` and is honored by quotes, projections, holds, and invoices.
     Optional tips take `0%` Pantopus fee (charged separately via `invoice_tip` after the main visit payment succeeds).
 12. **Street Interest Pool & 3 Quick Proposals.** Neighbors within 1,600 m of an open street request see privacy-safe demand
-    (*"X homes near Maple Lane want Gutter Cleaning"*, never starter identity, house number, or note) and can tap "Count me in"
-    (`CrewDayInterest`). Up to 3 local crews can submit withdrawable 24-hour quick proposals (`CrewDayProposal`, enforced by
-    database trigger). The starter sees the first proposal immediately and picks a crew to open the Crew Day (neighbor
-    fallback unlocks after 24 hours); choosing a proposal opens the Crew Day for the street and never auto-books any home.
-    Opening a day checks per-home area and month compatibility before marking requests `offer_ready`.
+    (no count at 1 home; *"X homes near Maple Lane want Gutter Cleaning"* at 2+ distinct homes, never starter identity,
+    house number, or note) and can tap "Count me in" (`CrewDayInterest`, deduplicated per `home_id`). Up to 3 local crews
+    can submit withdrawable 24-hour quick proposals (`CrewDayProposal`, enforced by database trigger). The starter sees the
+    first proposal immediately, receives a reminder halfway through the window (12h on a 24h offer), and interested
+    neighbors unlock fallback selection at 75% (18h) before expiry (24h). Choosing a proposal opens the Crew Day for the
+    street and never auto-books any home. Opening a day checks per-home area and month compatibility before marking requests
+    `offer_ready`.
 13. **Day-of hardening & post-job flywheel.** Crews have a 12-hour post-window grace period to report completion with photos
-    even if `Start work` was not tapped; locked-gate stops require access confirmation before starting; scope adjustments
-    support photo proof (`purpose: 'extra'`) and require explicit household approval; failed guest completion notices pause
-    automatic 24-hour capture for operator follow-up; paid visits write back to `HomeMaintenanceLog`, unlock verified
-    business reviews, and trigger seasonal repeat reminders when opted in.
+    even if `Start work` was not tapped; locked-gate stops require access confirmation (`We got in`) before starting and
+    support `Skip for now` (`POST /homes/:id/skip`) to defer a stop to the end of today's route without marking it missed or
+    releasing its hold; scope adjustments support photo proof (`purpose: 'extra'`) and require explicit household approval;
+    failed guest completion notices pause automatic 24-hour capture for operator follow-up; paid visits write back to
+    `HomeMaintenanceLog`, unlock verified business reviews, and trigger seasonal repeat reminders when opted in.
 14. **Pilot bounds & tracking.** Pilot limits stay at `1–8` homes, `100–1,600 m` reach (`400 m` default), and free
     cancellation until work starts (recording `cancelled_within_24h` for pilot measurement). One account or guest email can
     book multiple distinct physical addresses on the same Crew Day.

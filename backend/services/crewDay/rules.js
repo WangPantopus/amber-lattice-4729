@@ -335,10 +335,14 @@ function freeSpans(windowStart, windowEnd, busy = []) {
 }
 
 /** Maximum homes that fit contiguously inside the free gaps of the window (never splits one stop across a busy job). */
-function contiguousFitCount(windowStart, windowEnd, busy = [], minutesPerHome = null) {
+function contiguousFitCount(windowStart, windowEnd, busy = [], minutesPerHome = null, bufferMinutes = 0) {
   const mins = Number(minutesPerHome);
   if (!Number.isFinite(mins) || mins <= 0) return CAPACITY.max;
-  return freeSpans(windowStart, windowEnd, busy).reduce((total, gap) => total + Math.floor(gap / mins), 0);
+  const buf = Math.max(0, Number(bufferMinutes) || 0);
+  return freeSpans(windowStart, windowEnd, busy).reduce((total, gap) => {
+    if (gap < mins) return total;
+    return total + 1 + Math.floor((gap - mins) / (mins + buf));
+  }, 0);
 }
 
 /** Strips phone numbers and email addresses from text shared with crews on open street requests. */

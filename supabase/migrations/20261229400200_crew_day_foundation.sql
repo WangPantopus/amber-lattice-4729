@@ -82,6 +82,9 @@ CREATE TABLE IF NOT EXISTS public."CrewDayInterest" (
 
 CREATE INDEX IF NOT EXISTS crew_day_interest_request_idx ON public."CrewDayInterest" (request_id, created_at);
 CREATE INDEX IF NOT EXISTS crew_day_interest_user_idx ON public."CrewDayInterest" (user_id, created_at);
+-- Two co-residents at the same home count as one service stop in a Street Interest Pool.
+CREATE UNIQUE INDEX IF NOT EXISTS crew_day_interest_one_per_home_idx
+  ON public."CrewDayInterest" (request_id, home_id) WHERE home_id IS NOT NULL;
 
 ALTER TABLE public."CrewDayInterest" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public."CrewDayInterest" FROM PUBLIC, anon, authenticated;
