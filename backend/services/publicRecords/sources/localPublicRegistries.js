@@ -1666,6 +1666,285 @@ const louisvilleFood = {
   },
 };
 
+// ── 27. City of Chicago Active Business Licenses (~53k active; disclaimer on /about/data-sources) ────────────────────
+const chicagoBiz = {
+  key: 'chicago_biz',
+  files: () => [{ role: 'active', name: 'chicago-biz.csv', url: config.SOURCES.chicago_biz.files.active.url }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'Chicago Active Business Licenses',
+      columns: ['accountnumber', 'sitenumber', 'legalname', 'doingbusinessasname', 'address', 'city', 'state',
+        'zipcode', 'licensedescription', 'businessactivity', 'licensenumber', 'licensetermstartdate',
+        'licensetermexpirationdate', 'licensestatus'],
+    })) {
+      if (ctx.scope.activeOnly && String(row.licensestatus || '').trim().toUpperCase() !== 'AAI') continue;
+      const st = n.state(row.state) || 'IL';
+      if (st !== 'IL') continue;
+      const acct = String(row.accountnumber || '').replace(/\s/g, '');
+      const site = String(row.sitenumber || '').replace(/\s/g, '');
+      const lic = String(row.licensenumber || '').replace(/\s/g, '');
+      const siteKey = acct ? `${acct}-${site || '1'}` : lic;
+      const dba = n.clean(row.doingbusinessasname);
+      const legal = n.clean(row.legalname);
+      const name = dba || legal;
+      if (!siteKey || !name || seen.has(siteKey)) continue;
+      const exp = n.isoDate(row.licensetermexpirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(siteKey);
+      const isInd = looksLikeIndividualSoleProp(legal, dba, null);
+      const formed = n.isoDate(row.licensetermstartdate);
+      const more = await ctx.put({
+        source_id: lic || siteKey,
+        kind: 'registration',
+        name: isInd ? name : (titleCase(name) || name),
+        address: isInd ? null : row.address,
+        city: titleCase(row.city) || 'Chicago',
+        state: 'IL',
+        zipcode: cleanZip(row.zipcode),
+        status: 'ACTIVE',
+        valid_from: formed,
+        valid_until: exp,
+        is_individual: isInd,
+        is_home_like: isInd || undefined,
+        individual_credential: false,
+        identifiers: { licence: lic || siteKey },
+        facts: {
+          registration: {
+            entity_type: titleCase(row.licensedescription || row.businessactivity) || 'Business license',
+            ...(formed ? { formed } : {}),
+          },
+        },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 28. City of Chicago Food Inspections (~18k+ unique active; disclaimer on /about/data-sources) ────────────────────
+const chicagoFood = {
+  key: 'chicago_food',
+  files: () => [{ role: 'inspections', name: 'chicago-food.csv', url: config.SOURCES.chicago_food.files.inspections.url }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const cutoff = new Date(Date.now() - 3 * 365 * 86400000).toISOString().slice(0, 10);
+    const latest = new Map();
+    for await (const row of ctx.csvRows(ctx.file('inspections'), {
+      label: 'Chicago Food Inspections',
+      columns: ['dbaname', 'akaname', 'license', 'facilitytype', 'address', 'city', 'state', 'zip',
+        'inspectiondate', 'results'],
+    })) {
+      const st = n.state(row.state) || 'IL';
+      if (st !== 'IL') continue;
+      const name = n.clean(row.akaname) || n.clean(row.dbaname);
+      const street = n.clean(row.address) || '';
+      const zip = cleanZip(row.zip);
+      if (!name) continue;
+      const lic = String(row.license || '').replace(/\s/g, '');
+      const key = lic && lic !== '0' ? `lic:${lic}` : `loc:${name.toLowerCase()}|${street.toLowerCase()}|${zip}`;
+      const date = n.isoDate(row.inspectiondate) || '';
+      const prev = latest.get(key);
+      if (!prev || date >= prev.date) {
+        const result = n.clean(row.results) || '';
+        latest.set(key, {
+          key,
+          id: lic && lic !== '0' ? `CHI${lic}` : `CHI${crypto.createHash('sha1').update(key).digest('hex').slice(0, 12).toUpperCase()}`,
+          name,
+          street,
+          city: row.city,
+          zip,
+          date,
+          result,
+          closed: /out of business/i.test(result),
+        });
+      }
+    }
+    let kept = 0;
+    for (const item of latest.values()) {
+      if (ctx.scope.activeOnly && (item.closed || (item.date && item.date < cutoff))) continue;
+      const more = await ctx.put({
+        source_id: item.id,
+        kind: 'registration',
+        name: titleCase(item.name) || item.name,
+        address: item.street,
+        city: titleCase(item.city) || 'Chicago',
+        state: 'IL',
+        zipcode: item.zip,
+        status: item.closed ? 'CLOSED' : 'ACTIVE',
+        source_updated_at: item.date || null,
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: item.id },
+        facts: {
+          registration: { entity_type: 'Food establishment' },
+          ...(item.date ? { inspection: { last_date: item.date, ...(item.result ? { result: item.result } : {}) } } : {}),
+        },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 29. DC ABRA Active Alcohol Licenses (~2.3k, CC0) ─────────────────────────────────────────────────────────────────
+const DC_ALCOHOL_FIELDS = 'OBJECTID,LICENSE,APPLICANT,TRADE_NAME,ADDRESS,ZIPCODE,STATUS,TYPE';
+
+const dcAlcohol = {
+  key: 'dc_alcohol',
+  files: () => [{
+    role: 'active',
+    name: 'dc-alcohol.ndjson',
+    fetch: (dest) => arcgisQueryToFile({
+      url: config.SOURCES.dc_alcohol.files.active.url,
+      where: "STATUS='Active'",
+      outFields: DC_ALCOHOL_FIELDS,
+      oidField: 'OBJECTID',
+      pageSize: 2000,
+      maxPages: 10,
+      dest,
+      label: 'DC Alcohol Licenses',
+    }),
+  }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    const rl = readline.createInterface({ input: fs.createReadStream(ctx.file('active'), { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      const id = String(row.LICENSE || row.OBJECTID || '').replace(/\s/g, '');
+      const name = n.clean(row.TRADE_NAME) || n.clean(row.APPLICANT);
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        address: row.ADDRESS,
+        city: 'Washington',
+        state: 'DC',
+        zipcode: cleanZip(row.ZIPCODE),
+        status: 'ACTIVE',
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'liquor', type: titleCase(row.TYPE) || undefined } },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 30. Montgomery County, MD Alcohol Licensees (Public Domain, ~1.1k) ───────────────────────────────────────────────
+const mocoAlcohol = {
+  key: 'moco_alcohol',
+  files: () => [{ role: 'active', name: 'moco-alcohol.csv', url: config.SOURCES.moco_alcohol.files.active.url }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'Montgomery County Alcohol Licensees',
+      columns: ['licenseename', 'street', 'city', 'state', 'zip', 'licenseenumber', 'licensetype'],
+      optional: ['accountname'],
+    })) {
+      const st = n.state(row.state) || 'MD';
+      if (st !== 'MD') continue;
+      const id = String(row.licenseenumber || '').replace(/\s/g, '');
+      const name = n.clean(row.licenseename) || n.clean(row.accountname);
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        address: row.street,
+        city: titleCase(row.city),
+        state: 'MD',
+        zipcode: cleanZip(row.zip),
+        status: 'ACTIVE',
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'liquor', type: n.clean(row.licensetype) || undefined } },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 31. City of Detroit Active Business Licenses (~1.4k commercial storefronts) ────────────────────────────────────────
+const DETROIT_FIELDS = 'ObjectId,record_id,business_name,address,license_type,license_category,expiration_date,zip_code';
+
+const detroitBiz = {
+  key: 'detroit_biz',
+  files: () => [{
+    role: 'active',
+    name: 'detroit-biz.ndjson',
+    fetch: (dest) => arcgisQueryToFile({
+      url: config.SOURCES.detroit_biz.files.active.url,
+      where: '1=1',
+      outFields: DETROIT_FIELDS,
+      oidField: 'ObjectId',
+      pageSize: 1000,
+      maxPages: 15,
+      dest,
+      label: 'Detroit Business Licenses',
+    }),
+  }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    const rl = readline.createInterface({ input: fs.createReadStream(ctx.file('active'), { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      const id = String(row.record_id || row.ObjectId || '').replace(/\s/g, '');
+      const name = n.clean(row.business_name);
+      if (!id || !name || seen.has(id)) continue;
+      const exp = n.isoDate(row.expiration_date);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const isInd = looksLikeIndividualSoleProp(name, null, null);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: isInd ? name : (titleCase(name) || name),
+        address: isInd ? null : row.address,
+        city: 'Detroit',
+        state: 'MI',
+        zipcode: cleanZip(row.zip_code),
+        status: 'ACTIVE',
+        valid_until: exp,
+        is_individual: isInd,
+        is_home_like: isInd || undefined,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: { registration: { entity_type: titleCase(row.license_category || row.license_type) || 'Business license' } },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   nola_biz: nolaBiz,
   co_liquor: coLiquor,
@@ -1693,4 +1972,9 @@ module.exports = {
   brla_food: brlaFood,
   fairfax_food: fairfaxFood,
   louisville_food: louisvilleFood,
+  chicago_biz: chicagoBiz,
+  chicago_food: chicagoFood,
+  dc_alcohol: dcAlcohol,
+  moco_alcohol: mocoAlcohol,
+  detroit_biz: detroitBiz,
 };
