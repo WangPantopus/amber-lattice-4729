@@ -121,7 +121,7 @@ const DEFAULT_ID_KEY = {
 };
 
 const COMPACT_REG_SOURCES = new Set([
-  'co_sos', 'ct_sos', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
+  'co_sos', 'ct_sos', 'or_sos', 'ny_dos', 'fl_sunbiz', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
   'la_businesses', 'sf_businesses', 'seattle_biz', 'de_biz', 'co_tradenames',
   'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
   'fdic_banks', 'ncua_cu', 'usda_snap', 'sec_adv', 'usda_fsis',
