@@ -77,7 +77,8 @@ function household(b, day, crewName, { closing = false } = {}) {
       return state('on_the_way', 'good', `${crewName} is on the way`, `Expected ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}.`, null);
     case 'done':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
-      return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} charged`);
+      if (b.completion_notice_failed) return state('review', 'info', `${crewName} reported the work done`, `Review the photos and confirm when ready. Automatic charge is paused until you confirm.`, 'you');
+      return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the scheduled ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `Scheduled charge: ${m(b.price_cents)} on`);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
       return state('payment_failed', 'warn', 'Your card didn\'t go through', `The work is done and ${m(b.price_cents)} is due. Use another card to pay ${crewName}.`, 'you');
@@ -93,7 +94,7 @@ function household(b, day, crewName, { closing = false } = {}) {
   }
 }
 
-const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you');
+const extraState = (b, state) => state('extra', 'warn', b.extra?.kind === 'scope_adjustment' ? 'Price adjustment proposed' : 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you');
 const problemState = (b, day, state, paused) => state('problem', 'warn', 'Pantopus support has your report', paused, 'pantopus', b.problem_due_at, 'We\'ll answer by');
 
 /** What a household can do now, most useful first. */
@@ -163,7 +164,7 @@ function crewHome(b, day, { needsReply = false } = {}) {
 }
 
 /** What the crew can do for one home now. */
-function crewActions(b, day, { canEdit, today }) {
+function crewActions(b, day, { canEdit, today, inGrace = false }) {
   const out = [];
   const edit = (...list) => { if (canEdit) out.push(...list); };
   if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), act('decline', 'Can\'t take this home', 'quiet'));
@@ -171,13 +172,20 @@ function crewActions(b, day, { canEdit, today }) {
   if (['question', 'waitlisted'].includes(b.status)) edit(act('decline', b.status === 'question' ? 'Close this question' : 'Can\'t take this home', 'quiet'));
   if (rules.ON_ROUTE.includes(b.status)) {
     const holds = b.hold_state !== 'failed' && day.confirmed_at && !b.missed_at;
-    if (today && holds) {
-      if (!b.started_at) out.push(act('on_the_way', b.status === 'on_the_way' ? 'Change arrival time' : 'On our way', b.status === 'on_the_way' ? 'secondary' : 'primary'), act('start', 'Start work', b.status === 'on_the_way' ? 'primary' : 'secondary'), act('cant_get_in', 'Can\'t get in'));
-      if (b.started_at) out.push(act('done', 'Add photos and report done', 'primary'));
+    if ((today || inGrace) && holds) {
+      if (!b.started_at && b.cant_get_in_at) {
+        // Locked gate: never make Start work primary; confirm access first or offer another time.
+        out.push(act('access_restored', 'We got in', 'primary'), act('cant_get_in', 'Nudge household again', 'quiet'));
+      } else if (!b.started_at) {
+        if (today) out.push(act('on_the_way', b.status === 'on_the_way' ? 'Change arrival time' : 'On our way', b.status === 'on_the_way' ? 'secondary' : 'primary'), act('start', 'Start work', b.status === 'on_the_way' ? 'primary' : 'secondary'), act('cant_get_in', 'Can\'t get in'));
+        out.push(act('done', 'Add photos and report done', inGrace && !today ? 'primary' : 'secondary'));
+      } else {
+        out.push(act('done', 'Add photos and report done', 'primary'));
+      }
     }
     if (b.extra?.status === 'open') out.push(act('withdraw_extra', 'Take back the extra work'));
     else if (holds) out.push(act('extra', 'Propose extra work'));
-    if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
+    if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at || b.cant_get_in_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
   }
   if (b.status === 'new_dates') { out.push(act('new_time', 'Change the dates')); edit(act('release', 'Release this home', 'quiet')); }
   return out;
@@ -255,11 +263,13 @@ function threadLine(event, day, side) {
     case 'dates_offered': return `${the} offered ${d.dates.map((x) => rules.formatDay(x.date)).join(', ')}.`;
     case 'date_picked': return `${them} picked ${rules.formatDay(d.date)}.`;
     case 'gate_ready': return `${them} said the gate is ready.`;
+    case 'access_restored': return `${the} got access to the home.`;
     case 'cant_get_in': return `${the} couldn't get in: ${d.note}`;
     case 'on_the_way': return `${the} ${you ? 'is' : 'are'} on the way, expected ${rules.formatInstantWindow(d.eta_start, d.eta_end, day.timezone)}.`;
     case 'work_reported': return `${the} reported the work done.`;
     case 'household_confirmed': return `${them} said it looks good.`;
     case 'charged': return `${m(d.amount_cents)} was charged.`;
+    case 'tip_paid': return `${them} added a ${m(d.amount_cents)} tip.`;
     case 'refunded': return `${m(d.amount_cents)} was refunded.`;
     case 'problem_opened': return `${them} reported a problem: ${d.note}`;
     case 'problem_note': return `${them} added: ${d.note}`;

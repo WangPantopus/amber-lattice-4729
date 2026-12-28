@@ -45,9 +45,17 @@ async function order(dayId, userId, body = {}) {
   return homes[0].service_date;
 }
 
+/** Whether this visit is still inside the post-window grace period to report finished work (12h after window_end). */
+function inReportGrace(booking, day, now = new Date()) {
+  const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
+  if (!end) return false;
+  const at = DateTime.fromJSDate(now);
+  return booking.service_date <= rules.todayIn(day.timezone, now) && at <= end.plus({ hours: rules.REPORT_GRACE_HOURS });
+}
+
 /**
- * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
- * be reported after midnight too.
+ * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started
+ * or is still within the 12-hour post-window grace period can still be reported done after the window or midnight.
  */
 async function onItsDay(bookingId, userId, { late = false } = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
@@ -55,7 +63,8 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
     throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
   }
   const today = rules.todayIn(day.timezone);
-  if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
+  const lateOk = late && ((booking.started_at && booking.service_date <= today) || inReportGrace(booking, day));
+  if (booking.service_date !== today && !lateOk) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
@@ -83,13 +92,25 @@ async function onTheWay(bookingId, userId, body = {}) {
   return updated;
 }
 
-/** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. */
+/** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. Requires access if blocked. */
 async function startWork(bookingId, userId) {
   const { booking, day } = await onItsDay(bookingId, userId);
   if (booking.started_at) return booking;
+  if (booking.cant_get_in_at) {
+    throw new CrewDayError(409, 'ACCESS_BLOCKED', 'This stop is marked as unable to get in. Tap "We got in" once the gate is open, or offer another time.');
+  }
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null });
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
+  return updated;
+}
+
+/** POST /homes/:id/access-restored: crew confirms it now has access after a locked-gate alert. */
+async function accessRestored(bookingId, userId) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  if (!booking.cant_get_in_at) return booking;
+  const updated = await bookings.transition(booking, ON_ROUTE, { cant_get_in_at: null, gate_ready_at: nowIso() });
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'access_restored', visibleTo: 'both' });
   return updated;
 }
 
@@ -186,4 +207,4 @@ async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   return { path: await photos.store({ booking, purpose, buffer }) };
 }
 
-module.exports = { order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+module.exports = { order, onTheWay, startWork, accessRestored, inReportGrace, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };

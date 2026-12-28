@@ -147,6 +147,7 @@ async function quote(code, body = {}, user = null) {
     tax_cents: price.tax_cents,
     needs_look: price.needs_look,
     line_items: price.line_items,
+    home_size: own ? { sq_ft: own.sq_ft, lot_sq_ft: own.lot_sq_ft, home_type: own.home_type, hint: own.size_hint } : null,
     message: reaches ? (price.needs_look ? `The crew sets this price itself, within ${day.reply_hours} hours. No card needed to ask.` : null) : outOfArea(day, line),
   };
 }
@@ -187,18 +188,20 @@ async function detailsFrom(day, body, userId, sameHome = false) {
   if (!body.option_id) return {};
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
   return { ...(sameHome ? {} : await homeFrom(day, body, userId)), option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: price.line_items,
-    request_note: text(body.note, 500) };
+    request_note: text(body.note, 500),
+    ...(body.share_address_for_quote !== undefined ? { share_address_for_quote: Boolean(body.share_address_for_quote) } : {}) };
 }
 
-/** Whether the day takes homes right now. */
+/** Whether the day takes homes right now (including walk-ups while the crew is on the street before booking_closes_at). */
 function isTaking(day, now = new Date()) {
-  return day.status === 'open' && now < new Date(day.booking_closes_at) && (Boolean(day.confirmed_at) || !day.decide_by || now < new Date(day.decide_by));
+  return ['open', 'in_progress'].includes(day.status) && now < new Date(day.booking_closes_at)
+    && (Boolean(day.confirmed_at) || !day.decide_by || now < new Date(day.decide_by));
 }
 
 function mustBeTaking(day) {
   if (isTaking(day)) return;
   const closed = !day.confirmed_at && day.decide_by && Date.parse(day.decide_by) < Date.parse(day.booking_closes_at) ? day.decide_by : day.booking_closes_at;
-  throw new CrewDayError(409, 'BOOKING_CLOSED', day.status === 'open' ? `Booking closed ${rules.formatDeadline(closed, day.timezone)}.`
+  throw new CrewDayError(409, 'BOOKING_CLOSED', ['open', 'in_progress'].includes(day.status) ? `Booking closed ${rules.formatDeadline(closed, day.timezone)}.`
     : "This Crew Day isn't taking homes any more.");
 }
 
@@ -265,13 +268,64 @@ async function findRepeat(dayId, clientRequestId) {
   return data || null;
 }
 
-/** What an account or a proven email already has going on this day, or null. */
-async function liveOneOf(dayId, { userId = null, email = null }) {
-  let query = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', dayId).in('status', rules.LIVE);
+/**
+ * What an account or proven email already has going on this day that matches this request:
+ * - If `addressKeyValue` is provided, only merges into a booking for the same physical address (or an addressless
+ *   open question), so one account/email can book multiple distinct addresses on the same Crew Day.
+ * - If `addressKeyValue` is omitted (pure question), returns the newest live booking for that person on this day.
+ */
+async function liveOneOf(dayId, { userId = null, email = null, addressKeyValue = null }) {
+  let query = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', dayId).in('status', rules.LIVE)
+    .order('created_at', { ascending: false }).limit(20);
   query = userId ? query.eq('household_user_id', userId) : query.eq('contact_email', email).is('household_user_id', null);
-  const { data, error } = await query.limit(1).maybeSingle();
+  const { data, error } = await query;
   if (error) throw store.unavailable('live_one', error);
-  return data || null;
+  const rows = data || [];
+  if (!rows.length) return null;
+  if (!addressKeyValue) return rows[0];
+  return rows.find((b) => b.address_key === addressKeyValue)
+    || rows.find((b) => b.status === 'question' && !b.address_key)
+    || null;
+}
+
+/** Server-side check: did this signed-in user ask for or join interest on a street request answered by this Crew Day? */
+async function wasFromPantopusRequest(dayId, userId) {
+  if (!userId) return false;
+  const { data: reqs, error } = await supabaseAdmin.from('CrewDay').select('id, created_by')
+    .eq('kind', 'request').eq('fulfilled_by', dayId).limit(50);
+  if (error || !reqs?.length) return false;
+  if (reqs.some((r) => String(r.created_by) === String(userId))) return true;
+  const { data: interest } = await supabaseAdmin.from('CrewDayInterest').select('id')
+    .in('request_id', reqs.map((r) => r.id)).eq('user_id', userId).limit(1);
+  return Boolean(interest?.length);
+}
+
+/**
+ * First-touch locked attribution (D2):
+ * 1. Repeat customer (prior qualifying paid Payment with this crew) → repeat / own (2% + card, 0% founding).
+ * 2. Request-origin or operator-origin Crew Day → always pantopus (cannot be downgraded by resending a direct link).
+ * 3. User originated/joined a street request answered by this day → pantopus_request / pantopus.
+ * 4. Crew-initiated day: Pantopus discovery (pantopus_nearby / pantopus_request) → pantopus;
+ *    direct link / QR door hanger / walk-up → own.
+ */
+async function resolveAttribution(day, { userId = null, email = null, source = null }) {
+  const repeat = await money.isRepeatCustomer(day.business_user_id, { userId, email });
+  if (repeat) return { booking_source: 'repeat', fee_basis: 'own' };
+  const cleanSource = ['direct_link', 'pantopus_nearby', 'pantopus_request', 'walk_up'].includes(source) ? source : null;
+  const origin = day.origin_kind || 'crew';
+  if (origin === 'request' || origin === 'operator') {
+    return { booking_source: cleanSource === 'pantopus_nearby' ? 'pantopus_nearby' : 'pantopus_request', fee_basis: 'pantopus' };
+  }
+  if (userId && await wasFromPantopusRequest(day.id, userId)) {
+    return { booking_source: 'pantopus_request', fee_basis: 'pantopus' };
+  }
+  if (cleanSource === 'pantopus_nearby' || cleanSource === 'pantopus_request') {
+    return { booking_source: cleanSource, fee_basis: 'pantopus' };
+  }
+  if (cleanSource === 'walk_up') {
+    return { booking_source: 'walk_up', fee_basis: 'own' };
+  }
+  return { booking_source: 'direct_link', fee_basis: 'own' };
 }
 
 const codeAnswer = (booking) => ({ code_sent: { booking_id: booking.id, email: booking.contact_email, resend_seconds: guests.RESEND_SECONDS } });
@@ -305,15 +359,18 @@ async function start(code, user, body = {}) {
   }
   const details = await detailsFrom(day, body, user?.id);
   if (user) {
-    const live = await liveOneOf(day.id, { userId: user.id });
+    const live = await liveOneOf(day.id, { userId: user.id, addressKeyValue: details.address_key || null });
     if (live) return { booking: await addTo(day, live, { userId: user.id }, details, message) };
   }
+  const attribution = await resolveAttribution(day, { userId: user?.id || null, email: contact?.email || null, source: body.source || null });
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').insert({
     crew_day_id: day.id,
     household_user_id: user?.id || null,
     contact_name: contact?.name || null,
     contact_email: contact?.email || null,
+    contact_phone: contact?.phone || null,
     ...details,
+    ...attribution,
     status: 'unverified',
     service_date: day.service_date,
     window_start: day.window_start,
@@ -379,11 +436,11 @@ async function resend(bookingId) {
 async function verify(bookingId, code) {
   const { booking, day } = await unverified(bookingId);
   await guests.checkCode(booking, code);
-  const live = await liveOneOf(day.id, { email: booking.contact_email });
+  const live = await liveOneOf(day.id, { email: booking.contact_email, addressKeyValue: booking.address_key || null });
   if (live) {
     const { data: said } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'message').limit(1);
     const details = booking.option_id ? Object.fromEntries(['home_id', 'address_line', 'address_city', 'address_state', 'address_zip', 'address_key', 'latitude',
-      'longitude', 'option_id', 'add_on_ids', 'line_items', 'request_note'].map((key) => [key, booking[key]])) : {};
+      'longitude', 'option_id', 'add_on_ids', 'line_items', 'request_note', 'share_address_for_quote'].map((key) => [key, booking[key]])) : {};
     await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     const merged = await addTo(day, live, { userId: null }, details, said?.[0]?.data?.text || null);
     return { booking: merged, existing: true };
@@ -540,7 +597,13 @@ async function leave(bookingId, who) {
   if (!rules.LEAVABLE.includes(booking.status) || booking.started_at) {
     throw new CrewDayError(409, 'NOT_CANCELLABLE', "The crew has already started, so this can't be cancelled here. Message the crew.");
   }
-  const left = await end(day, booking, { by: 'household', reason: 'household', actorUserId: who.userId, guard: (q) => q.is('started_at', null) });
+  const within24h = rules.COMMITTED.includes(booking.status)
+    && (rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) ?? 999) <= 24;
+  const left = await end(day, booking, {
+    by: 'household', reason: 'household', actorUserId: who.userId,
+    fields: within24h ? { cancelled_within_24h: true } : {},
+    guard: (q) => q.is('started_at', null),
+  });
   if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
   return left;
 }
@@ -607,16 +670,19 @@ async function offerSpots(dayId) {
 
 // ── Extra work ─────────────────────────────────────────────────
 
-/** POST /bookings/:id/extra { description, amount_cents }: more work, as a proposal. The agreement stands until it is approved. */
+/** POST /bookings/:id/extra { description, amount_cents, kind?, photo_paths? }: more work or on-site scope adjustment, as a proposal with optional photos. */
 async function proposeExtra(bookingId, userId, body = {}) {
   const { booking, day } = await crewBooking(bookingId, userId);
   if (!rules.ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
   if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
   const description = text(body.description, 200);
-  if (!description) throw invalid('Say what the extra work is.', 'description');
+  if (!description) throw invalid('Say what the extra work or price adjustment is.', 'description');
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  const extra = { id: crypto.randomUUID(), description, amount_cents: amount, total_cents: booking.price_cents + amount, status: 'open', sent_at: nowIso() };
+  const kind = body.kind === 'scope_adjustment' ? 'scope_adjustment' : 'extra';
+  const photoPaths = body.photo_paths == null ? [] : require('./photos').validPaths(booking, 'extra', body.photo_paths, { min: 0, max: 4 });
+  if (!photoPaths) throw invalid('Add up to four photos.', 'photo_paths');
+  const extra = { id: crypto.randomUUID(), kind, description, amount_cents: amount, total_cents: booking.price_cents + amount, photo_paths: photoPaths, status: 'open', sent_at: nowIso() };
   const updated = await transition(booking, rules.ON_ROUTE, { extra }, (q) => q.eq('price_cents', booking.price_cents));
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: extra, visibleTo: 'both' });
   await notices.extraProposed(day, updated).catch(() => {});
@@ -673,11 +739,28 @@ async function access(bookingId, who, body = {}) {
   return updated;
 }
 
-/** PATCH /bookings/:id { remind_next_season } */
-async function remindNextSeason(bookingId, who, on) {
+/** PATCH /bookings/:id { remind_next_season?, share_address_for_quote?, contact_phone? } */
+async function updatePreferences(bookingId, who, body = {}) {
   const { booking } = await householdBooking(bookingId, who);
-  if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
-  return transition(booking, ['paid'], { remind_next_season: Boolean(on) });
+  const fields = {};
+  if (body.remind_next_season !== undefined) {
+    if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
+    fields.remind_next_season = Boolean(body.remind_next_season);
+  }
+  if (body.share_address_for_quote !== undefined) {
+    if (!rules.ASKING.includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', 'Address sharing for quoting can only be changed while waiting for a quote.');
+    fields.share_address_for_quote = Boolean(body.share_address_for_quote);
+  }
+  if (body.contact_phone !== undefined || body.phone !== undefined) {
+    fields.contact_phone = guests.normalizePhone(body.contact_phone ?? body.phone);
+  }
+  if (!Object.keys(fields).length) throw invalid('Nothing to update.');
+  return transition(booking, [booking.status], fields);
+}
+
+/** PATCH /bookings/:id { remind_next_season } (backwards-compatible wrapper) */
+async function remindNextSeason(bookingId, who, on) {
+  return updatePreferences(bookingId, who, { remind_next_season: on });
 }
 
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
@@ -702,6 +785,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, proposeExtra, withdrawExtra, answerExtra, access, remindNextSeason, useCard,
-  dismiss, detailsLabel, text,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, proposeExtra, withdrawExtra, answerExtra, access, updatePreferences, remindNextSeason, useCard,
+  dismiss, detailsLabel, text, resolveAttribution,
 };

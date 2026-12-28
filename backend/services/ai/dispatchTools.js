@@ -242,6 +242,31 @@ function noOneYet(found) {
   };
 }
 
+const CREW_DAY_SERVICE_BY_TRADE = {
+  gutters: 'gutter_cleaning',
+  landscaping: 'leaf_cleanup',
+  roofing: 'roof_moss',
+  pressure_washing: 'pressure_washing',
+  window_washing: 'window_washing',
+};
+
+/** Finds an open Crew Day (backend/services/crewDay) near the user's home for a matching service. Never throws. */
+async function openCrewDayNear(ctx, homeId, category) {
+  try {
+    const service = CREW_DAY_SERVICE_BY_TRADE[String(category || '').toLowerCase()];
+    if (!service) return null;
+    const myHomes = await require('../crewDay/store').myHomes(ctx.userId, { pricing: true });
+    const target = homeId ? myHomes.filter((h) => sameId(h.id, homeId)) : myHomes;
+    const points = target.map((h) => h.point).filter(Boolean);
+    if (!points.length) return null;
+    const days = await require('../crewDay/reads').nearby(points, ctx.userId, { limit: 1, service });
+    return days[0] || null;
+  } catch (err) {
+    logger.warn('assistant crew_day lookup failed', { userId: ctx.userId, error: err?.message });
+    return null;
+  }
+}
+
 // ─── draft_dispatch and rebook_dispatch ────────────────────────────────────
 
 async function draftOrRebook(args, ctx, { rebook }) {
@@ -285,7 +310,8 @@ async function draftOrRebook(args, ctx, { rebook }) {
   const routeWindow = window ? { preferred_window: window } : {};
 
   const candidates = businessCandidates(found);
-  const crew = !rebook && found?.crew_day && isUuid(found.crew_day.group_id) ? found.crew_day : null;
+  const realCrewDay = !rebook ? await openCrewDayNear(ctx, home.homeId, found?.classification?.category || found?.scope?.category) : null;
+  const crew = !rebook && !realCrewDay && found?.crew_day && isUuid(found.crew_day.group_id) ? found.crew_day : null;
 
   // 2B: a person pool answers with a count only, never a name or a profile (spec §5.1; addendum "ta-core" 2B.3, 2B.4).
   if (!rebook && ['favor', 'individual_paid'].includes(found?.suggested_route) && eligibleCount(found)) {
@@ -309,7 +335,7 @@ async function draftOrRebook(args, ctx, { rebook }) {
   }
   const others = (again ? candidates.slice(1) : candidates.filter((c) => c.preselected)).slice(0, MAX_BUSINESSES);
   const suggested = others.length ? others : candidates.slice(again ? 1 : 0, (again ? 1 : 0) + MAX_BUSINESSES);
-  if (!again && !crew && !suggested.length) return noOneYet(found);
+  if (!again && !realCrewDay && !crew && !suggested.length) return noOneYet(found);
 
   if (again) {
     const name = clip(again.business.name, 40) || 'them';
@@ -340,7 +366,39 @@ async function draftOrRebook(args, ctx, { rebook }) {
     return finished(draft, args.note, `Tap Rebook to ask ${name} for a quote.`);
   }
 
-  // 2B: a crew already coming near them for this kind of work (2B.7): joining is the first choice; never which homes.
+  // Real Crew Day open near their home (2026-12-28 consolidation): link directly to the Crew Day invitation.
+  if (realCrewDay) {
+    const name = clip(realCrewDay.crew?.name, 50) || 'A local crew';
+    const otherBiz = suggested.filter((c) => !sameId(c.business.id, realCrewDay.crew?.business_user_id));
+    const draft = card('dispatch_crew_day', {
+      title: clip(realCrewDay.title, 80) || `${name} is coming near you`,
+      lines: [
+        line('Crew', name),
+        line('When', [realCrewDay.date_text, realCrewDay.window_text].filter(Boolean).join(', ')),
+        realCrewDay.price_from?.price_cents ? line('Starting at', `$${Math.round(realCrewDay.price_from.price_cents / 100)}`) : null,
+        otherBiz.length ? line('Or ask', listWords(otherBiz.map((c) => clip(c.business.name, 50) || 'a local business'))) : null,
+      ],
+      warnings: ['Check your own price on the Crew Day page first — no card needed until you reserve.'],
+      actions: [],
+    });
+    draft.actions.push(action(
+      'confirm',
+      'Check my price',
+      { method: 'POST', path: `/api/crew-days/public/${realCrewDay.code}/opened`, body: {} },
+      { label: 'Opened', link: `/crew-day/${realCrewDay.code}?source=pantopus_nearby` },
+      { style: 'primary' },
+    ));
+    if (otherBiz.length) {
+      draft.actions.push(sendAction({
+        id: 'quotes', label: `Ask ${otherBiz.length === 1 ? 'another business' : `${otherBiz.length} others`} instead`, style: 'secondary',
+        draftBody: draftBody(otherRequestId(draft.id)),
+        routeBody: { selected_business_ids: otherBiz.map((c) => c.business.id), ...routeWindow },
+      }));
+    }
+    return finished(draft, args.note, `A Crew Day (${realCrewDay.title}) is already open near you on ${realCrewDay.date_text}. Open it to check your price, or ask other businesses instead.`);
+  }
+
+  // 2B: legacy dispatch Crew Day fallback (retained only if any legacy object is present).
   if (crew) return crewDayCard({ args, ctx, found, crew, suggested, window, draftBody });
 
   const draft = card('dispatch_draft', {

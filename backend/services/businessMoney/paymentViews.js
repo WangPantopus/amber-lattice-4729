@@ -46,8 +46,10 @@ function payoutText(p, timeZone = 'UTC') {
   }
   // Released, and still in its wallet (businessStatement.markInWallet).
   if (p.in_wallet) return 'On its way to your payout account.';
-  // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
-  if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
+  // Held for a Crew Day support report (crewDay/money.pausePayout) or a job whose visit was unscheduled (quotes.holdPayouts).
+  if (String(p.payout_after) === 'infinity') {
+    return p.metadata?.crew_day_booking_id ? 'On hold while Pantopus support reviews a report.' : 'Held until a new visit is booked.';
+  }
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';

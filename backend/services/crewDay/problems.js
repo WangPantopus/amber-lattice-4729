@@ -21,7 +21,17 @@ const photos = require('./photos');
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
 const nowIso = () => new Date().toISOString();
-const KINDS = { missed: 'The crew missed something', damage: 'Something was damaged', no_show: "The crew didn't come", charge: 'A problem with the price or charge', other: 'Something else' };
+const KINDS = {
+  missed: 'The crew missed something',
+  damage: 'Something was damaged',
+  no_show: "The crew didn't come",
+  charge: 'A problem with the price or charge',
+  unsafe: 'A safety issue happened',
+  wrong_address: 'Wrong home or address',
+  off_platform: 'Asked to pay outside Pantopus',
+  other: 'Something else',
+};
+const URGENT_KINDS = new Set(['damage', 'unsafe', 'wrong_address']);
 const REPORTABLE = ['booked', 'on_the_way', 'done', 'paid', 'payment_failed'];
 // After a charge a problem can still be reported for this long.
 const AFTER_CHARGE_DAYS = 14;
@@ -33,8 +43,12 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
   return at.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO();
 }
 
-const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
-  && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
+const reportable = (booking, day, kind = null) => {
+  // Off-platform solicitation can be reported at any point on a live or finished booking (even before the visit date).
+  if (kind === 'off_platform') return [...rules.LIVE, ...rules.WORK_DONE].includes(booking.status);
+  return REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
+    && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
+};
 
 /** POST /bookings/:id/problem { kind, note, photo_paths }: opens the case; again, adds a note or photos to it. */
 async function report(bookingId, who, body = {}) {
@@ -51,15 +65,21 @@ async function report(bookingId, who, body = {}) {
     return updated;
   }
   if (!KINDS[body.kind]) throw invalid('Pick what went wrong.', 'kind');
-  if (!reportable(booking, day)) throw new CrewDayError(409, 'NOT_REPORTABLE', 'You can report a problem from the day of your visit.');
-  // The case is open before anything else: the charge asks for it first.
-  const updated = await bookings.transition(booking, [booking.status], { problem_status: 'open', problem_kind: body.kind, problem_note: note, problem_photo_paths: all,
-    problem_opened_at: nowIso(), problem_due_at: nextBusinessDayFivePm(day.timezone), problem_resolved_at: null, problem_resolution: null });
+  if (!reportable(booking, day, body.kind)) throw new CrewDayError(409, 'NOT_REPORTABLE', 'You can report a problem from the day of your visit.');
+  const urgent = URGENT_KINDS.has(body.kind);
+  // The case is open before anything else: the charge asks for it first. Urgent incidents immediately wipe access notes.
+  const updated = await bookings.transition(booking, [booking.status], {
+    problem_status: 'open', problem_kind: body.kind, problem_note: note, problem_photo_paths: all,
+    problem_opened_at: nowIso(), problem_due_at: nextBusinessDayFivePm(day.timezone), problem_resolved_at: null, problem_resolution: null,
+    urgent_incident: urgent,
+    ...(urgent ? { access_note: null } : {}),
+  });
   const payoutPaused = updated.status === 'paid' ? await money.pausePayout(updated) : null;
-  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'problem_opened', data: { kind: body.kind, note, photos: all.length,
+  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'problem_opened', data: { kind: body.kind, urgent, note, photos: all.length,
     ...(payoutPaused === null ? {} : { payout_paused: payoutPaused }) }, visibleTo: 'both' });
   await notices.problemReported(day, updated).catch(() => {});
-  await notices.problemOpened(day, updated).catch(() => {});
+  if (urgent) await notices.urgentIncident(day, updated).catch(() => {});
+  else await notices.problemOpened(day, updated).catch(() => {});
   return updated;
 }
 
@@ -138,4 +158,4 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   return after;
 }
 
-module.exports = { KINDS, reportable, report, operatorAction, nextBusinessDayFivePm };
+module.exports = { KINDS, URGENT_KINDS, reportable, report, operatorAction, nextBusinessDayFivePm };

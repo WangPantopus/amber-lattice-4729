@@ -4,16 +4,13 @@ One local crew serves several homes on one trip. Each household gets its own pri
 pays only for its own work. Someone who scans a door hanger can ask a question or a price in a phone browser with no
 account and no app.
 
-This follows the founder's product and pilot brief of December 26, 2026 and its two prototypes. It replaces the build
-kit on the unreleased `crew-day` branch (November 5), whose tables and server it is built from. The two older pieces stay as
-they are: a person asking one crew through a request (`backend/services/dispatch/crewDays.js`), and one payment link for a
-street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
+This follows the founder's product and pilot brief of December 26, 2026 and the December 28, 2026 simplification and hardening blueprint. Legacy `backend/services/dispatch/crewDays.js` no longer creates or discovers new groups (historical rows stay readable), and Pantopus AI (`backend/services/ai/dispatchTools.js`) routes directly to open Crew Days here. Hand-arranged street payment links (`backend/services/businessMoney/crewDayLinks.js`) remain available for operator use.
 
 ## Where the code is
 
 | Part | Place |
 |---|---|
-| Tables | `supabase/migrations/20261229000700_crew_day.sql`: `CrewDay`, `CrewDayBooking`, `CrewDayEvent`, and `BusinessInvoice.crew_day_booking_id` |
+| Tables | `supabase/migrations/20261229000700_crew_day.sql` and `20261229400200_crew_day_foundation.sql`: `CrewDay`, `CrewDayBooking`, `CrewDayEvent`, `CrewDayInterest`, `CrewDayProposal`, `CrewDayTemplate`, and `BusinessInvoice.crew_day_booking_id` |
 | Server | `backend/services/crewDay/` (each file says what it does), `backend/routes/crewDays.js`, `backend/routes/adminCrewDays.js`, `backend/jobs/crewDayJobs.js` |
 | Words | `backend/services/crewDay/words.js` writes every state, who acts next and the deadline once. The web, iPhone and Android show them as they come and never write their own |
 | Web | the invitation `/crew-day/<code>`, a guest's private link `/crew-day/visit/<token>`, Your Crew Days `/app/crew-days`, the crew's days under Orders, Pantopus's page `/app/admin/crew-days` |
@@ -43,28 +40,35 @@ There is no switch: once merged and released it is available, and it does nothin
 8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
-   messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
-   people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
-   time. A crew's calendar is used as hours, never whose job it was.
-10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
-    other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
-11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
-   a newcomer gets a price only when a spot is free beyond the line.
-12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
-   A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
-13. **A saving is shown only** against the crew's own published catalog price for the same work.
-14. **A request that names no crew goes to the crews that can take it.** Every published business within 25 miles whose
-    categories, name, description or catalog say it does the work (or work that goes with it) finds the street in its Crew
-    Days and on Business Home. The twelve that fit best also get a notice and an email, three new streets a day at most.
-    They read the street, the work, the months and the note, never who asked. Nobody pays to be told first
-    (`backend/services/crewDay/crews.js`).
-15. **Homes that want the same work on one street are one street** to a crew: one day answers all of them, and passing
-    passes on all of them, told to nobody.
-16. **A draft holds nothing.** The first day to open answers an open request; so does any day a crew lets people find that
-    covers the home, in a month it asked for. A day that is called off puts the request back in line.
-17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
-    instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
-    their page says are told once a day.
+   messages, notes and steps are for the people on its route and the business's owners and editors. Before booking, a crew
+   quotes from scope, county-record home dimensions (`sq_ft`, `lot_sq_ft`), and photos; exact house numbers stay hidden
+   during quoting unless the household explicitly opts in (`share_address_for_quote`), and open to route staff from 5 PM
+   the evening before to the end of the visit day. Access instructions are asked for after booking, wiped immediately on
+   urgent safety/damage/wrong-address incidents or when work is done, and can be taken back any time. A crew's calendar is
+   used as contiguous free hours (`contiguousFitCount`), never whose job it was.
+10. **Who can open a day.** Any business editor can save a draft or service template (`CrewDayTemplate`). Opening a day
+    requires a published business with payouts on; verified businesses open at once, others wait for Pantopus. Default
+    `discoverable` is `true`, and `booking_closes_at` defaults to `window_end` so truck-on-the-street walk-ups can join
+    with an immediate card hold while spots remain.
+11. **Attribution & fees.** Published rates apply without changes: `15%` all-in (`10%` founding, card processing included)
+    for Pantopus-sourced homes (`origin_kind` `'request'`/`'operator'`, Nearby, or Street Request), and `2% + card` (`0% + card`
+    founding) for a crew's own customers (crew-initiated direct link, QR hanger, walk-up, or repeat customer). `fee_basis`
+    locks at first qualifying interaction on `CrewDayBooking` and is honored by quotes, projections, holds, and invoices.
+    Optional tips take `0%` Pantopus fee (charged separately via `invoice_tip` after the main visit payment succeeds).
+12. **Street Interest Pool & 3 Quick Proposals.** Neighbors within 1,600 m of an open street request see privacy-safe demand
+    (*"X homes near Maple Lane want Gutter Cleaning"*, never starter identity, house number, or note) and can tap "Count me in"
+    (`CrewDayInterest`). Up to 3 local crews can submit withdrawable 24-hour quick proposals (`CrewDayProposal`, enforced by
+    database trigger). The starter sees the first proposal immediately and picks a crew to open the Crew Day (neighbor
+    fallback unlocks after 24 hours); choosing a proposal opens the Crew Day for the street and never auto-books any home.
+    Opening a day checks per-home area and month compatibility before marking requests `offer_ready`.
+13. **Day-of hardening & post-job flywheel.** Crews have a 12-hour post-window grace period to report completion with photos
+    even if `Start work` was not tapped; locked-gate stops require access confirmation before starting; scope adjustments
+    support photo proof (`purpose: 'extra'`) and require explicit household approval; failed guest completion notices pause
+    automatic 24-hour capture for operator follow-up; paid visits write back to `HomeMaintenanceLog`, unlock verified
+    business reviews, and trigger seasonal repeat reminders when opted in.
+14. **Pilot bounds & tracking.** Pilot limits stay at `1–8` homes, `100–1,600 m` reach (`400 m` default), and free
+    cancellation until work starts (recording `cancelled_within_24h` for pilot measurement). One account or guest email can
+    book multiple distinct physical addresses on the same Crew Day.
 
 ## What every app must do
 

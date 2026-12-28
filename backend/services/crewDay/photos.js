@@ -16,7 +16,7 @@ const { CrewDayError } = require('./rules');
 
 const SIGNED_URL_SECONDS = 60 * 60;
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png' };
-const PURPOSES = ['done', 'problem', 'request'];
+const PURPOSES = ['done', 'problem', 'request', 'extra'];
 let checkedBucket = null;
 
 function unavailable() {

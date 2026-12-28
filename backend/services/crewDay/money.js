@@ -50,16 +50,47 @@ async function patch(bookingId, fields, guard = (q) => q) {
 
 // ── What the crew keeps ────────────────────────────────────────
 
-/** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
+/** True when this household/email has a prior qualifying paid Payment with this crew. */
+async function isRepeatCustomer(businessUserId, { userId = null, email = null } = {}) {
+  if (!userId && !email) return false;
+  const viewer = userId ? { id: userId } : { id: null, guest: { email: String(email).trim().toLowerCase() } };
+  const basis = await require('../businessMoney/crewDayLinks').basisFor({ business_user_id: businessUserId, crew_day_link_id: 'none' }, viewer);
+  return basis === 'own';
+}
+
+/** Who brought this household to the crew: respects frozen fee_basis locked at booking, else falls back to repeat check. */
 async function basisFor(day, booking) {
+  if (booking.fee_basis === 'own' || booking.fee_basis === 'pantopus') return booking.fee_basis;
   const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: booking.contact_email } } : { id: booking.household_user_id };
   return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
 }
 
-/** Pantopus's fee and the crew's share of one home's total, at the rate a new customer pays. */
+/** Pantopus's fee and the crew's share of one home's total, using the given fee basis. */
 async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus') {
   const priced = await stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: totalCents - taxCents, taxCents, basis });
-  return { fee_cents: totalCents - priced.amountToPayeeCents, net_cents: priced.amountToPayeeCents, fee_pct: priced.feePct };
+  return {
+    fee_cents: totalCents - priced.amountToPayeeCents,
+    net_cents: priced.amountToPayeeCents,
+    fee_pct: priced.feePct,
+    card_fee_by: priced.cardFeeBorneBy,
+    basis,
+  };
+}
+
+/** Both published rates for this business (own customers vs Pantopus-sourced), directly from stripeService.priceSale. */
+async function feeScheduleFor(businessUserId) {
+  const [pantopus, own] = await Promise.all([
+    shareOf({ business_user_id: businessUserId }, 10000, 0, 'pantopus'),
+    shareOf({ business_user_id: businessUserId }, 10000, 0, 'own'),
+  ]);
+  return {
+    pantopus_pct: pantopus.fee_pct,
+    pantopus_card_fee_by: pantopus.card_fee_by,
+    own_pct: own.fee_pct,
+    own_card_fee_by: own.card_fee_by,
+    card_fee_text: '2.9% + 30¢',
+    summary_text: `Your own customers (direct link, door hanger, walk-ups, repeats): ${own.fee_pct}% + card processing. New customers Pantopus brings (Nearby & street requests): ${pantopus.fee_pct}% all-in, card processing included.`,
+  };
 }
 
 /** The payments of these homes' invoices, by booking id. */
@@ -71,32 +102,60 @@ async function paymentsOf(rows) {
   return new Map((invoices || []).filter((i) => i.payment).map((i) => [String(i.crew_day_booking_id), i.payment]));
 }
 
-/** A day's money, projected and real kept apart. */
+/** A day's money, projected and real kept apart, honoring each stop's frozen fee_basis. */
 async function summary(day, rows) {
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
   const payments = await paymentsOf(rows);
-  const out = { homes: homes.length, fee_pct: null, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
-    awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0 };
+  const schedule = await feeScheduleFor(day.business_user_id);
+  const out = {
+    homes: homes.length,
+    own_homes: 0,
+    pantopus_homes: 0,
+    fee_pct: schedule.pantopus_pct,
+    own_fee_pct: schedule.own_pct,
+    pantopus_fee_pct: schedule.pantopus_pct,
+    customer_total_cents: 0,
+    fee_cents: 0,
+    projected_net_cents: 0,
+    collected_cents: 0,
+    tips_cents: 0,
+    awaiting_payout_cents: 0,
+    transferred_cents: 0,
+    // Kept for backward compatibility with existing web/mobile clients; equals transferred_cents.
+    paid_out_cents: 0,
+    payout_status_note: 'Transferred to your Stripe account; bank arrival follows your Stripe payout schedule.',
+    in_review_cents: 0,
+    paused_cents: 0,
+    refunded_cents: 0,
+    card_problem_cents: 0,
+  };
   for (const b of homes) {
     const payment = payments.get(String(b.id));
     const taken = payment && TAKEN.includes(payment.payment_status);
     // eslint-disable-next-line no-await-in-loop -- at most eight homes
+    const basis = taken && payment.fee_basis ? payment.fee_basis : await basisFor(day, b);
+    if (basis === 'own') out.own_homes += 1;
+    else out.pantopus_homes += 1;
+    // eslint-disable-next-line no-await-in-loop -- at most eight homes
     const share = taken ? { fee_cents: payment.amount_total - payment.amount_to_payee, net_cents: payment.amount_to_payee, fee_pct: Number(payment.fee_pct) }
-      : await shareOf(day, b.price_cents, b.tax_cents); // eslint-disable-line no-await-in-loop
-    out.fee_pct ??= share.fee_pct;
+      : await shareOf(day, b.price_cents, b.tax_cents, basis);
     out.customer_total_cents += b.price_cents;
     out.fee_cents += share.fee_cents;
     out.projected_net_cents += share.net_cents;
+    out.tips_cents += Number(b.tip_cents) || 0;
     if (b.status === 'paid' && taken) {
       out.collected_cents += payment.amount_total - (payment.refunded_amount || 0);
-      if (payment.payment_status === 'transferred') out.paid_out_cents += share.net_cents;
-      else out.awaiting_payout_cents += share.net_cents;
+      if (payment.payment_status === 'transferred') {
+        out.transferred_cents += share.net_cents;
+        out.paid_out_cents += share.net_cents;
+      } else {
+        out.awaiting_payout_cents += share.net_cents;
+      }
     }
     if (b.status === 'done') out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
     if (b.status === 'payment_failed' || b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
   }
   out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
-  if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;
   return out;
 }
 
@@ -424,11 +483,13 @@ async function checkCard(bookingId) {
 
 // ── The charge ─────────────────────────────────────────────────
 
-/** Asked by the rail before it takes a home's held payment: only for finished work, reviewed or due, with no open problem. */
+/** Asked by the rail before it takes a home's held payment: only for finished work, reviewed or due, with no open problem and a delivered notice. */
 async function mayCapture(invoice) {
   const booking = await readBooking(invoice.crew_day_booking_id);
   if (!booking || booking.invoice_id !== invoice.id || !['done', 'payment_failed'].includes(booking.status)) return false;
   if (booking.problem_status === 'open') return false;
+  // Never auto-capture a guest whose completion email/notice bounced or failed unless they confirmed in person.
+  if (booking.completion_notice_failed && !booking.household_confirmed_at) return false;
   // Never an earlier total: the charge lets such a hold go and asks for the one agreed.
   if (invoice.total_cents !== booking.price_cents) return false;
   return Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
@@ -446,6 +507,7 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
   const day = await store.getDay(booking.crew_day_id);
   const freed = () => patch(booking.id, { charge_claimed_at: null });
   if (booking.problem_status === 'open') return freed();
+  if (booking.completion_notice_failed && !booking.household_confirmed_at) return freed();
   try {
     const ranOut = booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now();
     const invoice = booking.invoice_id ? await rail().readInvoice(booking.invoice_id) : null;
@@ -513,6 +575,7 @@ async function onInvoicePaid(invoice) {
   const day = await store.getDay(paid.crew_day_id);
   await store.addEvent({ day, booking: paid, actorRole: 'system', kind: 'charged', data: { amount_cents: invoice.total_cents }, visibleTo: 'both' });
   await notices.charged(day, paid).catch(() => {});
+  await require('./homeLog').recordCompletedVisit(paid, day).catch(() => {});
   return paid;
 }
 
@@ -531,9 +594,62 @@ async function onRefundRecorded(payment) {
   await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'refunded', data: { amount_cents: back - booking.refunded_cents, total_cents: back }, visibleTo: 'both' });
 }
 
-/** "Looks good": the household confirms and is charged now. */
-async function confirm(booking, day, who) {
-  if (booking.status === 'paid') return booking;
+/** Optional standalone 0%-Pantopus-fee tip on the saved card after the main visit charge succeeds. Never undoes the main payment. */
+async function chargeTip(booking, day, tipCents, actorUserId = null) {
+  const amount = Number(tipCents);
+  const maxTip = Math.max(5000, Number(booking.price_cents) || 0);
+  if (!Number.isInteger(amount) || amount < 100 || amount > Math.min(50000, maxTip)) {
+    throw new CrewDayError(422, 'VALIDATION', `A tip can be $1 to ${rules.formatMoney(Math.min(50000, maxTip))}.`, { field: 'tip_cents' });
+  }
+  if (booking.tip_payment_id || !booking.payment_method_id) return booking;
+  try {
+    const asGuest = cards.paysAsGuest(booking);
+    const payer = asGuest
+      ? { id: null, guest: { email: booking.contact_email, name: booking.contact_name, ref: `crew-day-tip-${booking.id}`, customerId: booking.card_customer_id } }
+      : { id: booking.household_user_id };
+    const svc = stripeService();
+    const made = await svc.createPaymentIntentForGig({
+      payerId: payer.id,
+      guest: asGuest ? guestCheckout().paymentGuest(payer) : undefined,
+      payeeId: day.business_user_id,
+      gigId: null,
+      feeRateSubjectId: day.business_user_id,
+      amount,
+      paymentMethodId: booking.payment_method_id,
+      offSession: true,
+      metadata: { type: 'crew_day_tip', crew_day_booking_id: booking.id, invoice_id: booking.invoice_id || null, business_user_id: day.business_user_id },
+      description: `Tip for ${day.title}`.slice(0, 200),
+      idempotencyKey: `crew-day-tip:${booking.id}:${amount}`,
+      // 0% Pantopus fee; card processing share borne by business (stripeService.priceSale invoice_tip).
+      sale: { soldType: 'invoice_tip', soldId: booking.invoice_id || booking.id, basis: booking.fee_basis || 'own', payoutAfter: new Date().toISOString() },
+    });
+    if (!made?.success) return booking;
+    await svc.capturePayment(made.paymentId).catch(() => null);
+    await svc.settleCardFeeShare(made.paymentId).catch(() => null);
+    const payment = await rail().readPayment(made.paymentId).catch(() => null);
+    if (!payment || !TAKEN.includes(payment.payment_status)) return booking;
+    const tipped = await patch(booking.id, { tip_cents: amount, tip_payment_id: payment.id }, (q) => q.is('tip_payment_id', null)) || booking;
+    await store.addEvent({ day, booking: tipped, actorUserId, actorRole: 'household', kind: 'tip_paid', data: { amount_cents: amount }, visibleTo: 'both' });
+    return tipped;
+  } catch (err) {
+    logger.warn('crewDay.tip_not_charged', { bookingId: booking.id, error: err.message });
+    return booking;
+  }
+}
+
+/** "Looks good": the household confirms, is charged now, and may optionally include a 0%-Pantopus-fee tip. */
+async function confirm(booking, day, who, { tipCents = null } = {}) {
+  const hasTip = tipCents !== null && tipCents !== undefined && Number(tipCents) > 0;
+  if (hasTip) {
+    const amount = Number(tipCents);
+    const maxTip = Math.max(5000, Number(booking.price_cents) || 0);
+    if (!Number.isInteger(amount) || amount < 100 || amount > Math.min(50000, maxTip)) {
+      throw new CrewDayError(422, 'VALIDATION', `A tip can be $1 to ${rules.formatMoney(Math.min(50000, maxTip))}.`, { field: 'tip_cents' });
+    }
+  }
+  if (booking.status === 'paid') {
+    return hasTip && !booking.tip_payment_id ? chargeTip(booking, day, tipCents, who.userId) : booking;
+  }
   if (booking.status !== 'done') throw new CrewDayError(409, 'NOT_DONE', "The crew hasn't reported your work done yet.");
   if (booking.problem_status === 'open') {
     throw new CrewDayError(409, 'PROBLEM_OPEN', 'Pantopus support has your report, and the charge waits until it is sorted.');
@@ -543,7 +659,9 @@ async function confirm(booking, day, who) {
     confirmed = await patch(booking.id, { household_confirmed_at: nowIso() }, (q) => q.eq('status', 'done').is('household_confirmed_at', null)) || await readBooking(booking.id);
     await store.addEvent({ day, booking: confirmed, actorUserId: who.userId, actorRole: 'household', kind: 'household_confirmed', visibleTo: 'both' });
   }
-  return charge(confirmed, { reason: 'confirmed' });
+  const after = await charge(confirmed, { reason: 'confirmed' });
+  if (hasTip && after?.status === 'paid') return chargeTip(after, day, tipCents, who.userId);
+  return after;
 }
 
 // ── Pausing a payout ───────────────────────────────────────────
@@ -652,8 +770,9 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
     .or('problem_status.is.null,problem_status.neq.open')
     .or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`).order('charge_due_at', { ascending: true }).limit(limit);
   if (error) throw store.unavailable('charges_due', error);
-  const result = { due: (data || []).length, paid: 0, failed: 0, waiting: 0 };
-  for (const booking of data || []) {
+  const eligible = (data || []).filter((b) => !(b.completion_notice_failed && !b.household_confirmed_at));
+  const result = { due: eligible.length, paid: 0, failed: 0, waiting: 0 };
+  for (const booking of eligible) {
     // One that keeps failing for something other than its card waits longer between tries; Pantopus was told.
     if (booking.charge_attempts > QUIET_TRIES && now - Date.parse(booking.updated_at) < 6 * 60 * 60 * 1000) { result.waiting += 1; continue; }
     const after = await charge(booking); // eslint-disable-line no-await-in-loop -- one card at a time
@@ -664,5 +783,5 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, changeTotal, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, isRepeatCustomer, basisFor, shareOf, feeScheduleFor, paymentsOf, summary, covers, placeHold, letGo, changeTotal, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };

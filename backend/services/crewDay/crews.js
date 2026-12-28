@@ -18,7 +18,8 @@ const store = require('./store');
 
 const MILE = 1609.344;
 const RADIUS_MILES = candidates.RADIUS_MILES;
-// The most crews one request is told to: the ones that say they do exactly this first, then the nearest.
+// Initial wave tells top 5 matched crews so requests stay calm; daily expansion reaches up to 12 if still waiting.
+const INITIAL_TOLD = 5;
 const TOLD_AT_ONCE = 12;
 
 // own: a business that says so does this very work. trades: kinds of work (dispatch/trades.js) whose crews often do it too.
@@ -127,4 +128,4 @@ function inReach(query, point) {
     .gte('center_longitude', point.longitude - lon).lte('center_longitude', point.longitude + lon);
 }
 
-module.exports = { chunks, fit, forRequest, placeOf, unheard, mayAnswer, inReach, distanceText: (meters) => candidates.distanceOf(meters).text, RADIUS_MILES };
+module.exports = { chunks, fit, forRequest, placeOf, unheard, mayAnswer, inReach, distanceText: (meters) => candidates.distanceOf(meters).text, RADIUS_MILES, INITIAL_TOLD, TOLD_AT_ONCE };

@@ -112,12 +112,18 @@ async function runDeadlines({ now = new Date() } = {}) {
     if (error) throw store.unavailable('request_freed', error);
     return true;
   });
-  // The ones nobody answered in time end; and once a day (10 in the morning in the west) the ones still open are shown to crews that are new here.
+  // The ones nobody answered in time end; and once a day (10 in the morning in the west) the ones still open are shown to crews that are new here, plus seasonal repeat reminders run.
   const requests = require('./requests');
   const waited = await requests.runWaiting({ now });
   result.requests_ended = waited.ended;
   result.crews_reminded = waited.reminded;
-  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
+  result.expand_offered = waited.expand_offered;
+  result.proposals_expired = waited.proposals_expired;
+  result.proposals_reminded = waited.proposals_reminded;
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) {
+    result.crews_told = (await requests.keepLooking({ now })).told;
+    result.season_reminded = (await runSeasonReminders({ now })).sent;
+  }
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
   const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];
@@ -127,13 +133,20 @@ async function runDeadlines({ now = new Date() } = {}) {
   const asking = await read(homes().in('status', ['waitlisted', 'price_pending']), 'still_asking');
   await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : 'price_not_ready')(b, day) : false));
 
-  // Visits the crew never made: the household hears the same evening, and the visit ends free if nobody moves it.
+  // Visits the crew never reported done: gentle reminder 1h after window_end; auto-missed only after REPORT_GRACE_HOURS (12h) so crews aren't penalized for finishing late without tapping Start work.
   const past = await read(homes().in('status', ['booked', 'on_the_way']).lte('service_date', DateTime.fromJSDate(now).toISODate()), 'missed');
   await step('missed', past, async (b, day) => {
-    const over = rules.localInstant(b.service_date, b.window_end, day.timezone).plus({ hours: 4 });
-    if (DateTime.fromJSDate(now) < over || !day.confirmed_at) return false;
+    const windowEnd = rules.localInstant(b.service_date, b.window_end, day.timezone);
+    const remindAt = windowEnd.plus({ hours: 1 });
+    const over = windowEnd.plus({ hours: rules.REPORT_GRACE_HOURS });
+    const nowDt = DateTime.fromJSDate(now);
+    if (!day.confirmed_at || nowDt < remindAt) return false;
     if (b.started_at) {
-      if (now - Date.parse(b.started_at) > 12 * HOUR) await notices.reportWork(day, b).catch(() => {});
+      if (now - Date.parse(b.started_at) > rules.REPORT_GRACE_HOURS * HOUR) await notices.reportWork(day, b).catch(() => {});
+      return false;
+    }
+    if (nowDt < over) {
+      if (!b.missed_at && !b.cant_get_in_at) await notices.reportWork(day, b).catch(() => {});
       return false;
     }
     if (!b.missed_at) {
@@ -166,4 +179,29 @@ async function runDeadlines({ now = new Date() } = {}) {
   return result;
 }
 
-module.exports = { runReminders, runDeadlines };
+/** Daily seasonal retention job (D10): nudges opted-in households and crews after each service's seasonal interval. */
+async function runSeasonReminders({ now = new Date(), limit = 100 } = {}) {
+  const cutoff = DateTime.fromJSDate(now).minus({ days: 180 }).toISODate();
+  const rows = await read(homes().eq('status', 'paid').eq('remind_next_season', true).is('remind_next_season_sent_at', null)
+    .lte('service_date', cutoff).order('service_date').limit(limit), 'season_reminders');
+  if (!rows.length) return { sent: 0 };
+  const dayOf = await store.daysById(rows.map((b) => b.crew_day_id));
+  const facts = await store.crewFacts([...dayOf.values()].map((d) => d.business_user_id));
+  let sent = 0;
+  for (const b of rows) {
+    const day = dayOf.get(String(b.crew_day_id));
+    if (!day) continue;
+    const seasonDays = rules.SERVICES[day.service]?.season_days || 180;
+    const dueDate = DateTime.fromISO(b.service_date).plus({ days: seasonDays }).toISODate();
+    if (dueDate > rules.todayIn(day.timezone, now)) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const claimed = await money.patch(b.id, { remind_next_season_sent_at: now.toISOString() }, (q) => q.is('remind_next_season_sent_at', null));
+    if (!claimed) continue;
+    // eslint-disable-next-line no-await-in-loop
+    await notices.seasonReminder(day, claimed, facts.get(String(day.business_user_id))).catch(() => {});
+    sent += 1;
+  }
+  return { sent };
+}
+
+module.exports = { runReminders, runDeadlines, runSeasonReminders };

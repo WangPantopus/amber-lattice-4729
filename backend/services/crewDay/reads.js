@@ -106,12 +106,13 @@ async function invitation(code, user = null) {
   let viewer = null;
   if (user?.id) {
     const crew = (await days.crewAccess(day.business_user_id, user.id)).hasAccess;
-    const mine = rows.find((b) => String(b.household_user_id) === String(user.id) && rules.LIVE.includes(b.status));
-    viewer = { role: crew ? 'crew' : mine ? 'household' : 'none', booking_id: mine?.id || null };
+    const myLive = rows.filter((b) => String(b.household_user_id) === String(user.id) && rules.LIVE.includes(b.status));
+    const mine = myLive[0] || null;
+    viewer = { role: crew ? 'crew' : mine ? 'household' : 'none', booking_id: mine?.id || null, booking_ids: myLive.map((b) => b.id) };
   }
   const [title, body] = CLOSED_WORDS[status] || [];
   return {
-    ...offer(day), availability: status,
+    ...offer(day), origin_kind: day.origin_kind || 'crew', availability: status,
     card: status === 'open' ? commitmentCard(day, taken) : { tone: 'neutral', title, body, progress: null },
     spots_left: day.commitment === 'conditional' && day.show_count ? Math.max(0, day.capacity - taken) : null,
     book_by_line: status === 'full' ? null : bookBy(day), crew: store.publicCrew(facts), share_url: shareUrl(day), viewer,
@@ -173,19 +174,32 @@ async function householdPage(booking, given = null) {
   const day = given || await store.getDay(booking.crew_day_id);
   const facts = await factsOf(day);
   const crewName = facts?.name || 'The crew';
-  const [thread, requestPhotos, donePhotos, problemPhotos, receipt, closed, rowsOf] = await Promise.all([
-    threadOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptOf(booking),
+  const [thread, requestPhotos, donePhotos, problemPhotos, extraPhotos, receipt, closed, rowsOf, reviewRes] = await Promise.all([
+    threadOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths),
+    photos.signedUrls(booking.extra?.photo_paths || []), receiptOf(booking),
     booking.problem_status === 'resolved' ? supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'problem_resolved').order('created_at', { ascending: false }).limit(1) : { data: [] },
-    day.confirmed_at ? new Map() : store.bookingsByDay([day.id])]);
+    day.confirmed_at ? new Map() : store.bookingsByDay([day.id]),
+    booking.status === 'paid' && booking.household_user_id && booking.invoice_id
+      ? require('../businessReviews').eligible({ userId: booking.household_user_id, businessUserId: day.business_user_id }).catch(() => null)
+      : null,
+  ]);
   const taking = bookings.isTaking(day);
   const outcomeNote = booking.problem_status === 'resolved' ? closed.data?.[0]?.data?.note : null;
   const forming = isCommitted(booking) && day.status === 'open' && !day.confirmed_at;
   const near = dayOf.nearVisit(booking, day);
   const reserved = isCommitted(booking) || booking.status === 'refunded';
   const live = rules.LIVE.includes(booking.status);
+  const reviewEligible = reviewRes?.status === 200
+    ? {
+      eligible: Boolean((reviewRes.body?.eligible || []).some((e) => e.post?.invoice_id === booking.invoice_id)),
+      invoice_id: booking.invoice_id,
+      business_user_id: day.business_user_id,
+      my_review: reviewRes.body?.my_review || null,
+    }
+    : null;
   return {
-    id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email },
-    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open'].includes(day.status) && taking,
+    id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, phone: booking.contact_phone || null },
+    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open', 'in_progress'].includes(day.status) && taking,
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
       card: forming ? commitmentCard(day, committedIn(rowsOf.get(String(day.id)) || [])) : null },
     state: words.household(booking, day, crewName, { closing: !taking }),
@@ -196,18 +210,23 @@ async function householdPage(booking, given = null) {
       eta_text: booking.status === 'on_the_way' && booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : null },
     address: booking.address_line ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip,
       latitude: booking.latitude, longitude: booking.longitude } : null,
+    share_address_for_quote: Boolean(booking.share_address_for_quote),
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     quote: quoteView(booking, day),
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
       consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking) } : null,
-    extra: booking.extra?.status === 'open' ? { ...booking.extra, hold_text: cards.extraConsent(day, booking, booking.extra) } : null,
+    extra: booking.extra?.status === 'open' ? { ...booking.extra, photos: extraPhotos, hold_text: cards.extraConsent(day, booking, booking.extra) } : null,
     proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
     work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.charge_due_at } : null,
-    problem: booking.problem_kind ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.KINDS[booking.problem_kind], note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
+    problem: booking.problem_kind ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.KINDS[booking.problem_kind], urgent: Boolean(booking.urgent_incident), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote) } : null,
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
-    receipt, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season,
+    receipt, refunded_cents: booking.refunded_cents, tip_cents: booking.tip_cents || 0,
+    can_tip: booking.status === 'done' || (booking.status === 'paid' && !booking.tip_payment_id && Boolean(booking.payment_method_id)),
+    home_log_id: booking.home_log_id || null,
+    review: reviewEligible,
+    remind_next_season: booking.remind_next_season,
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
     calendar: reserved && !['new_dates', ...rules.WORK_DONE].includes(booking.status) ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
@@ -251,23 +270,32 @@ async function nearby(points, userId, { limit = 10, service = null } = {}) {
 
 /** GET /mine: Your Crew Days. */
 async function mine(userId) {
-  const [visits, asked, homes] = await Promise.all([
+  const requests = require('./requests');
+  const [visits, asked, homes, nearbyReqs] = await Promise.all([
     supabaseAdmin.from('CrewDayBooking').select('*').eq('household_user_id', userId).neq('status', 'unverified').order('service_date', { ascending: false }).limit(100),
     supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('created_by', userId).order('created_at', { ascending: false }).limit(30),
-    store.myHomes(userId),
+    store.myHomes(userId, { pricing: true }),
+    requests.nearbyRequests(userId).catch(() => []),
   ]);
   if (visits.error || asked.error) throw store.unavailable('mine', visits.error || asked.error);
   const dayMap = await store.daysById([...visits.data.map((b) => b.crew_day_id), ...asked.data.map((r) => r.fulfilled_by)]);
-  const facts = await store.crewFacts([...[...dayMap.values()].map((d) => d.business_user_id), ...asked.data.map((r) => r.business_user_id)]);
+  const stories = await requests.storiesOf(asked.data.filter((r) => r.status === 'requested').map((r) => r.id));
+  const proposalBizIds = [...stories.values()].flatMap((s) => (s.proposals || []).map((p) => p.business_user_id));
+  const facts = await store.crewFacts([...[...dayMap.values()].map((d) => d.business_user_id), ...asked.data.map((r) => r.business_user_id), ...proposalBizIds]);
   const cardsOf = visits.data.map((b) => { const day = dayMap.get(String(b.crew_day_id)); return visitCard(b, day, facts.get(String(day.business_user_id))); });
   const over = (c) => ['paid', ...rules.ENDED].includes(c.status);
-  const requests = require('./requests');
-  const stories = await requests.storiesOf(asked.data.filter((r) => r.status === 'requested' && !r.business_user_id).map((r) => r.id));
+  const isAsking = (c) => ['question', 'waitlisted', ...rules.ASKING].includes(c.status);
+  const activeCards = cardsOf.filter((c) => !over(c)).reverse();
   const dayOfRequest = (r) => dayMap.get(String(r.fulfilled_by)) || null;
   const visiting = new Set(visits.data.map((b) => String(b.crew_day_id)));
   return {
-    upcoming: cardsOf.filter((c) => !over(c)).reverse(), past: cardsOf.filter(over),
-    requests: asked.data.filter((r) => requests.stillShown(r, dayOfRequest(r), visiting)).map((r) => requests.card(r, facts.get(String(r.business_user_id)) || null, dayOfRequest(r), stories.get(String(r.id)))),
+    // Backward-compatible combined upcoming list plus explicit split into to_review vs booked.
+    upcoming: activeCards,
+    to_review: activeCards.filter(isAsking),
+    booked: activeCards.filter((c) => !isAsking(c)),
+    past: cardsOf.filter(over),
+    requests: asked.data.filter((r) => requests.stillShown(r, dayOfRequest(r), visiting)).map((r) => requests.card(r, facts.get(String(r.business_user_id)) || null, dayOfRequest(r), stories.get(String(r.id)), facts)),
+    nearby_requests: nearbyReqs,
     nearby: await nearby(homes.map((h) => h.point).filter(Boolean), userId, { limit: 5 }),
     has_home: homes.length > 0,
   };
@@ -307,11 +335,10 @@ function worksRoute(day, userId, canEdit) {
   return day.assigned_user_ids?.length ? day.assigned_user_ids.map(String).includes(String(userId)) : canEdit;
 }
 
-/** An address is open while the crew prices that home, and from the evening before its visit to the end of that day. */
+/** An address is open before booking ONLY if the household explicitly opted in for quoting, and from 5 PM the evening before the visit through the end of that day. */
 function addressOpen(booking, day, { onRoute, canEdit }, now = new Date()) {
   if (!booking.address_line) return false;
-  // A listed price needs no look at the home, so its address stays closed until the visit.
-  if (rules.ASKING.includes(booking.status)) return canEdit && (booking.status === 'price_pending' || words.isOwnQuote(booking));
+  if (rules.ASKING.includes(booking.status)) return canEdit && Boolean(booking.share_address_for_quote);
   if (!onRoute || !isCommitted(booking) || booking.status === 'new_dates') return false;
   const date = DateTime.fromISO(booking.service_date, { zone: day.timezone });
   const at = DateTime.fromJSDate(now);
@@ -320,21 +347,32 @@ function addressOpen(booking, day, { onRoute, canEdit }, now = new Date()) {
 
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 
-function crewHome(booking, index, day, access) {
+async function homeSizesOf(rows) {
+  const ids = [...new Set(rows.map((b) => b.home_id).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const { data } = await supabaseAdmin.from('Home').select('id, sq_ft, lot_sq_ft, home_type').in('id', ids);
+  return new Map((data || []).map((h) => [String(h.id), { sq_ft: h.sq_ft ?? null, lot_sq_ft: h.lot_sq_ft ?? null, home_type: h.home_type || null, hint: store.homeSizeHint(h) }]));
+}
+
+function crewHome(booking, index, day, access, sizeMap = new Map()) {
   const open = addressOpen(booking, day, access);
   const needsReply = messages.needsReply(booking) && !rules.ENDED.includes(booking.status);
   const today = rules.todayIn(day.timezone);
   const works = access.canEdit || access.onRoute;
+  const inGrace = dayOf.inReportGrace(booking, day);
   return {
     id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply }),
-    actions: works ? words.crewActions(booking, day, { canEdit: access.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
+    actions: works ? words.crewActions(booking, day, { canEdit: access.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today), inGrace }) : [],
     details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: booking.price_cents, scope: booking.quote_scope,
+    fee_basis: booking.fee_basis || null, booking_source: booking.booking_source || null, tip_cents: booking.tip_cents || 0,
+    share_address_for_quote: Boolean(booking.share_address_for_quote),
+    home_size: booking.home_id ? sizeMap.get(String(booking.home_id)) || null : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     address: open ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip, latitude: booking.latitude, longitude: booking.longitude } : null,
     access_note: open && isCommitted(booking) ? booking.access_note : null, has_access_note: Boolean(booking.access_note), gate_ready: Boolean(booking.gate_ready_at),
     extra: booking.extra?.status === 'open' ? booking.extra : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
-    problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.KINDS[booking.problem_kind], note: works ? booking.problem_note : null } : null,
+    problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.KINDS[booking.problem_kind], urgent: Boolean(booking.urgent_incident), note: works ? booking.problem_note : null } : null,
   };
 }
 
@@ -361,7 +399,8 @@ async function crewDay(dayId, userId) {
   await days.requireCrew(day, userId);
   const [rowsOf, facts, access] = await Promise.all([store.bookingsByDay([day.id]), factsOf(day), accessFor(day, userId)]);
   const rows = rowsOf.get(String(day.id));
-  const homes = rows.map((b, i) => crewHome(b, i, day, access));
+  const sizeMap = await homeSizesOf(rows);
+  const homes = rows.map((b, i) => crewHome(b, i, day, access, sizeMap));
   const homeOf = new Map(homes.map((h) => [h.id, h]));
   const dates = [...new Set([day.service_date, ...rows.filter((b) => isCommitted(b) && b.status !== 'new_dates').map((b) => b.service_date)])].sort();
   const seesMoney = access.canEdit || (await days.crewAccess(day.business_user_id, userId, 'finance.view')).hasAccess;
@@ -408,27 +447,45 @@ async function crewList(businessUserId, userId) {
   const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows));
   const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
   const asks = require('./requests');
-  const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
-  const [requests, prices] = canEdit ? await Promise.all([asks.waitingFor(businessUserId), days.usualPrices(businessUserId)]) : [[], []];
+  const feeSchedule = await money.feeScheduleFor(businessUserId);
+  const [requests, prices, templates] = canEdit
+    ? await Promise.all([asks.waitingFor(businessUserId), days.usualPrices(businessUserId), days.templatesOf(businessUserId)])
+    : [[], [], []];
   return {
-    can_edit: canEdit, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified }, fee_pct: fee.fee_pct,
+    can_edit: canEdit, can_draft: canEdit,
+    readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified },
+    fee_pct: feeSchedule.pantopus_pct, fee_schedule: feeSchedule,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
-    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices,
-    services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
-    limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS },
+    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates,
+    services: rules.SERVICE_KEYS.map((key) => ({
+      key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included,
+      default_options: rules.SERVICES[key].default_options, default_capacity: rules.SERVICES[key].default_capacity, default_minutes: rules.SERVICES[key].default_minutes,
+    })),
+    limits: { capacity: rules.CAPACITY.max, radius_min: rules.RADIUS_M.min, radius_max: rules.RADIUS_M.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS },
   };
 }
 
 /** GET /bookings/:id/crew: one home and its private thread, for its crew. */
 async function crewHomePage(bookingId, userId) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
-  const [rowsOf, access, thread] = await Promise.all([store.bookingsByDay([day.id]), accessFor(day, userId), threadOf(booking, day, 'crew')]);
+  const [rowsOf, access, thread, sizeMap] = await Promise.all([store.bookingsByDay([day.id]), accessFor(day, userId), threadOf(booking, day, 'crew'), homeSizesOf([booking])]);
   const index = rowsOf.get(String(day.id)).findIndex((b) => b.id === booking.id);
-  const [asked, done, problem] = await Promise.all([photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths)]);
+  const [asked, done, problem, extraPhotos] = await Promise.all([
+    photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths),
+    photos.signedUrls(booking.problem_photo_paths), photos.signedUrls(booking.extra?.photo_paths || []),
+  ]);
   await messages.markRead(booking, 'crew');
-  const share = booking.price_cents && access.canEdit && !rules.ENDED.includes(booking.status) ? await money.shareOf(day, booking.price_cents, booking.tax_cents) : null;
-  return { ...crewHome(booking, index, day, access), day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },
-    thread, request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: share?.net_cents ?? null, included: day.included || [], can_message: booking.status !== 'unverified' };
+  const basis = await money.basisFor(day, booking);
+  const share = booking.price_cents && access.canEdit && !rules.ENDED.includes(booking.status) ? await money.shareOf(day, booking.price_cents, booking.tax_cents, basis) : null;
+  const home = crewHome(booking, index, day, access, sizeMap);
+  return {
+    ...home,
+    extra: home.extra ? { ...home.extra, photos: extraPhotos } : null,
+    day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },
+    thread, request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem,
+    net_cents: share?.net_cents ?? null, fee_basis: basis, fee_pct: share?.fee_pct ?? null,
+    included: day.included || [], can_message: booking.status !== 'unverified',
+  };
 }
 
 module.exports = { offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, addressOpen, crewHome };

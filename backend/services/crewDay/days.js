@@ -169,9 +169,9 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const minutesPerHome = pick('minutes_per_home') == null ? null
     : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', min: 10, max: 600 });
   if (minutesPerHome) {
-    const fits = Math.floor(freeMinutes(windowStart, windowEnd, busy) / minutesPerHome);
+    const fits = rules.contiguousFitCount(windowStart, windowEnd, busy, minutesPerHome);
     if (capacity > fits) {
-      throw invalid(fits > 0 ? `Only ${fits} ${fits === 1 ? 'home fits' : 'homes fit'} in the time you have left that day.` : 'Your other jobs take the whole window.', 'capacity');
+      throw invalid(fits > 0 ? `Only ${fits} ${fits === 1 ? 'home fits' : 'homes fit'} in the contiguous time you have left that day.` : 'Your other jobs leave no contiguous slot long enough for a stop.', 'capacity');
     }
   }
   const commitment = pick('commitment') || 'guaranteed';
@@ -179,13 +179,15 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const conditional = commitment === 'conditional';
   const minHomes = conditional ? integer(pick('min_homes'), { field: 'min_homes', label: 'The minimum', min: 2, max: capacity }) : null;
   const startsAt = rules.localInstant(serviceDate, windowStart, timezone);
+  const endsAt = rules.localInstant(serviceDate, windowEnd, timezone);
   const closesRaw = input.booking_closes_at !== undefined ? input.booking_closes_at
-    : (input.service_date !== undefined || input.window_start !== undefined ? null : base.booking_closes_at);
+    : (input.service_date !== undefined || input.window_start !== undefined || input.window_end !== undefined ? null : base.booking_closes_at);
+  // Default booking_closes_at to window_end so walk-up neighbors can join while the crew is on the street.
   const closesAt = closesRaw
     ? DateTime.fromISO(String(closesRaw)).toUTC()
-    : DateTime.max(startsAt.minus({ hours: 24 }), DateTime.min(startsAt.minus({ hours: 1 }), DateTime.fromJSDate(now).plus({ hours: 2 }))).toUTC();
+    : endsAt.toUTC();
   if (!closesAt.isValid) throw invalid('Booking needs a closing time.', 'booking_closes_at');
-  if (closesAt > startsAt.toUTC()) throw invalid('Booking has to close before the crew arrives.', 'booking_closes_at');
+  if (closesAt > endsAt.toUTC()) throw invalid('Booking has to close by the end of the arrival window.', 'booking_closes_at');
   if (checkTiming && closesAt.toJSDate() <= new Date(now.getTime() + 30 * 60 * 1000)) {
     throw invalid('Booking needs to stay open a while. Pick a later date or a later closing time.', 'booking_closes_at');
   }
@@ -226,7 +228,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     min_homes: minHomes,
     decide_by: decideBy?.toISO() || null,
     show_count: conditional && Boolean(pick('show_count')),
-    discoverable: Boolean(pick('discoverable')),
+    discoverable: pick('discoverable') === undefined ? true : Boolean(pick('discoverable')),
     minutes_per_home: minutesPerHome,
     busy,
     reply_hours: pick('reply_hours') == null ? 24 : integer(pick('reply_hours'), { field: 'reply_hours', label: 'The hours you take to answer', min: 1, max: 72 }),
@@ -364,10 +366,10 @@ async function editorOf(businessUserId, userId) {
 }
 
 /**
- * POST / { business_id, …the form, open?, repeat_of?, request_id? }: a new day, as a draft or opened now. `operatorId`:
- * Pantopus sets it up for the crew, which approves it before anyone can open the link.
+ * POST / { business_id, …the form, open?, repeat_of?, request_id?, save_template? }: a new day, as a draft or opened now.
+ * `operatorId`: Pantopus sets it up for the crew, which approves it before anyone can open the link.
  */
-async function create(userId, body = {}, { operatorId = null } = {}) {
+async function create(userId, body = {}, { operatorId = null, originKind = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
   const form = parseForm(body);
@@ -379,12 +381,97 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
     repeatOf = previous.id;
   }
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
+  const resolvedOrigin = originKind || (operatorId ? 'operator' : request ? 'request' : 'crew');
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
+    origin_kind: resolvedOrigin,
     assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day);
+  if (body.save_template && !operatorId) await persistTemplate(businessUserId, form, userId).catch((err) => logger.warn('crewDay.template_not_saved', { businessUserId, error: err.message }));
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
   return body.open && !operatorId ? open(day, userId) : day;
+}
+
+/** Saves per-service defaults so repeat Crew Days take seconds to set up. */
+async function persistTemplate(businessUserId, form, actorUserId = null) {
+  const row = {
+    business_user_id: businessUserId,
+    service: form.service,
+    price_options: form.price_options,
+    add_ons: form.add_ons || [],
+    included: form.included || [],
+    excluded: form.excluded || [],
+    outside_only: form.outside_only !== false,
+    prep_note: form.prep_note || null,
+    minutes_per_home: form.minutes_per_home || null,
+    default_capacity: form.capacity || rules.SERVICES[form.service]?.default_capacity || 6,
+    default_radius_m: form.radius_m || 400,
+    tax_rate_bp: form.tax_rate_bp || 0,
+    updated_by: actorUserId,
+    updated_at: new Date().toISOString(),
+  };
+  const { data, error } = await supabaseAdmin.from('CrewDayTemplate')
+    .upsert(row, { onConflict: 'business_user_id,service' }).select('*').single();
+  if (error) throw store.unavailable('template_save', error);
+  return data;
+}
+
+/** GET /business/:id/templates: saved per-service presets for this business. */
+async function templatesOf(businessUserId, userId = null) {
+  if (userId) {
+    if (!/^[0-9a-f-]{36}$/i.test(String(businessUserId)) || !(await crewAccess(businessUserId, userId)).hasAccess) {
+      throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that business.");
+    }
+  }
+  const { data, error } = await supabaseAdmin.from('CrewDayTemplate').select('*').eq('business_user_id', businessUserId).order('service');
+  if (error) throw store.unavailable('templates', error);
+  return data || [];
+}
+
+/** PUT /business/:id/templates/:service: explicitly create or update one service template. */
+async function saveTemplate(businessUserId, userId, service, body = {}) {
+  await editorOf(businessUserId, userId);
+  if (!rules.SERVICE_KEYS.includes(service)) throw invalid('Pick a service.', 'service');
+  const priceOptions = await withUsualPrices(businessUserId, parseOptions(body.price_options));
+  const addOns = parseAddOns(body.add_ons);
+  const form = {
+    service,
+    price_options: priceOptions,
+    add_ons: addOns,
+    included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }),
+    excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
+    outside_only: body.outside_only === undefined || body.outside_only === null ? true : Boolean(body.outside_only),
+    prep_note: text(body.prep_note, { field: 'prep_note', label: 'The note for households', max: 500 }),
+    minutes_per_home: body.minutes_per_home == null ? null : integer(body.minutes_per_home, { field: 'minutes_per_home', label: 'The minutes a home takes', min: 10, max: 600 }),
+    capacity: (body.default_capacity ?? body.capacity) == null ? (rules.SERVICES[service]?.default_capacity || 6) : integer(body.default_capacity ?? body.capacity, { field: 'capacity', label: 'How many homes you can take', ...rules.CAPACITY }),
+    radius_m: (body.default_radius_m ?? body.radius_m) == null ? 400 : integer(body.default_radius_m ?? body.radius_m, { field: 'radius_m', label: 'The reach in meters', ...rules.RADIUS_M }),
+    tax_rate_bp: body.tax_rate_bp == null ? 0 : integer(body.tax_rate_bp, { field: 'tax_rate_bp', label: 'The sales tax', min: 0, max: 1500 }),
+  };
+  return persistTemplate(businessUserId, form, userId);
+}
+
+/**
+ * POST /business/:id/fit-check { service, center, radius_m, service_date, request_id? }:
+ * tells the crew how many interested homes near this pin match the chosen date and reach before publishing.
+ */
+async function fitCheck(businessUserId, userId, body = {}) {
+  await editorOf(businessUserId, userId);
+  if (!rules.SERVICE_KEYS.includes(body.service)) throw invalid('Pick a service.', 'service');
+  const latitude = Number(body.center?.latitude);
+  const longitude = Number(body.center?.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw invalid('Pick where the crew starts on the map.', 'center');
+  const radiusM = integer(body.radius_m ?? 400, { field: 'radius_m', label: 'The reach in meters', ...rules.RADIUS_M });
+  const serviceDate = String(body.service_date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate) || !DateTime.fromISO(serviceDate).isValid) throw invalid('Pick the date.', 'service_date');
+  return require('./requests').fitCheck({
+    businessUserId,
+    service: body.service,
+    center_latitude: latitude,
+    center_longitude: longitude,
+    radius_m: radiusM,
+    service_date: serviceDate,
+    requestId: body.request_id || null,
+  });
 }
 
 /** Only people on the business's team can be put on a route. */
@@ -426,7 +513,7 @@ async function edit(dayId, userId, body = {}) {
     }
     form.price_options = await withUsualPrices(day.business_user_id, form.price_options);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
-      booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
+      booking_closes_at: ['booking_closes_at', 'service_date', 'window_start', 'window_end'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
       min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
   }
@@ -434,6 +521,53 @@ async function edit(dayId, userId, body = {}) {
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
   if (changes.capacity > day.capacity) await require('./bookings').offerSpots(day.id).catch(() => {});
   return updated;
+}
+
+/** Opens a Crew Day directly from a chosen CrewDayProposal (D4). Never auto-books any household. */
+async function createFromProposal(proposal, request) {
+  const businessUserId = String(proposal.business_user_id);
+  const ready = await store.readiness(businessUserId);
+  if (!ready.ready) throw notReady(ready);
+  const body = {
+    business_id: businessUserId,
+    service: request.service,
+    street_label: request.street_label,
+    city: request.city,
+    state: request.state,
+    center: { latitude: Number(request.center_latitude), longitude: Number(request.center_longitude) },
+    radius_m: proposal.radius_m || 400,
+    service_date: proposal.service_date,
+    window_start: rules.hhmm(proposal.window_start),
+    window_end: rules.hhmm(proposal.window_end),
+    capacity: proposal.capacity,
+    commitment: proposal.commitment || 'conditional',
+    min_homes: proposal.commitment === 'conditional' ? proposal.min_homes : null,
+    show_count: proposal.commitment === 'conditional',
+    discoverable: true,
+    minutes_per_home: proposal.minutes_per_home || null,
+    tax_rate_bp: proposal.tax_rate_bp || 0,
+    included: proposal.included || [],
+    excluded: proposal.excluded || [],
+    outside_only: proposal.outside_only !== false,
+    prep_note: proposal.prep_note || null,
+    price_options: proposal.price_options,
+    add_ons: proposal.add_ons || [],
+  };
+  const form = parseForm(body);
+  form.price_options = await withUsualPrices(businessUserId, form.price_options);
+  const day = await insertWithCode({
+    kind: 'offer',
+    business_user_id: businessUserId,
+    created_by: proposal.created_by || null,
+    ...form,
+    origin_kind: 'request',
+    assigned_user_ids: [],
+    status: 'draft',
+  });
+  await store.addEvent({ day, actorUserId: proposal.created_by || null, actorRole: 'crew', kind: 'day_created', data: { proposal_id: proposal.id, request_id: request.id }, visibleTo: 'crew' });
+  // Link request.fulfilled_by while still 'requested' so open() -> requests.answerFrom() atomically marks offer_ready and notifies starter + compatible interest neighbors.
+  await supabaseAdmin.from('CrewDay').update({ fulfilled_by: day.id, updated_at: new Date().toISOString() }).eq('id', request.id).eq('status', 'requested');
+  return open(day, proposal.created_by || null);
 }
 
 /** POST /:id/open: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. */
@@ -546,6 +680,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
-  usualPrices, update,
+  parseForm, parseOptions, parseAddOns, parseLines, parseTime, withUsualPrices, crewAccess, requireCrew, requireRoute, editorOf, FORM_FIELDS, editableFields, freeMinutes, create, createFromProposal, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
+  usualPrices, update, templatesOf, saveTemplate, fitCheck,
 };

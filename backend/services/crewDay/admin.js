@@ -35,8 +35,10 @@ function visit(b, day, person) {
     state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
     visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: b.charge_due_at,
     charge_due_text: b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note,
-    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.KINDS[b.problem_kind] || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
+    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.KINDS[b.problem_kind] || 'Support refund', urgent: Boolean(b.urgent_incident), note: b.problem_note, opened_at: b.problem_opened_at,
       due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
+    fee_basis: b.fee_basis || null, booking_source: b.booking_source || null, tip_cents: b.tip_cents || 0,
+    cancelled_within_24h: Boolean(b.cancelled_within_24h), completion_notice_failed: Boolean(b.completion_notice_failed),
     can_refund: ['done', 'payment_failed', 'paid'].includes(b.status) && b.price_cents > b.refunded_cents,
   };
 }
@@ -86,12 +88,17 @@ async function pilot() {
   };
   const events = (kind) => count(supabaseAdmin.from('CrewDayEvent').select('id', { count: 'exact', head: true }).eq('kind', kind));
   const homes = (statuses) => count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).in('status', statuses));
-  const [opened, quotes, reserved, finished, problemsSeen, payments] = await Promise.all([
-    events('invitation_opened'), events('quote_sent'), events('quote_accepted'), homes(rules.WORK_DONE), count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).not('problem_kind', 'is', null)),
+  const [opened, quotes, reserved, finished, problemsSeen, lateCancels, urgentOpen, noticeFailures, payments] = await Promise.all([
+    events('invitation_opened'), events('quote_sent'), events('quote_accepted'), homes(rules.WORK_DONE),
+    count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).not('problem_kind', 'is', null)),
+    count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).eq('cancelled_within_24h', true)),
+    count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).eq('urgent_incident', true).eq('problem_status', 'open')),
+    count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).eq('completion_notice_failed', true).eq('status', 'done')),
     read(supabaseAdmin.from('Payment').select('amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, payment_status').not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1000), 'pilot_payments')]);
   const sum = (key) => days.reduce((total, d) => total + (Number(d.pilot?.[key]) || 0), 0);
   const kept = payments.filter((p) => p.payment_status !== 'refunded_full');
   return { days_held: days.filter((d) => d.status === 'done').length, invitations_opened: opened, quotes_sent: quotes, reserved, jobs_done: finished, problems: problemsSeen,
+    cancelled_within_24h: lateCancels, urgent_incidents: urgentOpen, completion_notice_failures: noticeFailures,
     collected_cents: payments.reduce((t, p) => t + p.amount_total - (p.refunded_amount || 0), 0), fee_cents: kept.reduce((t, p) => t + (p.amount_platform_fee || 0), 0),
     card_fees_cents: kept.reduce((t, p) => t + (p.amount_processing_fee || 0), 0),
     travel_minutes_saved: sum('travel_minutes_saved'), support_minutes: sum('support_minutes'), outreach_minutes: sum('outreach_minutes') };
