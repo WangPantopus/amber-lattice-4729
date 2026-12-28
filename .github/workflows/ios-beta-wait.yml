@@ -1,0 +1,48 @@
+name: iOS Beta, waiting for a Mac
+
+# GitHub can leave a release without a Mac for hours, or drop it, and says nothing meanwhile. This run sits beside the
+# release on a Linux runner, which is there at once, and turns red when the release still has no Mac after half an
+# hour: GitHub then emails whoever pushed the tag. It is a workflow of its own because that email comes only when a
+# whole run ends, and so that a late Mac never paints a good release red. It changes and stops nothing.
+on:
+  push:
+    tags:
+      - "ios-v*"
+
+permissions:
+  actions: read
+
+jobs:
+  wait:
+    name: The release has a Mac
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Wait for the release's Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ github.ref_name }}
+          MINUTES: "30"
+        run: |
+          set -uo pipefail
+          advice="Nothing was stopped, and the release still starts when a Mac is free. To not wait, cancel it and build on a Mac: frontend/apps/ios/scripts/local-release.sh (frontend/apps/ios/CLAUDE.md, \"Releases\")."
+          url="" state="not found"
+          for ((minute = 0; minute < MINUTES; minute++)); do
+            # The newest release run of this tag and commit, then its job. An answer that fails is asked again.
+            read -r id url < <(gh api "repos/$REPO/actions/workflows/ios-beta.yml/runs?event=push&branch=$TAG&head_sha=$SHA&per_page=1" \
+              --jq '.workflow_runs[] | "\(.id) \(.html_url)"') || true
+            if [[ -n "${id:-}" ]]; then
+              state=$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest" --jq '.jobs[0].status // "waiting its turn"') || state="unknown"
+              case "$state" in
+                in_progress | completed)
+                  echo "The release has had its Mac after about $minute minutes: $url"
+                  exit 0 ;;
+              esac
+            fi
+            [[ "$minute" != 10 ]] || echo "::warning::Ten minutes and no Mac yet ($state): $url"
+            sleep 60
+          done
+          echo "::error title=No Mac for $TAG yet::After $MINUTES minutes GitHub hasn't given the release a Mac ($state): $url. $advice"
+          exit 1
