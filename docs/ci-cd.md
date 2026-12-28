@@ -110,8 +110,11 @@ When the build passes 100 minutes, look at this table again before the next rele
 **What runs out next is memory, not time.** One compiler process (`SwiftEmitModule`) reads the declarations of the
 whole app and needs 6.4 GB, on a runner with 7 GB. Two thirds of a sample of its work was the compiler sorting its list of files
 again after each expanded macro (`@Observable`), so it grows faster than the app. No setting turns only that off. When
-it no longer fits, the ways out are GitHub's bigger paid Mac (14 GB), a build on our own Mac, or splitting the app into
-modules.
+it no longer fits, build on the founder's Mac, or split the app into modules.
+
+**The founder's decision, December 27, 2026:** releases stay on GitHub's free Mac, and nothing is paid for a bigger one.
+When GitHub isn't available, the founder's own Mac builds the release with `scripts/local-release.sh`. It is not
+connected to GitHub as a runner: the repository is public.
 
 - **It hangs.** `scripts/run-watched.rb` stops a build or upload that has gone quiet, names the program it was in, and
   the run shows the end of Xcode's own log.
@@ -123,7 +126,7 @@ modules.
   In the second case start a new run: re-running keeps the old number.
 - **It gets no Mac.** `ios-beta-wait.yml` turns red after 30 minutes, and GitHub emails whoever pushed the tag. The
   release itself keeps waiting.
-- **GitHub can't do it.** Build on a Mac: [the iOS guide](../frontend/apps/ios/CLAUDE.md), "Releases".
+- **GitHub can't do it.** Build on the founder's Mac: [the iOS guide](../frontend/apps/ios/CLAUDE.md), "Releases".
 
 Swift packages aren't cached for releases: the copy is about 3.7 GB, the repository is already at GitHub's 10 GB cache
 limit, and it would save 5 minutes. Compiled files aren't cached either: a store build starts clean.
