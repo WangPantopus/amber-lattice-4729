@@ -58,7 +58,7 @@ function nameFromHost(host) {
 }
 
 /** The businesses we already list with this very website, or with its phone and name. */
-async function alreadyListed({ host, name, phone, userId }) {
+async function alreadyListed({ host, name = null, phone = null, userId }) {
   const asked = await Promise.all([
     isSharedSite(host) ? null : find({ q: host }),
     phone ? find({ phone, q: name }) : null,
@@ -85,7 +85,11 @@ async function fromWebsite(body, { userId, signal }) {
   // Needed here, not above: enrich.js reads `web:` ids with this file.
   // eslint-disable-next-line global-require
   const read = await require('./enrich').enrichPreview({ candidate_id: id }, { userId, signal });
+  const sources = { records: 'ok', catalog: 'ok', map: 'ok' };
   if (!read?.website?.fetched) {
+    // A site that is down for a moment hides nobody we list already.
+    const listed = await alreadyListed({ host, userId });
+    if (listed.length) return { results: listed, website: { url, fetched: false }, sources };
     throw new ClaimError(422, 'website_not_read', NOT_READ[read?.website?.reason]
       || 'We couldn\'t open this website. Check the address, or enter your business yourself.', { reason: read?.website?.reason || null });
   }
@@ -121,7 +125,7 @@ async function fromWebsite(body, { userId, signal }) {
       available_proofs: ['document'],
     }],
     website: { url: read.website.url || url, fetched: true },
-    sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+    sources,
   };
 }
 
