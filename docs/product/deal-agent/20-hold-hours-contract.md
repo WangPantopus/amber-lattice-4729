@@ -57,7 +57,7 @@ Apart for Monday to Friday (`week`) and Saturday and Sunday (`weekend`), one of 
 - `hold.notes` has one more entry for every app: `{ "key": "hours", "title": "Your hours", "line": "I reserve only from 8 AM to 9 PM, unless you change that." }`. Draw the list as it comes, or leave out the one with `key: "hours"` where `about` stands beside the row already.
 - **`hours_line`** in the answer of `…/preview` is `any.line` when "Any time" is among them, else `null`. Draw it above the button, beside `line`.
 - The body of `…/preview` and of the yes takes either value in `hold.hours`: `{ "week": { "from": "18:00", "to": "02:00" }, "weekend": { "any": true } }`.
-- **The permission's words are version 4.** Send the `text_version` that the sheet gave. An older one answers `409 TEXT_CHANGED`: read the sheet again. What somebody has allowed already keeps its own words and hours.
+- **The permission's words are version 5.** Send the `text_version` that the sheet gave. An older one answers `409 TEXT_CHANGED`: read the sheet again. What somebody has allowed already keeps its own words and hours.
 
 ## 3. After they agreed
 
