@@ -88,5 +88,9 @@ sealed interface MarketplaceUiState {
 
     data class Loaded(val rows: List<MarketplaceCardContent>) : MarketplaceUiState
 
-    data class Error(val message: String) : MarketplaceUiState
+    data class Error(
+        val message: String,
+        /** No area chosen and no place known: the phone's location is what is missing. */
+        val needsLocation: Boolean = false,
+    ) : MarketplaceUiState
 }

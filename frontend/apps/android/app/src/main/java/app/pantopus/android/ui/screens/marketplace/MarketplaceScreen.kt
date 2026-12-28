@@ -99,6 +99,7 @@ fun MarketplaceScreen(
     val searchText by viewModel.searchText.collectAsStateWithLifecycle()
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val onRetry = rememberMarketRetry(state, viewModel::refresh)
 
     // Re-fires when popping back from the compose wizard or a listing
     // detail — refresh so a just-posted listing appears (iOS onAppear).
@@ -159,7 +160,7 @@ fun MarketplaceScreen(
                             onOpen = onOpenListing,
                             onItemVisible = viewModel::loadMoreIfNeeded,
                         )
-                    is MarketplaceUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
+                    is MarketplaceUiState.Error -> ErrorFrame(message = s.message, onRetry = onRetry)
                 }
                 PullRefreshIndicator(
                     refreshing = isRefreshing,
