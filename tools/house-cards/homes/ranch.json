@@ -1,0 +1,710 @@
+{
+ "about": {
+  "kind": "house",
+  "seen": [
+   "one-storey long brick ranch, seen from the front right",
+   "front-gabled bay at the left with cream siding in the gable and a porch cut into its right half",
+   "long side-gabled wing, two shuttered windows, wide cream garage door with a row of small panes at the right",
+   "broad brick chimney on the ridge",
+   "three small windows in the right end wall",
+   "lamp post with a vine by the drive"
+  ],
+  "guessed": [
+   "all sizes, scaled from the garage door",
+   "house depth 8.4 m and the whole back",
+   "left end wall has two windows",
+   "right part of the garage door, hidden by the evergreen",
+   "drive drawn straight; in the photo it curves left",
+   "distance to the street"
+  ],
+  "sure": 78
+ },
+ "materials": {
+  "brick": {
+   "kind": "brick",
+   "color": "#8a5142"
+  },
+  "cream": {
+   "kind": "siding",
+   "color": "#e3dcc0"
+  },
+  "trim": {
+   "kind": "paint",
+   "color": "#e6dfc6"
+  },
+  "shutter": {
+   "kind": "paint",
+   "color": "#a39a82"
+  },
+  "roof": {
+   "kind": "shingle",
+   "color": "#85827e"
+  },
+  "door": {
+   "kind": "paint",
+   "color": "#6b6153"
+  },
+  "gdoor": {
+   "kind": "paint",
+   "color": "#ded6ba"
+  },
+  "slab": {
+   "kind": "concrete",
+   "color": "#b5aea2"
+  },
+  "cap": {
+   "kind": "metal",
+   "color": "#6a5a50"
+  },
+  "iron": {
+   "kind": "metal",
+   "color": "#3a3835"
+  },
+  "wood": {
+   "kind": "wood",
+   "color": "#7c6a55"
+  }
+ },
+ "blocks": [
+  {
+   "x": [
+    -9.1,
+    12.5
+   ],
+   "z": [
+    0,
+    -8.4
+   ],
+   "y": [
+    0,
+    2.7
+   ],
+   "mat": "brick",
+   "roof": {
+    "type": "gable_side",
+    "pitch": 0.35,
+    "over": 0.5,
+    "mat": "roof",
+    "trim": "trim",
+    "fill": "brick"
+   }
+  },
+  {
+   "x": [
+    -12.5,
+    -8.9
+   ],
+   "z": [
+    2.2,
+    -8.4
+   ],
+   "y": [
+    0,
+    2.6
+   ],
+   "mat": "brick",
+   "roof": {
+    "type": "none"
+   }
+  },
+  {
+   "x": [
+    -12.5,
+    -6.9
+   ],
+   "z": [
+    2.2,
+    -8.42
+   ],
+   "y": [
+    2.55,
+    2.7
+   ],
+   "mat": "trim",
+   "roof": {
+    "type": "gable_front",
+    "pitch": 0.55,
+    "over": 0.5,
+    "mat": "roof",
+    "trim": "trim",
+    "fill": "cream"
+   }
+  },
+  {
+   "x": [
+    5.9,
+    12.5
+   ],
+   "z": [
+    0.25,
+    -0.5
+   ],
+   "y": [
+    0,
+    2.6
+   ],
+   "mat": "brick",
+   "roof": {
+    "type": "none"
+   }
+  }
+ ],
+ "windows": [
+  {
+   "x": [
+    -11.2,
+    -10.05
+   ],
+   "y": [
+    1.2,
+    2.4
+   ],
+   "z": 2.2,
+   "sashes": 2,
+   "grid": [
+    2,
+    4
+   ],
+   "trim": "trim",
+   "shutters": "shutter",
+   "arch": false,
+   "lit": 0.3
+  },
+  {
+   "x": [
+    -3.2,
+    -0.2
+   ],
+   "y": [
+    1.0,
+    2.4
+   ],
+   "z": 0,
+   "sashes": 3,
+   "grid": [
+    3,
+    4
+   ],
+   "trim": "trim",
+   "shutters": "shutter",
+   "arch": false,
+   "lit": 0.5
+  },
+  {
+   "x": [
+    2.6,
+    4.5
+   ],
+   "y": [
+    1.0,
+    2.4
+   ],
+   "z": 0,
+   "sashes": 2,
+   "grid": [
+    3,
+    4
+   ],
+   "trim": "trim",
+   "shutters": "shutter",
+   "arch": false,
+   "lit": 0.3
+  },
+  {
+   "x": [
+    12.5,
+    12.5
+   ],
+   "along": [
+    -1.7,
+    -2.5
+   ],
+   "y": [
+    1.2,
+    2.3
+   ],
+   "z": -1.7,
+   "side": "right",
+   "sashes": 1,
+   "grid": [
+    1,
+    1
+   ],
+   "trim": "trim",
+   "shutters": null,
+   "arch": false,
+   "lit": 0.2
+  },
+  {
+   "x": [
+    12.5,
+    12.5
+   ],
+   "along": [
+    -4.05,
+    -4.8
+   ],
+   "y": [
+    1.2,
+    2.3
+   ],
+   "z": -4.05,
+   "side": "right",
+   "sashes": 1,
+   "grid": [
+    1,
+    1
+   ],
+   "trim": "trim",
+   "shutters": null,
+   "arch": false,
+   "lit": 0.2
+  },
+  {
+   "x": [
+    12.5,
+    12.5
+   ],
+   "along": [
+    -6.2,
+    -6.95
+   ],
+   "y": [
+    1.2,
+    2.3
+   ],
+   "z": -6.2,
+   "side": "right",
+   "sashes": 1,
+   "grid": [
+    1,
+    1
+   ],
+   "trim": "trim",
+   "shutters": null,
+   "arch": false,
+   "lit": 0.2
+  },
+  {
+   "x": [
+    -12.5,
+    -12.5
+   ],
+   "along": [
+    -1.2,
+    -2.4
+   ],
+   "y": [
+    1.2,
+    2.4
+   ],
+   "z": -1.2,
+   "side": "left",
+   "sashes": 2,
+   "grid": [
+    2,
+    4
+   ],
+   "trim": "trim",
+   "shutters": null,
+   "arch": false,
+   "lit": 0.2
+  },
+  {
+   "x": [
+    -12.5,
+    -12.5
+   ],
+   "along": [
+    -5.4,
+    -6.6
+   ],
+   "y": [
+    1.2,
+    2.4
+   ],
+   "z": -5.4,
+   "side": "left",
+   "sashes": 2,
+   "grid": [
+    2,
+    4
+   ],
+   "trim": "trim",
+   "shutters": null,
+   "arch": false,
+   "lit": 0.2
+  }
+ ],
+ "doors": [
+  {
+   "x": [
+    -6.4,
+    -5.35
+   ],
+   "y": [
+    0.42,
+    2.47
+   ],
+   "z": 0,
+   "mat": "door",
+   "trim": "shutter",
+   "glass": 0
+  }
+ ],
+ "garages": [
+  {
+   "x": [
+    7.0,
+    11.9
+   ],
+   "y": [
+    0,
+    2.15
+   ],
+   "z": 0.25,
+   "mat": "gdoor",
+   "trim": "trim"
+  }
+ ],
+ "boxes": [
+  {
+   "x": [
+    6.85,
+    12.05
+   ],
+   "y": [
+    2.2,
+    2.6
+   ],
+   "z": [
+    0.31,
+    0.2
+   ],
+   "mat": "trim"
+  },
+  {
+   "x": [
+    -8.95,
+    -6.8
+   ],
+   "y": [
+    0,
+    0.42
+   ],
+   "z": [
+    2.25,
+    -0.1
+   ],
+   "mat": "slab"
+  },
+  {
+   "x": [
+    -6.85,
+    -5.0
+   ],
+   "y": [
+    0,
+    0.42
+   ],
+   "z": [
+    1.3,
+    -0.1
+   ],
+   "mat": "slab"
+  },
+  {
+   "x": [
+    -1.7,
+    -0.1
+   ],
+   "y": [
+    3.6,
+    4.8
+   ],
+   "z": [
+    -4.0,
+    -5.0
+   ],
+   "mat": "brick"
+  },
+  {
+   "x": [
+    -1.8,
+    0
+   ],
+   "y": [
+    4.8,
+    4.92
+   ],
+   "z": [
+    -3.9,
+    -5.1
+   ],
+   "mat": "brick"
+  },
+  {
+   "x": [
+    -1.15,
+    -0.65
+   ],
+   "y": [
+    4.92,
+    5.1
+   ],
+   "z": [
+    -4.25,
+    -4.75
+   ],
+   "mat": "cap"
+  },
+  {
+   "x": [
+    -10.1,
+    -9.3
+   ],
+   "y": [
+    3.62,
+    3.8
+   ],
+   "z": [
+    2.24,
+    2.1
+   ],
+   "mat": "shutter"
+  }
+ ],
+ "posts": [
+  {
+   "x": -7.02,
+   "z": 2.08,
+   "y": [
+    0.42,
+    2.55
+   ],
+   "w": 0.13,
+   "round": false,
+   "mat": "trim"
+  },
+  {
+   "x": -4.0,
+   "z": 0.1,
+   "y": [
+    0,
+    2.6
+   ],
+   "w": 0.08,
+   "round": false,
+   "mat": "trim"
+  },
+  {
+   "x": 5.6,
+   "z": 0.1,
+   "y": [
+    0,
+    2.6
+   ],
+   "w": 0.08,
+   "round": false,
+   "mat": "trim"
+  },
+  {
+   "x": 12.35,
+   "z": 0.35,
+   "y": [
+    0,
+    2.55
+   ],
+   "w": 0.08,
+   "round": false,
+   "mat": "trim"
+  },
+  {
+   "x": 2.6,
+   "z": 4.2,
+   "y": [
+    0,
+    1.85
+   ],
+   "w": 0.11,
+   "round": true,
+   "mat": "wood"
+  },
+  {
+   "x": 2.6,
+   "z": 4.2,
+   "y": [
+    1.85,
+    2.2
+   ],
+   "w": 0.2,
+   "round": false,
+   "mat": "iron"
+  }
+ ],
+ "rails": [],
+ "steps": [
+  {
+   "x": [
+    -6.8,
+    -5.05
+   ],
+   "z": [
+    2.0,
+    1.3
+   ],
+   "top": 0.42,
+   "mat": "brick"
+  }
+ ],
+ "lamps": [
+  {
+   "x": 2.6,
+   "y": 2.1,
+   "z": 4.32
+  },
+  {
+   "x": -4.75,
+   "y": 1.95,
+   "z": 0.12
+  }
+ ],
+ "plants": [
+  {
+   "kind": "shrub",
+   "x": 12.6,
+   "z": 2.0,
+   "h": 2.5,
+   "w": 1.6
+  },
+  {
+   "kind": "shrub",
+   "x": 13.9,
+   "z": -3.0,
+   "h": 1.5,
+   "w": 1.9
+  },
+  {
+   "kind": "shrub",
+   "x": 14.0,
+   "z": -5.0,
+   "h": 1.9,
+   "w": 2.1
+  },
+  {
+   "kind": "shrub",
+   "x": -4.1,
+   "z": 0.95,
+   "h": 1.2,
+   "w": 1.0
+  },
+  {
+   "kind": "shrub",
+   "x": -2.7,
+   "z": 0.95,
+   "h": 0.75,
+   "w": 1.4
+  },
+  {
+   "kind": "shrub",
+   "x": -1.2,
+   "z": 0.95,
+   "h": 0.75,
+   "w": 1.4
+  },
+  {
+   "kind": "shrub",
+   "x": 0.4,
+   "z": 0.95,
+   "h": 0.75,
+   "w": 1.4
+  },
+  {
+   "kind": "shrub",
+   "x": 1.9,
+   "z": 0.95,
+   "h": 0.8,
+   "w": 1.5
+  },
+  {
+   "kind": "shrub",
+   "x": 3.4,
+   "z": 0.95,
+   "h": 0.8,
+   "w": 1.4
+  },
+  {
+   "kind": "shrub",
+   "x": 4.8,
+   "z": 0.9,
+   "h": 0.7,
+   "w": 1.0
+  },
+  {
+   "kind": "shrub",
+   "x": 2.65,
+   "z": 4.35,
+   "h": 0.7,
+   "w": 0.6
+  },
+  {
+   "kind": "shrub",
+   "x": -13.5,
+   "z": 1.6,
+   "h": 0.95,
+   "w": 1.6
+  },
+  {
+   "kind": "shrub",
+   "x": -11.2,
+   "z": 2.9,
+   "h": 0.5,
+   "w": 1.6
+  },
+  {
+   "kind": "tree",
+   "x": -10,
+   "z": -15,
+   "h": 9,
+   "w": 7
+  },
+  {
+   "kind": "tree",
+   "x": -3,
+   "z": -16,
+   "h": 11,
+   "w": 8
+  },
+  {
+   "kind": "bare",
+   "x": 4,
+   "z": -14,
+   "h": 12,
+   "w": 8
+  },
+  {
+   "kind": "tree",
+   "x": 11,
+   "z": -16,
+   "h": 11,
+   "w": 8
+  },
+  {
+   "kind": "tree",
+   "x": 18,
+   "z": -11,
+   "h": 10,
+   "w": 7
+  }
+ ],
+ "ground": {
+  "drive": [
+   6.6,
+   12.1
+  ],
+  "walk": null,
+  "street": 12,
+  "cover": "grass"
+ },
+ "view": "right"
+}
