@@ -291,7 +291,11 @@ internal fun ClaimIsThisYouPage(
                 tone = ClaimNoteTone.Warning,
                 testTag = "businessClaim.noPhone",
             )
-        else -> ClaimCopy.howWeProve(state)?.let { ClaimNote(text = it, tone = ClaimNoteTone.Info, icon = PantopusIcon.Smartphone) }
+        else ->
+            ClaimCopy.howWeProve(state)?.let {
+                val icon = if (picked.isFromWebsite) PantopusIcon.FileText else PantopusIcon.Smartphone
+                ClaimNote(text = it, tone = ClaimNoteTone.Info, icon = icon)
+            }
     }
 }
 
