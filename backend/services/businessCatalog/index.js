@@ -724,16 +724,13 @@ function nineCells(lat, lng) {
   return [...cells];
 }
 
-// matchRank's last place for a name that holds each typed word as it was typed.
-const WHOLE_WORDS = 2;
-
 function matchRank(row, query, words) {
   const name = fold(row.name);
   if (name === query) return 0;
   if (name.startsWith(`${query} `)) return 1;
   const nameWords = ` ${name} `;
   // Whole words before the beginnings of longer ones: "Meta" is Meta Platforms before it is Metal Coat Tile.
-  if (words.every((w) => nameWords.includes(` ${w} `))) return WHOLE_WORDS;
+  if (words.every((w) => nameWords.includes(` ${w} `))) return 2;
   if (name.startsWith(query)) return 3;
   if (words.every((w) => nameWords.includes(` ${w}`))) return 4;
   return 5;
@@ -846,11 +843,23 @@ function headquartersOf(words, { state = null, city = null, placeOnly = false } 
         if ((state && row.state !== state) || (city && String(row.city || '').toLowerCase() !== city.toLowerCase())) continue;
         // One company can have two: its filing's address, and the listing on the map. The map's leads if it is at that address.
         const best = found.get(known.company);
-        if (!best || (onMap(handle, row) && !onMap(best.handle, best.row) && row.zipcode === best.row.zipcode)) found.set(known.company, { handle, row, weight: known.weight });
+        if (!best || (onMap(handle, row) && !onMap(best.handle, best.row) && row.zipcode === best.row.zipcode)) found.set(known.company, { handle, row, company: known.company, weight: known.weight });
       }
     }
   }
-  return [...found.values()].sort((a, b) => b.weight - a.weight).slice(0, KNOWN_MOST);
+  // Google and Alphabet, known by one name in one building, are one line.
+  const lines = new Map();
+  for (const seat of [...found.values()].sort((a, b) => b.weight - a.weight)) {
+    const line = `${fold(seat.row.name)}|${seat.row.zipcode || seat.row.city}`;
+    if (!lines.has(line)) lines.set(line, seat);
+  }
+  return [...lines.values()].slice(0, KNOWN_MOST);
+}
+
+/** Whether one of these companies is known by this (folded) name. */
+function isNameOf(name, companies) {
+  return handles().some((handle) => extrasOf(handle).knownNames
+    && companies.some((company) => prepared(handle, 'SELECT 1 FROM known_names WHERE name = ? AND company = ?').get(name, company)));
 }
 
 /** Drops trailing legal entity words ("Acme Plumbing LLC" -> ["acme", "plumbing"]), or null when nothing changes. */
@@ -929,14 +938,16 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   }
   try {
     const seats = headquartersOf(words, { state: wantedState, city: wantedState ? city : null, placeOnly })
-      .map(({ handle, row }) => ({ ...placeOf(handle, row, from), headquarters: true }));
+      .map(({ handle, row, company }) => ({ company, place: { ...placeOf(handle, row, from), headquarters: true } }));
     if (seats.length) {
       const typed = words.join(' ');
-      const others = out.filter((place) => !seats.some((seat) => seat.pantopus_id === place.pantopus_id));
-      // Somebody who said where they are gets what is there first, but not "Metal Coat Tile" before Meta.
-      const by = from ? others.findIndex((place) => matchRank(place, typed, words) > WHOLE_WORDS) : 0;
-      const at = Math.min(by < 0 ? others.length : by, Math.max(0, want - seats.length));
-      out.splice(0, out.length, ...[...others.slice(0, at), ...seats, ...others.slice(at)].slice(0, want));
+      const companies = seats.map((seat) => seat.company);
+      const others = out.filter((place) => !seats.some((seat) => seat.place.pantopus_id === place.pantopus_id));
+      // Somebody who said where they are gets the company's own places there first (the nearest Costco Wholesale for
+      // "costco"), but not Apple Tree Day Care before Apple.
+      const own = from ? others.findLastIndex((place) => fold(place.name) === typed || isNameOf(fold(place.name), companies)) + 1 : 0;
+      const at = Math.min(own, Math.max(0, want - seats.length));
+      out.splice(0, out.length, ...[...others.slice(0, at), ...seats.map((seat) => seat.place), ...others.slice(at)].slice(0, want));
     }
   } catch (err) {
     logger.warn('business_catalog.headquarters_failed', { error: err.message });

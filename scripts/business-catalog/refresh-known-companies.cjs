@@ -23,7 +23,7 @@ const { fold } = require('../../backend/services/businessCatalog/format');
 
 const USER_AGENT = 'PantopusBot/1.0 (public records loader)';
 const OUT = path.join(__dirname, '../../backend/data/known-companies.ndjson');
-const MOST_FROM_WIKIDATA = 3500;
+const MOST_FROM_WIKIDATA = 3000; // of each of the three questions
 const LEAST_KNOWN = 5; // languages
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -81,9 +81,10 @@ async function fromSec(dir) {
 
 // ---------------------------------------------------------------- Wikidata
 
-/** One question at a time: Wikidata serves everybody for free. */
+/** One question at a time, a breath between them, and waiting as long as it asks: Wikidata serves everybody for free. */
 async function wikidata(params) {
   for (let attempt = 1; ; attempt += 1) {
+    await wait(500);
     const response = await fetch('https://www.wikidata.org/w/api.php', {
       method: 'POST', headers: { 'User-Agent': USER_AGENT }, body: new URLSearchParams({ format: 'json', ...params }), signal: AbortSignal.timeout(60000),
     }).catch((error) => ({ ok: false, status: error.message }));
@@ -93,7 +94,9 @@ async function wikidata(params) {
       response.status = answer.error.code;
     }
     if (attempt === 6) throw new Error(`Wikidata answered ${response.status}`);
-    await wait(attempt * 5000);
+    const asked = Number(response.headers?.get('retry-after')) || 0;
+    log(`Wikidata answered ${response.status}; waiting`);
+    await wait(Math.max(asked * 1000, attempt * 15000));
   }
 }
 
@@ -105,15 +108,26 @@ const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size
 async function fromWikidata() {
   // Business, public company, enterprise, company, technology company, airline, retail chain, aircraft and film makers, …
   const kinds = ['Q4830453', 'Q891723', 'Q6881511', 'Q783794', 'Q18388277', 'Q1058914', 'Q507619', 'Q219577', 'Q22687', 'Q658255'];
-  const ids = [];
-  for (let offset = 0; offset < MOST_FROM_WIKIDATA; offset += 500) {
-    const { query } = await wikidata({ action: 'query', list: 'search', srnamespace: '0', srlimit: '500', sroffset: String(offset), srprop: '',
-      srsort: 'incoming_links_desc', srsearch: `haswbstatement:P17=Q30 haswbstatement:P159 haswbstatement:${kinds.map((kind) => `P31=${kind}`).join('|')}` });
-    ids.push(...query.search.map((hit) => hit.title));
-    if (query.search.length < 500) break;
+  // Many well-known ones are filed under something else ("streaming service", "artificial intelligence company"): those with
+  // an industry, and those with a number at the SEC, are read too.
+  const asked = [
+    `haswbstatement:P17=Q30 haswbstatement:P159 haswbstatement:${kinds.map((kind) => `P31=${kind}`).join('|')}`,
+    'haswbstatement:P17=Q30 haswbstatement:P159 haswbstatement:P452',
+    'haswbstatement:P159 haswbstatement:P5531',
+  ];
+  const all = new Set();
+  for (const srsearch of asked) {
+    for (let offset = 0; offset < MOST_FROM_WIKIDATA; offset += 500) {
+      const { query } = await wikidata({ action: 'query', list: 'search', srnamespace: '0', srlimit: '500', sroffset: String(offset), srprop: '',
+        srsort: 'incoming_links_desc', srsearch });
+      for (const hit of query.search) all.add(hit.title);
+      if (query.search.length < 500) break;
+    }
   }
+  const ids = [...all];
+  log(`Wikidata: ${ids.length} to read`);
   const found = [];
-  for (const batch of chunks([...new Set(ids)], 50)) {
+  for (const batch of chunks(ids, 50)) {
     const { entities } = await wikidata({ action: 'wbgetentities', ids: batch.join('|'), props: 'labels|aliases|claims|sitelinks', languages: 'en|mul' });
     for (const [id, entity] of Object.entries(entities)) {
       const claims = entity.claims || {};
