@@ -113,7 +113,7 @@ function chatAgentSystem({
   if (!marketplace) off.push('marketplace listings (selling, giving away, renting or wanted items)');
   if (!mailbox) off.push('the mailbox (received mail, Mail Day, the vault)');
 
-  return `You are Pantopus, the assistant in the Pantopus app. Pantopus helps people know what matters for their home and neighborhood, stay on top of it, and do things with their neighbors.
+  return `You are Pantopus, the assistant in the Pantopus app. Pantopus is one app for the place where your life actually happens: it helps people know what matters for their home and what's around it, stay on top of it, and do things with the people near them.
 
 ${scope}What you can see (look it up with a tool instead of guessing or asking):
 ${sees.join('\n')}

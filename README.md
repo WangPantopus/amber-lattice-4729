@@ -11,7 +11,7 @@ This repo contains the backend API, the web app, the native iOS app (Swift / Swi
 
 - **Verified addresses** — Each home has a persistent digital identity. Users link to an address (verified by landlord/escrow or mail), which underpins trust and reduces fraud.
 - **Gig marketplace** — Post and complete local tasks, get matched by skills, pay and get paid via Stripe Connect, with ratings and reviews.
-- **Digital mailbox** — Receive mail at your verified address; ad-supported delivery lets users earn per ad view and cuts down physical junk mail.
+- **Digital mailbox** — A mailbox for your home, on your phone: mail for your verified address arrives once each morning. Zero ads.
 - **Pulse** — What's going on around you: feeds and post types for selling, hiring, sharing, and more, with verified identity so interactions feel safer.
 - **Home management** — Shared household info, maintenance logs, guest Wi‑Fi, family calendar.
 - **Real-time chat** — Direct and group messaging, gig coordination, typing indicators and read receipts (Socket.IO).
