@@ -450,6 +450,7 @@ async function headquartersListings({ q, center = null, now = new Date(), ex: gi
         businessGroups.groupOf([asNow.category, ...(asNow.categories || [])]) || 'other', far, openNowOf(asNow, now));
       return {
         ...listing,
+        headquarters: true,
         category: 'Headquarters',
         city: [asNow.city, asNow.state].filter(Boolean).join(', ') || null,
         // Without its point when its street is hidden, but "Serves Los Gatos" is not what a headquarters does.

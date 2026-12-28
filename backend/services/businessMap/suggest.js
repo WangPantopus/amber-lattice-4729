@@ -266,13 +266,17 @@ async function listingsFor({ q, center = null, businesses = [], limit = 20, now 
   return (await ledByHeadquarters(best, { q, center, businesses, limit, now })).slice(0, limit).map(shown);
 }
 
-async function ledByHeadquarters(best, { q, center, businesses, limit, now }) {
+/**
+ * Listings with a well-known company's own around `center` first, then its headquarters, then the others as they were: the
+ * same list when what was typed is no such company. The headquarters are the rows with `headquarters: true`.
+ */
+async function ledByHeadquarters(best, { q, center = null, businesses = [], limit = 20, now = new Date() }) {
   try {
     const { listings, isOwn } = await headquartersListings({ q, center, now });
     const seats = besides(listings, businesses);
     if (!seats.length) return best;
     const others = best.filter((one) => !seats.some((seat) => seat.id === one.id));
-    const around = new Set(center ? others.filter((one) => one.rank_m != null && one.rank_m <= AROUND_M && isOwn(one.name))
+    const around = new Set(center ? others.filter((one) => (one.rank_m ?? one.distance_m ?? Infinity) <= AROUND_M && isOwn(one.name))
       .slice(0, Math.max(0, limit - seats.length)) : []);
     return [...around, ...seats, ...others.filter((one) => !around.has(one))];
   } catch (err) {
@@ -546,4 +550,4 @@ async function suggest({
   };
 }
 
-module.exports = { suggest, listingsFor, placesToTag, searchAddressSuggestions, nearestFirst };
+module.exports = { suggest, listingsFor, ledByHeadquarters, placesToTag, searchAddressSuggestions, nearestFirst };
