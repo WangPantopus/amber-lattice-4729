@@ -118,7 +118,6 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
-  sba_loans: 'licence',
   dc_corp: 'state_entity_id',
   tx_tdlr: 'licence',
   tx_insurance: 'licence',
@@ -575,11 +574,12 @@ async function fetchWithRetries(opts) {
   if (kept) return kept;
   if (CORE_REGISTRIES.has(opts.key)) throw lastErr;
   opts.log(`${opts.key}: skipped after 3 failed attempts (${lastErr.message})`);
-  return null;
+  return { key: opts.key, left_out: lastErr.message };
 }
 
-/** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }]. */
-async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, log }) {
+/** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }].
+ * `leftOut` gathers { key: why } for the sources that failed, for the build's report. */
+async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, leftOut = {}, log }) {
   const selected = selectSources({ states, givenFiles, allowUnverifiedTerms, log });
   const results = new Array(selected.length).fill(null);
   let cursor = 0;
@@ -592,7 +592,8 @@ async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}
     }
   });
   await Promise.all(workers);
-  return results.filter(Boolean);
+  for (const result of results) if (result?.left_out) leftOut[result.key] = result.left_out;
+  return results.filter((result) => result && !result.left_out);
 }
 
 module.exports = {

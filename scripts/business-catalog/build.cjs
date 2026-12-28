@@ -483,7 +483,9 @@ async function main() {
   } else {
     log('foursquare: FSQ_PORTAL_TOKEN is not set; building without Foursquare');
   }
+  const registriesLeftOut = {};
   const regList = await registries.fetchRegistries({
+    leftOut: registriesLeftOut,
     states: opts.states,
     rawDir: opts.raw,
     workDir: opts.work,
@@ -1191,6 +1193,7 @@ async function main() {
         ...(r.rows != null ? { rows: r.rows, individuals: r.individuals } : {}),
         ...(r.kept_because ? { kept_because: r.kept_because } : {}),
       }])),
+      registries_left_out: registriesLeftOut,
       census: { year: census.YEAR },
     },
     counts: {

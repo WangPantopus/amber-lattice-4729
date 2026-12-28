@@ -356,7 +356,6 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
-  sba_loans: 'licence',
   dc_corp: 'state_entity_id',
   tx_tdlr: 'licence',
   tx_insurance: 'licence',

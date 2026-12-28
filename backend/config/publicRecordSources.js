@@ -64,7 +64,7 @@ const PIN_PROOFS = ['permit', 'one_nearby', 'nearby', 'same_address', 'land_use'
 /**
  * The founder's legal sign-off on map pins for unclaimed commercial storefronts from public permits, and on the two
  * permit feeds with no licence label (clark_food, or_olcc_liquor), given in the build request of 2026-12-21. Without it
- * no permit makes a pin.
+ * no permit makes a pin. On 2026-12-28 the founder asked for the lists added on 2026-12-27 to make pins by the same rules.
  */
 const PIN_SIGN_OFF = { by: 'founder', signed_on: '2026-12-21' };
 
@@ -1697,6 +1697,14 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: clubs, caterers, producers and farms, wholesalers, shippers, vessels, stadiums, bed and breakfasts, and the
+    // extra bars and temporary permits a licensee holds beside its licence.
+    publishable_pin: {
+      nearby: {
+        Restaurant: 'restaurant_or_bar', 'Food & Beverage Business': 'restaurant_or_bar', 'Restaurant Brewer': 'brewpub', Cabaret: 'nightclub',
+        Hotel: 'hotel', 'Grocery Store': 'grocery_store', 'Drug Store': 'pharmacy', 'Liquor Store': 'liquor_store', 'Wine Store': 'liquor_store',
+      },
+    },
   },
 
   ny_beauty: {
@@ -1775,6 +1783,10 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: manufacturers, warehouses and other kinds that aren't a store.
+    publishable_pin: {
+      nearby: { Store: 'grocery_store' },
+    },
   },
 
   ny_food_service: {
@@ -1801,6 +1813,15 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, camps, day care, churches, meals for older people, commissaries.
+    publishable_pin: {
+      nearby: {
+        'Food Service Establishment - Restaurant': 'food_and_drink', 'Food Service Establishment - Food Service Establishment': 'food_and_drink',
+        'Food Service Establishment - Restaurant/Catering Operation': 'food_and_drink', 'Food Service Establishment - Tavern': 'bar',
+        'Food Service Establishment - Bakery': 'bakery', 'Food Service Establishment - Delicatessen': 'food_and_drink',
+        'Food Service Establishment - Ice Cream Store': 'ice_cream_shop', 'Food Service Establishment - Frozen Desserts': 'ice_cream_shop',
+      },
+    },
   },
 
   ny_realestate: {
@@ -1853,6 +1874,14 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: solicitors, shippers, wholesalers, producers, caterers, boats, fairs, and clubs ("Tax Exempt").
+    publishable_pin: {
+      nearby: {
+        'Retail by Drink': 'restaurant_or_bar', 'Retail by Drink - Resort': 'restaurant_or_bar', 'Beer & Light Wine by Drink': 'restaurant_or_bar',
+        'Beer by Drink': 'restaurant_or_bar',
+      },
+      same_address: { 'Original Package Liquor': 'store', 'Original Package - Beer Only': 'store' },
+    },
   },
 
   sd_biz: {
@@ -1956,6 +1985,10 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: a place not inspected yet.
+    publishable_pin: {
+      nearby: { Restaurant: 'food_and_drink' },
+    },
   },
 
   tacoma_biz: {
@@ -2108,6 +2141,10 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // The list has no kinds, so other storefronts have to be at the address.
+    publishable_pin: {
+      same_address: { 'Food establishment': 'food_and_drink' },
+    },
   },
 
   pgc_food: {
@@ -2182,6 +2219,13 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, child and adult care, hospitals, caterers, commissaries, hotel breakfasts.
+    publishable_pin: {
+      nearby: {
+        'Full Service Restaurant': 'restaurant', 'Fast Food Restaurant': 'food_and_drink', 'Carry Out Food Service': 'food_and_drink',
+        'Grocery Store Food Service': 'grocery_store', 'Convenience Store Food Service': 'convenience_store', Bakery: 'bakery',
+      },
+    },
   },
 
   louisville_food: {
@@ -2208,6 +2252,14 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, child care, hospitals, caterers, commissaries, mobile units, concessions.
+    publishable_pin: {
+      nearby: {
+        'FOOD SERVICE': 'food_and_drink', 'RETAIL-FOOD  10,000 SQ FT OR LESS': 'grocery_store', 'RETAIL-FOOD  10,001 SQ FT OR OVER': 'supermarket',
+        'SUPERMARKET WITH PROCESSING': 'supermarket', 'RETAIL BAKERY': 'bakery',
+      },
+      same_address: { 'PRE-PACKAGED RETAIL': 'store' },
+    },
   },
 
   // ── Wave 2E: Final free ($0) state, district & municipal registries ────────────────────────────────────────────────
@@ -2270,6 +2322,10 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // By its rank code. Kept off: food trucks and carts, caterers, bed and breakfasts, and a place not inspected yet.
+    publishable_pin: {
+      nearby: { SEAT: 'food_and_drink', NOST: 'food_and_drink', HOTL: 'hotel', MOTL: 'motel' },
+    },
   },
 
   chicago_biz: {
@@ -2297,6 +2353,15 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: the general "Limited Business License" and "Regulated Business License", which many hold at home, and
+    // whoever cooks, sells or caters elsewhere (the reader leaves those out).
+    publishable_pin: {
+      nearby: {
+        'Retail Food Establishment': 'food_and_drink', Tavern: 'bar', 'Consumption on Premises - Incidental Activity': 'restaurant_or_bar',
+        'Filling Station': 'gas_station',
+      },
+      same_address: { 'Package Goods': 'liquor_store' },
+    },
   },
 
   chicago_food: {
@@ -2324,6 +2389,13 @@ const SOURCES = {
     },
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
+    // Kept off: schools, day care, senior meals ("Golden Diner"), hospitals, shelters, shared kitchens, food trucks, caterers, wholesalers.
+    publishable_pin: {
+      nearby: {
+        Restaurant: 'food_and_drink', 'Grocery Store': 'grocery_store', Bakery: 'bakery', TAVERN: 'bar',
+      },
+      same_address: { Liquor: 'liquor_store' },
+    },
   },
 
   ny_tobacco: {
@@ -2398,6 +2470,14 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: clubs, caterers, vessels, arenas, internet sellers, makers, wholesalers, bed and breakfasts.
+    publishable_pin: {
+      nearby: {
+        Restaurant: 'restaurant', Tavern: 'bar', Nightclub: 'nightclub', Hotel: 'hotel', 'Retail - Liquor Store': 'liquor_store',
+        'Retail-Liquor Store': 'liquor_store', 'Retail - Full Service Grocery': 'grocery_store', 'Retail - Grocery': 'grocery_store',
+      },
+      same_address: { 'Retail - Class B': 'store' },
+    },
   },
 
   moco_alcohol: {
