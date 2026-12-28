@@ -152,6 +152,14 @@ const DEFAULT_ID_KEY = {
   dc_alcohol: 'licence',
   moco_alcohol: 'licence',
   detroit_biz: 'licence',
+  dol_5500: 'ein',
+  va_sos: 'state_entity_id',
+  va_dpor: 'licence',
+  ca_abc: 'licence',
+  ca_cslb: 'licence',
+  longbeach_biz: 'licence',
+  sacramento_biz: 'licence',
+  anaheim_biz: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
@@ -163,11 +171,12 @@ const COMPACT_REG_SOURCES = new Set([
   'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
   'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
   'louisville_food', 'ak_biz', 'chicago_biz', 'ny_tobacco', 'detroit_biz',
+  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz',
 ]);
 
 const COMPACT_LIC_SOURCES = new Set([
   'co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto',
-  'tx_tdlr', 'fl_dbpr', 'ny_contractors', 'ny_realestate',
+  'tx_tdlr', 'fl_dbpr', 'ny_contractors', 'ny_realestate', 'va_dpor',
 ]);
 
 const INSPECTION_SOURCES = new Set([

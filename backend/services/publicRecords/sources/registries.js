@@ -215,19 +215,23 @@ const nyDos = {
       label: 'New York DOS file',
       columns: ['dosid', 'currententityname', 'initialdosfilingdate', 'jurisdiction', 'entitytype', 'dosprocessname',
         'ceoname', 'registeredagentname', 'locationaddress1', 'locationaddress2', 'locationcity', 'locationstate', 'locationzip'],
+      optional: ['dosprocesscity', 'dosprocessstate', 'dosprocesszip'],
     })) {
       const id = row.dosid.replace(/\s/g, '');
       if (!id) continue;
       const formed = n.isoDate(row.initialdosfilingdate);
+      // Nine in ten give no location. Where the company takes its own legal mail in New York, that is its town; the street is
+      // left out, since for a small one it is often somebody's home.
+      const own = !row.locationcity && /^(ny|new york)$/i.test(row.dosprocessstate) && n.nameFolded(row.dosprocessname) === n.nameFolded(row.currententityname);
       const more = await ctx.put({
         source_id: id,
         kind: 'registration',
         name: row.currententityname,
         address: row.locationaddress1,
         address2: row.locationaddress2,
-        city: row.locationcity,
+        city: row.locationcity || (own ? row.dosprocesscity : null),
         state: row.locationstate || 'NY',
-        zipcode: row.locationzip,
+        zipcode: row.locationzip || (own ? row.dosprocesszip : null),
         status: 'ACTIVE',
         valid_from: formed,
         identifiers: { state_entity_id: id },

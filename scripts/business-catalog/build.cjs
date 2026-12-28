@@ -200,6 +200,14 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'chicago_biz' THEN 6
   WHEN 'ny_tobacco' THEN 6
   WHEN 'detroit_biz' THEN 6
+  WHEN 'dol_5500' THEN 6
+  WHEN 'irs_ptin' THEN 5
+  WHEN 'va_dpor' THEN 6
+  WHEN 'ca_abc' THEN 7
+  WHEN 'ca_cslb' THEN 8
+  WHEN 'longbeach_biz' THEN 6
+  WHEN 'sacramento_biz' THEN 6
+  WHEN 'anaheim_biz' THEN 6
   WHEN 'tx_insurance' THEN 6
   WHEN 'fl_dbpr' THEN 6
   WHEN 'denver_biz' THEN 6
@@ -334,6 +342,15 @@ const DEFAULT_REG_STATUS = {
   dc_alcohol: 'ACTIVE',
   moco_alcohol: 'ACTIVE',
   detroit_biz: 'ACTIVE',
+  dol_5500: 'ACTIVE',
+  irs_ptin: 'ACTIVE',
+  va_sos: 'ACTIVE',
+  va_dpor: 'ACTIVE',
+  ca_abc: 'ACTIVE',
+  ca_cslb: 'ACTIVE',
+  longbeach_biz: 'ACTIVE',
+  sacramento_biz: 'ACTIVE',
+  anaheim_biz: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -415,6 +432,15 @@ const DEFAULT_REG_CATEGORY = {
   dc_alcohol: 'Liquor licence',
   moco_alcohol: 'Liquor licence',
   detroit_biz: 'Business license',
+  dol_5500: 'Employer',
+  irs_ptin: 'Tax preparation',
+  va_sos: 'Business registration',
+  va_dpor: 'Professional license',
+  ca_abc: 'Liquor licence',
+  ca_cslb: 'Contractor',
+  longbeach_biz: 'Business license',
+  sacramento_biz: 'Business license',
+  anaheim_biz: 'Business license',
 };
 
 function compactSocialsSql(col) {

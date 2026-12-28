@@ -66,7 +66,7 @@ const FAMILY_NAME_SHARE = 3.5e-6;
 const SOURCE_ORDER = ['fdic_banks', 'ncua_cu', 'clark_food', 'king_health', 'moco_food', 'boston_food', 'pgh_food',
   'nyc_food', 'chicago_food', 'ny_food_service', 'fairfax_food', 'louisville_food', 'fl_dbpr_hr', 'ny_food_retail', 'de_food', 'chicago_biz', 'usda_snap',
   'wa_lcb_liquor', 'or_olcc_liquor', 'co_liquor', 'tx_mixed_bev',
-  'ny_liquor', 'dc_alcohol', 'mo_liquor', 'tx_sales_tax'];
+  'ny_liquor', 'dc_alcohol', 'mo_liquor', 'ca_abc', 'longbeach_biz', 'tx_sales_tax'];
 const orderOf = (source) => (SOURCE_ORDER.includes(source) ? SOURCE_ORDER.indexOf(source) : SOURCE_ORDER.length);
 
 // ---------------------------------------------------------------- 2. what isn't a storefront

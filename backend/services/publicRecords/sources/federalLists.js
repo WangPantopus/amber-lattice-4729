@@ -949,6 +949,7 @@ const sbaLoans = {
   key: 'sba_loans',
   files: () => [
     { role: 'loans_7a', name: 'sba-7a-2020-present.csv', fetch: (dest) => fetchLatestSbaCsv(/7a.*FY2020.*Present/i, dest) },
+    { role: 'loans_7a_older', name: 'sba-7a-2010-2019.csv', fetch: (dest) => fetchLatestSbaCsv(/7a.*FY2010.*FY2019/i, dest) },
     { role: 'loans_504', name: 'sba-504-2010-present.csv', fetch: (dest) => fetchLatestSbaCsv(/504.*FY2010.*Present/i, dest) },
   ],
   async stage(ctx) {
@@ -956,7 +957,7 @@ const sbaLoans = {
     const wantedStates = stateSet(ctx.scope);
     const seenBiz = new Set();
     let kept = 0;
-    for (const [role, prog] of [['loans_7a', '7A'], ['loans_504', '504']]) {
+    for (const [role, prog] of [['loans_7a', '7A'], ['loans_504', '504'], ['loans_7a_older', '7A']]) {
       const filePath = ctx.file(role);
       if (!filePath) continue;
       for await (const row of ctx.csvRows(filePath, {
