@@ -10,6 +10,7 @@
  *   ca_cslb         California's licensed contractors
  *   longbeach_biz, sacramento_biz, anaheim_biz   city business licences
  *   ia_sos          Iowa's active companies (Secretary of State, on data.iowa.gov)
+ *   sec_companies   the headquarters of listed companies (backend/data/known-companies.ndjson, from the SEC)
  *   il_sos          Illinois's corporations and LLCs, from files a person downloads (the site forbids automated queries)
  *
  * The same privacy rules as the other readers: no email column is read; a person's name is never a business's unless the
@@ -18,6 +19,7 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const readline = require('node:readline');
 const { Readable } = require('node:stream');
 const config = require('../../../config/publicRecordSources');
@@ -726,6 +728,42 @@ const ilSos = {
   },
 };
 
+// ── Listed companies' headquarters ───────────────────────────────────────────────────────────────────────────────────
+// Read from the repository's own list, which scripts/business-catalog/refresh-known-companies.cjs makes.
+const secCompanies = {
+  key: 'sec_companies',
+  files: () => [],
+  async stage(ctx) {
+    const states = wanted(ctx.scope);
+    let kept = 0;
+    for await (const company of jsonLines(path.join(__dirname, '../../../data/known-companies.ndjson'))) {
+      if (!company.cik || (states && !states.has(company.hq.state))) continue;
+      const more = await ctx.put({
+        source_id: `CIK${company.cik}`,
+        kind: 'registration',
+        name: company.legal,
+        address: company.hq.street,
+        address2: company.hq.street2,
+        city: titleCase(company.hq.city),
+        state: company.hq.state,
+        zipcode: company.hq.zip,
+        phone: company.phone,
+        website_domain: company.domain || null,
+        status: 'ACTIVE',
+        is_individual: false,
+        // What a listed company files as its business address is no home.
+        is_home_like: false,
+        identifiers: company.ein ? { ein: company.ein } : {},
+        facts: { registration: { entity_type: 'Public company' } },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   dol_5500: dol5500,
   irs_ptin: irsPtin,
@@ -738,4 +776,5 @@ module.exports = {
   anaheim_biz: anaheimBiz,
   ia_sos: iaSos,
   il_sos: ilSos,
+  sec_companies: secCompanies,
 };
