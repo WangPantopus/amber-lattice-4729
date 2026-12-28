@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessEnrichPreviewResp
 import app.pantopus.android.data.api.models.businesses.BusinessFilePatchRequest
 import app.pantopus.android.data.api.models.businesses.BusinessFileResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFindResponse
+import app.pantopus.android.data.api.models.businesses.BusinessFromWebsiteRequest
 import app.pantopus.android.data.api.models.businesses.BusinessWebsiteCheck
 import app.pantopus.android.data.api.models.businesses.ClaimConfirmRequest
 import app.pantopus.android.data.api.models.businesses.ClaimDomainStartRequest
@@ -125,6 +126,10 @@ open class BusinessClaimRepository
         /** The one candidate a business map card chose (`cat:<pantopus_id>`), in Find's own shape. */
         open suspend fun findCandidate(candidate: String): NetworkResult<BusinessFindResponse> =
             safeApiCall { api.findCandidate(candidate) }
+
+        /** The business at this website, in Find's own shape; a refusal says why the site couldn't be read. */
+        open suspend fun fromWebsite(url: String): NetworkResult<BusinessFindResponse> =
+            safeApiCall { api.fromWebsite(BusinessFromWebsiteRequest(url)) }
 
         open suspend fun enrichPreview(body: BusinessEnrichPreviewRequest): NetworkResult<BusinessEnrichPreviewResponse> =
             safeApiCall { api.enrichPreview(body) }

@@ -72,7 +72,14 @@ fun BusinessClaimFlow(
         scrollResetKey = state.page,
     ) {
         when (state.page) {
-            ClaimPage.Find -> ClaimFindPage(state = state, onQueryChange = viewModel::setQuery, onPick = viewModel::pick)
+            ClaimPage.Find ->
+                ClaimFindPage(
+                    state = state,
+                    onQueryChange = viewModel::setQuery,
+                    onPick = viewModel::pick,
+                    onWebsiteChange = viewModel::setWebsite,
+                    onReadWebsite = viewModel::readWebsite,
+                )
             ClaimPage.IsThisYou -> ClaimIsThisYouPage(state = state, onWriteToSupport = viewModel::writeToSupport)
             ClaimPage.Prove ->
                 ClaimProvePage(
