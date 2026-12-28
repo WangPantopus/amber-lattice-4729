@@ -86,7 +86,9 @@ async function knownNames({ run, workDir, inCatalogSql, log, list = LIST }) {
         UNION
         SELECT company, rid, in_catalog FROM seats WHERE in_catalog QUALIFY row_number() OVER (PARTITION BY company ORDER BY score DESC, rid) = 1)
       SELECT DISTINCT k.name, k.company, k.weight, b.rid, b.in_catalog FROM known k JOIN best b USING (company);
-    CREATE TABLE relabel AS SELECT rid, in_catalog FROM called WHERE category = ${literal(MISLABELLED)};
+    -- Also the ones shown without their street, which are nobody's headquarters above.
+    CREATE TABLE relabel AS SELECT rid, ${inCatalogSql} AS in_catalog FROM numbered
+      WHERE category = ${literal(MISLABELLED)} AND NOT is_individual AND ${companyKeySql(foldSql('name'))} IN (SELECT key FROM known);
     UPDATE numbered SET category = ${literal(OFFICE)}, categories = [${literal(OFFICE)}]
       FROM relabel l WHERE numbered.rid = l.rid AND (${inCatalogSql}) = l.in_catalog;
   `, { threads: 2 });

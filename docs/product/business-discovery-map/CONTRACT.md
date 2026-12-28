@@ -278,7 +278,8 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 from the same places as the list, however far, so what is suggested is found: names first, then nearness. A listing that
 serves an area and a business that keeps its address private have no street and no point; the row says the town it
 serves. Universal Search asks `GET /api/businesses/discover?include_listings=1` (its `business_type` is the business's
-kind in words, which every app prints under the name) and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
+kind in words, which every app prints under the name; a well-known company's headquarters comes wherever it is, after its own
+places around the person, with `category` "Headquarters" and `city` "Mountain View, CA") and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
 their answers are these too, while the switch is on for the caller.
 
 **Tagging a place** (`GET /api/geo/places/search`, the place picker of posts, Moments and plans) lists the same businesses
