@@ -102,6 +102,17 @@ export default function DataSourcesPage() {
                   license_url: 'https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html',
                 }}
               />
+              <CreditItem
+                source={{
+                  id: 'iowa-active-business-entities',
+                  publisher: 'Iowa Secretary of State',
+                  url: 'https://data.iowa.gov/catalog/dataset/554',
+                  dataset: 'Active Iowa Business Entities',
+                  statement: 'Combined with other public records and changed for use in Pantopus.',
+                  license: 'Creative Commons Attribution 4.0',
+                  license_url: 'https://creativecommons.org/licenses/by/4.0/',
+                }}
+              />
             </ul>
           </div>
         </section>

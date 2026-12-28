@@ -9,6 +9,8 @@
  *   ca_abc          California's alcohol licences
  *   ca_cslb         California's licensed contractors
  *   longbeach_biz, sacramento_biz, anaheim_biz   city business licences
+ *   ia_sos          Iowa's active companies (Secretary of State, on data.iowa.gov)
+ *   il_sos          Illinois's corporations and LLCs, from files a person downloads (the site forbids automated queries)
  *
  * The same privacy rules as the other readers: no email column is read; a person's name is never a business's unless the
  * person trades under another one; an individual is found by licence number or phone only, with no street.
@@ -585,6 +587,145 @@ const anaheimBiz = cityLicences('anaheim_biz', {
   },
 });
 
+// ── Iowa companies ───────────────────────────────────────────────────────────────────────────────────────────────────
+const iaSos = {
+  key: 'ia_sos',
+  files: () => [{ role: 'active', name: 'ia-sos.zip', url: urlOf('ia_sos', 'active') }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const stream = await entryStream(ctx.file('active'), /\.csv$/i);
+    if (!stream) throw new Error("Iowa's company file holds no CSV");
+    const seen = new Set();
+    for await (const row of ctx.csvRows(stream, {
+      label: 'Iowa company file',
+      columns: ['corpnumber', 'legalname', 'corporationtype', 'effectivedate', 'hoaddress1', 'hoaddress2', 'hocity', 'hostate', 'hozip', 'hocountry'],
+    })) {
+      const id = row.corpnumber.replace(/\s/g, '');
+      const name = n.clean(row.legalname.replace(/^"\s*|\s*"$/g, ''));
+      if (!id || !name || seen.has(id)) continue;
+      // A company with its office in another state is on that state's list. No office given: it is Iowa's own, or unknown.
+      if (row.hostate ? row.hostate.toUpperCase() !== 'IA' : /foreign/i.test(row.corporationtype) || /^(?!us)/i.test(row.hocountry || 'us')) continue;
+      seen.add(id);
+      const formed = n.isoDate(row.effectivedate);
+      const kind = row.corporationtype.replace(/^\d+\s*-\s*/, '').replace(/^(REVISED )?(DOMESTIC|FOREIGN) /i, '');
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name,
+        address: row.hoaddress1,
+        address2: row.hoaddress2,
+        city: row.hocity,
+        state: 'IA',
+        zipcode: row.hozip,
+        status: 'ACTIVE',
+        valid_from: formed,
+        is_individual: false,
+        identifiers: { state_entity_id: id },
+        facts: { registration: { entity_type: /^(profit|professional)$/i.test(kind) ? 'Corporation' : entityKind(kind), ...(formed ? { formed } : {}), standing: 'ACTIVE' } },
+        private_people: [],
+      });
+      if (!more) break;
+    }
+    ctx.rowsRead = seen.size;
+  },
+};
+
+// ── Illinois companies ───────────────────────────────────────────────────────────────────────────────────────────────
+// Four fixed-width files (ilsos.gov, "Procedures to access CORP data" and "LLC data"). The state gives a corporation's
+// officers with their addresses but not its own, so a corporation comes with no address, and the officers are not read.
+const IL_FILES = { corp_master: 'cdxallmst.zip', corp_names: 'cdxallnam.zip', llc_master: 'llcallmst.zip', llc_names: 'llcallnam.zip' };
+const IL_LIVE = {
+  corp: new Set(['00', '01', '13', '17']), // in good standing, reinstated, special act, agricultural cooperative
+  llc: new Set(['00', '01']), // in good standing, reinstated
+};
+
+/** The rows of one file, checked against its own count, after its first line, which says the day it was made. */
+async function* ilRows(ctx, role) {
+  const stream = await entryStream(ctx.file(role), /\.txt$/i);
+  if (!stream) throw new Error(`${IL_FILES[role]} holds no text file`);
+  stream.setEncoding('latin1');
+  let read = 0;
+  let total = null;
+  let rest = '';
+  const take = (line) => {
+    if (/^RUN DATE/.test(line)) {
+      const [, y, m, d] = /(\d{4})(\d{2})(\d{2})/.exec(line) || [];
+      const made = y ? `${y}-${m}-${d}` : null;
+      // The oldest of the four says how old the list is.
+      if (made && (!ctx.asOf || made < ctx.asOf)) ctx.asOf = made;
+      return false;
+    }
+    if (/^END OF FILE/.test(line)) { total = Number((/=\s*(\d+)/.exec(line) || [])[1]); return false; }
+    if (!/^\d{8}/.test(line)) return false;
+    read += 1;
+    return true;
+  };
+  for await (const chunk of stream) {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop();
+    for (const line of lines) if (take(line)) yield line.replace(/\r$/, '');
+  }
+  if (rest && take(rest)) yield rest.replace(/\r$/, '');
+  if (total === null || Math.abs(total - read) > 2) throw new Error(`${IL_FILES[role]} is cut short: ${read} rows of ${total ?? 'an unknown number'}`);
+}
+
+const ilSos = {
+  key: 'il_sos',
+  /** What a person downloads and puts in the bucket's manual/il_sos/ (scripts/business-catalog/publish.cjs manual). */
+  manualFiles: IL_FILES,
+  files: () => Object.entries(IL_FILES).map(([role, name]) => ({ role, name })),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    for (const role of Object.keys(IL_FILES)) if (!ctx.file(role)) throw new Error(`Illinois needs ${IL_FILES[role]}`);
+    const date = (text) => n.isoDate(text.replace(/^0+$/, ''));
+    let kept = 0;
+    for (const form of ['corp', 'llc']) {
+      const live = new Map();
+      for await (const line of ilRows(ctx, `${form}_master`)) {
+        const at = (from, to) => line.slice(from - 1, to).trim();
+        if (form === 'corp') {
+          // Its own corporations, for profit (4) and not (5). One of another state (6) is on that state's list.
+          if (ctx.scope.activeOnly && !IL_LIVE.corp.has(at(30, 31))) continue;
+          if (!['4', '5'].includes(at(32, 32))) continue;
+          live.set(at(1, 8), { formed: date(at(9, 16)), type: at(32, 32) === '5' ? 'Nonprofit corporation' : 'Corporation' });
+        } else {
+          if (ctx.scope.activeOnly && !IL_LIVE.llc.has(at(15, 16))) continue;
+          const state = at(128, 129);
+          if (state ? state !== 'IL' : at(42, 43) !== 'IL') continue;
+          live.set(at(1, 8), { formed: date(at(25, 32)), type: 'LLC', street: at(44, 88), city: at(89, 118), zip: at(119, 127).slice(0, 5) });
+        }
+      }
+      for await (const line of ilRows(ctx, `${form}_names`)) {
+        const id = line.slice(0, 8);
+        const item = live.get(id);
+        const name = n.clean(line.slice(8));
+        if (!item || !name) continue;
+        live.delete(id);
+        const more = await ctx.put({
+          // The two registers number their companies separately.
+          source_id: form === 'corp' ? `C${id}` : `L${id}`,
+          kind: 'registration',
+          name,
+          address: item.street,
+          city: item.city,
+          state: 'IL',
+          zipcode: item.zip,
+          status: 'ACTIVE',
+          valid_from: item.formed,
+          source_updated_at: ctx.asOf,
+          is_individual: false,
+          identifiers: { state_entity_id: id },
+          facts: { registration: { entity_type: item.type, ...(item.formed ? { formed: item.formed } : {}), standing: 'ACTIVE' } },
+          private_people: [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   dol_5500: dol5500,
   irs_ptin: irsPtin,
@@ -595,4 +736,6 @@ module.exports = {
   longbeach_biz: longbeachBiz,
   sacramento_biz: sacramentoBiz,
   anaheim_biz: anaheimBiz,
+  ia_sos: iaSos,
+  il_sos: ilSos,
 };

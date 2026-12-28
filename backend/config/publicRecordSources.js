@@ -2777,6 +2777,54 @@ const SOURCES = {
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
+
+  ia_sos: {
+    label: 'Iowa Secretary of State',
+    kind: 'registration',
+    publisher: 'Iowa Secretary of State',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'IA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.iowa.gov, asset 554 (Active Iowa Business Entities)',
+        page: 'https://data.iowa.gov/catalog/dataset/554',
+        url: 'https://data.iowa.gov/api/dataset-download?path=datasets%2F554%2Frows.csv',
+        holds: 'Active Iowa companies (~354,000, ~290,000 of them with their office in Iowa) with type, date and home office. Registered agents are not read',
+        terms: { licence: 'Creative Commons Attribution 4.0', link: 'https://creativecommons.org/licenses/by/4.0/', read_on: '2026-12-28', note: 'Credited on /about/data-sources' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  il_sos: {
+    label: 'Illinois Secretary of State',
+    kind: 'registration',
+    publisher: 'Illinois Secretary of State, Department of Business Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'IL',
+    // The page forbids automated queries, so nothing here may fetch it: a person downloads the four files.
+    fetch: 'manual',
+    files: {
+      companies: {
+        page: 'https://www.ilsos.gov/data/bus-serv-home.html',
+        holds: "Illinois corporations (name, type, date) and LLCs (also the address of the records office). Officers, managers and agents are not read",
+        terms: {
+          licence: 'No licence shown; public data sets under the Business Data Transparency Act (P.A. 102-0049), "for informational purposes only"',
+          link: 'https://www.ilsos.gov/data/bus-serv-home.html',
+          read_on: '2026-12-28',
+          note: "Automated queries to the site are prohibited. Added at the founder's request of 2026-12-28, under the sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
 };
 
 /** Registries left out on purpose. */
@@ -2785,7 +2833,6 @@ const SKIPPED = [
   { name: 'Washington Secretary of State corporations', reason: 'No bulk file is published (07-data-design §11); '
     + 'the L&I, LCB, Seattle and Tacoma files carry local WA registrations and UBIs where available' },
   { name: 'Alaska Corporations bulk CSV', reason: 'Protected by DataDome anti-bot challenge (HTTP 403); never bypassed (replaced by public GIS MapServer ak_biz)' },
-  { name: 'Iowa Secretary of State business entities bulk CSV', reason: 'Legacy Socrata dataset (ez5t-3qay) was retired (HTTP 404); sos.iowa.gov currently offers interactive search only' },
   { name: 'Philadelphia commercial activity licences', reason: 'An "active" licence never expires (two thirds of 533,000 are from before 2015), over half are people, and the address column is empty' },
   { name: 'Orlando business tax receipts', reason: 'The city\'s terms forbid deriving addresses from the data' },
   { name: 'Broward County business registry', reason: 'Most of its "active" rows are from 2009 to 2022, and the layer stops at 80,000 rows' },
@@ -2836,6 +2883,7 @@ const LEGAL_CHECK = [
   { source: 'fairfax_food', file: 'permits', why: 'Fairfax County GIS Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
   { source: 'louisville_food', file: 'permits', why: 'Louisville Metro Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
   { source: 'detroit_biz', file: 'active', why: 'City of Detroit Open Data portal has no licence label; signed off by the founder on 2026-12-27' },
+  { source: 'il_sos', file: 'companies', why: 'The state shows no licence and forbids automated queries, so a person downloads the files; added at the founder\'s request of 2026-12-28' },
   { source: 'anaheim_biz', file: 'active', why: 'The city shows no licence label; added at the founder\'s request of 2026-12-28' },
   { source: 'sacramento_biz', file: 'active', why: 'City open data policy, no licence label; added at the founder\'s request of 2026-12-28' },
   { source: 'ca_cslb', file: 'master', why: 'The board shows no licence; added at the founder\'s request of 2026-12-28' },

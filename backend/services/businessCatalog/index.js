@@ -398,6 +398,7 @@ const DEFAULT_ID_KEY = {
   longbeach_biz: 'licence',
   sacramento_biz: 'licence',
   anaheim_biz: 'licence',
+  ia_sos: 'state_entity_id',
 };
 
 const DEFAULT_STATUS = {
@@ -500,6 +501,8 @@ const DEFAULT_STATUS = {
   longbeach_biz: 'ACTIVE',
   sacramento_biz: 'ACTIVE',
   anaheim_biz: 'ACTIVE',
+  ia_sos: 'ACTIVE',
+  il_sos: 'ACTIVE',
 };
 
 const DEFAULT_CATEGORY = {
@@ -590,6 +593,8 @@ const DEFAULT_CATEGORY = {
   longbeach_biz: 'Business license',
   sacramento_biz: 'Business license',
   anaheim_biz: 'Business license',
+  ia_sos: 'Business registration',
+  il_sos: 'Business registration',
 };
 
 /** Loads optional registry_meta for one row (schema v2 only). */
