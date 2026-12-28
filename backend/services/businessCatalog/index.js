@@ -822,8 +822,9 @@ async function widerInHandle(handle, words, { state = null, city = null, placeOn
   return entries;
 }
 
-// Of the companies one name can mean, this many.
+// Of the companies one name can mean, this many, and none much less known than the first: "linkedin" is not LinkedIn Learning.
 const KNOWN_MOST = 2;
+const AROUND_M = 40000;
 
 /**
  * The headquarters of the companies known by just this name (the build's `known_names`, lib/headquarters.cjs), the better
@@ -842,14 +843,17 @@ function headquartersOf(words, { state = null, city = null, placeOnly = false } 
         if (!row || row.is_individual === 1 || (placeOnly && !onMap(handle, row))) continue;
         if ((state && row.state !== state) || (city && String(row.city || '').toLowerCase() !== city.toLowerCase())) continue;
         // One company can have two: its filing's address, and the listing on the map. The map's leads if it is at that address.
-        const best = found.get(known.company);
-        if (!best || (onMap(handle, row) && !onMap(best.handle, best.row) && row.zipcode === best.row.zipcode)) found.set(known.company, { handle, row, company: known.company, weight: known.weight });
+        const other = found.get(known.company);
+        const shown = onMap(handle, row);
+        const better = !other || (shown === onMap(other.handle, other.row) ? false : shown === (row.zipcode === other.row.zipcode));
+        if (better) found.set(known.company, { handle, row, company: known.company, weight: known.weight });
       }
     }
   }
   // Google and Alphabet, known by one name in one building, are one line.
   const lines = new Map();
-  for (const seat of [...found.values()].sort((a, b) => b.weight - a.weight)) {
+  const seats = [...found.values()].sort((a, b) => b.weight - a.weight);
+  for (const seat of seats.filter(({ weight }) => weight * 2 >= seats[0].weight)) {
     const line = `${fold(seat.row.name)}|${seat.row.zipcode || seat.row.city}`;
     if (!lines.has(line)) lines.set(line, seat);
   }
@@ -943,11 +947,11 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
       const typed = words.join(' ');
       const companies = seats.map((seat) => seat.company);
       const others = out.filter((place) => !seats.some((seat) => seat.place.pantopus_id === place.pantopus_id));
-      // Somebody who said where they are gets the company's own places there first (the nearest Costco Wholesale for
+      // Somebody who said where they are gets the company's own places around them first (the nearest Costco Wholesale for
       // "costco"), but not Apple Tree Day Care before Apple.
-      const own = from ? others.findLastIndex((place) => fold(place.name) === typed || isNameOf(fold(place.name), companies)) + 1 : 0;
-      const at = Math.min(own, Math.max(0, want - seats.length));
-      out.splice(0, out.length, ...[...others.slice(0, at), ...seats.map((seat) => seat.place), ...others.slice(at)].slice(0, want));
+      const around = new Set(from ? others.filter((place) => place.distance_m != null && place.distance_m <= AROUND_M
+        && (fold(place.name) === typed || isNameOf(fold(place.name), companies))).slice(0, Math.max(0, want - seats.length)) : []);
+      out.splice(0, out.length, ...[...around, ...seats.map((seat) => seat.place), ...others.filter((place) => !around.has(place))].slice(0, want));
     }
   } catch (err) {
     logger.warn('business_catalog.headquarters_failed', { error: err.message });

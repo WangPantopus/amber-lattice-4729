@@ -4,8 +4,9 @@
 //
 // A company can have hundreds of rows of its own name: offices, shops, lockers. Its headquarters is, in this order:
 //   1. a listing of its name at the address it gives the SEC;
-//   2. the row of that filing itself (source sec_companies);
-//   3. a listing of its name close to the point Wikidata gives, or in the filing's town, best one that says "headquarters".
+//   2. a listing the build tied to that filing;
+//   3. the row of the filing itself (source sec_companies);
+//   4. a listing of its name close to the point Wikidata gives, or in the filing's town, best one that says "headquarters".
 // Nothing further than FAR_M from that point is taken for it: better none than a branch.
 //
 // The search file gets them as `known_names` (name, company, weight, rid): the best row, and the best one on the map when
@@ -61,21 +62,23 @@ async function knownNames({ run, workDir, inCatalogSql, log, list = LIST }) {
         domain: 'VARCHAR', lat: 'DOUBLE', lng: 'DOUBLE', street: 'VARCHAR', city: 'VARCHAR', state: 'VARCHAR', zip: 'VARCHAR'});
     CREATE TABLE called AS SELECT * FROM (
       SELECT rid, ${inCatalogSql} AS in_catalog, has_place_listing, name, category, website_domain, street, city, state, substr(zipcode, 1, 5) AS zip5,
-        lat, lng, confidence, source, reg_source_id, ${companyKeySql(foldSql('name'))} AS key
-        FROM numbered WHERE NOT is_individual AND NOT home_like AND open_status IS DISTINCT FROM 'closed')
-      WHERE key IN (SELECT key FROM known) OR source = 'sec_companies';
+        lat, lng, confidence, source, CASE WHEN reg_source = 'sec_companies' THEN reg_source_id END AS cik, ${companyKeySql(foldSql('name'))} AS key
+        -- A listing tied to the company's own filing is the company, also when it is shown without its street.
+        FROM numbered WHERE NOT is_individual AND (NOT home_like OR reg_source = 'sec_companies') AND open_status IS DISTINCT FROM 'closed')
+      WHERE key IN (SELECT key FROM known) OR cik IS NOT NULL;
     CREATE TABLE seats AS
       SELECT k.company, r.rid, r.in_catalog, max(
-        CASE WHEN r.source = 'sec_companies' THEN 70
+        CASE WHEN r.cik = k.cik THEN if(r.source = 'sec_companies', 70, 90)
              WHEN k.zip = r.zip5 AND k.house <> '' AND k.house = ltrim(${houseNumberSql('r.street', 'r.state')}, '0') THEN 100
              WHEN ${distance} <= ${NEAR_M} THEN 50
              WHEN k.state = r.state AND lower(k.city) = lower(r.city) THEN 30
-             WHEN ${distance} <= ${FAR_M} THEN 20 END
+             -- Wikidata's point can be the middle of the city; a filing says the town, and Fremont is not Los Gatos.
+             WHEN k.zip IS NULL AND ${distance} <= ${FAR_M} THEN 20 END
         + CASE WHEN regexp_matches(lower(r.name), '\\b(headquarters|hq)\\b') THEN 12 ELSE 0 END
         + CASE WHEN r.website_domain = k.domain THEN 4 ELSE 0 END
         + CASE WHEN regexp_matches(lower(coalesce(r.category, '')), 'office|company|software|manufactur') THEN 3 ELSE 0 END
         + coalesce(r.confidence, 0)) AS score
-      FROM known k JOIN called r ON (r.source = 'sec_companies' AND r.reg_source_id = k.cik) OR (r.source <> 'sec_companies' AND r.key = k.key)
+      FROM known k JOIN called r ON r.cik = k.cik OR (r.cik IS NULL AND r.key = k.key)
       GROUP BY ALL HAVING score IS NOT NULL;
     CREATE TABLE known_names_out AS
       WITH best AS (
