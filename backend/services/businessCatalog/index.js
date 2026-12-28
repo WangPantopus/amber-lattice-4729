@@ -503,6 +503,7 @@ const DEFAULT_STATUS = {
   anaheim_biz: 'ACTIVE',
   ia_sos: 'ACTIVE',
   il_sos: 'ACTIVE',
+  sec_companies: 'ACTIVE',
 };
 
 const DEFAULT_CATEGORY = {
@@ -595,6 +596,7 @@ const DEFAULT_CATEGORY = {
   anaheim_biz: 'Business license',
   ia_sos: 'Business registration',
   il_sos: 'Business registration',
+  sec_companies: 'Public company',
 };
 
 /** Loads optional registry_meta for one row (schema v2 only). */
@@ -725,10 +727,13 @@ function nineCells(lat, lng) {
 function matchRank(row, query, words) {
   const name = fold(row.name);
   if (name === query) return 0;
-  if (name.startsWith(query)) return 1;
+  if (name.startsWith(`${query} `)) return 1;
   const nameWords = ` ${name} `;
-  if (words.every((w) => nameWords.includes(` ${w}`))) return 2;
-  return 3;
+  // Whole words before the beginnings of longer ones: "Meta" is Meta Platforms before it is Metal Coat Tile.
+  if (words.every((w) => nameWords.includes(` ${w} `))) return 2;
+  if (name.startsWith(query)) return 3;
+  if (words.every((w) => nameWords.includes(` ${w}`))) return 4;
+  return 5;
 }
 
 /** The rows in order (name match, open before closed, nearest, place before registry-only, surest). */
@@ -763,8 +768,9 @@ function startOf(word) {
   return longer.length ? `(${[w, ...quoted(longer)].join(' OR ')})` : w;
 }
 
-function ftsQuery(words, { state = null, city = null } = {}) {
-  const name = words.map(startOf).join(' AND ');
+/** `whole`: only names that hold the words as they were typed, for the ones to read first. */
+function ftsQuery(words, { state = null, city = null, whole = false } = {}) {
+  const name = (whole ? quoted(words) : words.map(startOf)).join(' AND ');
   if (!state) return name;
   const place = city ? quoted(fold(city).split(' ').filter(Boolean)) : [`"${stateWord(state)}"`];
   return `{name brand category} : (${name}) AND city : (${place.join(' AND ')})`;
@@ -797,7 +803,7 @@ function townAt(lat, lng) {
 async function widerInHandle(handle, words, { state = null, city = null, placeOnly = false, time, query } = {}) {
   if (placeOnly && handle.part === 'registries') return [];
   const ids = await wordSearch.rowIds({ file: handle.file, files: handles().map((h) => h.file),
-    match: ftsQuery(words, { state, city }), limit: WIDER_ROWS, keep: WIDER_KEEP, query, state, city, until: time.until });
+    match: ftsQuery(words, { state, city }), first: ftsQuery(words, { state, city, whole: true }), limit: WIDER_ROWS, keep: WIDER_KEEP, query, state, city, until: time.until });
   // Not answered in time, or a new file went live meanwhile and this one is closed.
   if (!ids || !handles().includes(handle)) { time.missed = true; return []; }
   const byRid = prepared(handle, `SELECT ${columns(handle)} FROM places WHERE rid = ?`);
@@ -814,6 +820,50 @@ async function widerInHandle(handle, words, { state = null, city = null, placeOn
     }
   }
   return entries;
+}
+
+// Of the companies one name can mean, this many, and none much less known than the first: "linkedin" is not LinkedIn Learning.
+const KNOWN_MOST = 2;
+const AROUND_M = 40000;
+
+/**
+ * The headquarters of the companies known by just this name (the build's `known_names`, lib/headquarters.cjs), the better
+ * known first: "tesla" is Tesla in Austin before any of its shops. `placeOnly`: the one the map can show.
+ */
+function headquartersOf(words, { state = null, city = null, placeOnly = false } = {}) {
+  const typed = words.join(' ');
+  const plain = typed.replace(/ (headquarters?|hq|corporate|head office|home office|main office)$/, '');
+  const names = [...new Set([typed, plain, (withoutLegalSuffix(plain.split(' ')) || []).join(' ')])].filter((name) => name.length >= 2);
+  const found = new Map();
+  for (const handle of handles()) {
+    if (!extrasOf(handle).knownNames || (placeOnly && handle.part === 'registries')) continue;
+    for (const name of names) {
+      for (const known of prepared(handle, 'SELECT company, weight, rid FROM known_names WHERE name = ?').all(name)) {
+        const row = prepared(handle, `SELECT ${columns(handle)} FROM places WHERE rid = ?`).get(known.rid);
+        if (!row || row.is_individual === 1 || (placeOnly && !onMap(handle, row))) continue;
+        if ((state && row.state !== state) || (city && String(row.city || '').toLowerCase() !== city.toLowerCase())) continue;
+        // One company can have two: its filing's address, and the listing on the map. The map's leads if it is at that address.
+        const other = found.get(known.company);
+        const shown = onMap(handle, row);
+        const better = !other || (shown === onMap(other.handle, other.row) ? false : shown === (row.zipcode === other.row.zipcode));
+        if (better) found.set(known.company, { handle, row, company: known.company, weight: known.weight });
+      }
+    }
+  }
+  // Google and Alphabet, known by one name in one building, are one line.
+  const lines = new Map();
+  const seats = [...found.values()].sort((a, b) => b.weight - a.weight);
+  for (const seat of seats.filter(({ weight }) => weight * 2 >= seats[0].weight)) {
+    const line = `${fold(seat.row.name)}|${seat.row.zipcode || seat.row.city}`;
+    if (!lines.has(line)) lines.set(line, seat);
+  }
+  return [...lines.values()].slice(0, KNOWN_MOST);
+}
+
+/** Whether one of these companies is known by this (folded) name. */
+function isNameOf(name, companies) {
+  return handles().some((handle) => extrasOf(handle).knownNames
+    && companies.some((company) => prepared(handle, 'SELECT 1 FROM known_names WHERE name = ? AND company = ?').get(name, company)));
 }
 
 /** Drops trailing legal entity words ("Acme Plumbing LLC" -> ["acme", "plumbing"]), or null when nothing changes. */
@@ -889,6 +939,22 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
     }
   } catch (err) {
     logger.warn('business_catalog.search_failed', { error: err.message });
+  }
+  try {
+    const seats = headquartersOf(words, { state: wantedState, city: wantedState ? city : null, placeOnly })
+      .map(({ handle, row, company }) => ({ company, place: { ...placeOf(handle, row, from), headquarters: true } }));
+    if (seats.length) {
+      const typed = words.join(' ');
+      const companies = seats.map((seat) => seat.company);
+      const others = out.filter((place) => !seats.some((seat) => seat.place.pantopus_id === place.pantopus_id));
+      // Somebody who said where they are gets the company's own places around them first (the nearest Costco Wholesale for
+      // "costco"), but not Apple Tree Day Care before Apple.
+      const around = new Set(from ? others.filter((place) => place.distance_m != null && place.distance_m <= AROUND_M
+        && (fold(place.name) === typed || isNameOf(fold(place.name), companies))).slice(0, Math.max(0, want - seats.length)) : []);
+      out.splice(0, out.length, ...[...around, ...seats.map((seat) => seat.place), ...others.filter((place) => !around.has(place))].slice(0, want));
+    }
+  } catch (err) {
+    logger.warn('business_catalog.headquarters_failed', { error: err.message });
   }
   // Nothing found because the search didn't finish is not "no such business".
   if (!out.length && time.missed) throw new Error('The word search was not answered in time');
@@ -1089,6 +1155,7 @@ function extrasOf(handle) {
       addressStatus: columns.includes('address_status'),
       permitKey: columns.includes('permit_key'),
       flagReason: columns.includes('flag_reason'),
+      knownNames: tables.includes('known_names'),
       cellCounts: precisions.length > 0,
       precisions,
     };

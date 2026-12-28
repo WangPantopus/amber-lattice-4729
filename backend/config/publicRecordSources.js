@@ -2825,6 +2825,26 @@ const SOURCES = {
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
+
+  sec_companies: {
+    label: 'SEC company filings',
+    kind: 'registration',
+    publisher: 'U.S. Securities and Exchange Commission',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      companies: {
+        page: 'https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets',
+        holds: 'Companies listed on Nasdaq, NYSE and Cboe with the business address, phone and EIN of their last filing. Kept in the '
+          + 'repository (backend/data/known-companies.ndjson) with names and websites from Wikidata (CC0)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-28' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
 };
 
 /** Registries left out on purpose. */

@@ -52,6 +52,7 @@ const { storefrontPins } = require('./lib/storefronts.cjs');
 const { repairRowsWithWdc } = require('./lib/repairWithWdc.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
+const { knownNames } = require('./lib/headquarters.cjs');
 const census = require('./lib/census.cjs');
 const overture = require('./sources/overture.cjs');
 const alltheplaces = require('./sources/alltheplaces.cjs');
@@ -241,6 +242,7 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'ny_dos' THEN 4
   WHEN 'fl_sunbiz' THEN 4
   WHEN 'dc_corp' THEN 4
+  WHEN 'sec_companies' THEN 9
   WHEN 'va_sos' THEN 4
   WHEN 'ia_sos' THEN 4
   WHEN 'il_sos' THEN 4
@@ -359,6 +361,7 @@ const DEFAULT_REG_STATUS = {
   anaheim_biz: 'ACTIVE',
   ia_sos: 'ACTIVE',
   il_sos: 'ACTIVE',
+  sec_companies: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -451,6 +454,7 @@ const DEFAULT_REG_CATEGORY = {
   anaheim_biz: 'Business license',
   ia_sos: 'Business registration',
   il_sos: 'Business registration',
+  sec_companies: 'Public company',
 };
 
 function compactSocialsSql(col) {
@@ -1298,6 +1302,7 @@ async function main() {
       FROM (SELECT *, ${gh} AS geohash6 FROM final);
     DROP TABLE final;
   `, { threads: 2 });
+  report.known_companies = await knownNames({ run, workDir: opts.work, inCatalogSql: inCatalog, log });
   const exportPartSql = (dbPath, stPath, whereClause) => `INSTALL sqlite; LOAD sqlite;
     ATTACH ${literal(dbPath)} AS cat (TYPE sqlite);
     ATTACH ${literal(stPath)} AS stage (TYPE sqlite);
@@ -1345,6 +1350,8 @@ async function main() {
       'atp:' || coalesce(atp_id, ''),
       'reg:' || coalesce(reg_source, '') || ':' || coalesce(reg_source_id, '')
     );
+    INSERT INTO cat.known_names SELECT name, company, any_value(weight), min(rid) FROM known_names_out
+      WHERE in_catalog = (${whereClause === inCatalog}) GROUP BY name, company;
     INSERT INTO cat.aliases SELECT a.old_id, min(a.pantopus_id)
       FROM alias a SEMI JOIN (SELECT pantopus_id FROM numbered WHERE ${whereClause}) p ON p.pantopus_id = a.pantopus_id
       GROUP BY a.old_id;

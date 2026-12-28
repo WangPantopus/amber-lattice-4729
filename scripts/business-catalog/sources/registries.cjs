@@ -172,7 +172,7 @@ const COMPACT_REG_SOURCES = new Set([
   'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
   'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
   'louisville_food', 'ak_biz', 'chicago_biz', 'ny_tobacco', 'detroit_biz',
-  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz', 'ia_sos', 'il_sos',
+  'dol_5500', 'irs_ptin', 'va_sos', 'longbeach_biz', 'sacramento_biz', 'anaheim_biz', 'ia_sos', 'il_sos', 'sec_companies',
 ]);
 
 const COMPACT_LIC_SOURCES = new Set([

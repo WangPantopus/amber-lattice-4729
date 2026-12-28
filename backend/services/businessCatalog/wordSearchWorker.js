@@ -1,7 +1,7 @@
 'use strict';
 
 // Runs one word search at a time for wordSearch.js, in its own thread and on its own read-only handles.
-// Asked { file, files, match, limit, keep, query, state, city }; answers { result: row ids } or { error }. The word index gives
+// Asked { file, files, match, first, limit, keep, query, state, city }; answers { result: row ids } or { error }. The word index gives
 // its rows in the file's own order, state by state, so when more than `keep` match, the names nearest to `query` are chosen
 // here, out of up to `limit`, and only those are read again by the server's own thread.
 const { parentPort } = require('node:worker_threads');
@@ -37,21 +37,24 @@ function statementsFor(file, files) {
 function nearestNames(named, rids, { keep, query, state, city }) {
   const until = performance.now() + READ_NAMES_MS;
   const kept = [];
+  const typed = query.split(' ');
   for (const [at, rid] of rids.entries()) {
     if (at % 64 === 0 && at && performance.now() > until) break;
     const row = named.get(rid);
     if (!row || (state && row.state !== state) || (city && String(row.city || '').toLowerCase() !== city.toLowerCase())) continue;
     const name = fold(row.name);
-    const match = name === query ? 0 : name.startsWith(`${query} `) ? 1 : name.startsWith(query) ? 2 : 3;
+    const match = name === query ? 0 : name.startsWith(`${query} `) ? 1 : typed.every((word) => ` ${name} `.includes(` ${word} `)) ? 2 : name.startsWith(query) ? 3 : 4;
     kept.push({ rid, order: match * 2 + (row.open_status === 'closed' ? 1 : 0) });
   }
   return kept.sort((a, b) => a.order - b.order).slice(0, keep).map(({ rid }) => rid);
 }
 
-parentPort.on('message', ({ file, files, match, limit, keep = limit, query = '', state = null, city = null }) => {
+parentPort.on('message', ({ file, files, match, first = null, limit, keep = limit, query = '', state = null, city = null }) => {
   try {
     const { matching, named } = statementsFor(file, files);
-    const rids = matching.all(match, limit).map((row) => row.rowid);
+    // The rows come state by state: without the whole words first, a common beginning ("meta" of metal) fills the limit.
+    const whole = first && first !== match ? matching.all(first, limit).map((row) => row.rowid) : [];
+    const rids = whole.length < limit ? [...new Set([...whole, ...matching.all(match, limit).map((row) => row.rowid)])].slice(0, limit) : whole;
     parentPort.postMessage({ result: rids.length > keep ? nearestNames(named, rids, { keep, query, state, city }) : rids });
   } catch (error) {
     parentPort.postMessage({ error: error.message });
