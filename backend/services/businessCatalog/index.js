@@ -40,12 +40,18 @@ const NEARBY_ROWS = 400;
 const WIDER_ROWS = 4000;
 const WIDER_KEEP = 150;
 // All the word searches of one lookup together; then it answers with what it has.
-const WORDS_MS = 1500;
+const WORDS_MS = 2500;
 // Words on millions of rows. Matched whole, not as the start of a longer word: a start is worked out over every row that
 // has it before the first is answered.
 const COMMON_WORDS = new Set(['llc', 'inc', 'ltd', 'corp', 'corporation', 'company', 'the', 'and', 'for', 'service',
   'services', 'group', 'center', 'store', 'shop', 'association', 'foundation', 'enterprises', 'holdings', 'trucking',
   'transport', 'construction', 'restaurant', 'church', 'health', 'care', 'medical', 'auto', 'home']);
+// Trailing legal entity suffixes dropped on a retry when a strict search finds nothing: "Acme Plumbing LLC" still
+// finds "Acme Plumbing", and cleanly confirms a miss when a cold-cache "llc" scan runs out of time.
+const LEGAL_SUFFIXES = new Set([
+  'llc', 'inc', 'incorporated', 'corp', 'corporation', 'co', 'company', 'ltd', 'limited',
+  'lp', 'llp', 'lllp', 'pllc', 'pc', 'pa', 'plc',
+]);
 // The longer words a common one is short for, matched whole beside it: "Acme Corp" is Acme Corporation.
 const LONGER_FORMS = {
   inc: ['incorporated'], ltd: ['limited'], corp: ['corporation'], service: ['services'], group: ['groups'], center: ['centers'],
@@ -357,7 +363,11 @@ const DEFAULT_STATUS = {
   fmcsa: 'ACTIVE',
   wa_doh_health: 'ACTIVE',
   wa_lni_contractor: 'ACTIVE',
+  wa_del_childcare: 'ACTIVE',
   or_ccb: 'ACTIVE',
+  or_sos: 'ACTIVE',
+  ny_dos: 'ACTIVE',
+  fl_sunbiz: 'ACTIVE',
   ct_sos: 'ACTIVE',
   irs_eo_bmf: 'Unconditional exemption',
   co_sos: 'Good Standing',
@@ -671,14 +681,23 @@ async function widerInHandle(handle, words, { state = null, city = null, placeOn
   return entries;
 }
 
+/** Drops trailing legal entity words ("Acme Plumbing LLC" -> ["acme", "plumbing"]), or null when nothing changes. */
+function withoutLegalSuffix(words) {
+  let end = words.length;
+  while (end > 1 && LEGAL_SUFFIXES.has(words[end - 1])) end -= 1;
+  const trimmed = words.slice(0, end);
+  return trimmed.length < words.length && trimmed.some((w) => w.length >= 2) ? trimmed : null;
+}
+
 async function wider(words, opts) {
   const { primary, registries } = live || {};
   if (!primary) return [];
-  const entries = await widerInHandle(primary, words, opts);
-  if (!opts?.placeOnly && registries) {
-    entries.push(...await widerInHandle(registries, words, opts));
-  }
-  return entries;
+  if (opts?.placeOnly || !registries) return widerInHandle(primary, words, opts);
+  const [primaryEntries, registryEntries] = await Promise.all([
+    widerInHandle(primary, words, opts),
+    widerInHandle(registries, words, opts),
+  ]);
+  return [...primaryEntries, ...registryEntries];
 }
 
 /**
@@ -696,31 +715,42 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   const from = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && lat !== null && lng !== null
     ? { lat: Number(lat), lng: Number(lng) } : null;
   const wantedState = /^[A-Za-z]{2}$/.test(String(state || '').trim()) ? String(state).trim().toUpperCase() : null;
-  // "A & A Construction" is a name of its own among all the constructions; one letter alone is too little to look for.
-  const indexed = words.some((w) => w.length >= 2) ? words : [];
-  const typed = words.join(' ');
   const out = [];
   const seen = new Set();
   const time = { until: Date.now() + WORDS_MS, missed: false };
-  const add = (rows) => {
-    for (const place of rank(rows, words.join(' '), words, from, want + seen.size)) {
+  const add = (rows, rankWords) => {
+    for (const place of rank(rows, rankWords.join(' '), rankWords, from, want + seen.size)) {
       if (out.length >= want) return;
       if (seen.has(place.pantopus_id)) continue;
       seen.add(place.pantopus_id);
       out.push(place);
     }
   };
-  try {
-    let town = city && wantedState ? { city: String(city), state: wantedState } : null;
-    if (from) {
-      add(nearby(words, from.lat, from.lng));
-      if (!town) town = townAt(from.lat, from.lng);
-    }
+  let town = city && wantedState ? { city: String(city), state: wantedState } : null;
+  if (from && !town) town = townAt(from.lat, from.lng);
+  const inState = wantedState || (town && town.state);
+  const runPass = async (passWords, passTime) => {
+    // "A & A Construction" is a name of its own among all the constructions; one letter alone is too little to look for.
+    const indexed = passWords.some((w) => w.length >= 2) ? passWords : [];
+    const typed = passWords.join(' ');
+    if (from) add(nearby(passWords, from.lat, from.lng), passWords);
     if (indexed.length) {
-      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time, query: typed }));
-      const inState = wantedState || (town && town.state);
-      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time, query: typed }));
-      if (out.length < want) add(await wider(indexed, { placeOnly, time, query: typed }));
+      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time: passTime, query: typed }), passWords);
+      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time: passTime, query: typed }), passWords);
+      if (out.length < want) add(await wider(indexed, { placeOnly, time: passTime, query: typed }), passWords);
+    }
+  };
+  try {
+    await runPass(words, time);
+    if (!out.length) {
+      const stripped = withoutLegalSuffix(words);
+      if (stripped) {
+        // Retry without trailing legal suffixes ("LLC", "Inc", ...): finds businesses listed under their trading name,
+        // and when this broader search finishes cleanly with 0 hits it also proves the stricter search had no matches.
+        const retryTime = { until: Date.now() + WORDS_MS, missed: false };
+        await runPass(stripped, retryTime);
+        time.missed = retryTime.missed;
+      }
     }
   } catch (err) {
     logger.warn('business_catalog.search_failed', { error: err.message });
@@ -1661,10 +1691,14 @@ function rawById(id) {
 
 // Geohash prefixes spread across US regions to pre-fault interior B-tree pages of places_geohash6 before swap.
 const WARMUP_CELLS = ['9q', '9v', '9z', 'c2', 'dn', 'dp', 'dr', 'f2'];
+// Common FTS5 tokens probed on swap/startup so cold index pages (especially in registries.sqlite) don't stall the
+// first word searches past WORDS_MS.
+const WARMUP_FTS_TOKENS = ['"llc"', '"inc"', '"uswa"', '"usca"', '"ustx"'];
 
 /**
- * Pre-warms OS page cache for `cell_counts` and top B-tree index pages before swapping in a newly downloaded file,
- * eliminating post-swap p99 latency spikes. Never throws so a swap is never blocked.
+ * Pre-warms OS page cache for `cell_counts` and top B-tree / FTS5 index pages before swapping in a newly downloaded
+ * file (both `catalog.sqlite` and `registries.sqlite`), eliminating post-swap p99 latency spikes. Never throws so a
+ * swap is never blocked.
  * @returns {{ ms: number, cells: number }}
  */
 function warmupHandle(handle) {
@@ -1676,9 +1710,16 @@ function warmupHandle(handle) {
       const row = handle.db.prepare('SELECT count(*) AS cells, coalesce(sum(n), 0) AS total FROM cell_counts').get();
       cells = Number(row?.cells) || 0;
     }
-    const probeCell = handle.db.prepare('SELECT pantopus_id FROM places WHERE geohash6 >= ? AND geohash6 < ? LIMIT 1');
-    for (const prefix of WARMUP_CELLS) probeCell.get(prefix, `${prefix}~`);
+    if (handle.part !== 'registries') {
+      const probeCell = handle.db.prepare('SELECT pantopus_id FROM places WHERE geohash6 >= ? AND geohash6 < ? LIMIT 1');
+      for (const prefix of WARMUP_CELLS) probeCell.get(prefix, `${prefix}~`);
+    }
     handle.db.prepare('SELECT pantopus_id FROM places ORDER BY pantopus_id LIMIT 1').get();
+    const probeFts = handle.db.prepare('SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT 1');
+    for (const token of WARMUP_FTS_TOKENS) probeFts.get(token);
+    if (handle.schema >= 2) {
+      handle.db.prepare('SELECT num FROM business_numbers ORDER BY num LIMIT 1').get();
+    }
   } catch (err) {
     logger.warn('business_catalog.warmup_failed', { error: err.message });
   }

@@ -68,6 +68,12 @@ const PIN_PROOFS = ['permit', 'one_nearby', 'nearby', 'same_address', 'land_use'
  */
 const PIN_SIGN_OFF = { by: 'founder', signed_on: '2026-12-21' };
 
+/**
+ * The founder's legal sign-off on the four coded state public-record feeds without an explicit open-data licence label
+ * (or_sos, ny_dos, fl_sunbiz, wa_del_childcare), given on 2026-12-27.
+ */
+const REGISTRY_SIGN_OFF = { by: 'founder', signed_on: '2026-12-27' };
+
 const SOURCES = {
   wa_lni_contractor: {
     label: 'Washington L&I',
@@ -240,10 +246,14 @@ const SOURCES = {
         url: 'https://data.oregon.gov/api/v3/views/tckn-sxa6/export.csv',
         holds: 'Active businesses, one row per associated name (principal place, mailing address, registered agent, '
           + 'authorized representative); person names go to private_people',
-        terms: { licence: NO_LABEL, read_on: '2026-12-02' },
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-02',
+          note: "State of Oregon open-data public corporate registry, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
       },
     },
-    terms_verified: false,
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
 
@@ -264,10 +274,14 @@ const SOURCES = {
         url: 'https://data.ny.gov/api/v3/views/n9v6-gdp6/export.csv',
         holds: 'Active corporations: DOS id, name, filing date, entity type, location address; chairman and '
           + 'process names go to private_people',
-        terms: { licence: NO_LABEL, read_on: '2026-12-02' },
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-02',
+          note: "State of New York open-data active corporations list, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
       },
     },
-    terms_verified: false,
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
 
@@ -337,11 +351,11 @@ const SOURCES = {
         terms: {
           licence: NO_LABEL,
           read_on: '2026-12-02',
-          note: 'The page offers the downloads free "for informational purposes", "as is".',
+          note: 'The page offers the downloads free "for informational purposes", "as is". Covered by the founder\'s sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).',
         },
       },
     },
-    terms_verified: false,
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
 
@@ -385,10 +399,14 @@ const SOURCES = {
         url: 'https://data.wa.gov/api/v3/views/was8-3ni8/export.csv',
         holds: 'Licensed childcare centers and school-age programs: provider and DBA name, licence type, status, '
           + 'dates, capacity, address. Contact person goes to private_people; contact email is never read',
-        terms: { licence: NO_LABEL, read_on: '2026-12-02' },
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-02',
+          note: "State of Washington open-data childcare providers list, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
       },
     },
-    terms_verified: false,
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
 
@@ -1522,16 +1540,15 @@ const SKIPPED = [
 ];
 
 /**
- * What the founder's legal check before production covers (plan §8), for the sources listed here. The four whose pages
- * show no licence at all (or_sos, ny_dos, wa_del_childcare, fl_sunbiz) stay `terms_verified: false` until that check
- * flips them: the nightly job refuses them. The L&I bond file is loaded meanwhile, as 07-data-design §2.1 decided.
+ * What the founder's legal check before production covers (plan §8), for the sources listed here. All listed sources
+ * without an explicit open-data licence label now have founder sign-off recorded beside them.
  */
 const LEGAL_CHECK = [
   { source: 'wa_lni_contractor', file: 'bond', why: 'data.wa.gov shows no licence label on bzff-4fmt; treated like its public-domain sister files' },
-  { source: 'or_sos', file: 'active', why: 'data.oregon.gov shows no licence label on tckn-sxa6' },
-  { source: 'ny_dos', file: 'active', why: 'data.ny.gov shows no licence label on n9v6-gdp6' },
-  { source: 'wa_del_childcare', file: 'providers', why: 'data.wa.gov shows no licence label on was8-3ni8' },
-  { source: 'fl_sunbiz', file: 'quarterly_corporate', why: 'Offered "for informational purposes" only, through a public SFTP login' },
+  { source: 'or_sos', file: 'active', why: 'data.oregon.gov shows no licence label on tckn-sxa6; signed off by the founder on 2026-12-27' },
+  { source: 'ny_dos', file: 'active', why: 'data.ny.gov shows no licence label on n9v6-gdp6; signed off by the founder on 2026-12-27' },
+  { source: 'wa_del_childcare', file: 'providers', why: 'data.wa.gov shows no licence label on was8-3ni8; signed off by the founder on 2026-12-27' },
+  { source: 'fl_sunbiz', file: 'quarterly_corporate', why: 'Offered "for informational purposes" only, through a public SFTP login; signed off by the founder on 2026-12-27' },
   { source: 'clark_food', file: 'sites', why: 'The county shows no licence label; signed off by the founder on 2026-12-21' },
   { source: 'or_olcc_liquor', file: 'licences', why: 'data.oregon.gov shows no licence label on srxe-qkm2; signed off by the founder on 2026-12-21' },
 ];

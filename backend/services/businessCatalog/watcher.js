@@ -398,6 +398,8 @@ async function installRelease(store, dir, current) {
   }
   const warmupSpan = tracing.startChildSpan('business_catalog.warmup');
   const warmup = catalog.warmupHandle(nextPrimary);
+  const regWarmup = nextReg ? catalog.warmupHandle(nextReg) : { ms: 0, cells: 0 };
+  const warmupMs = Math.round((warmup.ms + regWarmup.ms) * 10) / 10;
   tracing.endSpan(warmupSpan, false);
   const prevStatus = catalog.status();
   const oldFile = catalog.swap(nextPrimary, nextReg);
@@ -407,7 +409,7 @@ async function installRelease(store, dir, current) {
     rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0),
     diskFreeBytes: freeAfter,
     builtAt: nextPrimary.built_at,
-    warmupSeconds: warmup.ms / 1000,
+    warmupSeconds: warmupMs / 1000,
   });
   const fresh = await readState(dir);
   const keepNames = new Set([primary.finalName, reg?.finalName].filter(Boolean));
@@ -438,7 +440,8 @@ async function installRelease(store, dir, current) {
   logger.info('business_catalog.swapped', {
     release,
     rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0),
-    warmup_ms: warmup.ms,
+    warmup_ms: warmupMs,
+    registries_warmup_ms: regWarmup.ms,
     warmup_cells: warmup.cells,
   });
   return state;
@@ -502,18 +505,21 @@ async function openLastGood(dir) {
   try {
     const { primary: opened, registries: openedReg } = openLive(dir, state.live);
     const warmup = catalog.warmupHandle(opened);
+    const regWarmup = openedReg ? catalog.warmupHandle(openedReg) : { ms: 0, cells: 0 };
+    const warmupMs = Math.round((warmup.ms + regWarmup.ms) * 10) / 10;
     catalog.swap(opened, openedReg);
     const freeAfter = await freeBytes(dir).catch(() => null);
     metrics.recordBusinessCatalogStatus({
       rows: opened.rows + (openedReg ? openedReg.rows : 0),
       diskFreeBytes: freeAfter,
       builtAt: opened.built_at,
-      warmupSeconds: warmup.ms / 1000,
+      warmupSeconds: warmupMs / 1000,
     });
     logger.info('business_catalog.opened', {
       release: opened.release,
       rows: opened.rows + (openedReg ? openedReg.rows : 0),
-      warmup_ms: warmup.ms,
+      warmup_ms: warmupMs,
+      registries_warmup_ms: regWarmup.ms,
     });
   } catch (err) {
     logger.warn('business_catalog.open_failed', { error: err.message });
