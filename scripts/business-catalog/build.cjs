@@ -180,6 +180,11 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'brla_food' THEN 7
   WHEN 'fairfax_food' THEN 7
   WHEN 'louisville_food' THEN 7
+  WHEN 'fl_dbpr_hr' THEN 7
+  WHEN 'chicago_food' THEN 7
+  WHEN 'ny_cannabis' THEN 7
+  WHEN 'dc_alcohol' THEN 7
+  WHEN 'moco_alcohol' THEN 7
   WHEN 'seattle_biz' THEN 7
   WHEN 'la_businesses' THEN 6
   WHEN 'sf_businesses' THEN 6
@@ -191,6 +196,10 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'tucson_biz' THEN 6
   WHEN 'philly_biz' THEN 6
   WHEN 'norfolk_biz' THEN 6
+  WHEN 'ak_biz' THEN 6
+  WHEN 'chicago_biz' THEN 6
+  WHEN 'ny_tobacco' THEN 6
+  WHEN 'detroit_biz' THEN 6
   WHEN 'tx_insurance' THEN 6
   WHEN 'fl_dbpr' THEN 6
   WHEN 'denver_biz' THEN 6
@@ -316,6 +325,15 @@ const DEFAULT_REG_STATUS = {
   brla_food: 'ACTIVE',
   fairfax_food: 'ACTIVE',
   louisville_food: 'ACTIVE',
+  ak_biz: 'ACTIVE',
+  fl_dbpr_hr: 'ACTIVE',
+  chicago_biz: 'ACTIVE',
+  chicago_food: 'ACTIVE',
+  ny_tobacco: 'ACTIVE',
+  ny_cannabis: 'ACTIVE',
+  dc_alcohol: 'ACTIVE',
+  moco_alcohol: 'ACTIVE',
+  detroit_biz: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -388,6 +406,15 @@ const DEFAULT_REG_CATEGORY = {
   brla_food: 'Food establishment',
   fairfax_food: 'Food establishment',
   louisville_food: 'Food establishment',
+  ak_biz: 'Business license',
+  fl_dbpr_hr: 'Restaurant',
+  chicago_biz: 'Business license',
+  chicago_food: 'Food establishment',
+  ny_tobacco: 'Retail store',
+  ny_cannabis: 'Cannabis licence',
+  dc_alcohol: 'Liquor licence',
+  moco_alcohol: 'Liquor licence',
+  detroit_biz: 'Business license',
 };
 
 function compactSocialsSql(col) {

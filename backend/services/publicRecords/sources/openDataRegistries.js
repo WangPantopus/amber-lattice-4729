@@ -1920,6 +1920,273 @@ const moLiquor = {
   },
 };
 
+// ── 34. Alaska Statewide Active Business Licenses (~85.9k, via DCCED ArcGIS MapServer; Owners never fetched) ─────────
+const AK_FIELDS = 'OBJECTID,LicenseNumber,BusinessName,IssueDate,ExpireDate,PhysicalLine1,PhysicalLine2,PhysicalCity,PhysicalState,PhysicalZipOut,MailingLine1,MailingLine2,MailingCity,MailingState,MailingZipOut';
+
+const akBiz = {
+  key: 'ak_biz',
+  files: () => [{
+    role: 'active',
+    name: 'ak-biz.ndjson',
+    fetch: (dest) => arcgisQueryToFile({
+      url: config.SOURCES.ak_biz.files.active.url,
+      where: "Status='Active'",
+      outFields: AK_FIELDS,
+      oidField: 'OBJECTID',
+      pageSize: 2000,
+      maxPages: 120,
+      dest,
+      label: 'Alaska Business Licenses',
+    }),
+  }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const msToIso = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null);
+    const seen = new Set();
+    let kept = 0;
+    const rl = readline.createInterface({ input: fs.createReadStream(ctx.file('active'), { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      const id = String(row.LicenseNumber || '').replace(/\s/g, '');
+      const name = n.clean(row.BusinessName);
+      if (!id || !name || seen.has(id)) continue;
+      const st = n.state(row.PhysicalState || row.MailingState) || 'AK';
+      if (st !== 'AK') continue;
+      const exp = msToIso(row.ExpireDate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const individual = looksLikeIndividualSoleProp(name, null, null);
+      const formed = msToIso(row.IssueDate);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : (n.clean(row.PhysicalLine1) || row.MailingLine1),
+        address2: individual ? null : (n.clean(row.PhysicalLine2) || row.MailingLine2),
+        city: titleCase(row.PhysicalCity || row.MailingCity),
+        state: 'AK',
+        zipcode: row.PhysicalZipOut || row.MailingZipOut,
+        status: 'ACTIVE',
+        valid_from: formed,
+        valid_until: exp,
+        is_individual: individual,
+        is_home_like: individual || undefined,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: regFacts({ type: 'Business license', formed, standing: 'ACTIVE', jurisdiction: 'AK' }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 35. Florida DBPR Hotels & Restaurants (districts 1-7; commercial food + hotels/motels/B&Bs only) ─────────────────
+async function fetchFlHrDistricts(templateUrl, dest, label) {
+  const out = fs.createWriteStream(dest, { highWaterMark: 1 << 20 });
+  let wroteHeader = false;
+  try {
+    for (let d = 1; d <= 7; d += 1) {
+      const url = templateUrl.replace('{district}', String(d));
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'PantopusCatalog/1.0' },
+        signal: AbortSignal.timeout(90000),
+      });
+      if (!res.ok) throw new Error(`${label} district ${d} answered HTTP ${res.status}`);
+      const text = Buffer.from(await res.arrayBuffer()).toString('latin1');
+      const nl = text.indexOf('\n');
+      if (nl < 0) continue;
+      const chunk = wroteHeader ? text.slice(nl + 1) : text;
+      wroteHeader = true;
+      if (!out.write(chunk.endsWith('\n') ? chunk : `${chunk}\n`)) {
+        await new Promise((resolve) => out.once('drain', resolve));
+      }
+    }
+  } finally {
+    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+  }
+}
+
+const FL_HR_FOOD_LABELS = {
+  SEAT: 'Restaurant', NOST: 'Restaurant', MFDV: 'Mobile food', CATR: 'Caterer', HTDG: 'Food cart',
+};
+const FL_HR_LODGE_LABELS = {
+  HOTL: 'Hotel', MOTL: 'Motel', BNB: 'Bed and breakfast',
+};
+
+const flDbprHr = {
+  key: 'fl_dbpr_hr',
+  files: () => [
+    { role: 'food', name: 'fl-hr-food.csv', fetch: (dest) => fetchFlHrDistricts(config.SOURCES.fl_dbpr_hr.files.food.url, dest, 'FL DBPR food') },
+    { role: 'lodging', name: 'fl-hr-lodging.csv', fetch: (dest) => fetchFlHrDistricts(config.SOURCES.fl_dbpr_hr.files.lodging.url, dest, 'FL DBPR lodging') },
+  ],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+
+    for (const [role, isLodging] of [['food', false], ['lodging', true]]) {
+      const filePath = ctx.file(role);
+      if (!filePath) continue;
+      for await (const row of ctx.csvRows(filePath, {
+        label: `FL DBPR ${role}`,
+        columns: ['licensenumber', 'licenseename', 'businessname', 'rankcode', 'primarystatuscode',
+          'licenseexpirydate', 'locationstreetaddress', 'locationcity', 'locationstatecode', 'locationzipcode'],
+        optional: ['locationaddressline2', 'primaryphonenumber', 'secondaryphonenumber', 'lastinspectiondate'],
+      })) {
+        if (ctx.scope.activeOnly && String(row.primarystatuscode || '').trim() !== '20') continue;
+        const rank = String(row.rankcode || '').trim().toUpperCase();
+        // For lodging, keep commercial hotels/motels/B&Bs only (skip residential apartments & vacation-rental homes/condos).
+        if (isLodging && !FL_HR_LODGE_LABELS[rank]) continue;
+        const st = n.state(row.locationstatecode) || 'FL';
+        if (st !== 'FL') continue;
+        const id = String(row.licensenumber || '').replace(/\s/g, '');
+        const dba = n.clean(row.businessname);
+        const legal = n.clean(row.licenseename);
+        const name = dba || legal;
+        if (!id || !name || seen.has(id)) continue;
+        const exp = n.isoDate(row.licenseexpirydate);
+        if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+        seen.add(id);
+        const isMobile = !isLodging && (rank === 'MFDV' || rank === 'HTDG' || rank === 'CATR');
+        const lastInsp = n.isoDate(row.lastinspectiondate);
+        const entityType = isLodging ? FL_HR_LODGE_LABELS[rank] : (FL_HR_FOOD_LABELS[rank] || 'Food establishment');
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'registration',
+          name: titleCase(name) || name,
+          address: row.locationstreetaddress,
+          address2: row.locationaddressline2,
+          city: titleCase(row.locationcity),
+          state: 'FL',
+          zipcode: row.locationzipcode,
+          phone: row.secondaryphonenumber || row.primaryphonenumber,
+          status: 'ACTIVE',
+          valid_until: exp,
+          source_updated_at: lastInsp || null,
+          is_individual: false,
+          is_home_like: isMobile || false,
+          identifiers: { licence: id },
+          facts: {
+            registration: { entity_type: entityType },
+            ...(lastInsp ? { inspection: { last_date: lastInsp } } : {}),
+          },
+          private_people: legal && dba && looksLikePersonName(legal) ? [{ name: legal, role: 'licensee' }] : [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 36. New York Registered Retail Tobacco & Vapor Dealers (~22.7k active) ───────────────────────────────────────────
+const nyTobacco = {
+  key: 'ny_tobacco',
+  files: socrataFiles('ny_tobacco', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York Retail Tobacco Dealers file',
+      columns: ['licensenumber', 'businessname', 'dba', 'streetaddress', 'city', 'state', 'zip'],
+      optional: ['seqnumber', 'revocationorsuspensionstartdate', 'revocationorsuspensionenddate'],
+    })) {
+      if (ctx.scope.activeOnly && n.clean(row.revocationorsuspensionstartdate)) {
+        const end = n.isoDate(row.revocationorsuspensionenddate);
+        if (!end || end >= ctx.today) continue;
+      }
+      const st = n.state(row.state) || 'NY';
+      if (st !== 'NY') continue;
+      const baseId = String(row.licensenumber || '').replace(/\s/g, '');
+      const seq = String(row.seqnumber || '').replace(/\s/g, '');
+      const id = seq && seq !== '0' ? `${baseId}-${seq}` : baseId;
+      const dba = n.clean(row.dba);
+      const legal = n.clean(row.businessname);
+      const name = dba || legal;
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      const individual = looksLikeIndividualSoleProp(legal, dba, null);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : row.streetaddress,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zip,
+        status: 'ACTIVE',
+        is_individual: individual,
+        is_home_like: individual || false,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: regFacts({ type: 'Retail store', standing: 'ACTIVE', jurisdiction: 'NY' }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 37. New York Office of Cannabis Management Active Licenses ───────────────────────────────────────────────────────
+const nyCannabis = {
+  key: 'ny_cannabis',
+  files: socrataFiles('ny_cannabis', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York OCM Cannabis Licenses file',
+      columns: ['licensenumber', 'licensetype', 'licensestatus', 'entityname', 'dba',
+        'addressline1', 'addressline2', 'city', 'state', 'zipcode', 'issueddate', 'expirationdate'],
+      optional: ['businesswebsite', 'primarycontactname'],
+    })) {
+      if (ctx.scope.activeOnly && !/^active$/i.test(String(row.licensestatus || '').trim())) continue;
+      const st = n.state(row.state) || 'NY';
+      if (st !== 'NY') continue;
+      const id = String(row.licensenumber || '').replace(/\s/g, '');
+      const dba = n.clean(row.dba);
+      const legal = n.clean(row.entityname);
+      const name = dba || legal;
+      if (!id || !name || seen.has(id)) continue;
+      const exp = n.isoDate(row.expirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const contact = n.clean(row.primarycontactname);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        address: row.addressline1,
+        address2: row.addressline2,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zipcode,
+        website_domain: domainOf(row.businesswebsite),
+        status: 'ACTIVE',
+        valid_from: n.isoDate(row.issueddate),
+        valid_until: exp,
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'cannabis', type: titleCase(row.licensetype) || undefined, ...(exp ? { expires: exp } : {}) } },
+        private_people: contact ? [{ name: contact, role: 'contact' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   pa_dos: paDos,
   pa_sales_tax: paSalesTax,
@@ -1954,4 +2221,8 @@ module.exports = {
   ny_food_service: nyFoodService,
   ny_realestate: nyRealestate,
   mo_liquor: moLiquor,
+  ak_biz: akBiz,
+  fl_dbpr_hr: flDbprHr,
+  ny_tobacco: nyTobacco,
+  ny_cannabis: nyCannabis,
 };

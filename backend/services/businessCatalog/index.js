@@ -382,6 +382,15 @@ const DEFAULT_ID_KEY = {
   brla_food: 'licence',
   fairfax_food: 'licence',
   louisville_food: 'licence',
+  ak_biz: 'licence',
+  fl_dbpr_hr: 'licence',
+  chicago_biz: 'licence',
+  chicago_food: 'licence',
+  ny_tobacco: 'licence',
+  ny_cannabis: 'licence',
+  dc_alcohol: 'licence',
+  moco_alcohol: 'licence',
+  detroit_biz: 'licence',
 };
 
 const DEFAULT_STATUS = {
@@ -466,6 +475,15 @@ const DEFAULT_STATUS = {
   brla_food: 'ACTIVE',
   fairfax_food: 'ACTIVE',
   louisville_food: 'ACTIVE',
+  ak_biz: 'ACTIVE',
+  fl_dbpr_hr: 'ACTIVE',
+  chicago_biz: 'ACTIVE',
+  chicago_food: 'ACTIVE',
+  ny_tobacco: 'ACTIVE',
+  ny_cannabis: 'ACTIVE',
+  dc_alcohol: 'ACTIVE',
+  moco_alcohol: 'ACTIVE',
+  detroit_biz: 'ACTIVE',
 };
 
 const DEFAULT_CATEGORY = {
@@ -538,6 +556,15 @@ const DEFAULT_CATEGORY = {
   brla_food: 'Food establishment',
   fairfax_food: 'Food establishment',
   louisville_food: 'Food establishment',
+  ak_biz: 'Business license',
+  fl_dbpr_hr: 'Restaurant',
+  chicago_biz: 'Business license',
+  chicago_food: 'Food establishment',
+  ny_tobacco: 'Retail store',
+  ny_cannabis: 'Cannabis license',
+  dc_alcohol: 'Liquor license',
+  moco_alcohol: 'Liquor license',
+  detroit_biz: 'Business license',
 };
 
 /** Loads optional registry_meta for one row (schema v2 only). */

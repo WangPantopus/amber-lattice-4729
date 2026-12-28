@@ -144,6 +144,15 @@ const DEFAULT_ID_KEY = {
   brla_food: 'licence',
   fairfax_food: 'licence',
   louisville_food: 'licence',
+  ak_biz: 'licence',
+  fl_dbpr_hr: 'licence',
+  chicago_biz: 'licence',
+  chicago_food: 'licence',
+  ny_tobacco: 'licence',
+  ny_cannabis: 'licence',
+  dc_alcohol: 'licence',
+  moco_alcohol: 'licence',
+  detroit_biz: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
@@ -154,7 +163,7 @@ const COMPACT_REG_SOURCES = new Set([
   'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food', 'clark_food',
   'sba_loans', 'dc_corp', 'tx_insurance', 'ny_beauty', 'ny_food_retail',
   'sd_biz', 'berkeley_biz', 'nyc_dcwp', 'tacoma_biz', 'lasvegas_biz', 'tucson_biz', 'philly_biz', 'norfolk_biz',
-  'louisville_food',
+  'louisville_food', 'ak_biz', 'chicago_biz', 'ny_tobacco', 'detroit_biz',
 ]);
 
 const COMPACT_LIC_SOURCES = new Set([
@@ -165,6 +174,7 @@ const COMPACT_LIC_SOURCES = new Set([
 const INSPECTION_SOURCES = new Set([
   'king_health', 'moco_food', 'austin_food', 'pgh_food',
   'ny_food_service', 'nyc_food', 'de_food', 'pgc_food', 'brla_food', 'fairfax_food',
+  'fl_dbpr_hr', 'chicago_food',
 ]);
 
 function slimFacts(sourceKey, facts) {

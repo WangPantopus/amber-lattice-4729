@@ -2209,6 +2209,244 @@ const SOURCES = {
     terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
     legal_check: true,
   },
+
+  // ── Wave 2E: Final free ($0) state, district & municipal registries ────────────────────────────────────────────────
+  ak_biz: {
+    label: 'Alaska Business Licensing',
+    kind: 'registration',
+    publisher: 'Alaska Department of Commerce, Community, and Economic Development',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'AK',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'maps.commerce.alaska.gov Economics_Related/Business_Licenses, layer 2',
+        page: 'https://maps.commerce.alaska.gov/server/rest/services/Economics_Related/Business_Licenses/MapServer/2',
+        url: 'https://maps.commerce.alaska.gov/server/rest/services/Economics_Related/Business_Licenses/MapServer/2/query',
+        holds: 'Active statewide Alaska business licenses (~85.9k); Owners column is never fetched',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of Alaska DCCED public ArcGIS map service, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  fl_dbpr_hr: {
+    label: 'Florida DBPR Hotels & Restaurants',
+    kind: 'registration',
+    publisher: 'Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'FL',
+    fetch: 'download',
+    files: {
+      food: {
+        page: 'https://www.myfloridalicense.com/DBPR/hotels-restaurants/public-records-food-service/',
+        url: 'https://www2.myfloridalicense.com/sto/file_download/extracts/hrfood{district}.csv',
+        holds: 'Active Florida DBPR licensed food service establishments across districts 1-7 (~55k-65k restaurants, cafes, caterers)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Florida Sunshine Law instant public-record extract, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+      lodging: {
+        page: 'https://www.myfloridalicense.com/DBPR/hotels-restaurants/public-records-lodging/',
+        url: 'https://www2.myfloridalicense.com/sto/file_download/extracts/hrlodge{district}.csv',
+        holds: 'Active Florida DBPR commercial hotels, motels, and bed-and-breakfasts across districts 1-7 (excluding residential apartments and vacation-rental homes/condos)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "Florida Sunshine Law instant public-record extract, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  chicago_biz: {
+    label: 'City of Chicago',
+    kind: 'registration',
+    publisher: 'City of Chicago Department of Business Affairs and Consumer Protection',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'IL',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.cityofchicago.org/uupf-x98q',
+        page: 'https://data.cityofchicago.org/d/uupf-x98q',
+        url: 'https://data.cityofchicago.org/api/v3/views/uupf-x98q/export.csv',
+        holds: 'Current active City of Chicago business licenses (~53k active records deduplicated by account and site)',
+        terms: {
+          licence: 'City of Chicago Data Terms of Use',
+          link: 'https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html',
+          read_on: '2026-12-27',
+          note: "Required verbatim City of Chicago disclaimer is displayed on /about/data-sources. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  chicago_food: {
+    label: 'Chicago Food Safety',
+    kind: 'registration',
+    publisher: 'City of Chicago Department of Public Health',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'IL',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.cityofchicago.org/4ijn-s7e5',
+        page: 'https://data.cityofchicago.org/d/4ijn-s7e5',
+        url: 'https://data.cityofchicago.org/api/v3/views/4ijn-s7e5/export.csv',
+        holds: 'Active Chicago food establishments inspected within the past 3 years (~18k+ unique, excluding Out of Business results)',
+        terms: {
+          licence: 'City of Chicago Data Terms of Use',
+          link: 'https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html',
+          read_on: '2026-12-27',
+          note: "Required verbatim City of Chicago disclaimer is displayed on /about/data-sources. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_tobacco: {
+    label: 'New York Retail Tobacco Dealers',
+    kind: 'registration',
+    publisher: 'New York State Department of Taxation and Finance',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/55xf-9jat',
+        page: 'https://data.ny.gov/d/55xf-9jat',
+        url: 'https://data.ny.gov/api/v3/views/55xf-9jat/export.csv',
+        holds: 'Active New York registered retail tobacco and vapor dealers (~22.7k convenience stores, markets, and shops)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  ny_cannabis: {
+    label: 'New York Office of Cannabis Management',
+    kind: 'liquor_licence',
+    publisher: 'New York State Office of Cannabis Management',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ny.gov/jskf-tt3q',
+        page: 'https://data.ny.gov/d/jskf-tt3q',
+        url: 'https://data.ny.gov/api/v3/views/jskf-tt3q/export.csv',
+        holds: 'Active New York Office of Cannabis Management licenses; primary contact names go to private_people only',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "State of New York open-data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
+
+  dc_alcohol: {
+    label: 'DC Alcohol Beverage & Cannabis Administration',
+    kind: 'liquor_licence',
+    publisher: 'District of Columbia Alcoholic Beverage and Cannabis Administration',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DC',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'opendata.dc.gov/alcohol-license-locations',
+        page: 'https://opendata.dc.gov/pages/terms-of-use',
+        url: 'https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Business_Licensing_and_Grants_WebMercator/FeatureServer/5/query',
+        holds: 'Active DC alcohol license locations (~2.3k restaurants, bars, hotels, and stores)',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-27' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  moco_alcohol: {
+    label: 'Montgomery County Alcohol Beverage Services',
+    kind: 'liquor_licence',
+    publisher: 'Montgomery County, MD Alcohol Beverage Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MD',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.montgomerycountymd.gov/c6rw-fazn',
+        page: 'https://data.montgomerycountymd.gov/d/c6rw-fazn',
+        url: 'https://data.montgomerycountymd.gov/api/v3/views/c6rw-fazn/export.csv',
+        holds: 'Active Montgomery County, MD alcohol licensees (~1.1k restaurants, bars, and stores)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-27' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  detroit_biz: {
+    label: 'City of Detroit',
+    kind: 'registration',
+    publisher: 'City of Detroit Buildings, Safety Engineering, and Environmental Department',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MI',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.detroitmi.gov/bseed-active-business-licenses',
+        page: 'https://data.detroitmi.gov/',
+        url: 'https://services2.arcgis.com/qvkbeam7Wirps6zC/arcgis/rest/services/bseed_active_business_licenses/FeatureServer/0/query',
+        holds: 'Active City of Detroit BSEED business licenses (~1.4k commercial storefronts)',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-27',
+          note: "City of Detroit Open Data portal, no licence label. Covered by the founder's sign-off of 2026-12-27 (REGISTRY_SIGN_OFF).",
+        },
+      },
+    },
+    terms_verified: Boolean(REGISTRY_SIGN_OFF.signed_on),
+    legal_check: true,
+  },
 };
 
 /** Registries left out on purpose. */
@@ -2216,8 +2454,9 @@ const SKIPPED = [
   { name: 'Indiana Secretary of State business bulk data', reason: 'Paid: about $9,500 for the bulk file (plan, Layer B)' },
   { name: 'Washington Secretary of State corporations', reason: 'No bulk file is published (07-data-design §11); '
     + 'the L&I, LCB, Seattle and Tacoma files carry local WA registrations and UBIs where available' },
-  { name: 'Alaska Corporations bulk CSV', reason: 'Protected by DataDome anti-bot challenge (HTTP 403); never bypassed' },
-  { name: 'City of Chicago Open Data (business licenses & food inspections)', reason: 'Chicago Terms of Use require displaying a verbatim City of Chicago disclaimer on the app/site; deferred until added to public legal credits' },
+  { name: 'Alaska Corporations bulk CSV', reason: 'Protected by DataDome anti-bot challenge (HTTP 403); never bypassed (replaced by public GIS MapServer ak_biz)' },
+  { name: 'Iowa Secretary of State business entities bulk CSV', reason: 'Legacy Socrata dataset (ez5t-3qay) was retired (HTTP 404); sos.iowa.gov currently offers interactive search only' },
+  { name: 'California CSLB Master Contractor list', reason: 'No static bulk CSV URL; generated only via stateful interactive ASP.NET WebForms portal' },
   { name: 'EPA Facility Registry Service (national_single.zip)', reason: '358 MB (~28 min download) containing millions of historical stormwater, brownfield, mine, and monitoring sites without an active-business status column' },
   { name: 'Other paid state bulk registries', reason: 'Skipped by the plan ("paid bulk registries are skipped"); '
     + 'each needs the founder\'s approval to buy' },
@@ -2238,12 +2477,18 @@ const LEGAL_CHECK = [
   { source: 'tx_tdlr', file: 'active', why: 'data.texas.gov shows no licence label on 7358-krk7; signed off by the founder on 2026-12-27' },
   { source: 'tx_insurance', file: 'active', why: 'data.texas.gov shows no licence label on 3yqc-fcdt; signed off by the founder on 2026-12-27' },
   { source: 'fl_dbpr', file: 'construction', why: 'Florida Sunshine Law public-record extracts have no licence label; signed off by the founder on 2026-12-27' },
+  { source: 'fl_dbpr_hr', file: 'food', why: 'Florida Sunshine Law DBPR Hotels & Restaurants extracts have no licence label; signed off by the founder on 2026-12-27' },
+  { source: 'ak_biz', file: 'active', why: 'Alaska DCCED public GIS map service shows no licence label; signed off by the founder on 2026-12-27' },
+  { source: 'chicago_biz', file: 'active', why: 'City of Chicago Terms of Use require displaying its verbatim disclaimer (added to /about/data-sources); signed off by the founder on 2026-12-27' },
+  { source: 'chicago_food', file: 'inspections', why: 'City of Chicago Terms of Use require displaying its verbatim disclaimer (added to /about/data-sources); signed off by the founder on 2026-12-27' },
   { source: 'ny_liquor', file: 'active', why: 'data.ny.gov shows no licence label on 9s3h-dpkz; signed off by the founder on 2026-12-27' },
   { source: 'ny_beauty', file: 'active', why: 'data.ny.gov shows no licence label on y3u4-jbgh; signed off by the founder on 2026-12-27' },
   { source: 'ny_contractors', file: 'active', why: 'data.ny.gov shows no licence label on i4jv-zkey; signed off by the founder on 2026-12-27' },
   { source: 'ny_food_retail', file: 'active', why: 'data.ny.gov shows no licence label on 9a8c-vfzj; signed off by the founder on 2026-12-27' },
   { source: 'ny_food_service', file: 'inspections', why: 'health.data.ny.gov shows no licence label on cnih-y5dw; signed off by the founder on 2026-12-27' },
   { source: 'ny_realestate', file: 'active', why: 'data.ny.gov shows no licence label on yg7h-zjbf; signed off by the founder on 2026-12-27' },
+  { source: 'ny_tobacco', file: 'active', why: 'data.ny.gov shows no licence label on 55xf-9jat; signed off by the founder on 2026-12-27' },
+  { source: 'ny_cannabis', file: 'active', why: 'data.ny.gov shows no licence label on jskf-tt3q; signed off by the founder on 2026-12-27' },
   { source: 'mo_liquor', file: 'active', why: 'data.mo.gov shows no licence label on yyhn-562y; signed off by the founder on 2026-12-27' },
   { source: 'sd_biz', file: 'active', why: 'data.sandiego.gov shows no licence label on business-listings; signed off by the founder on 2026-12-27' },
   { source: 'berkeley_biz', file: 'active', why: 'data.cityofberkeley.info shows no licence label on rwnf-bu3w; signed off by the founder on 2026-12-27' },
@@ -2257,6 +2502,7 @@ const LEGAL_CHECK = [
   { source: 'pgc_food', file: 'inspections', why: "data.princegeorgescountymd.gov shows no licence label on umjn-t2iz; signed off by the founder on 2026-12-27" },
   { source: 'fairfax_food', file: 'permits', why: 'Fairfax County GIS Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
   { source: 'louisville_food', file: 'permits', why: 'Louisville Metro Open Data has standard disclaimer only; signed off by the founder on 2026-12-27' },
+  { source: 'detroit_biz', file: 'active', why: 'City of Detroit Open Data portal has no licence label; signed off by the founder on 2026-12-27' },
 ];
 
 const env = (key) => String(process.env[key] || '').trim();
