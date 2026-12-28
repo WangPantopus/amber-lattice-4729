@@ -26,6 +26,13 @@ const OUT = path.join(__dirname, '../../backend/data/known-companies.ndjson');
 const MOST_FROM_WIKIDATA = 9500; // of each of the three questions; its search goes no further than 10,000
 // Companies Wikidata files as a website or without a headquarters' question above, read by hand: LinkedIn, Instagram.
 const ALSO_READ = ['Q213660', 'Q209330'];
+// Everyday words, alone, are a search for what is around ("coffee", "pool"), not for Coffee Holding Co or Pool Corp.
+const EVERYDAY = new Set(('angel arc athletic ball banner bark berg beyond bill blur buckle case celebrity city coffee constellation crane'
+  + ' crystal eastern enhanced exponent framework freedom frog fruit future graham graphics gray guardian harmonic hub'
+  + ' imagine insider interface international investor joint lee legendary lotus match medium meridian metropolitan modulus'
+  + ' mosaic news noble northwestern outdoor pacific panic pattern penny perimeter pinnacle pioneer planet pool porch post'
+  + ' principal red regency rejoice reply rhythm root rum sea snail southern southland star stride sun supreme team ten'
+  + ' universal vertical viking').split(' '));
 // What people call a company, where neither its name, its other names nor its website's address says it.
 const ALSO_CALLED = { Q380: ['Facebook', 'WhatsApp'], Q7414: ['Disney'] };
 const LEAST_KNOWN = 5; // languages
@@ -199,7 +206,7 @@ function nameInDomain(domain, label) {
   if (!domain || domain.endsWith('.edu')) return null;
   const short = domain.split('.').at(-2) || '';
   const words = fold(label).split(' ').filter((word) => word !== 'the');
-  return short.length >= 3 && (short === words[0] || short === words.map((word) => word[0]).join('')) ? short : null;
+  return short.length >= 3 && !EVERYDAY.has(short) && (short === words[0] || short === words.map((word) => word[0]).join('')) ? short : null;
 }
 
 function together(sec, known) {
@@ -216,7 +223,7 @@ function together(sec, known) {
     for (const name of [label, plainName(label), filing?.legal, filing && plainName(filing.legal), ...aliases, ...aliases.map(plainName)]) {
       const key = fold(name);
       // Not a stock ticker ("META" is the name, "GOOGL" isn't), an address on the web, or one letter.
-      if (key.length < 2 || (/^[A-Z.]{1,5}$/.test(name) && fold(label) !== key && weight < 60) || /^(www|https?) /.test(key)) continue;
+      if (key.length < 2 || (/^[A-Z.]{1,5}$/.test(name) && fold(label) !== key && weight < 60) || /^(www|https?) /.test(key) || EVERYDAY.has(key)) continue;
       names.add(key);
     }
     const also = [nameInDomain(domainOf(web), label), ...(ALSO_CALLED[id] || []).map(fold)].filter(Boolean);
