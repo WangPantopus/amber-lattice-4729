@@ -261,8 +261,17 @@ targets:
         # whole module the app's ~495k lines need a 6.5–9 GB compiler process;
         # the 7 GB macos-15 runner has no swap and ground on it for hours
         # (ios-v2.0.0). Per file: 24 minutes there, under 1 GB per process.
+        #
+        # The compiler takes the files in batches, and every batch reads the
+        # whole module again. 50 files a batch instead of 25 halves the batches
+        # (154 to 77 in December 2026) for about 16% less compiler time, at
+        # 1.4 GB a process at most. More would crowd that runner.
         Release:
           SWIFT_COMPILATION_MODE: singlefile
+          OTHER_SWIFT_FLAGS:
+            - "$(inherited)"
+            - "-driver-batch-size-limit"
+            - "50"
     dependencies:
       - package: Stripe
         product: StripePaymentSheet
