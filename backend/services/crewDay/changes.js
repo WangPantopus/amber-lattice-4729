@@ -191,10 +191,8 @@ async function cancelDay(dayId, actorId, { reason, byOperator }) {
 
 /** Accounts this crew served within this day's area in the last 400 days and hasn't told of this day, the latest first. */
 async function pastCustomers(day) {
-  const { data: theirDays } = await supabaseAdmin.from('CrewDay').select('id').eq('business_user_id', day.business_user_id).eq('kind', 'offer').neq('id', day.id);
-  const ids = (theirDays || []).map((d) => d.id);
-  if (!ids.length) return [];
-  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('household_user_id, latitude, longitude, service_date').in('crew_day_id', ids).eq('status', 'paid')
+  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('household_user_id, latitude, longitude, service_date, day:crew_day_id!inner(business_user_id)')
+    .eq('day.business_user_id', day.business_user_id).neq('crew_day_id', day.id).eq('status', 'paid')
     .not('household_user_id', 'is', null).gte('service_date', DateTime.now().minus({ days: 400 }).toISODate()).order('service_date', { ascending: false });
   if (error) throw store.unavailable('past_customers', error);
   const { data: sent } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', day.id).eq('kind', 'invited_past');
