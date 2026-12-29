@@ -2,9 +2,9 @@
 //  SuggestedOrder.swift
 //  Pantopus
 //
-//  A bag Pantopus suggested, opened from its link (`docs/product/autopilot-v2/14-ordering-contract.md`, section 5): what the
-//  person had in their bag stays unless they say so, what can't be ordered any more is said, and the place and the price
-//  are the ones they were shown. Only for a link with the suggestion's mark; every other link opens as before.
+//  A bag a link brings: Pantopus's own suggestion (`docs/product/autopilot-v2/14-ordering-contract.md`, section 5), or one an
+//  outside assistant put together. What the person had in their bag stays unless they say so, and what can't be ordered any
+//  more is said. With a suggestion the place and the price are the ones they were shown.
 //
 
 import SwiftUI
@@ -27,7 +27,7 @@ struct SuggestedBag: Identifiable {
 }
 
 extension StorefrontPresenter {
-    /// The thing a suggestion is about needs a choice first: with that made, the bag opens at the place it was found at.
+    /// The thing a link is about needs a choice first: with that made, the bag opens at the place it was found at.
     struct Suggested {
         let itemId: String
         let locationId: String?
@@ -35,13 +35,9 @@ extension StorefrontPresenter {
         var said: String?
     }
 
-    func openSuggested(
-        _ link: StorefrontLink,
-        _ suggestion: StorefrontLink.Suggestion,
-        on page: BusinessProfileContent,
-        viewModel: BusinessProfileViewModel
-    ) async {
-        isSuggested = true
+    func openHanded(_ link: StorefrontLink, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) async {
+        let suggestion = link.suggestion
+        isSuggested = suggestion != nil
         guard var storefront = page.storefront else {
             return tell("\(page.header.displayName) isn\u{2019}t taking orders on Pantopus right now.", viewModel)
         }
@@ -55,7 +51,7 @@ extension StorefrontPresenter {
             storefront = storefront.adding(more)
             menu = storefront
         }
-        let place = suggestion.locationId.flatMap { id in storefront.places.first { $0.id == id }?.id }
+        let place = suggestion?.locationId.flatMap { id in storefront.places.first { $0.id == id }?.id }
         let lines = link.lines(from: storefront)
         let gone = asked.filter { id in !lines.contains { $0.itemId == id } }
         if lines.isEmpty {
@@ -82,11 +78,11 @@ extension StorefrontPresenter {
             businessId: page.businessId,
             businessName: page.header.displayName,
             lines: lines,
-            wayIn: StorefrontWayIn.suggested,
+            wayIn: isSuggested ? StorefrontWayIn.suggested : link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn,
             locationId: place
         )
         // The price was for all of it.
-        bag.seenCents = gone.isEmpty ? suggestion.seenCents : nil
+        bag.seenCents = gone.isEmpty ? suggestion?.seenCents : nil
         let waiting = SuggestedBag(
             bag: bag,
             movesPlace: place != nil && place != mine.flatMap { Self.place(of: $0, in: storefront) },
@@ -126,12 +122,35 @@ extension StorefrontPresenter {
         checkout = target
     }
 
+    /// What can't go in the bag as the link asks, by name where the shop still shows it.
     private static func words(gone: [String], in storefront: Storefront) -> String {
-        guard gone.count == 1 else { return "Some of that isn\u{2019}t available any more." }
-        guard let item = storefront.item(gone[0]) else { return "That isn\u{2019}t available any more." }
-        return item.canOrder && item.inStock
-            ? "\(item.name) has other choices now. Add it from the menu."
-            : "\(item.name) isn\u{2019}t available any more."
+        let shown = gone.compactMap(storefront.item)
+        let changed = shown.filter { $0.canOrder && $0.inStock }.map(\.name)
+        let off = shown.filter { !($0.canOrder && $0.inStock) }.map(\.name)
+        let unnamed = gone.count - shown.count
+        var words: [String] = []
+        if !off.isEmpty {
+            let verb = off.count + unnamed > 1 ? "aren\u{2019}t" : "isn\u{2019}t"
+            words.append("\(listed(off, unnamed: unnamed)) \(verb) available any more.")
+        } else if unnamed > 1 {
+            words.append("\(unnamed) of those things aren\u{2019}t available any more.")
+        } else if unnamed == 1 {
+            words.append("\(gone.count > 1 ? "One of those things" : "That") isn\u{2019}t available any more.")
+        }
+        if !changed.isEmpty {
+            let many = changed.count > 1
+            words.append("\(listed(changed)) \(many ? "have" : "has") other choices now. Add \(many ? "them" : "it") from the menu.")
+        }
+        return words.joined(separator: " ")
+    }
+
+    /// "Jam", "Jam and eggs", "Jam, eggs and 2 more": the first three by name, the rest counted.
+    private static func listed(_ names: [String], unnamed: Int = 0) -> String {
+        var shown = Array(names.prefix(3))
+        let rest = names.count - shown.count + unnamed
+        if rest > 0 { shown.append("\(rest) more") }
+        guard shown.count > 1, let last = shown.last else { return shown.first ?? "" }
+        return "\(shown.dropLast().joined(separator: ", ")) and \(last)"
     }
 }
 
