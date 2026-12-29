@@ -55,13 +55,23 @@ data class CrewDayStopPlace(
 )
 
 /** The steps of the day itself, one after the other. */
-internal val DAY_STEPS = setOf("on_the_way", "start", "done")
+internal val DAY_STEPS = setOf("on_the_way", "start", "done", "access_restored")
 
-/** The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only. */
-internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
-    stops.firstNotNullOfOrNull { home ->
+internal const val HERE = "here"
+internal const val SKIP = "skip"
+
+/**
+ * The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only.
+ * After the day it is the first report that is still missing. [held]: homes with a stop this phone hasn't sent yet.
+ */
+internal fun CrewDayRouteDto.nextStop(held: Set<String>): Pair<CrewDayHomeDto, CrewDayActionDto>? {
+    val open = stops.filter { it.id !in held }
+    return open.firstNotNullOfOrNull { home ->
         home.actions.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }?.let { home to it }
+    } ?: open.firstNotNullOfOrNull { home ->
+        home.actions.firstOrNull { home.reportLate && it.key == CrewDayHomeViewModel.DONE }?.let { home to it }
     }
+}
 
 internal fun CrewDayHomeDto.has(step: String): Boolean = actions.any { it.key == step }
 
@@ -78,6 +88,7 @@ internal fun stopSteps(
         when (key) {
             "on_the_way" -> viewModel.onTheWay(home.id, minutes)
             "start" -> viewModel.startWork(home.id)
+            in SIMPLE_STEPS -> viewModel.simple(home.id, key)
             CrewDayHomeViewModel.DONE ->
                 scope.launch {
                     viewModel.beginReport(home, day)
@@ -132,7 +143,17 @@ internal fun StopCard(
             busy = busy == step.key,
             enabled = busy == null || busy == step.key,
         )
-        StopTools(home, onBlocked = { onStep(BLOCKED, minutes) })
+        if (home.has(HERE)) {
+            CrewDayButton(
+                "We're here",
+                { onStep(HERE, minutes) },
+                Modifier.testTag("crewDay.nextStop.here"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == HERE,
+                enabled = busy == null || busy == HERE,
+            )
+        }
+        StopTools(home) { onStep(it, minutes) }
         onOpen?.let {
             CrewDayButton("Open this home", it, Modifier.testTag("crewDay.nextStop.open"), CrewDayButtonStyle.Quiet)
         }
@@ -144,15 +165,16 @@ internal const val BLOCKED = "cant_get_in"
 /** By when this home's report is due, or that a late one still counts. */
 @Composable
 internal fun ReportBy(home: CrewDayHomeDto) {
-    val text = home.reportByText ?: return
+    // Stopped work isn't reported done: what was finished is asked for on its own.
+    val text = home.reportByText?.takeIf { home.stop == null } ?: return
     if (home.reportLate) CrewDayCaution(text, icon = PantopusIcon.Clock) else CrewDayIconLine(PantopusIcon.Clock, text, style = smallBold)
 }
 
-/** The way there, and what to do when it can't be done now: beside each other, each only when there is one. */
+/** The way there, what to do when it can't be done now, and under them, on every step of the day, how to stop. */
 @Composable
 internal fun StopTools(
     home: CrewDayHomeDto,
-    onBlocked: () -> Unit,
+    onStep: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val address = home.address
@@ -175,7 +197,7 @@ internal fun StopTools(
             { modifier ->
                 CrewDayButton(
                     "Can't get in",
-                    onBlocked,
+                    { onStep(BLOCKED) },
                     modifier.testTag("crewDay.step.$BLOCKED"),
                     CrewDayButtonStyle.Secondary,
                     PantopusIcon.Lock,
@@ -187,6 +209,15 @@ internal fun StopTools(
         directions != null -> directions(Modifier)
         blocked != null -> blocked(Modifier)
     }
+    home.actions.firstOrNull { it.key == STOP }?.let { stop ->
+        CrewDayButton(
+            stop.label,
+            { onStep(STOP) },
+            Modifier.testTag("crewDay.step.$STOP"),
+            CrewDayButtonStyle.Stop,
+            PantopusIcon.TriangleAlert,
+        )
+    }
 }
 
 private const val BY_RULE = "The address and access instructions open to the people on the route at 5 PM the evening before."
@@ -195,7 +226,7 @@ private const val BY_RULE = "The address and access instructions open to the peo
 @Composable
 internal fun HowToGetIn(home: CrewDayHomeDto) {
     val access = home.accessNote
-    val waits = home.state.group in ON_ROUTE_GROUPS
+    val waits = home.state.group in ON_ROUTE_GROUPS && !home.reportLate
     if (home.address == null && waits) {
         CrewDayIconLine(
             PantopusIcon.MapPin,

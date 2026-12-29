@@ -27,6 +27,11 @@ data class CrewDayReadinessDto(
     val ready: Boolean = false,
     /** `publish_page` and `set_up_payouts`. */
     val missing: List<String> = emptyList(),
+    /** An offer for a street that asked needs it; null from an older server. */
+    @Json(name = "documents_verified") val documentsVerified: Boolean? = null,
+    /** Whether it may send an offer, and what is missing in words; null from an older server. */
+    @Json(name = "can_offer") val canOffer: Boolean? = null,
+    @Json(name = "offer_text") val offerText: String? = null,
 )
 
 /** The crew's own published catalog price: the only thing a saving is shown against. */
@@ -67,6 +72,8 @@ data class CrewDayListDto(
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
+    /** Null from a server without templates. */
+    val templates: List<CrewDayTemplateDto>? = null,
 )
 
 /** Whether the crew's calendar is free on the rain date, read now. */
@@ -74,6 +81,75 @@ data class CrewDayListDto(
 data class CrewDayRainCheckDto(
     val free: Boolean = false,
     val text: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMyOfferCanDto(
+    val withdraw: Boolean = false,
+    val confirm: Boolean = false,
+    val decline: Boolean = false,
+)
+
+/** A crew's own offer for a street that asked. Chosen isn't open: the crew checks its calendar first. */
+@JsonClass(generateAdapter = true)
+data class CrewDayMyOfferDto(
+    val id: String = "",
+    val status: String = "",
+    val title: String? = null,
+    val text: String? = null,
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    @Json(name = "needs_text") val needsText: String? = null,
+    @Json(name = "expires_text") val expiresText: String? = null,
+    @Json(name = "confirm_by_text") val confirmByText: String? = null,
+    @Json(name = "crew_day_id") val crewDayId: String? = null,
+    val can: CrewDayMyOfferCanDto = CrewDayMyOfferCanDto(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMyOfferResponse(
+    val offer: CrewDayMyOfferDto? = null,
+)
+
+/** `GET /api/crew-days/offers/:id/calendar`: what this crew has that day, as far as Pantopus knows. */
+@JsonClass(generateAdapter = true)
+data class CrewDayCalendarCheckDto(
+    val offer: CrewDayMyOfferDto = CrewDayMyOfferDto(),
+    val jobs: List<CrewDayJobDto> = emptyList(),
+    @Json(name = "can_confirm") val canConfirm: Boolean = false,
+    /** What was found, and that jobs taken by phone can't be seen. */
+    val text: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmOfferBody(
+    val discoverable: Boolean,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayOpenedByOfferDto(
+    val id: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmOfferResponse(
+    @Json(name = "crew_day") val crewDay: CrewDayOpenedByOfferDto? = null,
+)
+
+/** The usual prices and work for one service, kept only when the crew says so. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTemplateDto(
+    val service: String = "",
+    @Json(name = "price_options") val priceOptions: List<CrewDayOptionDto> = emptyList(),
+    @Json(name = "add_ons") val addOns: List<CrewDayOptionDto> = emptyList(),
+    val included: List<String> = emptyList(),
+    val excluded: List<String> = emptyList(),
+    @Json(name = "outside_only") val outsideOnly: Boolean = false,
+    @Json(name = "prep_note") val prepNote: String? = null,
+    @Json(name = "tax_rate_bp") val taxRateBp: Int = 0,
+    val capacity: Int? = null,
+    @Json(name = "radius_m") val radiusM: Int? = null,
+    @Json(name = "minutes_per_home") val minutesPerHome: Int? = null,
 )
 
 /** The crew's other work that day, as hours. */
@@ -99,6 +175,10 @@ data class CrewDayJobsResponse(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeProblemDto(
+    /** `open`, or `resolved` once it is settled. */
+    val status: String? = null,
+    /** Somebody asked Pantopus support, or a decision is looked at again. */
+    @Json(name = "with_support") val withSupport: Boolean = false,
     @Json(name = "kind_label") val kindLabel: String? = null,
     val note: String? = null,
     /** The crew's answer, as it was sent; a new one replaces it. */
@@ -117,6 +197,31 @@ data class CrewDayHomeProblemDto(
 data class CrewDayHomeDayDto(
     @Json(name = "window_start") val windowStart: String = "08:00",
     @Json(name = "window_end") val windowEnd: String = "14:00",
+)
+
+/** What was done before the work stopped, as its crew sent it. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopReportDto(
+    val done: List<String> = emptyList(),
+    val note: String? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "at_text") val atText: String? = null,
+)
+
+/** Work that stopped, as its crew reads it. [urgent] and not [cleared]: nobody goes on until Pantopus support says so. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopDto(
+    val reason: String = "",
+    @Json(name = "reason_text") val reasonText: String = "",
+    @Json(name = "at_text") val atText: String = "",
+    /** "Pressed 10:42 AM, received 11:05 AM"; null when it arrived at once. */
+    @Json(name = "times_text") val timesText: String? = null,
+    val urgent: Boolean = false,
+    val cleared: Boolean = false,
+    @Json(name = "told_text") val toldText: String? = null,
+    @Json(name = "hold_text") val holdText: String? = null,
+    val note: String? = null,
+    val report: CrewDayStopReportDto? = null,
 )
 
 /** One piece of extra work a home approved. Two can have the same words. */
@@ -171,6 +276,11 @@ data class CrewDayHomeDto(
     @Json(name = "report_late") val reportLate: Boolean = false,
     /** Extra work the household approved, in that order; null from an older server. */
     val extras: List<CrewDayApprovedExtraDto>? = null,
+    /** The work stopped here before it was finished; null otherwise. */
+    val stop: CrewDayStopDto? = null,
+    @Json(name = "existing_damage") val existingDamage: CrewDayDamageDto? = null,
+    /** "About 20 minutes short for the homes left today". It blocks nothing. */
+    @Json(name = "time_text") val timeText: String? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
@@ -219,6 +329,8 @@ data class CrewDayMoneyDto(
     @Json(name = "paused_cents") val pausedCents: Int = 0,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
     @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
+    /** Homes whose work stopped: in no sum until a price is agreed. */
+    @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
 )
 
 /** What the crew may do about the whole day now. */
@@ -311,6 +423,20 @@ data class CrewDayStepResponse(
     val result: CrewDayReachDto? = null,
 )
 
+/** What became of a stop: [text] says it in the server's words. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopSentDto(
+    val taken: String = "",
+    val text: String? = null,
+)
+
+/** The home is null for somebody who isn't on the route any more: a danger is taken from them all the same. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopResponse(
+    val home: CrewDayHomeDto? = null,
+    @Json(name = "stop_sent") val stopSent: CrewDayStopSentDto? = null,
+)
+
 /** Every step on a home answers that home. */
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeResponse(
@@ -379,6 +505,28 @@ data class CrewDayProblemAnswerBody(
 data class CrewDayProblemDoneBody(
     val note: String,
     @Json(name = "photo_paths") val photoPaths: List<String>,
+)
+
+/** A stop is taken with its reason alone. [capturedAt]: when it was pressed, which may be long before it gets through. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopBody(
+    val reason: String,
+    val note: String? = null,
+    @Json(name = "captured_at") val capturedAt: String? = null,
+)
+
+/** [done]: lines the visit includes, word for word. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopReportBody(
+    val done: List<String>,
+    val note: String? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayDamageBody(
+    val note: String,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)

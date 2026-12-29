@@ -19,6 +19,7 @@ const store = require('./store');
 const guests = require('./guests');
 const words = require('./words');
 const cards = require('./cards');
+const again = require('./again');
 
 const m = rules.formatMoney;
 const links = {
@@ -175,7 +176,7 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `${booking.hold_failure === again.WHY.ended ? `Your bank ended the hold of ${m(booking.price_cents)} on ${cards.label(booking)} before the visit.` : `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}.`} Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 async function reminder(day, booking) {
   const when = booking.service_date === rules.todayIn(day.timezone) ? 'today' : 'tomorrow';
@@ -297,9 +298,28 @@ async function reportDue(day, booking) {
 async function charged(day, booking) {
   if (booking.household_user_id) await household(day, booking, { type: visit('charged'), title: `Paid ${rules.formatReceipt(booking.price_cents)} to ${await crewName(day)}`, body: 'Your receipt is ready.', mail: false, push: false });
 }
-async function chargeFailed(day, booking) {
-  await household(day, booking, { type: visit('charge_failed'), title: 'Your card didn\'t go through', body: `The work is done and ${m(rules.dueCents(booking))} is due to ${await crewName(day)}. Use another card to pay.`, button: 'Pay with another card' });
-  await crew(day, { type: visit('charge_failed_crew'), title: 'A home\'s card was declined', body: `${day.title}: we asked the household for another card.`, booking, push: false });
+/** Nothing was charged: the household approves the payment anew, and the crew reads that it waits. */
+async function paymentWaits(day, booking, gone) {
+  const { title, body } = again.household(booking, await crewName(day), gone);
+  await household(day, booking, { type: visit('charge_failed'), title, body, button: 'Review and pay' });
+  await crew(day, { type: visit('charge_failed_crew'), title: again.CREW.title, body: `${day.title}: ${again.CREW.body.replace(/^W/, 'w')}`, booking, push: false });
+}
+/** The day after, once. */
+async function paymentStillWaits(day, booking) {
+  await household(day, booking, { type: visit('charge_failed'), title: 'Your payment still waits', body: `Your payment for ${day.title} still waits: ${m(rules.dueCents(booking))}.`, button: 'Review and pay' });
+}
+async function paymentUnanswered(day, booking) {
+  await team('A Crew Day payment isn\'t answered', day, { type: visit('charge_stuck'), body: `Hold ended, not paid for 24 hours. ${rules.formatReceipt(rules.dueCents(booking))} is due for a home on ${day.title}.` });
+}
+/** An open case whose hold ends within a day: after that the household has to approve its payment anew. */
+async function holdEnding(day, booking, endsAt) {
+  await team('A Crew Day hold ends soon', day, { type: visit('problem_opened'), body: `The hold of ${rules.formatReceipt(booking.price_cents)} for an open case on ${day.title} ends ${by(endsAt, day)}. Answer before then, or the household has to approve the payment again.` });
+}
+async function chargeFailed(day, booking, gone = false) {
+  const { title, body } = again.household(booking, await crewName(day), gone);
+  await household(day, booking, { type: visit('charge_failed'), title, body, button: again.bankAsks(booking) ? 'Review and pay' : 'Pay with another card' });
+  // The crew reads that the payment waits, never why.
+  await crew(day, { type: visit('charge_failed_crew'), title: again.CREW.title, body: `${day.title}: ${again.CREW.body.replace(/^W/, 'w')}`, booking, push: false });
 }
 async function refundStuck(day, booking, line) {
   await team('A Crew Day refund keeps failing', day, { type: visit('problem_opened'), body: `${line} Look at the payment, and tell the household when it will be there.` });
@@ -557,4 +577,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

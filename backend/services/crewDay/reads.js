@@ -11,6 +11,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
+const again = require('./again');
 const store = require('./store');
 const words = require('./words');
 const access = require('./access');
@@ -195,8 +196,8 @@ async function receiptsOf(booking) {
 /** What each hold is for and where it stands: the first agreement's, untouched by any extra, then each extra's own. */
 function holdsOf(booking) {
   const state = (placed) => (SETTLED.includes(booking.status) ? 'Charged' : placed ? 'On hold, not charged' : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged');
-  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: state(booking.hold_state === 'placed') },
-    ...rules.extraHolds(booking).map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : state(true) }))];
+  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: state(again.held(booking)) },
+    ...rules.extraHolds(booking).map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : state(Date.parse(hold.expires_at) > Date.now()) }))];
 }
 
 const datesView = (proposal, day) => (proposal ? { id: proposal.id, reason: proposal.reason, note: proposal.note, deadline_at: proposal.deadline_at,
@@ -219,6 +220,8 @@ async function householdPage(booking, given = null) {
   const near = dayOf.nearVisit(booking, day);
   const reserved = isCommitted(booking) || booking.status === 'refunded' || rules.doneFree(booking);
   const live = rules.LIVE.includes(booking.status);
+  // What was let go is only said once the payment company says so.
+  if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email },
     day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open'].includes(day.status) && taking,
@@ -238,14 +241,17 @@ async function householdPage(booking, given = null) {
     steps: steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName),
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
+      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.held(booking) ? `${rules.formatMoney(rules.dueCents(booking))} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
-    proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
+    // Picking a date is also the yes to hold the card again for it.
+    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} again before the new date.` } : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
-    work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
+    work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.status === 'done' && booking.charge_due_at && !again.chargesItself(booking) ? null : booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
     stop: stops.householdView(booking, day), existing_damage: await stops.damageView(booking),
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
+    // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
+    pay: payView(booking),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
     receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season,
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
@@ -253,6 +259,14 @@ async function householdPage(booking, given = null) {
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
     created_at: booking.created_at,
   };
+}
+
+function payView(booking) {
+  const open = booking.problem_status === 'open';
+  const returned = open && booking.proposal?.case?.return?.status === 'reported';
+  if (open && !returned && !rules.lateReport(booking)) return null;
+  const pay = again.words(booking);
+  return pay && { ...pay, with: returned ? 'answer' : booking.status === 'payment_failed' ? 'pay' : 'looks_good' };
 }
 
 /** A visit in a list: Your Crew Days and Today. */
@@ -358,7 +372,7 @@ function extrasOf(booking, seesMoney) {
   const whole = SETTLED.includes(booking.status) ? 'charged' : rules.ENDED.includes(booking.status) || rules.doneFree(booking) ? 'released' : null;
   return (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => {
     const hold = holds.get(item.id);
-    const state = hold?.paid ? 'charged' : whole || (hold || booking.hold_state === 'placed' ? 'held' : booking.hold_state === 'failed' ? 'attention' : 'saved');
+    const state = hold?.paid ? 'charged' : whole || ((hold ? Date.parse(hold.expires_at) > Date.now() : again.held(booking)) ? 'held' : booking.hold_state === 'failed' ? 'attention' : 'saved');
     return { id: item.id || null, label: (seesMoney ? item.label : rules.withoutAmounts(item.label)) || 'Extra work', state, state_text: EXTRA_STATES[state], amount_cents: seesMoney ? item.price_cents ?? null : null };
   });
 }
@@ -380,7 +394,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit }),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
     details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
-    stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
+    on_day: reader.onRoute ? stops.onDay(booking, day) : null, stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     ...access.view(booking, day, reader), gate_ready: Boolean(booking.gate_ready_at),
     extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,

@@ -111,16 +111,18 @@ function Exposure() {
 type Queue = { problems: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
 
 /** One line of the queue: what it is, by when, and where it is answered. */
-function QueueRow({ href, onClick, title, line, chip, tone }: { href?: string; onClick?: () => void; title: string; line: string; chip: string | null; tone: crewDays.Tone }) {
+function QueueRow({ href, title, line, chip, tone }: { href: string; title: string; line: string; chip: string | null; tone: crewDays.Tone }) {
   const inside = <><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{title}</span>{chip && <Chip tone={tone}>{chip}</Chip>}</span><span className="block break-words text-sm leading-5 text-app-text-secondary">{line}</span></span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></>;
   const look = 'flex w-full items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 text-left hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500';
-  return <li>{href ? <Link href={href} className={look}>{inside}</Link> : <button type="button" onClick={onClick} className={look}>{inside}</button>}</li>;
+  return <li><Link href={href} className={look}>{inside}</Link></li>;
 }
 
-const unheard = (queue: Queue) => queue.requests.filter((request) => request.status === 'requested' && !request.crews_told);
+const matchHref = (requestId: string) => `/app/admin/crew-days/requests/${requestId}`;
+/** Streets that wait for us: their homes are due to hear from us, the soonest first. A server that doesn't say so yet: nobody was asked. */
+const unheard = (queue: Queue) => queue.requests.filter((request) => request.status === 'requested' && (request.next_update === undefined ? !request.crews_told : request.next_update !== null)).sort((a, b) => (a.next_update?.due_at ?? '').localeCompare(b.next_update?.due_at ?? ''));
 
 /** Everything waiting for a person at Pantopus, the soonest deadline first. */
-function QueueList({ queue, goTo }: { queue: Queue; goTo: (tab: Tab) => void }) {
+function QueueList({ queue }: { queue: Queue }) {
   // A report keeps the server's order, by its deadline; those a household or a crew handed to us come first.
   const problems = [...queue.problems].sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)) || Number(Boolean(b.case?.with_support)) - Number(Boolean(a.case?.with_support)));
   const asked = unheard(queue);
@@ -131,7 +133,7 @@ function QueueList({ queue, goTo }: { queue: Queue; goTo: (tab: Tab) => void }) 
       {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.stop ? `Crew stopped: ${visit.stop.reason_text}` : visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={[visit.urgent ? 'Now' : null, visit.problem?.due_text ? `by ${visit.problem.due_text}` : null].filter(Boolean).join(', ').replace(/^b/, 'B') || null} tone="warn"
         line={[visit.day_title, visit.case?.with_support ? 'asked us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null].filter(Boolean).join(', ')} />))}
       {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
-      {part('Homes no crew has heard from', asked.map((request) => <QueueRow key={request.id} onClick={() => goTo('requests')} title={`${request.title}, ${request.city}`} chip={null} tone="neutral" line="No local crew does this yet. Find one." />))}
+      {part('Homes that want a crew', asked.map((request) => <QueueRow key={request.id} href={matchHref(request.id)} title={`${request.title}, ${request.city}`} chip={request.next_update ? `${request.next_update.late ? 'Late: ' : ''}${request.next_update.text}` : null} tone={request.next_update?.late ? 'warn' : 'neutral'} line={request.crews_told ? `${request.crews_told} ${request.crews_told === 1 ? 'crew' : 'crews'} told` : 'No crew asked yet.'} />))}
     </div>
   );
 }
@@ -170,14 +172,14 @@ export default function AdminCrewDays() {
         if (tab === 'problems') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} onChange={() => load(tab)} />;
         if (tab === 'requests') {
           const request = item as crewDays.AdminCrewDayRequest;
-          return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No local crew does this yet. Find one.'}</p>{request.status === 'requested' ? <button type="button" className={`${secondaryButton} mt-3 !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>No crew this time</button> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;
+          return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No crew asked yet.'}{request.next_update ? ` ${request.next_update.text}.` : ''}</p>{request.status === 'requested' ? <div className="mt-3 flex flex-wrap gap-2"><Link href={matchHref(request.id)} className={`${primaryButton} !w-auto`}>Match it to crews</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>Close: no crew this time</button></div> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;
         }
         const day = item as crewDays.AdminCrewDayCard;
         return <Link key={day.id} href={`/app/admin/crew-days/d/${day.id}`} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-app-text">{day.title}</span><Chip tone={day.state.tone}>{day.state.label}</Chip></span><span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.city, day.date_text, `${day.committed} of ${day.capacity} homes`].filter(Boolean).join(', ')}</span></Link>;
       })}
       {tab === 'queue' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
-          <div>{queue && <QueueList queue={queue} goTo={load} />}</div>
+          <div>{queue && <QueueList queue={queue} />}</div>
           <div className="space-y-4">
             <Exposure />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
@@ -185,7 +187,7 @@ export default function AdminCrewDays() {
           </div>
         </div>
       )}
-      <BottomSheet open={answering !== null} onClose={() => setAnswering(null)} title="No crew this time"><div className="space-y-4 pb-4"><Field label="A note to whoever asked">{(p) => <TextArea {...p} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}</Field><button type="button" className={primaryButton} disabled={!text.trim()} onClick={() => void answer()}>Send</button></div></BottomSheet>
+      <BottomSheet open={answering !== null} onClose={() => setAnswering(null)} title="Close this request?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">It ends the request, and whoever asked hears that no crew comes this time. To keep looking, use Match it to crews instead.</p><Field label="A note to whoever asked">{(p) => <TextArea {...p} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}</Field><button type="button" className={primaryButton} disabled={!text.trim()} onClick={() => void answer()}>Close it and tell them</button></div></BottomSheet>
     </section>
   );
 }
@@ -221,23 +223,38 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
       <h2 className="text-lg font-bold text-app-text">Visits {visits.length}</h2>
       {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} tabIndex={-1} className="scroll-mt-20 outline-none"><VisitCase visit={visit} onChange={load} /></div>)}
-      {['open', 'in_progress', 'pending_review'].includes(day.status) && <Card title="Call off this day"><div className="space-y-3"><Field label="Why, for the crew and the homes">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => { if (window.confirm('Call off this day? Every home is told and nobody is charged.')) void run('cancel', () => crewDays.adminCancel(day.id, note.trim())); }}><Busy on={busy === 'cancel'}>Call it off</Busy></button></div></Card>}
+      {['open', 'in_progress', 'pending_review', 'awaiting_crew'].includes(day.status) && <Card title="Call off this day"><div className="space-y-3"><Field label="Why, for the crew and the homes">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => { if (window.confirm('Call off this day? Every home is told and nobody is charged.')) void run('cancel', () => crewDays.adminCancel(day.id, note.trim())); }}><Busy on={busy === 'cancel'}>Call it off</Busy></button></div></Card>}
     </div>
   );
 }
 
+/** What a day for a street that asked still leaves open: everything but the work and the street. */
+const OF_ITS_OWN = ['service_date', 'capacity', 'commitment', 'min_homes', 'decide_by', 'show_count', 'discoverable', 'rain_date', 'tax_rate_bp'];
+
 /** A day set up for a verified crew, which approves it before anyone can open the link. */
-export function PrepareCrewDay() {
+export function PrepareCrewDay({ requestId = null }: { requestId?: string | null }) {
   const router = useRouter();
   const [crew, setCrew] = useState('');
+  // For a street that asked: the work and the place are its own, and the day answers it once the crew says yes.
+  const [request, setRequest] = useState<crewDays.AdminCrewDayMatch | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => { if (requestId) crewDays.adminMatch(requestId).then((r) => setRequest(r.request)).catch((error) => setProblem(apiError(error).message)); }, [requestId]);
   const services: crewDays.CrewDayList['services'] = [['gutter_cleaning', 'Gutter cleaning'], ['leaf_cleanup', 'Leaf cleanup'], ['roof_moss', 'Roof moss'], ['window_washing', 'Window washing'], ['pressure_washing', 'Pressure washing'], ['holiday_lights', 'Holiday lights'], ['other', 'Something else']].map(([key, label]) => ({ key, label, day_title: label, included: [] }));
+  const place = request?.set_up;
+  const back = <Link href={requestId ? `/app/admin/crew-days/requests/${encodeURIComponent(requestId)}` : '/app/admin/crew-days'} className={`${quietButton} -ml-3`}>{requestId ? 'Back to the request' : 'Back to Crew Days'}</Link>;
+  // Without its street no form: a day sent from here would answer nothing.
+  if (requestId && !place) return <div className="mx-auto max-w-2xl space-y-5 p-4">{back}<h1 className="text-2xl font-bold text-app-text">Set up a day for a crew</h1>{problem ? <Problem>{problem}</Problem> : request ? <StateCard tone="info" title="No day can be set up now" heading="h2" body={request.set_up_text ?? 'Set one up from Crew Days. It won\'t answer this request by itself.'} /> : <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}</div>;
+  const gutters = ['Clears every gutter by hand', 'Flushes each downspout', 'Hauls away the debris'];
+  const { months: _months, ...where } = place ?? { months: [] };
+  const service = place?.service ?? 'gutter_cleaning';
   return (
     <div className="mx-auto max-w-2xl space-y-5 p-4">
-      <Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}>Back to Crew Days</Link>
+      {back}
       <div><h1 className="text-2xl font-bold text-app-text">Set up a day for a crew</h1><p className="mt-1 text-sm leading-5 text-app-text-secondary">For a verified crew. It checks the date, homes, scope, price and fee, and nobody can open the link until it says yes.</p></div>
+      {place && <Card title="For a street that asked"><Rows rows={[{ label: 'Work', value: request.service_label }, { label: 'Street', value: `${place.street_label}, ${place.city}` }, { label: 'When', value: request.months_text }]} /><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Once the crew says yes, this answers the request and its homes get their invitation.</p></Card>}
       <Card><Field label="The crew's business username">{(p) => <TextInput {...p} autoCapitalize="none" value={crew} onChange={(e) => setCrew(e.target.value)} placeholder="mikes_gutters" />}</Field></Card>
-      <DayForm businessId="" pantopus start={blankForm('gutter_cleaning', ['Clears every gutter by hand', 'Flushes each downspout', 'Hauls away the debris'])} list={{ services, usual_prices: [], fee_pct: 15, limits: { capacity: 8, horizon_days: 30, decide_before_hours: 48 } }} submitLabel="Send to the crew"
-        onSubmit={async (form) => { const { id } = await crewDays.adminPrepare({ ...form, crew: crew.trim() }); router.replace(`/app/admin/crew-days/d/${id}`); }} />
+      <DayForm businessId="" pantopus start={{ ...blankForm(service, service === 'gutter_cleaning' ? gutters : []), ...where }} editable={place ? OF_ITS_OWN : null} list={{ services, usual_prices: [], fee_pct: 15, limits: { capacity: 8, horizon_days: 30, decide_before_hours: 48 } }} submitLabel="Send to the crew"
+        onSubmit={async (form) => { const { id } = await crewDays.adminPrepare({ ...form, crew: crew.trim(), ...(requestId ? { request_id: requestId } : {}) }); router.replace(`/app/admin/crew-days/d/${id}`); }} />
     </div>
   );
 }

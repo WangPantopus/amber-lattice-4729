@@ -8,6 +8,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
+const again = require('./again');
 const store = require('./store');
 const words = require('./words');
 const money = require('./money');
@@ -18,7 +19,23 @@ const bookings = require('./bookings');
 const cases = require('./cases');
 
 const { CrewDayError } = rules;
-const TABS = ['waiting', 'problems', 'open', 'requests', 'done'];
+const TABS = ['waiting', 'problems', 'payments', 'open', 'requests', 'done'];
+
+/** When the hold of an unpaid visit ends, for whoever answers its case: { at, text, ended, before_due }. After it the household has to approve its payment anew. */
+function holdEnds(b, day, now = Date.now()) {
+  const at = b.problem_status === 'open' ? again.endsAt(b) : null;
+  if (!at) return null;
+  const ended = Date.parse(at) <= now;
+  return { at, ended, before_due: Boolean(b.problem_due_at) && Date.parse(at) < Date.parse(b.problem_due_at), text: ended ? `The hold ended ${rules.formatDeadline(at, day.timezone)}` : `The hold ends ${rules.formatDeadline(at, day.timezone)}` };
+}
+/** A payment that waits for its household: { text, since_text, unanswered }. */
+function paymentWaits(b, day, now = Date.now()) {
+  if (!again.waits(b) || b.problem_status === 'open') return null;
+  const { asked_at: asked } = again.payOf(b);
+  const unanswered = now - Date.parse(asked) >= 24 * 60 * 60 * 1000;
+  const due = `${rules.formatReceipt(rules.dueCents(b))} is due.`;
+  return { unanswered, text: unanswered ? `${b.charge_failure === again.WHY.ended ? 'Hold ended, not' : 'Not'} paid for 24 hours. ${due}` : `The household was asked. ${due}`, since_text: `Asked ${rules.formatDeadline(asked, day.timezone)}` };
+}
 
 async function households(rows) {
   const ids = [...new Set(rows.map((b) => b.household_user_id).filter(Boolean).map(String))];
@@ -35,7 +52,7 @@ function visit(b, day, person) {
     address: [b.address_line, b.address_city, b.address_state, b.address_zip].filter(Boolean).join(', ') || null, status: b.status,
     state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
     visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: b.charge_due_at,
-    charge_due_text: b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
+    charge_due_text: b.status === 'done' && b.charge_due_at && !again.chargesItself(b) ? 'Nothing is charged by itself. The household approves the payment.' : b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
     problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
       due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
     can_refund: (['done', 'payment_failed', 'paid'].includes(b.status) || (rules.stopped(b) && Boolean(b.started_at))) && b.price_cents > b.refunded_cents,
@@ -61,14 +78,15 @@ async function dayCards(days) {
 async function whole(b, day, person) {
   const stops = require('./stops');
   const late = (await stops.lateOpen(b.id)).get(String(b.id));
-  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case: await caseFor(b, day) };
+  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case: await caseFor(b, day) };
 }
 
 /** GET /?tab= */
 async function list(tab) {
-  const [waiting, open, done, troubled, asked] = await Promise.all([
+  const [waiting, open, done, troubled, unpaid, asked] = await Promise.all([
     offers(['pending_review', 'awaiting_crew']), offers(['open', 'in_progress']), offers(['done', 'cancelled']),
     read(supabaseAdmin.from('CrewDayBooking').select('*').eq('problem_status', 'open').order('problem_due_at').limit(200), 'admin_problems'),
+    read(supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)).or('problem_status.is.null,problem_status.neq.open').order('proposal->pay->>asked_at').limit(200), 'admin_payments'),
     read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').is('business_user_id', null).order('created_at', { ascending: false }).limit(200), 'admin_requests'),
   ]);
   // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
@@ -81,10 +99,15 @@ async function list(tab) {
     problems: async () => {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
       const stops = require('./stops');
-      // Due soonest first as read, the urgent ones before all others.
+      // The urgent ones before all others, then by what comes first: the end of a hold, or the time support answers by.
+      const next = (b) => Math.min(...[b.problem_due_at, again.endsAt(b)].map((at) => Date.parse(at) || Infinity));
       const now = (b) => Number(stops.urgent(b) || lateStops.has(String(b.id)));
-      const queue = [...troubled].sort((a, b) => now(b) - now(a));
+      const queue = [...troubled].sort((a, b) => now(b) - now(a) || next(a) - next(b));
       return Promise.all(queue.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return whole(b, day, people.get(String(b.household_user_id))); }));
+    },
+    payments: async () => {
+      const [dayOf, people] = await Promise.all([store.daysById(unpaid.map((b) => b.crew_day_id)), households(unpaid)]);
+      return Promise.all(unpaid.map(async (b) => whole(b, dayOf.get(String(b.crew_day_id)), people.get(String(b.household_user_id)))));
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
@@ -93,7 +116,7 @@ async function list(tab) {
       return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
-  return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), summary: await pilot() };
+  return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), summary: await pilot() };
 }
 
 /** What the pilot is judged by, over every day so far. */

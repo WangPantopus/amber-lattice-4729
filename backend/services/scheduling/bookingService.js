@@ -106,6 +106,16 @@ async function getBookingContext(bookingId, { strict = false } = {}) {
   return { booking, eventType, page };
 }
 
+// Even after a business changes its service, an existing visit can still
+// have more than one reservation. A single-host change cannot replace them.
+async function holdsTeam(booking, eventType) {
+  if (booking.owner_type !== 'business') return false;
+  if (booking.cohost_of_booking_id || eventType?.assignment_mode === 'collective') return true;
+  const { data, error } = await supabaseAdmin.from('Booking').select('id').eq('cohost_of_booking_id', booking.id).limit(1);
+  if (error) throw error;
+  return data.length > 0;
+}
+
 /**
  * Who may legitimately host this booking. Personal and home: the owner themselves, plus the event type's active
  * assignees. A business: the people on its team who do the service, never a viewer and never the business itself (a
@@ -116,6 +126,7 @@ async function getBookingContext(bookingId, { strict = false } = {}) {
 async function eligibleHostIds(booking, eventType) {
   const ids = new Set();
   if (booking.owner_type === 'business') {
+    if (await holdsTeam(booking, eventType)) return ids;
     const [team, picks] = await Promise.all([
       supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', booking.owner_id).eq('is_active', true)
         .order('created_at', { ascending: true }),
@@ -1693,10 +1704,9 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
   const { avail, newStartMs, newEndIso } = await moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested);
   // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
-  // booking hosted by the business itself, or one whose host has left the team. One its people do together goes to one of
-  // those who still do it, all of them free then.
+  // booking hosted by the business itself, or one whose host has left the team. Collective visits keep the same team.
   const switchesHost = !avail.available && avail.eligibleHosts.length > 0
-    && booking.owner_type === 'business' && ['one_on_one', 'group', 'collective'].includes(mode);
+    && booking.owner_type === 'business' && ['one_on_one', 'group'].includes(mode);
   if (!avail.available) {
     // Round-robin may switch to a different eligible host below, but only if SOME host is free;
     // for every other mode (and round-robin with no eligible host) the slot must be free.
@@ -1900,7 +1910,13 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   await assertNoBlock(ctx.booking, ctx.booking.invitee_user_id, CANT_MOVE, actorUserId);
   if (keepsItsTime(ctx.booking, newStartIso, hostId)) return ctx.booking;
   if (!Number.isFinite(new Date(newStartIso).getTime())) throw new BookingError('Invalid start time.', 400, 'BAD_START');
-  if (selectedHostOnly(ctx.booking)) await moveAvailability(ctx.booking, ctx.eventType, newStartIso, hostId, true);
+  const team = await holdsTeam(ctx.booking, ctx.eventType);
+  if (team || selectedHostOnly(ctx.booking)) {
+    const { avail } = await moveAvailability(ctx.booking, ctx.eventType, newStartIso, hostId, true);
+    if (team && (!avail.available || (hostId && hostId !== ctx.booking.host_user_id))) {
+      throw new BookingError('That time is not available with this team.', 409, 'SLOT_UNAVAILABLE');
+    }
+  }
   const { data: updated, error } = await updateWithChoice(ctx.booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
   }).in('status', ['pending', 'confirmed']).select('*').maybeSingle();

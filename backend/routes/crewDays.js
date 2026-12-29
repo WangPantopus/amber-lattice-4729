@@ -108,6 +108,7 @@ router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
 router.post('/visits/:id/card', visit('card', (id, who, body) => bookings.useCard(id, who, body)));
+router.post('/visits/:id/pay', visit('pay', (id, who, body) => bookings.payAgain(id, who, body)));
 // After the household approved a hold with its bank: what Stripe says now.
 router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { await own(id, who); return money.checkCard(id); }));
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
@@ -115,9 +116,9 @@ router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.acc
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
 router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
 router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => extras.answer(id, who, body)));
-router.post('/visits/:id/looks-good', visit('looks_good', async (id, who) => {
+router.post('/visits/:id/looks-good', visit('looks_good', async (id, who, body) => {
   const { booking, day } = await own(id, who);
-  return money.confirm(booking, day, who);
+  return money.confirm(booking, day, who, body);
 }));
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
 router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
