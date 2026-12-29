@@ -397,7 +397,16 @@ function checked({ data, error, count }) {
   return data;
 }
 
-async function loadScheduleForUser(userId, scheduleId) {
+// Match only calendar dates that could affect the requested window. Leave a
+// day on each side because the members need not share a time zone.
+function overrideDates(fromMs, toMs) {
+  return {
+    first: new Date(fromMs - DAY_MS).toISOString().slice(0, 10),
+    last: new Date(toMs + DAY_MS).toISOString().slice(0, 10),
+  };
+}
+
+async function loadScheduleForUser(userId, scheduleId, dates) {
   let schedule = null;
   if (scheduleId) {
     // Ownership-scoped: schedule_id on an event type is host-settable input. Without the
@@ -423,7 +432,8 @@ async function loadScheduleForUser(userId, scheduleId) {
   if (!schedule) return null; // member has not set hours -> contributes nothing
   const [rules, overrides] = await Promise.all([
     supabaseAdmin.from('AvailabilityRule').select('weekday, start_time, end_time', { count: 'exact' }).eq('schedule_id', schedule.id),
-    supabaseAdmin.from('AvailabilityOverride').select('date, is_unavailable, start_time, end_time', { count: 'exact' }).eq('schedule_id', schedule.id),
+    supabaseAdmin.from('AvailabilityOverride').select('date, is_unavailable, start_time, end_time', { count: 'exact' })
+      .eq('schedule_id', schedule.id).gte('date', dates.first).lte('date', dates.last),
   ]);
   return { id: schedule.id, timezone: schedule.timezone, rules: checked(rules) || [], overrides: checked(overrides) || [] };
 }
@@ -474,13 +484,31 @@ function isUntouchedSchedule(schedule) {
 }
 
 /** The schedules these people set up themselves, by person. Throws when it can't be read. */
-async function schedulesSetBy(userIds) {
+async function schedulesSetBy(userIds, dates) {
   if (!userIds.length) return new Map();
-  const schedules = await supabaseAdmin.from('AvailabilitySchedule')
-    .select('id, user_id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
-      + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)', { count: 'exact' })
-    .in('user_id', userIds).eq('is_default', true);
-  return new Map((checked(schedules) || []).filter((schedule) => !isUntouchedSchedule(schedule)).map((schedule) => [schedule.user_id, schedule]));
+  const schedules = checked(await supabaseAdmin.from('AvailabilitySchedule')
+    // Even an override outside this search counts as having edited a starter schedule.
+    .select('id, user_id, timezone, starter, created_at, updated_at, edits:AvailabilityOverride(id)', { count: 'exact' })
+    .limit(1, { referencedTable: 'edits' })
+    .in('user_id', userIds).eq('is_default', true));
+  if (!schedules.length) return new Map();
+
+  // An exact parent count says nothing about truncation of embedded rows.
+  // A missed day off could otherwise be offered as a regular shift.
+  const byId = new Map(schedules.map(schedule => [schedule.id, { ...schedule, rules: [], overrides: [] }]));
+  const ids = [...byId.keys()];
+  const [rules, overrides] = await Promise.all([
+    supabaseAdmin.from('AvailabilityRule')
+      .select('schedule_id, weekday, start_time, end_time, created_at', { count: 'exact' }).in('schedule_id', ids),
+    // Service setup only asks whether schedules exist, without querying a slot range.
+    dates ? supabaseAdmin.from('AvailabilityOverride')
+      .select('schedule_id, date, is_unavailable, start_time, end_time', { count: 'exact' })
+      .in('schedule_id', ids).gte('date', dates.first).lte('date', dates.last) : { data: [] },
+  ]);
+  for (const rule of checked(rules)) byId.get(rule.schedule_id).rules.push(rule);
+  for (const day of checked(overrides)) byId.get(day.schedule_id).overrides.push(day);
+  const set = [...byId.values()].filter(schedule => schedule.edits?.length || !isUntouchedSchedule(schedule));
+  return new Map(set.map(schedule => [schedule.user_id, schedule]));
 }
 
 /**
@@ -489,7 +517,7 @@ async function schedulesSetBy(userIds) {
  *   business_hours   the business's opening hours
  *   hybrid           the opening hours, narrowed by their own schedule when they have set one; or just the one there is
  */
-async function resolveBusinessMembers(businessId, eventType, hostUserId) {
+async function resolveBusinessMembers(businessId, eventType, hostUserId, dates) {
   const source = eventType.availability_source || 'hybrid';
   const [found, hostsWhen] = await Promise.all([
     source === 'staff_schedules' ? null : loadBusinessHours(businessId, eventType.location_id),
@@ -497,7 +525,7 @@ async function resolveBusinessMembers(businessId, eventType, hostUserId) {
   ]);
   const hours = found && found.timezone ? found : null; // hours with no time zone can't be turned into times
   const memberIds = hostsWhen(!!hours);
-  const own = source === 'business_hours' ? new Map() : await schedulesSetBy(memberIds);
+  const own = source === 'business_hours' ? new Map() : await schedulesSetBy(memberIds, dates);
   const schedules = {};
   for (const id of memberIds) {
     if (!hours) schedules[id] = own.get(id) || null;
@@ -506,13 +534,13 @@ async function resolveBusinessMembers(businessId, eventType, hostUserId) {
   return { memberIds, schedules, requiredMemberIds: memberIds };
 }
 
-async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId = null) {
+async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId, dates) {
   if (ownerType === 'user') {
-    const schedule = await loadScheduleForUser(ownerId, eventType.schedule_id);
+    const schedule = await loadScheduleForUser(ownerId, eventType.schedule_id, dates);
     return { memberIds: [ownerId], schedules: { [ownerId]: schedule }, requiredMemberIds: [ownerId] };
   }
   if (ownerType === 'business' && !(memberOverride && memberOverride.length)) {
-    return resolveBusinessMembers(ownerId, eventType, hostUserId);
+    return resolveBusinessMembers(ownerId, eventType, hostUserId, dates);
   }
   // home — explicit members (ephemeral find-a-time) or active assignees of the event type.
   // Deterministic ordering matters: one_on_one picks memberIds[0] as the slot's host, so an
@@ -533,7 +561,7 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
   const schedules = {};
   await Promise.all(
     memberIds.map(async (id) => {
-      schedules[id] = await loadScheduleForUser(id, null);
+      schedules[id] = await loadScheduleForUser(id, null, dates);
     })
   );
   return { memberIds, schedules, requiredMemberIds: memberIds };
@@ -739,7 +767,9 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   const toMs = Math.min(rangeEdgeMs(to, viewerTimezone, { end: true }) + pastMidnight, horizonMs);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return [];
 
-  const { memberIds, schedules, requiredMemberIds } = await resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId);
+  const { memberIds, schedules, requiredMemberIds } = await resolveMembers(
+    ownerType, ownerId, eventType, memberOverride, hostUserId, overrideDates(fromMs, toMs),
+  );
   const activeMemberIds = memberIds.filter((id) => schedules[id]); // members without a schedule contribute nothing
   if (!activeMemberIds.length) return [];
 
