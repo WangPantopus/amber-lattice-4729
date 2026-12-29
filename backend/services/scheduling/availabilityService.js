@@ -539,19 +539,51 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
   return { memberIds, schedules, requiredMemberIds: memberIds };
 }
 
-// Only a current assignment with an agreed start AND end takes this
-// person's time. A suggested window or a no-show deadline is not a shift.
-// Keep the Task and customer out of booking responses and calendar data.
-async function taskIntervals(memberIds, fromIso, toIso) {
-  const rows = checked(await supabaseAdmin.from('GigBid')
-    .select('user_id, starts_at, ends_at, gig:Gig!inner(accepted_by)', { count: 'exact' })
-    .in('user_id', memberIds)
-    .in('status', ['accepted', 'assigned'])
-    .in('gig.status', ['assigned', 'in_progress'])
-    .lt('starts_at', toIso)
-    .gt('ends_at', fromIso));
-  return rows.filter((row) => row.gig.accepted_by === row.user_id)
-    .map((row) => ({ memberId: row.user_id, start: Date.parse(row.starts_at), end: Date.parse(row.ends_at) }));
+// Commitments concern the worker across workplaces. Read no customer
+// details. A window alone or a no-show deadline cannot establish a shift.
+const TASK_TIME = 'scheduled_start, time_window_start, time_window_end, estimated_duration';
+function taskTime(task, bid) {
+  if (bid?.starts_at || bid?.ends_at) {
+    const start = Date.parse(bid.starts_at);
+    const end = Date.parse(bid.ends_at);
+    return end > start ? { start, end } : null;
+  }
+  // An instant assignment may have no bid. A single agreed start and a
+  // positive service length are required. Never substitute a default hour.
+  const start = Date.parse(task.time_window_start || task.scheduled_start);
+  const hours = Number(task.estimated_duration);
+  if (!Number.isFinite(start) || !Number.isFinite(hours) || hours <= 0 || hours > 240
+    || task.time_window_end != null
+    || (task.scheduled_start && Date.parse(task.scheduled_start) !== start)) return null;
+  return { start, end: start + hours * 60 * MIN_MS };
+}
+
+async function taskIntervals(memberIds, fromMs, toMs) {
+  // Read unresolved payments first. If one becomes an assignment between
+  // reads we can see it twice, but cannot lose it between those two states.
+  // Expiry alone does not settle a payment, including while canceling.
+  const held = checked(await supabaseAdmin.from('GigPaymentAcceptance')
+    .select(`payee_id, gig_id, gig:Gig!inner(${TASK_TIME}), bid:GigBid!inner(gig_id, user_id, starts_at, ends_at)`, { count: 'exact' })
+    .in('payee_id', memberIds).in('state', ['initializing', 'pending', 'canceling'])
+    .eq('gig.status', 'open').eq('bid.status', 'pending_payment'));
+  const assigned = checked(await supabaseAdmin.from('Gig')
+    .select(`accepted_by, ${TASK_TIME}, bids:GigBid(user_id, starts_at, ends_at)`, { count: 'exact' })
+    .in('accepted_by', memberIds).in('status', ['assigned', 'in_progress'])
+    .in('bids.user_id', memberIds).in('bids.status', ['accepted', 'assigned']));
+  const intervals = [];
+  const remember = (memberId, task, bid) => {
+    const time = taskTime(task, bid);
+    if (time && time.start < toMs && time.end > fromMs) intervals.push({ memberId, ...time });
+  };
+  for (const task of assigned) {
+    const bids = task.bids.filter((bid) => bid.user_id === task.accepted_by);
+    if (!bids.length) remember(task.accepted_by, task, null);
+    for (const bid of bids) remember(task.accepted_by, task, bid);
+  }
+  for (const { payee_id: worker, gig_id: taskId, gig, bid } of held) {
+    if (bid.user_id === worker && bid.gig_id === taskId) remember(worker, gig, bid);
+  }
+  return intervals;
 }
 
 /**
@@ -592,7 +624,7 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
       .neq('id', excludeBookingId)
       .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
   }
-  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromIso, toIso)]);
+  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromMs, toMs)]);
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
   const bookings = checked(bookingRows);
   for (const b of bookings || []) {
