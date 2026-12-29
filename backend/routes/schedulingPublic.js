@@ -416,12 +416,16 @@ function bookingDetails(eventType, req, inviteeUserId, host = null) {
 // A one-off link used up this recently may be one whose booking the other of two taps is still making.
 const JUST_USED_MS = 10 * 1000;
 
-/** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
-async function usedByThem(eventType, req, inviteeUserId, { host, link, wait = false }) {
+// Both a lost reply and a losing concurrent tap can arrive before the winning
+// booking is visible. Only the same account or guest receipt can resume it.
+async function usedByThem(eventType, req, inviteeUserId, { host, guest, link, wait = false }) {
   const startMs = Date.parse(req.body.start_at);
-  if (!link?.consumed_at || !inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
+  if (!link?.consumed_at || (!inviteeUserId && !guest) || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
+  const details = () => bookingDetails(eventType, req, inviteeUserId, host);
   for (let tries = wait ? 6 : 1; ; tries -= 1) {
-    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId, host), link);
+    const made = guest
+      ? await bookingService.guestBooked(eventType, { ...details(), eventType }, guest.receipt, link)
+      : await bookingService.alreadyBooked(eventType, startMs, req.user, details, link);
     if (made || tries <= 1) return made;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -525,8 +529,9 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
-      const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt, tok)
-        : await usedByThem(eventType, req, inviteeUserId, { host, link: tok, wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
+      const made = await usedByThem(eventType, req, inviteeUserId, {
+        host, guest, link: tok, wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS,
+      });
       if (made) return await answer(made);
       // The booking made by this use of the link was never paid for and is let go (they chose someone else, or took too
       // long): the link is good again, for any of its times.
@@ -542,17 +547,19 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   // Claim a single-use token atomically (consumed_at IS NULL guard) before creating the booking.
   let link = null;
   if (tok.single_use) {
-    const { data: claimed } = await supabaseAdmin
+    const { data: claimed, error: claimError } = await supabaseAdmin
       .from('BookingToken')
       .update({ consumed_at: new Date().toISOString() })
       .eq('id', tok.id)
       .is('consumed_at', null)
       .select('id, consumed_at');
+    if (claimError) throw claimError;
     link = claimed?.[0] || null;
     if (!claimed || !claimed.length) {
       try {
-        const { data: used } = await supabaseAdmin.from('BookingToken').select('id, consumed_at').eq('id', tok.id).maybeSingle();
-        const made = await usedByThem(eventType, req, inviteeUserId, { host, link: used, wait: true });
+        const { data: used, error } = await supabaseAdmin.from('BookingToken').select('id, consumed_at').eq('id', tok.id).maybeSingle();
+        if (error) throw error;
+        const made = await usedByThem(eventType, req, inviteeUserId, { host, guest, link: used, wait: true });
         if (made) return await answer(made);
       } catch (err) {
         if (!err.statusCode) throw err;
@@ -561,6 +568,14 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       return refuse({ statusCode: 409, code: 'LINK_USED', message: 'This single-use link has already been used.' });
     }
   }
+  // A guest booking can exist even if writing its receipt failed. Only
+  // return an empty claim, and never clear a later use of the same link.
+  const restoreIfEmpty = async () => {
+    if (!link || await bookingService.bookingForLinkUse({ ...tok, ...link })) return;
+    const { error } = await supabaseAdmin.from('BookingToken').update({ consumed_at: null })
+      .eq('id', link.id).eq('consumed_at', link.consumed_at);
+    if (error) throw error;
+  };
   let booked = false;
   const book = (args) => (guest ? bookingService.bookAsGuest({ ...args, guest: guest.guest }, guest.receipt) : bookingService.bookOnce(args, req.user));
   try {
@@ -579,13 +594,13 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       chosenHost: host,
       creditId: req.body.credit_id || null,
     });
-    booked = !result.again;
-    // They had this booking before they opened the link: it is still good for another.
-    if (result.again && tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id).eq('consumed_at', link.consumed_at);
+    booked = true;
+    // An earlier booking made independently did not use this link.
+    if (result.again) await restoreIfEmpty();
     await answer(result);
   } catch (err) {
     // Released when nothing was booked with it. Once something was, it stays used, whatever failed in answering.
-    if (tok.single_use && !booked) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id).eq('consumed_at', link.consumed_at);
+    if (!booked) await restoreIfEmpty();
     if (booked) throw err; // it was made: never "Could not create the booking."
     if (err.statusCode) return refuse(err);
     logger.error('[schedulingPublic] one-off booking failed', { error: err.message });

@@ -727,13 +727,21 @@ const NOT_STARTED = 'Payment was not started.';
  */
 async function linkIsFree(link) {
   if (!link.single_use || !link.consumed_at || !link.event_type_id) return false;
-  const { data, error } = await supabaseAdmin.from('Booking')
-    .select('status, cancel_reason, package_credit_id, policy_snapshot, payment:payment_id(captured_at)')
-    .eq('event_type_id', link.event_type_id).eq('policy_snapshot->one_off->>token_id', link.id).is('cohost_of_booking_id', null);
-  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
-  const made = (data || []).find((b) => Date.parse(b.policy_snapshot.one_off.used_at) === Date.parse(link.consumed_at));
+  const made = await bookingForLinkUse(link);
   return Boolean(made) && made.status === 'cancelled' && [NOT_PAID_IN_TIME, NOT_STARTED].includes(made.cancel_reason)
     && made.policy_snapshot.price_cents > 0 && !made.package_credit_id && !made.payment?.captured_at;
+}
+
+// Check this claim, including a booking whose receipt has not been written.
+// Uncertain reads must leave the link consumed.
+async function bookingForLinkUse(link) {
+  const { data, error } = await supabaseAdmin.from('Booking')
+    .select('status, cancel_reason, package_credit_id, policy_snapshot, payment:payment_id(captured_at)')
+    .eq('event_type_id', link.event_type_id).eq('policy_snapshot->one_off->>token_id', link.id)
+    .eq('policy_snapshot->one_off->>used_at', link.consumed_at)
+    .is('cohost_of_booking_id', null).maybeSingle();
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return data;
 }
 
 // How many times one person can book the same service at the same time again, after each was cancelled.
@@ -817,6 +825,9 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
     booking = await read();
   }
   if (!booking || (usedLink && !sameLinkUse(booking, usedLink))) return null;
+  if (OPEN.includes(booking.status) && args.chosenHost && args.chosenHost.userId !== booking.host_user_id) {
+    assertSameChoice(booking, args.chosenHost);
+  }
   let clientSecret = null;
   if (booking.status === 'pending') {
     let pay;
@@ -827,12 +838,18 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
       logger.warn('[bookingService] payment of a guest booking unchecked', { bookingId: booking.id, error: err.message });
       throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
-    ({ booking, clientSecret = null } = pay);
-    const otherHost = args.chosenHost && args.chosenHost.userId !== booking.host_user_id;
-    if (clientSecret && (otherHost || Date.now() >= bookingMoney.payUntilMs(booking))) {
-      await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
-      booking = await read();
-    } else if (clientSecret) booking = await withDetails(booking, eventType, { ...args, emailToo: true });
+    if (pay.closed) {
+      // payingFor may return its pre-release snapshot. Never give that stale
+      // pending booking to the guest or detach a replacement checkout.
+      const current = await read();
+      if (!current) return null;
+      if (current.id !== booking.id || OPEN.includes(current.status)) throw stillBooking();
+      booking = current;
+    } else {
+      ({ booking, clientSecret = null } = pay);
+      if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) throw stillBooking();
+      if (clientSecret) booking = await withDetails(booking, eventType, { ...args, emailToo: true });
+    }
   }
   if (OPEN.includes(booking?.status)) {
     assertSameChoice(booking, args.chosenHost);
@@ -841,7 +858,8 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
   // Let go without being paid for: this checkout may book again, and its token opens the new booking alone.
   const payment = booking?.payment_id ? await supabaseAdmin.from('Payment').select('captured_at').eq('id', booking.payment_id).maybeSingle() : { data: null };
   if (payment.error || payment.data?.captured_at) throw new BookingError('This booking was cancelled.', 409, 'BOOKING_CLOSED');
-  const { error } = booking ? await supabaseAdmin.from('Booking').update({ guest_checkout_token_hash: null }).eq('id', booking.id) : {};
+  const { error } = await supabaseAdmin.from('Booking').update({ guest_checkout_token_hash: null })
+    .eq('id', booking.id).eq('guest_checkout_token_hash', receipt.hash).eq('status', booking.status);
   if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
   return null;
 }
@@ -1035,27 +1053,33 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   let clientSecret = null;
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
+      // A different worker is a new choice, never permission to cancel the
+      // original payment while it may be settling.
+      const requested = details?.();
+      if (requested?.chosenHost && requested.chosenHost.userId !== booking.host_user_id) {
+        assertSameChoice(booking, requested.chosenHost);
+      }
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
-      // Its time to pay is over, as finishPaying has it: it is let go, and they book afresh if the time is still open.
+      // A replay of a consumed link cannot cancel its booking.
       if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) {
+        if (usedLink) throw stillBooking();
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
         return null;
       }
       // Asked again with another coupon: it is booked afresh at that price, and one it held is theirs again. Asked without
       // one, it keeps the coupon it was made with: a page opened again can't offer it while this very booking holds it.
-      const asked = details?.().offerRedemptionId || null;
-      // So is one they now pay for with their package, or want someone else to do.
-      const { creditId, chosenHost } = details?.() || {};
-      const otherHost = chosenHost && chosenHost.userId !== booking.host_user_id;
+      const asked = requested?.offerRedemptionId || null;
+      const creditId = requested?.creditId;
       // Their time is kept until the package is known to be good.
-      if (clientSecret && creditId) await assertCreditPays(eventType, details());
-      if (clientSecret && (creditId || otherHost || (asked && (booking.policy_snapshot?.coupon?.redemption_id || null) !== asked))) {
+      if (clientSecret && creditId) await assertCreditPays(eventType, requested);
+      if (clientSecret && (creditId || (asked && (booking.policy_snapshot?.coupon?.redemption_id || null) !== asked))) {
+        if (usedLink) throw new BookingError('Check your original booking before changing payment.', 409, 'BOOKING_CHANGED');
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
         return null;
       }
-      if (clientSecret && details) booking = await withDetails(booking, eventType, details());
+      if (clientSecret && requested) booking = await withDetails(booking, eventType, requested);
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;
       logger.warn('[bookingService] payment of a repeated booking unchecked', { bookingId: booking.id, error: err.message });
@@ -1944,7 +1968,7 @@ module.exports = {
   bookOnce,
   bookAsGuest,
   guestBooked,
-  linkIsFree,
+  linkIsFree, bookingForLinkUse,
   alreadyBooked,
   finishPaying,
   guestMayCancel,
