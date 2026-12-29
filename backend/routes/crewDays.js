@@ -193,7 +193,7 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
 });
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
-router.post('/:id/open', verifyToken, crewDay('open', (id, userId) => days.openDay(id, userId)));
+router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
 router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
