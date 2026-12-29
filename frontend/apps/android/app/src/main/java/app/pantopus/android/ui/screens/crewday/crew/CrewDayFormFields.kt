@@ -422,11 +422,17 @@ private fun Prices(
                 label = "Sales tax inside these prices, %",
                 value = ui.tax,
                 onValue = viewModel::typeTax,
-                placeholder = "0",
-                hint = "Leave empty if this work isn't taxed. You report and pay it.",
+                hint = "You report and pay it.",
                 max = 6,
                 testTag = "crewDay.editor.tax",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            )
+            CrewDayChoice(
+                ui.form.notTaxed,
+                { viewModel.sayNotTaxed(!ui.form.notTaxed) },
+                "This work isn't taxed",
+                Modifier.testTag("crewDay.editor.notTaxed"),
+                multiple = true,
             )
         }
         CrewDayHeading("Kinds of homes", style = smallBold)
