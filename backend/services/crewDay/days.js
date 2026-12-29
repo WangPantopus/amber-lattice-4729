@@ -340,7 +340,7 @@ async function update(day, fields, statuses = [day.status]) {
 async function open(day, userId, { reviewed = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
-  await paidRoutes.require('crew');
+  await paidRoutes.mustBeOpen('crew');
   parseForm({}, day); // still ahead, with booking open long enough
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {

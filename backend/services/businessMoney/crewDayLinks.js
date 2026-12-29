@@ -202,7 +202,7 @@ async function makeLink(crew, body, adminId) {
   const item = clean(what, WORDS_MAX);
   if (!item) throw invalid('Say what each house pays for.', 'what');
   // No new street is charged while Crew Days take no paid commitments. A link that is already out keeps working.
-  await require('../crewDay/paidRoutes').require('crew').catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
+  await require('../crewDay/paidRoutes').mustBeOpen('crew').catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
   const business = await payLinks.publicBusiness(crew.id);
   const missing = await missingFor(crew.id, business);
   if (missing) throw fail(409, 'CREW_NOT_READY', missing);

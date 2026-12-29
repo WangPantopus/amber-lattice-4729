@@ -509,7 +509,7 @@ async function reserve(bookingId, who, body = {}) {
   // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
   const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
   try {
-    await paidRoutes.require('household', { cents: booking.price_cents, exceptId: booking.id });
+    await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
   } catch (err) {
     await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
     throw err;

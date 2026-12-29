@@ -101,14 +101,14 @@ const exposure = async () => ({ ...await standing(), next_review: /^\d{4}-\d{2}-
 const refusal = (state, reader) => new CrewDayError(409, 'PAID_ROUTES_PAUSED', TEXT[reader][state]);
 
 /** Refuses a new paid commitment of `cents` while routes are closed or paused, or when it would pass the limit. */
-async function require_(reader, { cents = 0, exceptId = null } = {}) {
+async function mustBeOpen(reader, { cents = 0, exceptId = null } = {}) {
   const now = await standing({ exceptId });
   if (now.state !== 'open') throw refusal(now.state, reader);
   if (now.outstanding_cents + cents > ceiling(now.limits)) throw refusal('paused', reader);
 }
 
 let kept = null;
-/** What a page says: { open, text }. A few seconds old at most; what decides is asked afresh (`require`). */
+/** What a page says: { open, text }. A few seconds old at most; what decides is asked afresh (`mustBeOpen`). */
 async function view(reader) {
   if (!kept || Date.now() - kept.at > 10 * 1000) {
     const { on, missing } = configured();
@@ -121,4 +121,4 @@ async function view(reader) {
   return { open: state === 'open', text: state === 'open' ? null : TEXT[reader][state] };
 }
 
-module.exports = { require: require_, view, exposure };
+module.exports = { mustBeOpen, view, exposure };

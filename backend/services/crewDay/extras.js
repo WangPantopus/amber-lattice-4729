@@ -130,7 +130,7 @@ async function propose(bookingId, userId, body = {}) {
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
   if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', "Extra work can be proposed once this home's card is holding its total, from two days before the visit.");
-  await paidRoutes.require('crew', { cents: amount });
+  await paidRoutes.mustBeOpen('crew', { cents: amount });
   const now = Date.now();
   const spare = await spareMinutes(booking, day, found.minutes || 0, now);
   if (spare < SHORTEST_ANSWER) throw noTime("There isn't enough time left on the route for it. Finish the original work, and offer this for another day.");
@@ -203,7 +203,7 @@ async function answer(bookingId, who, body = {}) {
     await end(booking, day, 'no_time');
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }
-  await paidRoutes.require('household', { cents: extra.amount_cents });
+  await paidRoutes.mustBeOpen('household', { cents: extra.amount_cents });
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
   const updated = await money.holdExtra(booking, day, {

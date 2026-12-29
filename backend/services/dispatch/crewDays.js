@@ -33,7 +33,7 @@ const { fail, notFound, unavailable, invalidState, validation, isUuid, same } = 
 
 const paidRoutes = () => require('../crewDay/paidRoutes');
 /** Nothing new is paid for while Crew Days take no paid commitments (crewDay/paidRoutes.js); what is booked carries on. */
-const mayCommit = (cents = 0) => paidRoutes().require('household', { cents }).catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
+const mayCommit = (cents = 0) => paidRoutes().mustBeOpen('household', { cents }).catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
 
 const MAX_HOMES = 8;
 const JOIN_METERS = 483;          // 0.3 mile between a joining home and a home already in the group
