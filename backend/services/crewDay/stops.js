@@ -95,11 +95,12 @@ const LATE = {
   reported: 'This visit was already reported finished.',
   stopped: 'The work here was already stopped.',
   moved: 'This visit has another day now.',
+  missed: 'The day of this visit was already over.',
   ended: 'This visit had already ended.',
   off_route: "You're not on this route any more.",
 };
 const whyLate = (booking) => (['done', 'paid', 'payment_failed', 'refunded'].includes(booking.status) ? 'reported' : stopped(booking) || booking.proposal?.case?.stopped ? 'stopped'
-  : rules.ENDED.includes(booking.status) ? 'ended' : 'moved');
+  : rules.ENDED.includes(booking.status) ? 'ended' : booking.missed_at ? 'missed' : 'moved');
 
 /** This very press, when it arrived before: its answer got lost on the way to the phone. */
 async function arrivedBefore(booking, userId, reason, pressed) {
