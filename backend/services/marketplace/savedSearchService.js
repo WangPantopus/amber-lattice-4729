@@ -20,11 +20,11 @@ const { searchWords, watchIsOver, WATCH_DAYS } = require('./savedSearchWords');
 const MAX_SAVED_SEARCHES = 20;
 // Beside those, and counted apart: a watch that has ended doesn't count.
 const MAX_SHOP_WATCHES = 10;
+const MOST_TRIES = 4;
 const MAX_RADIUS_MILES = 100;
 // One search tells of a new item at most this often, as a saved task search does.
 const QUIET_MINUTES = 30;
 const READ_SIZE = 1000;
-const MOST_READ = 10000;
 const AT_ONCE = 10;
 
 /**
@@ -45,20 +45,22 @@ async function searchesAround({ latitude, longitude }) {
   const latitudes = MAX_RADIUS_MILES / 68;
   const longitudes = latitudes / Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
   const around = [];
-  for (let from = 0; from < MOST_READ; from += READ_SIZE) {
-    const { data, error } = await supabaseAdmin
+  // Page after page from the last one read, however many there are: a limit would leave the same people out every time.
+  for (let after = null; ;) {
+    let query = supabaseAdmin
       .from('SavedSearch')
       .select('*')
       .eq('notify_new_matches', true)
       .gte('latitude', latitude - latitudes)
       .lte('latitude', latitude + latitudes)
       .gte('longitude', longitude - longitudes)
-      .lte('longitude', longitude + longitudes)
-      .order('id')
-      .range(from, from + READ_SIZE - 1);
+      .lte('longitude', longitude + longitudes);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query.order('id').limit(READ_SIZE);
     if (error) throw new Error(`Failed to read the saved searches: ${error.message}`);
     around.push(...(data || []));
     if ((data || []).length < READ_SIZE) break;
+    after = data[data.length - 1].id;
   }
   return around.filter((search) => !watchIsOver(search) && haversineMiles(latitude, longitude, search.latitude, search.longitude) <= Number(search.radius_miles));
 }
@@ -108,28 +110,44 @@ async function matchNewListing(listing) {
       const shown = await Promise.all(some.map((userId) => isShownTo(listing, userId)));
       told.push(...some.filter((_, at) => shown[at]));
     }
-    if (!told.length) return { matchedCount: 0 };
-
-    await createBulkNotifications(told.map((userId) => {
-      const [search] = byPerson.get(userId);
-      return {
+    // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about.
+    const { NOTICE, claim, isQuietFor } = require('./shopWatches');
+    const loud = [];
+    const silent = [];
+    const matched = [];
+    const now = Date.now();
+    const tell = async (userId) => {
+      const searches = byPerson.get(userId).filter((search) => !isWatch(search));
+      const watches = [];
+      for (const watch of byPerson.get(userId).filter(isWatch)) if (await claim(watch, now).catch(() => false)) watches.push(watch);
+      const [search = watches[0]] = searches;
+      if (!search) return;
+      matched.push(...searches.map((one) => one.id));
+      const notice = {
         userId,
         type: 'saved_search_match',
-        title: `New match: ${listing.title}`,
-        body: isWatch(search) ? `You asked us to watch for “${search.query}”, within ${Number(search.radius_miles)} mi.`
-          : `It matches your saved search "${searchWords(search).name}", within ${Number(search.radius_miles)} mi.`,
+        ...(isWatch(search) ? NOTICE : {
+          title: `New match: ${listing.title}`,
+          body: `It matches your saved search "${searchWords(search).name}", within ${Number(search.radius_miles)} mi.`,
+        }),
         link: `/listing/${listing.id}`,
         metadata: { listingId: listing.id, searchId: search.id },
       };
-    }));
+      // In quiet hours a watch's notice waits in the app, without a push: nothing looks at this listing again later.
+      (isWatch(search) && await isQuietFor(search, now) ? silent : loud).push(notice);
+    };
+    for (let i = 0; i < told.length; i += AT_ONCE) await Promise.all(told.slice(i, i + AT_ONCE).map(tell));
+    if (loud.length) await createBulkNotifications(loud);
+    if (silent.length) await createBulkNotifications(silent, { sendPush: false });
+    if (!matched.length) return { matchedCount: loud.length + silent.length };
 
     const { error } = await supabaseAdmin
       .from('SavedSearch')
       .update({ last_matched_at: new Date().toISOString() })
-      .in('id', told.flatMap((userId) => byPerson.get(userId).map((search) => search.id)));
+      .in('id', matched);
     if (error) logger.warn('savedSearch.match.update_error', { error: error.message });
 
-    return { matchedCount: told.length };
+    return { matchedCount: loud.length + silent.length };
   } catch (err) {
     logger.error('savedSearch.matchNewListing.error', { error: err.message });
     return { matchedCount: 0 };
@@ -181,10 +199,20 @@ async function watchesAreFull(userId) {
 }
 
 /**
+ * Two watches that take the last place at the same moment both see eleven, and both step back. After a moment, not the same
+ * for the two, whether there is a place: then one of them has it.
+ */
+async function placeAfterAll(userId) {
+  await new Promise((resolve) => { setTimeout(resolve, 40 + Math.random() * 260); });
+  return !await watchesAreFull(userId);
+}
+
+/**
  * Saves a search. The same words and filters again change that search's distance and alerts (`updated`), so a search is
  * in Saved once. A shop watch saved again looks for another 30 days.
  */
-async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true }) {
+async function createSavedSearch(ask, attempt = 1) {
+  const { userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true } = ask;
   const words = String(query || '').trim().replace(/\s+/g, ' ') || null;
   const filters = plainFilters(asked);
   if (!words && !Object.keys(filters).length) throw refused('Search for something first, or pick a filter.');
@@ -229,6 +257,7 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
   }
   if (watch && await overWatchLimit(userId)) {
     await deleteSavedSearch({ searchId: search.id, userId });
+    if (attempt < MOST_TRIES && await placeAfterAll(userId)) return createSavedSearch(ask, attempt + 1);
     throw tooManyWatches();
   }
 
@@ -275,6 +304,9 @@ module.exports = {
   QUIET_MINUTES,
   isWatch,
   watchesAreFull,
+  overWatchLimit,
+  placeAfterAll,
+  MOST_TRIES,
   matchNewListing,
   createSavedSearch,
   getSavedSearches,

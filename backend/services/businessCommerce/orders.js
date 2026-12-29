@@ -1706,6 +1706,55 @@ async function sweepUnsettled({ limit = 50 } = {}) {
   return open.length;
 }
 
+/** Whether an ended order's own payment still holds its coupon, or used it, though that payment came to nothing. */
+function couponStillOut({ payment, coupon, payment_id: paymentId }) {
+  if (coupon.status === 'reserved') return Boolean(payment.stripe_payment_intent_id) && coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id;
+  return payment.payment_status === 'refunded_full' && coupon.status === 'redeemed' && coupon.payment_id === paymentId;
+}
+
+/**
+ * The coupon of an ended card order whose hold was let go, or whose money all went back, however long ago: when only the coupon's own
+ * step failed, it is seen to again (offerRedemptions.recoverOrderCoupon asks no card company). Some can never come back, as when the
+ * offer has run out, so no run may stop at those: the ids are cut into as many equal parts as it takes to read about `size` at a time,
+ * and each minute takes the next part whole. Every order gets its turn, whatever was restarted in between. Answers how many came back.
+ */
+async function sweepCoupons({ size = 200, page = 500, now = Date.now() } = {}) {
+  const ended = (columns, options) => supabaseAdmin.from('BusinessOrder').select(columns, options)
+    .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('coupon_redemption_id', 'is', null)
+    .in('payment.payment_status', ['canceled', 'refunded_full']).is('payment.dispute_id', null).in('coupon.status', ['reserved', 'redeemed']);
+  const columns = 'id, payment_id, coupon_redemption_id, payment:payment_id!inner(payment_status, stripe_payment_intent_id, dispute_id), '
+    + 'coupon:coupon_redemption_id!inner(status, reserved_payment_intent_id, payment_id)';
+  const { count, error: countError } = await ended(columns, { count: 'exact', head: true });
+  if (countError) throw new Error(countError.message);
+  if (!count) return 0;
+  // Ids are random, so equal parts hold about as many each. One coupon can have many old orders, though, so a part is read to its end,
+  // page by page.
+  // The number of parts only doubles or halves, so it seldom changes; an order whose turn that moves has it in the next round.
+  const parts = 2 ** Math.max(0, Math.ceil(Math.log2(count / size)));
+  const part = Math.floor(now / 60000) % parts;
+  const edge = (n) => `${Math.floor((n / parts) * 2 ** 32).toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
+  let back = 0;
+  for (let last = null; ;) {
+    let asked = ended(columns);
+    if (part + 1 < parts) asked = asked.lt('coupon_redemption_id', edge(part + 1));
+    asked = last ? asked.or(`coupon_redemption_id.gt.${last.coupon_redemption_id},and(coupon_redemption_id.eq.${last.coupon_redemption_id},id.gt.${last.id})`)
+      : asked.gte('coupon_redemption_id', edge(part));
+    const { data, error } = await asked.order('coupon_redemption_id').order('id').limit(page);
+    if (error) throw new Error(error.message);
+    for (const order of (data || []).filter(couponStillOut)) {
+      try {
+        if (await require('../coupons/offerRedemptions').recoverOrderCoupon({
+          orderId: order.id, paymentId: order.payment_id, redemptionId: order.coupon_redemption_id,
+        })) back += 1;
+      } catch (err) {
+        logger.warn('businessOrders.coupon_sweep_failed', { orderId: order.id, error: err.message });
+      }
+    }
+    if (!data || data.length < page) return back;
+    last = data[data.length - 1];
+  }
+}
+
 /**
  * Orders accepted a day ago that nobody closed (the bag was handed over and "Picked up" never tapped): marked picked
  * up, quietly. Left open they would count against the buyer for good: towards the two they may have to pay for at
@@ -1736,6 +1785,6 @@ async function sweepStale({ limit = 50 } = {}) {
 module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,
 };

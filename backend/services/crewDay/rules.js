@@ -62,6 +62,8 @@ const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
 const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
+/** Reported after midnight without a tap on Start: a person looks before any money moves, unless its household says it is fine. */
+const lateReport = (b) => b.problem_status === 'open' && b.proposal?.case?.late === true && !b.problem_note;
 // Days a household can reach by link: open, started or finished.
 const LIVE_DAY_STATUSES = ['open', 'in_progress', 'done'];
 
@@ -294,6 +296,7 @@ module.exports = {
   WORK_DONE,
   doneFree,
   workDone,
+  lateReport,
   LIVE_DAY_STATUSES,
   CAPACITY,
   RADIUS_M,

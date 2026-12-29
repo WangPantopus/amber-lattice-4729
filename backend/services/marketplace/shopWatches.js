@@ -8,9 +8,10 @@
  * wouldn't show this person: a business they blocked, one too far, unpublished or their own, or something sold out.
  * What could be had when the watch began, and what was told since, is kept with it (`filters.seen`), so an item is told once,
  * whatever becomes of the notice, and one that was sold out or a draft then is news when it can be had. Nobody is told in
- * their quiet hours: the first look after them tells of what can still be had.
+ * their quiet hours: the first look after them tells of what can still be had. No notice says what it is about.
  */
 
+const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
@@ -86,14 +87,44 @@ async function answersTo(watch) {
   return items;
 }
 
-/** Keeps these items as seen, the newest of them, and `more` with it. */
-async function keepSeen(watch, ids, more = {}) {
-  const seen = [...new Set([...(watch.filters?.seen || []), ...ids].map(String))].slice(-MOST_SEEN);
-  const { data, error } = await supabaseAdmin.from('SavedSearch').update({ filters: { ...watch.filters, seen }, ...more }).eq('id', watch.id)
-    .eq('user_id', watch.user_id).select().maybeSingle();
-  if (error) throw new Error(`Failed to keep what was seen: ${error.message}`);
+/**
+ * Changes a watch, only while it is still the one that was read: the same person, words, place and distance, started at the
+ * same time and still running, its alerts on, and nothing told or kept since (`filters.rev` is new at every change). One that
+ * was stopped, moved or started again meanwhile is left alone.
+ * @returns {Promise<object|null>} the watch as it is now; null when it wasn't the same any more
+ */
+async function changeIfSame(watch, { filters = {}, ...values }, now = Date.now()) {
+  let query = supabaseAdmin.from('SavedSearch')
+    .update({ ...values, filters: { ...watch.filters, ...filters, rev: crypto.randomBytes(6).toString('hex') } })
+    .eq('id', watch.id).eq('user_id', watch.user_id).eq('notify_new_matches', true).eq('filters->>shops', 'true')
+    .eq('query', watch.query).eq('latitude', watch.latitude).eq('longitude', watch.longitude).eq('radius_miles', watch.radius_miles)
+    .eq('created_at', watch.created_at).gt('created_at', new Date(now - WATCH_DAYS * DAY).toISOString());
+  query = watch.last_matched_at ? query.eq('last_matched_at', watch.last_matched_at) : query.is('last_matched_at', null);
+  query = watch.filters?.rev ? query.eq('filters->>rev', watch.filters.rev) : query.is('filters->>rev', null);
+  const { data, error } = await query.select().maybeSingle();
+  if (error) throw new Error(`Failed to change the watch: ${error.message}`);
   return data;
 }
+
+const withSeen = (watch, ids) => ({ seen: [...new Set([...(watch.filters?.seen || []), ...ids].map(String))].slice(-MOST_SEEN) });
+
+/** Is it the owner's quiet hours now: their own, else the app's, by the clock where the watch looks? */
+async function isQuietFor(watch, now) {
+  const zone = timezoneFromCoordinates(watch.latitude, watch.longitude, 'America/Los_Angeles');
+  return inQuietHours(await quietHoursOf(watch.user_id, zone), new Date(now));
+}
+
+/**
+ * The last look before a notice of a watch goes out, and the claim on it: false when the watch isn't the one that was read
+ * any more. Whoever claims it first tells; it is kept before the notice is made, so a notice that goes missing is better than
+ * one that comes again and again.
+ */
+const claim = async (watch, now, ids = []) => Boolean(await changeIfSame(watch, {
+  last_matched_at: new Date(now).toISOString(), ...(ids.length ? { filters: withSeen(watch, ids) } : {}),
+}, now));
+
+/** What a notice of a watch says. It may show on a locked phone, so it names neither what is watched for nor what was found. */
+const NOTICE = Object.freeze({ title: 'A watch of yours has a match', body: 'Open Pantopus to see it.' });
 
 /**
  * A watch was started, or moved to another place: what can be had there already is no news. Never throws: without it only
@@ -102,7 +133,7 @@ async function keepSeen(watch, ids, more = {}) {
  */
 async function begin(watch) {
   try {
-    return await keepSeen(watch, (await answersTo(watch)).map((item) => item.id)) || watch;
+    return await changeIfSame(watch, { filters: withSeen(watch, (await answersTo(watch)).map((item) => item.id)) }) || watch;
   } catch (err) {
     logger.warn('shopWatches.start_unread', { error: err.message });
     return watch;
@@ -110,8 +141,8 @@ async function begin(watch) {
 }
 
 /** @returns {Promise<boolean>} whether the owner was told of something */
-async function tellOne(watch, changes, now) {
-  if (Date.parse(watch.last_matched_at) > now - QUIET_MINUTES * 60 * 1000) return false;
+async function tellOne(watch, changes, clock) {
+  if (Date.parse(watch.last_matched_at) > clock() - QUIET_MINUTES * 60 * 1000) return false;
   const seen = new Set((watch.filters?.seen || []).map(String));
   const reach = Number(watch.radius_miles) + SHOWN_WITHIN_MILES;
   const fresh = new Set((await changes(watch.query))
@@ -119,20 +150,16 @@ async function tellOne(watch, changes, now) {
       && haversineMiles(watch.latitude, watch.longitude, item.point.latitude, item.point.longitude) <= reach)
     .map((item) => String(item.id)));
   if (!fresh.size) return false;
-  const zone = timezoneFromCoordinates(watch.latitude, watch.longitude, 'America/Los_Angeles');
-  if (inQuietHours(await quietHoursOf(watch.user_id, zone), new Date(now))) return false;
+  if (await isQuietFor(watch, clock())) return false;
   const found = (await answersTo(watch)).filter((item) => fresh.has(String(item.id)));
   if (!found.length) return false;
 
+  // Looked at again at the last moment: the search takes a while, and a long run may reach the evening.
+  const now = clock();
+  if (await isQuietFor(watch, now) || !await claim(watch, now, found.map((item) => item.id))) return false;
   const [first] = found;
-  const others = found.length - 1;
-  // Kept first: a notice that goes missing is better than one that comes again and again.
-  if (!await keepSeen(watch, found.map((item) => item.id), { last_matched_at: new Date(now).toISOString() })) return false;
   const sent = await createBulkNotifications([{
-    userId: watch.user_id,
-    type: TYPE,
-    title: `${first.business.name} has ${first.name}`,
-    body: `${first.price_text ? `${first.price_text}. ` : ''}You asked us to watch for “${watch.query}”${others ? `, and ${others} more like it ${others === 1 ? 'is' : 'are'} new near you` : ''}.`,
+    userId: watch.user_id, type: TYPE, ...NOTICE,
     link: `/b/${encodeURIComponent(first.business.username)}?item=${first.id}&source=search`,
     metadata: { searchId: watch.id, itemId: first.id, businessId: first.business.id },
   }]);
@@ -146,7 +173,9 @@ async function tellOne(watch, changes, now) {
  */
 async function tellOfNewItems(now = Date.now(), { runMs = RUN_MS } = {}) {
   const { readState, writeState } = require('../../jobs/jobLock');
-  const until = Date.now() + runMs;
+  const began = Date.now();
+  const until = began + runMs;
+  const clock = () => now + (Date.now() - began);
   const answer = { watches: 0, told: 0, failed: 0, stopped: false };
   const { data: any, error } = await changedItems('id', now).limit(1);
   if (error) throw new Error(`Failed to read new items: ${error.message}`);
@@ -160,7 +189,7 @@ async function tellOfNewItems(now = Date.now(), { runMs = RUN_MS } = {}) {
     const page = await runningWatches(now, after);
     for (let i = 0; i < page.length && !answer.stopped; i += AT_ONCE) {
       const some = page.slice(i, i + AT_ONCE);
-      const done = await Promise.allSettled(some.map((watch) => tellOne(watch, changes, now)));
+      const done = await Promise.allSettled(some.map((watch) => tellOne(watch, changes, clock)));
       answer.watches += some.length;
       answer.told += done.filter((one) => one.value === true).length;
       const failed = done.filter((one) => one.status === 'rejected');
@@ -177,4 +206,4 @@ async function tellOfNewItems(now = Date.now(), { runMs = RUN_MS } = {}) {
   return answer;
 }
 
-module.exports = { begin, tellOfNewItems };
+module.exports = { NOTICE, begin, claim, isQuietFor, tellOfNewItems };
