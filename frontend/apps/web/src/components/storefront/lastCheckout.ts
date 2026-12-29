@@ -7,6 +7,7 @@ import { storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { dropPurchase, keptPurchase, keptScopes } from '@/lib/guestPurchase';
 import { asMyself } from './asMyself';
+import { bagOf, contentsOf, emptyBag } from './bag';
 
 const key = (businessId: string) => `pantopus.bag-checkout.${businessId}`;
 
@@ -66,6 +67,19 @@ export function letGoOf(businessId: string, orderId: string, over = true): void 
   if (unfinishedCheckout(businessId) === orderId) forgetCheckout(businessId);
   for (const scope of keptScopes(`bag:${businessId}`)) if (keptPurchase(scope)?.orderId === orderId) dropPurchase(scope);
   if (over) dropPurchase(`order:${orderId}`);
+}
+
+/**
+ * The business has that order: the bag it came from is done with. False when the bag holds something else by now: that one stays.
+ */
+export function finishBag(businessId: string, orderId: string): boolean {
+  const sent = [`order:${orderId}`, ...keptScopes(`bag:${businessId}`)].map(keptPurchase)
+    .find((kept) => kept?.contents !== undefined && kept.orderId === orderId)?.contents;
+  const itsOwn = sent === contentsOf(bagOf(businessId));
+  // Begun somewhere else, nothing here says which bag it was: what is in this one stays.
+  if (itsOwn) emptyBag(businessId);
+  letGoOf(businessId, orderId, false);
+  return itsOwn || sent === undefined;
 }
 
 /**

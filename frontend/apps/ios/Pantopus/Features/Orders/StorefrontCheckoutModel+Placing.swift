@@ -87,6 +87,7 @@ extension StorefrontCheckoutModel {
         // Written down before the card is asked for: from here on the order can always be asked about.
         var started = attempt
         started.orderId = answer.order.id
+        started.contents = bag.contents
         bags.setAttempt(started, businessId: businessId)
         await hold(payment, order: answer.order)
     }
@@ -109,7 +110,9 @@ extension StorefrontCheckoutModel {
     private func send(_ body: StorefrontOrderBody, as attempt: StorefrontBag.Attempt) async throws -> StorefrontOrderPlacedResponse {
         var request = body
         request.clientRequestId = attempt.requestId
-        bags.setAttempt(attempt, businessId: businessId)
+        var sent = attempt
+        sent.contents = bag?.contents
+        bags.setAttempt(sent, businessId: businessId)
         return try await StorefrontAPI.send(StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api)
     }
 
@@ -145,8 +148,9 @@ extension StorefrontCheckoutModel {
     /// The card was held: the server asks Stripe, and only then is it ordered.
     private func confirm(_ order: StorefrontOrderDTO) async {
         if await isHeld(order.id) { return }
-        // Not known yet. Stripe tells the server itself, so the tracker shows it coming in.
-        finish(order)
+        // Not known yet. Stripe tells the server itself, so the tracker shows it coming in. The bag and the order on file stay until
+        // the server has said so: opened again, the bag asks.
+        placed = order
     }
 
     /// True when the order is in, and the sheet shows it.
@@ -175,7 +179,15 @@ extension StorefrontCheckoutModel {
         return order.became == .over && order.paymentState == .released
     }
 
+    /// The business has it: the bag it came from is done with. One that holds something else by now stays, and hears that the last
+    /// order went through.
     func finish(_ order: StorefrontOrderDTO) {
+        if let started = bag?.attempt, let contents = started.contents, contents != bag?.contents {
+            if started.orderId == nil || started.orderId == order.id { bags.setAttempt(nil, businessId: businessId) }
+            NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
+            notice = Self.wentThrough
+            return
+        }
         bags.empty(businessId)
         NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
         OrderLiveActivityController.shared.follow(order)

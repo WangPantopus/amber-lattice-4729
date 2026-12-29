@@ -38,6 +38,9 @@ extension StorefrontOrderCore {
 }
 
 extension StorefrontCheckoutModel {
+    static let wentThrough = "Your last order here went through: it's in Orders, bookings & rewards. "
+        + "What's in your bag now is another order."
+
     /// The bag came up with an order on file: it is shown when it is in after all, and off file once it is over for certain.
     func settleAttempt() async {
         guard let orderId = bag?.attempt?.orderId else { return }
@@ -105,7 +108,7 @@ extension StorefrontCheckoutModel {
             notice = bag?.attempt == nil ? again : nil
         case .in:
             bags.setAttempt(nil, businessId: businessId)
-            notice = "Your last order here went through: it's in Orders, bookings & rewards. What's in your bag now is another order."
+            notice = Self.wentThrough
         default:
             notice = order.flatMap { whyNot(after: $0) } ?? again
         }

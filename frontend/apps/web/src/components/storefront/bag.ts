@@ -191,6 +191,9 @@ export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
 
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
 
+/** The things in it and how many of each, however they are ordered. */
+export const contentsOf = (bag: Bag): string => bag.lines.map((line) => `${line.quantity}x${line.key}`).sort().join('|');
+
 /** "Order again": the same things back in the bag. What isn't sold any more is said there. */
 export function reorder(order: BuyerOrder): void {
   save(order.business.id, EMPTY);
