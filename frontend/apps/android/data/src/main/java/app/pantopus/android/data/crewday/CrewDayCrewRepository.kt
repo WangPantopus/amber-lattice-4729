@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -140,7 +141,11 @@ open class CrewDayCrewRepository
             userIds: List<String>,
         ): NetworkResult<CrewDayStep> = stepOf { api.setTeam(dayId, CrewDayTeamBody(userIds)) }
 
-        open suspend fun open(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.open(dayId) }
+        /** [notTaxed]: the crew's word that this work isn't taxed, where it wasn't said before. */
+        open suspend fun open(
+            dayId: String,
+            notTaxed: Boolean = false,
+        ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed })) }
 
         open suspend fun confirm(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId) }
 

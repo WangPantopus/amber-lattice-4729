@@ -65,6 +65,10 @@ const QUESTIONS = [
     a: 'After the crew reports the work done. You can say it looks good and pay then, or leave it and the charge goes through 24 hours later. Before the visit your card is only held.',
   },
   {
+    q: 'I booked without an account and lost the email. How do I get back?',
+    a: 'Enter the email your updates go to at pantopus.com/crew-day/visit/find. If a visit uses it, we send its private link there again.',
+  },
+  {
     q: 'What happens if it rains?',
     a: 'The crew offers new dates and you choose one or say no. Your old hold is let go. If you don’t answer by the deadline, your spot is released and you pay nothing.',
   },

@@ -29,6 +29,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
@@ -419,6 +420,7 @@ interface CrewDayCrewApi {
     @POST("api/crew-days/{id}/open")
     suspend fun open(
         @Path("id") dayId: String,
+        @Body body: CrewDayOpenBody,
     ): CrewDayStepResponse
 
     /** Goes ahead before the minimum, at the same prices. Route backend/routes/crewDays.js:144 */
