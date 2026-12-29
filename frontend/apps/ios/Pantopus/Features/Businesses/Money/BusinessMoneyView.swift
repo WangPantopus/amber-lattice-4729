@@ -60,8 +60,16 @@ public struct BusinessMoneyView: View {
                 if phase == .background { viewModel.clearAccess() }
             }
             .onChange(of: viewModel.state) { _, state in
-                if state != .loaded {
+                if state != .loaded { voidTarget = nil }
+                switch state {
+                case .noAccess, .off: paymentTarget = nil
+                default: break
+                }
+            }
+            .onChange(of: viewModel.currentAccount) { _, current in
+                if !current {
                     paymentTarget = nil
+                    sendModel = nil
                     voidTarget = nil
                 }
             }

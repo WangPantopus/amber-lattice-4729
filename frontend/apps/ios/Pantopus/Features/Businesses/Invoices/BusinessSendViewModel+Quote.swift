@@ -11,6 +11,11 @@
 import Foundation
 
 public extension BusinessSendViewModel {
+    /// Tips and a tax line follow the business's tips switch.
+    var offersTipsAndTax: Bool {
+        access?.switches.invoiceTips == true
+    }
+
     /// Changes whenever something the quote depends on changes.
     var quoteInput: String {
         let lines = lineItems.map { "\($0.amount)|\($0.quantity)" }.joined(separator: ";")
@@ -40,11 +45,12 @@ public extension BusinessSendViewModel {
                 let answer: MoneySendQuoteResponse = try await api.request(
                     MoneyEndpoints.businessInvoiceQuote(businessId: businessId, body: body)
                 )
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, currentAccount else { return }
                 quote = answer.quote
                 quoteError = nil
             } catch {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, currentAccount else { return }
+                guard !accessDenied(error) else { return }
                 // Keep the last quote's place empty rather than show figures for another draft.
                 quote = nil
                 quoteError = MoneyErrorBody.message(for: error, fallback: "Couldn't work out the fees. Try again.")
@@ -90,5 +96,13 @@ extension BusinessSendViewModel {
             return .failure(DraftError("Enter the sales tax as an amount like 4.30, or leave it empty."))
         }
         return .success(cents)
+    }
+}
+
+struct DraftError: Error {
+    let message: String
+
+    init(_ message: String) {
+        self.message = message
     }
 }

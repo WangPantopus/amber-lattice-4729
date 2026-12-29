@@ -33,6 +33,8 @@ struct BusinessPaymentDetailSheet: View {
     /// can't close until then.
     private let onRefunding: @MainActor (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var hidden
     @State private var toast: ToastMessage?
     @State private var showsEmailFallback = false
 
@@ -67,7 +69,19 @@ struct BusinessPaymentDetailSheet: View {
     var body: some View {
         page
             .accessibilityIdentifier("moneyPayment.sheet")
-            .task { await viewModel.load() }
+            .task(id: !hidden && scenePhase == .active && viewModel.currentAccount) {
+                if !hidden, scenePhase == .active, viewModel.currentAccount {
+                    await viewModel.load()
+                } else {
+                    viewModel.clearAccess()
+                }
+            }
+            .onChange(of: viewModel.currentAccount) { _, current in
+                if !current {
+                    viewModel.clearAccess()
+                    if !isBesideList { dismiss() }
+                }
+            }
             .onDisappear { if viewModel.attemptedRefund { onChanged() } }
             .onChange(of: viewModel.isRefunding) { _, isRefunding in onRefunding(isRefunding) }
             .onChange(of: viewModel.refundDone) { _, done in
@@ -208,9 +222,11 @@ struct BusinessPaymentDetailSheet: View {
             }
         }
     }
+}
 
-    // MARK: - Refund
+// MARK: - Refund
 
+extension BusinessPaymentDetailSheet {
     private func refundCard(_ payment: BusinessPaymentDetailDTO, refundable: BusinessRefundableDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Refund")

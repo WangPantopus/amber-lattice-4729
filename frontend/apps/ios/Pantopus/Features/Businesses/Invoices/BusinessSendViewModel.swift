@@ -156,11 +156,6 @@ public final class BusinessSendViewModel {
         currentAccount && checkedAccess && access?.canView == true && access?.switches.payLinks == true && bookingId == nil
     }
 
-    /// Tips and a tax line follow the business's tips switch.
-    public var offersTipsAndTax: Bool {
-        access?.switches.invoiceTips == true
-    }
-
     public var payoutsReady: Bool {
         access?.payoutsReady ?? true
     }
@@ -194,6 +189,16 @@ public final class BusinessSendViewModel {
         recipientSearchSequence += 1
         recipientOptions = []
         isSearchingRecipients = false
+    }
+
+    func accessDenied(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden:
+            invalidateAccess()
+            accessError = MoneyErrorBody.message(for: error, fallback: "Check your access and try again.")
+            return true
+        default: return false
+        }
     }
 
     public func load() async {
@@ -284,7 +289,7 @@ public final class BusinessSendViewModel {
                 as: InvoiceRecipientsResponse.self
             ).people
         } catch {
-            guard currentAccount, sequence == recipientSearchSequence else { return }
+            guard currentAccount, sequence == recipientSearchSequence, !accessDenied(error) else { return }
             recipientOptions = []
             isSearchingRecipients = false
             recipientSearchError = MoneyErrorBody.message(for: error, fallback: "Couldn't load recipients. Try again.")
@@ -344,8 +349,9 @@ public final class BusinessSendViewModel {
                 as: BusinessInvoiceResponse.self
             )
             pendingInvoice = nil
-            return true
+            return currentAccount
         } catch {
+            guard currentAccount, !accessDenied(error) else { return false }
             sendError = MoneyErrorBody.message(for: error, fallback: "Failed to create invoice")
             return false
         }
@@ -395,6 +401,7 @@ public extension BusinessSendViewModel {
                 BusinessMoneyEndpoints.createPayLink(businessId: businessId, body: draft)
             )
             pendingPayLink = nil
+            guard currentAccount else { return false }
             guard let url = made.invoice.payLinkUrl else {
                 sendError = "The link was made but has no address yet. Find it under Invoices & links."
                 return false
@@ -408,6 +415,7 @@ public extension BusinessSendViewModel {
             )
             return true
         } catch {
+            guard currentAccount, !accessDenied(error) else { return false }
             sendError = MoneyErrorBody.message(for: error, fallback: "Failed to make the payment link")
             return false
         }
@@ -440,6 +448,7 @@ public extension BusinessSendViewModel {
             counterQR = counter
         } catch {
             guard currentAccount, sequence == counterSequence, !Task.isCancelled else { return }
+            guard !accessDenied(error) else { return }
             counterQRError = MoneyErrorBody.message(for: error, fallback: "Couldn't load the counter QR.")
         }
     }
@@ -454,11 +463,12 @@ public extension BusinessSendViewModel {
                 BusinessMoneyEndpoints.updateCounterQR(businessId: businessId, tipsOn: isOn)
             )
             // Changing a setting and reading a QR use separate permissions.
-            guard currentAccount, sequence == counterSequence else { return }
+            guard currentAccount, canReadCounter, tab == .counterQR else { return }
             await loadCounterQR()
         } catch {
             guard currentAccount, sequence == counterSequence else { return }
             counterQR = nil
+            guard !accessDenied(error) else { return }
             counterQRError = MoneyErrorBody.message(for: error, fallback: "Couldn't change the counter QR's tip.")
         }
     }
@@ -485,13 +495,5 @@ private extension CreateBusinessInvoiceRequest {
             tipsOn: tipsOn,
             taxCents: taxCents
         )
-    }
-}
-
-struct DraftError: Error {
-    let message: String
-
-    init(_ message: String) {
-        self.message = message
     }
 }

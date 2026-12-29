@@ -47,6 +47,8 @@ struct CreateBusinessInvoiceSheet: View {
                         Text(error)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.Color.error)
+                        Button("Try again") { Task { await viewModel.load() } }
+                            .accessibilityIdentifier("createInvoice.retryAccess")
                     }
                     if viewModel.tabs.contains(viewModel.tab) {
                         // "Take payment" opens on the counter QR: without payouts it offers the way there too.
