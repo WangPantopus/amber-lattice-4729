@@ -322,6 +322,20 @@ struct CrewDayChecks: View {
     }
 }
 
+/// Something said quietly beside its icon: what isn't open yet, or who sees this.
+struct CrewDayQuietLine: View {
+    let icon: PantopusIcon
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            CrewDayWords(text: text, isQuiet: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Labels with their values, one under the other at the largest text sizes.
 struct CrewDayRows: View {
     struct Row: Hashable {
@@ -410,6 +424,9 @@ struct CrewDayProblemNote: View {
             .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("crewDay.problem")
+            // It comes up away from what VoiceOver is reading: the button that was pressed.
+            .onAppear { AccessibilityNotification.Announcement(text).post() }
+            .onChange(of: text) { _, now in AccessibilityNotification.Announcement(now).post() }
         }
     }
 }

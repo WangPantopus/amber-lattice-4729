@@ -112,7 +112,6 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMen
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
-import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontShop
 import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.placeFor
 import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
@@ -579,7 +578,6 @@ fun BusinessProfileScreen(
                     StorefrontItemSheet(
                         item = item,
                         suggested = wasSuggested,
-                        shop = StorefrontShop(loaded.businessId, loaded.header.displayName, storefront.commerce, storefront.places),
                         onAdd = { line ->
                             bagViewModel.add(line, orderWayIn, storefront.placeFor(item, opening))
                             choosing = null

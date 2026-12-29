@@ -74,13 +74,15 @@ internal fun StorefrontItemSheet(
     businessName: String? = null,
     /** Pantopus suggested it: every choice is left to the person. */
     suggested: Boolean = false,
-    /** For "How you can get it"; null leaves it out. */
-    shop: StorefrontShop? = null,
+    /** The line it is in the bag already: what was chosen and is still there stays, and the button changes that line. */
+    before: BagLine? = null,
 ) {
     val palette = commercePalette
-    var picked by rememberSaveable(item.id) { mutableStateOf((if (suggested) item.onlyChoices else item.startingChoices).toList()) }
-    var note by rememberSaveable(item.id) { mutableStateOf("") }
-    var quantity by rememberSaveable(item.id) { mutableIntStateOf(1) }
+    var picked by rememberSaveable(item.id) {
+        mutableStateOf(item.startsWith(before, suggested).toList())
+    }
+    var note by rememberSaveable(item.id) { mutableStateOf(before?.note.orEmpty()) }
+    var quantity by rememberSaveable(item.id) { mutableIntStateOf(before?.quantity ?: 1) }
     val choices = picked.toSet()
     val missing = item.missing(choices)
     val line = item.line(choices, note, quantity)
@@ -123,6 +125,10 @@ internal fun StorefrontItemSheet(
                 }
                 item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                if (!item.canAdd) {
+                    SoldOutNow(wasInBag = before != null, onBack = onDismiss)
+                    return@Column
+                }
                 item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
                     ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
                 }
@@ -149,7 +155,8 @@ internal fun StorefrontItemSheet(
                         removes = false,
                     )
                 }
-                shop?.let { StorefrontHowToGet(item, it) }
+                // Over the bag, the bag says where and when; over a Moment there is no page to ask.
+                if (before == null && businessName == null) shopOnThisPage()?.let { StorefrontHowToGet(item, it) }
                 val total = MoneyText.money(line.totalCents)
                 if (onBuyNow != null) {
                     CommerceButton(
@@ -163,8 +170,8 @@ internal fun StorefrontItemSheet(
                 CommerceButton(
                     title =
                         when {
-                            !item.canAdd -> "Sold out"
                             missing != null -> "Choose ${missing.name.lowercase()}"
+                            before != null -> "Update bag · $total"
                             else -> "Add to bag · $total"
                         },
                     onClick = { onAdd(line) },
@@ -182,6 +189,27 @@ internal fun StorefrontItemSheet(
             }
         }
     }
+}
+
+/** Nothing of it can be ordered: why, and the way back. */
+@Composable
+private fun SoldOutNow(
+    wasInBag: Boolean,
+    onBack: () -> Unit,
+) {
+    Text(
+        if (wasInBag) "It sold out while it was in your bag. Take it out to go on." else "It's sold out right now.",
+        color = commercePalette.textSecondary,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        modifier = Modifier.testTag("storefront.itemSheet.soldOut"),
+    )
+    CommerceButton(
+        title = if (wasInBag) "Back to your bag" else "Close",
+        onClick = onBack,
+        minHeight = 52.dp,
+        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.back"),
+    )
 }
 
 @Composable

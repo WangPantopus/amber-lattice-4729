@@ -23,10 +23,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.clockWords
+import app.pantopus.android.ui.screens.business_profile.BusinessProfileUiState
+import app.pantopus.android.ui.screens.business_profile.BusinessProfileViewModel
 import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.commercePalette
@@ -46,6 +49,14 @@ data class StorefrontShop(
     val commerce: StorefrontCommerceDto,
     val places: StorefrontPlaces,
 )
+
+/** The shop whose page this is, from the page's own state; null until it is there. */
+@Composable
+internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
+    val state by page.state.collectAsStateWithLifecycle()
+    val content = (state as? BusinessProfileUiState.Loaded)?.content ?: return null
+    return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }
+}
 
 /** The first time an item can be picked up at: its words, or null for none in the next days. */
 data class FirstPickup(

@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.orders.BagLine
+import app.pantopus.android.data.orders.ChooseAgain
 import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.SoldOutLine
 import app.pantopus.android.data.orders.StorefrontBag
@@ -81,6 +82,8 @@ data class StorefrontCheckoutUi(
     val warningCode: String? = null,
     /** Pricing failed: nothing can be ordered until it is asked again. */
     val failed: String? = null,
+    /** With [failed]: the line whose options aren't what they were. */
+    val chooseAgain: ChooseAgain? = null,
     val soldOut: List<SoldOutLine> = emptyList(),
     /** A quiet line: a price changed, a card wasn't charged. */
     val notice: String? = null,
@@ -485,10 +488,12 @@ class StorefrontCheckoutViewModel
             priceJob?.cancel()
             // Nothing in the bag is sold at this location: its lines say so, and there is nothing to price.
             if (_ui.value.here.isEmpty()) {
-                _ui.update { it.copy(preview = null, pricing = false, warning = null, warningCode = null, failed = null) }
+                _ui.update {
+                    it.copy(preview = null, pricing = false, warning = null, warningCode = null, failed = null, chooseAgain = null)
+                }
                 return
             }
-            _ui.update { it.copy(pricing = true, failed = null) }
+            _ui.update { it.copy(pricing = true, failed = null, chooseAgain = null) }
             priceJob =
                 viewModelScope.launch {
                     if (wait) delay(SETTLE_MS)
@@ -627,7 +632,7 @@ class StorefrontCheckoutViewModel
                 _ui.update { it.copy(tip = TipChoice.None, notice = problem.message) }
                 return price()
             }
-            _ui.update { it.copy(pricing = false, failed = problem.message) }
+            _ui.update { it.copy(pricing = false, failed = problem.message, chooseAgain = problem.chooseAgain) }
         }
 
         // ---- placing it ----
@@ -765,7 +770,8 @@ class StorefrontCheckoutViewModel
                     refusedWith(problem.message, repriced = true)
                 // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
                 null -> refusedWith(if (problem.mayPassLater) MAYBE_PLACED else problem.message)
-                else -> refusedWith(problem.message)
+                // Its options changed while the bag was up: the price says which line it is.
+                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null)
             }
         }
 
