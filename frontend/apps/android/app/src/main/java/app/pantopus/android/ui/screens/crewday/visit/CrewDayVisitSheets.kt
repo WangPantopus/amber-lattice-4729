@@ -48,6 +48,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun CrewDayVisitSheets(
     sheet: CrewDayVisitSheet?,
     visit: CrewDayVisitDto,
@@ -71,6 +72,8 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
         CrewDayVisitSheet.HomeSave -> HomeSaveSheet(viewModel, busy == CrewDayVisitViewModel.HOME_SAVE, problem, onClose)
         CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.AskPhoto -> visit.photoAsk()?.let { AskPhotoSheet(visit, it, viewModel, busy, problem, onClose) }
+        CrewDayVisitSheet.AskDate -> visit.canAskDate?.let { AskDateSheet(visit, it, viewModel, busy, problem, onClose) }
     }
 }
 

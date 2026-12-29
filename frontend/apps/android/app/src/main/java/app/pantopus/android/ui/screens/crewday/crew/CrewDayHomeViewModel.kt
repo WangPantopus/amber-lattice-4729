@@ -2,7 +2,10 @@ package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
+import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
@@ -154,6 +157,33 @@ class CrewDayHomeViewModel
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 
         fun offerTime(dates: CrewDayDatesBody) = step("new_time", "Sent. They pick one or cancel free.") { repository.offerTime(id, dates) }
+
+        /** One more photo, with what it should show, or the address: the home decides, and a price can go out without it. */
+        fun askHome(
+            step: String,
+            note: String = "",
+        ) = step(step, "Asked. You can still quote without it.") {
+            repository.askHome(id, step.removePrefix("ask_"), note.trim().ifEmpty { null })
+        }
+
+        fun endAsk(ask: CrewDayAskDto) = step("ask_end") { repository.endAsk(id, ask.id) }
+
+        /** At a time the home named its visit moves at once; at another one the home says yes first. The page says which it was. */
+        fun agreeDate(
+            ask: CrewDayAskDto,
+            day: CrewDayDateBody,
+            note: String,
+        ) = step(AGREE_DATE) {
+            val words = note.trim().ifEmpty { null }
+            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words))
+        }
+
+        fun refuseDate(
+            ask: CrewDayAskDto,
+            note: String,
+        ) = step(REFUSE_DATE, "The visit stays as it is.") {
+            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, no = true, note = note.trim().ifEmpty { null }))
+        }
 
         fun onTheWay(minutes: Int) = step("on_the_way", TOLD) { repository.arriving(id, minutes) }
 
