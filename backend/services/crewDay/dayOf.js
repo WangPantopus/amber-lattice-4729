@@ -77,6 +77,7 @@ async function onTheWay(bookingId, userId, body = {}) {
   const start = etaInstant(body.eta_start, 'eta_start');
   const end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
+  if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
   const moved = booking.status === 'on_the_way';
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso() });
   await startDay(day);
@@ -86,10 +87,61 @@ async function onTheWay(bookingId, userId, body = {}) {
   return updated;
 }
 
+// After every home, also those nobody has put in order yet (reads.byRoute), until the crew orders its route again.
+const LAST = 2000000;
+/** What the day itself says about a home (we're here, skipped, a way in again), beside anything else kept there. */
+const onRoute = (booking, fields) => ({ proposal: { ...(booking.proposal || {}), route: { ...(booking.proposal?.route || {}), ...fields } } });
+const asRead = (booking) => (q) => q.eq('updated_at', booking.updated_at);
+function notStarted(booking) {
+  if (booking.started_at) throw new CrewDayError(409, 'ALREADY_STARTED', 'The work has already started here.');
+}
+
+/** POST /homes/:id/here: the crew stands outside. The household hears once. */
+async function here(bookingId, userId) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  notStarted(booking);
+  if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
+  if (booking.proposal?.route?.here_at) return booking;
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', ...onRoute(booking, { here_at: nowIso() }) }, asRead(booking));
+  await startDay(day);
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'crew_here', visibleTo: 'both' });
+  await notices.crewHere(day, updated).catch(() => {});
+  return updated;
+}
+
+/**
+ * POST /homes/:id/skip: not now. The home goes to the end of today's route with no arrival time, and its card hold stays.
+ * Starting waits until somebody has a way in.
+ */
+async function skip(bookingId, userId) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  notStarted(booking);
+  if (rules.skipped(booking)) return booking;
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'booked', eta_start: null, eta_end: null, gate_ready_at: null, route_position: LAST,
+    ...onRoute(booking, { skipped_at: nowIso(), restored_at: null, here_at: null }) }, asRead(booking));
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'visit_skipped', visibleTo: 'both' });
+  await notices.skipped(day, updated).catch(() => {});
+  return updated;
+}
+
+/** POST /homes/:id/access-restored: there is a way in. Only while the time left still fits this home and the ones before it. */
+async function accessRestored(bookingId, userId) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  notStarted(booking);
+  if (!rules.skipped(booking) && !booking.cant_get_in_at) return booking;
+  if (await require('./extras').spareMinutes(booking, day, 0) < 0) {
+    throw new CrewDayError(409, 'NO_TIME', 'There isn\'t enough time left today for this home and the others on your route. Offer it another time.');
+  }
+  const updated = await bookings.transition(booking, ON_ROUTE, { cant_get_in_at: null, ...onRoute(booking, { restored_at: nowIso() }) }, asRead(booking));
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'access_restored', visibleTo: 'both' });
+  return updated;
+}
+
 /** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. */
 async function startWork(bookingId, userId) {
   const { booking, day } = await onItsDay(bookingId, userId);
   if (booking.started_at) return booking;
+  if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null });
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
@@ -142,7 +194,7 @@ async function gateReady(bookingId, who) {
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "The crew isn't coming to your home right now.");
   if (!nearVisit(booking, day)) throw new CrewDayError(409, 'TOO_EARLY', 'You can say so from the evening before your visit.');
   if (booking.gate_ready_at) return booking;
-  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null });
+  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null, ...(rules.skipped(booking) ? onRoute(booking, { restored_at: nowIso() }) : {}) });
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'gate_ready', visibleTo: 'both' });
   await notices.gateReady(day, updated).catch(() => {});
   return updated;
@@ -210,4 +262,4 @@ async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   return { path: await photos.store({ booking, purpose, buffer }) };
 }
 
-module.exports = { reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+module.exports = { here, skip, accessRestored, reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };

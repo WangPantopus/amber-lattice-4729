@@ -134,7 +134,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('missed', past, async (b, day) => {
     const end = rules.localInstant(b.service_date, b.window_end, day.timezone);
     // Nobody tapped Start: the crew is asked once, an hour after. Only a day that is over makes it a missed visit.
-    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
+    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && !rules.skipped(b) && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
     const over = b.cant_get_in_at ? end.plus({ hours: 4 }) : DateTime.max(end.plus({ hours: 4 }), DateTime.fromISO(b.service_date, { zone: day.timezone }).plus({ days: 1 }));
     if (DateTime.fromJSDate(now) < over || !day.confirmed_at) return false;
     if (b.started_at) {
