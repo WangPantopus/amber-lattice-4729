@@ -1718,23 +1718,68 @@ async function sweepExpired({ limit = 50 } = {}) {
   return ended;
 }
 
+/** Where the n-th of so many equal parts of all ids begins. Ids are random, so each part holds about as many. */
+const partEdge = (n, parts) => `${Math.floor((n / parts) * 2 ** 32).toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Payments with nothing left to do for an ended order: let go, all returned, or never begun. */
+const SETTLED = ['canceled', 'refunded_full', 'none', 'setup_pending', 'ready_to_authorize'];
+/** What a person was told of within the day, and has in hand: part of it returned, in dispute, or paid out to the business already. */
+const IN_HAND = ['refunded_partial', 'disputed', 'transfer_pending', 'transferred'];
+
 /**
- * Card orders that ended in the last day whose payment is still neither let go nor returned (a Stripe call that
- * failed, a capture that crossed the end): settled now. Answers how many were looked at.
+ * Ended card orders whose payment is still neither let go nor returned, `older` than a day or not: settled now. Some can't be yet, so
+ * no run may stop at those: the ids are cut into parts of about `limit`, and each minute takes the next part whole. An older one has
+ * its turn once an hour, one that failed too. Answers how many were looked at.
  */
-async function sweepUnsettled({ limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id(payment_status)')
-    .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('payment_id', 'is', null)
-    .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(200);
-  if (error) throw new Error(error.message);
-  const open = (data || []).filter((o) => o.payment && !['canceled', 'refunded_full'].includes(o.payment.payment_status)).slice(0, limit);
-  for (const { payment: _payment, ...order } of open) await payments.settleClosed(order);
+async function settleTurn({ older, limit, now }) {
+  const dayAgo = new Date(now - DAY_MS).toISOString();
+  const ended = (columns, options) => {
+    const asked = supabaseAdmin.from('BusinessOrder').select(columns, options).eq('payment_mode', 'prepaid').in('status', views.RELEASED)
+      .not('payment.payment_status', 'in', `(${[...SETTLED, ...(older ? IN_HAND : [])].join(',')})`);
+    return older ? asked.lt('closed_at', dayAgo).is('payment.dispute_id', null) : asked.gte('closed_at', dayAgo);
+  };
+  const { count, error: countError } = await ended('id, payment:payment_id!inner(payment_status, dispute_id)', { count: 'exact', head: true });
+  if (countError) throw new Error(countError.message);
+  if (!count) return 0;
+  const rounds = older ? 60 : 1;
+  const parts = rounds * 2 ** Math.max(0, Math.ceil(Math.log2(count / (limit * rounds))));
+  const part = Math.floor(now / 60000) % parts;
+  const page = limit * 10;
+  let looked = 0;
+  for (let last = null; ;) {
+    let asked = ended('*, payment:payment_id!inner(payment_status, dispute_id)');
+    asked = last ? asked.gt('id', last) : asked.gte('id', partEdge(part, parts));
+    if (part + 1 < parts) asked = asked.lt('id', partEdge(part + 1, parts));
+    const { data, error } = await asked.order('id').limit(page);
+    if (error) throw new Error(error.message);
+    for (const { payment: _payment, ...order } of data || []) {
+      // One that fails is left for its next turn, and the ones after it have theirs now.
+      await payments.settleClosed(order)
+        .catch((err) => logger.warn('businessOrders.unsettled_order_failed', { orderId: order.id, error: err.message }));
+    }
+    looked += (data || []).length;
+    if ((data || []).length < page) return looked;
+    last = data[data.length - 1].id;
+  }
+}
+
+/**
+ * Card orders that ended with their payment still neither let go nor returned (a Stripe call that failed, a capture that crossed the
+ * end, a server that was away), however long ago. Answers how many were looked at.
+ */
+async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
+  let looked = 0;
+  for (const older of [false, true]) {
+    looked += await settleTurn({ older, limit, now })
+      .catch((err) => { logger.warn('businessOrders.unsettled_sweep_failed', { older, error: err.message }); return 0; });
+  }
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
   await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
-  return open.length;
+  return looked;
 }
 
 /** Whether an ended order's own payment still holds its coupon, or used it, though that payment came to nothing. */
@@ -1763,13 +1808,12 @@ async function sweepCoupons({ size = 200, page = 500, now = Date.now() } = {}) {
   // The number of parts only doubles or halves, so it seldom changes; an order whose turn that moves has it in the next round.
   const parts = 2 ** Math.max(0, Math.ceil(Math.log2(count / size)));
   const part = Math.floor(now / 60000) % parts;
-  const edge = (n) => `${Math.floor((n / parts) * 2 ** 32).toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
   let back = 0;
   for (let last = null; ;) {
     let asked = ended(columns);
-    if (part + 1 < parts) asked = asked.lt('coupon_redemption_id', edge(part + 1));
+    if (part + 1 < parts) asked = asked.lt('coupon_redemption_id', partEdge(part + 1, parts));
     asked = last ? asked.or(`coupon_redemption_id.gt.${last.coupon_redemption_id},and(coupon_redemption_id.eq.${last.coupon_redemption_id},id.gt.${last.id})`)
-      : asked.gte('coupon_redemption_id', edge(part));
+      : asked.gte('coupon_redemption_id', partEdge(part, parts));
     const { data, error } = await asked.order('coupon_redemption_id').order('id').limit(page);
     if (error) throw new Error(error.message);
     for (const order of (data || []).filter(couponStillOut)) {
