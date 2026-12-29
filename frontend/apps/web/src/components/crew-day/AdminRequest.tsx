@@ -25,17 +25,18 @@ export default function AdminRequest({ requestId }: { requestId: string }) {
   const [telling, setTelling] = useState(false);
   const [note, setNote] = useState('');
   const state = useRef<HTMLDivElement>(null);
-  // Each answer brings its own crews to start from: a tick from before never asks somebody who heard meanwhile.
-  const take = (next: Request) => { setRequest(next); setTicked(next.crews.filter((crew) => crew.suggested).slice(0, next.can.ask).map((crew) => crew.id)); };
-  const load = useCallback(() => crewDays.adminMatch(requestId).then((r) => take(r.request)), [requestId]);
-  useEffect(() => { load().catch((error) => setProblem(apiError(error).status === 404 ? "This request isn't here. It may have been taken back, or matching isn't open yet." : apiError(error).message)); }, [load]);
+  // The server's suggestions are ticked once, when the page opens. After that only staff ticks: after a send nothing is, and
+  // after somebody else was faster only what they had picked and can still be asked. A second press never asks new crews.
+  const take = (next: Request, ticks: string[]) => { setRequest(next); setTicked(ticks.filter((id) => next.crews.some((crew) => crew.id === id)).slice(0, next.can.ask)); };
+  const openPage = useCallback(() => crewDays.adminMatch(requestId).then(({ request: next }) => take(next, next.crews.filter((crew) => crew.suggested).map((crew) => crew.id))), [requestId]);
+  useEffect(() => { openPage().catch((error) => setProblem(apiError(error).status === 404 ? "This request isn't here. It may have been taken back, or matching isn't open yet." : apiError(error).message)); }, [openPage]);
 
   const act = async (key: string, call: () => Promise<{ request: Request }>, done: string) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
     try {
-      take((await call()).request);
+      take((await call()).request, []);
       setTelling(false);
       setNote('');
       toast.success(done);
@@ -43,19 +44,23 @@ export default function AdminRequest({ requestId }: { requestId: string }) {
     } catch (error) {
       setProblem(apiError(error).message);
       // Somebody asked or answered in the same moment: what is so now stands under the words.
-      if (['CHANGED', 'TOO_MANY', 'NOT_OPEN'].includes(String(apiError(error).code))) { setTelling(false); await load().catch(() => {}); }
+      if (['CHANGED', 'TOO_MANY', 'NOT_OPEN'].includes(String(apiError(error).code))) {
+        setTelling(false);
+        await crewDays.adminMatch(requestId).then((r) => take(r.request, ticked)).catch(() => {});
+        setTimeout(() => state.current?.focus(), 350);
+      }
     }
     setBusy('');
   };
 
   const back = <Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Queue</Link>;
-  if (!request) return <div className="mx-auto max-w-3xl p-4">{back}{problem ? <div className="space-y-3 py-4"><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setProblem(''); load().catch((error) => setProblem(apiError(error).message)); }}>Try again</button></div> : <p role="status" className="py-6 text-sm text-app-text-secondary">Opening the request…</p>}</div>;
+  if (!request) return <div className="mx-auto max-w-3xl p-4">{back}{problem ? <div className="space-y-3 py-4"><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setProblem(''); openPage().catch((error) => setProblem(apiError(error).message)); }}>Try again</button></div> : <p role="status" className="py-6 text-sm text-app-text-secondary">Opening the request…</p>}</div>;
 
   const { can, crews, homes, asked, next_update: next } = request;
   const full = ticked.length >= can.ask;
   const open = can.ask > 0 && crews.length > 0;
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-4 pt-4 lg:pb-10 lg:pr-24">
+    <div className="mx-auto max-w-5xl px-4 pb-4 pt-4 lg:pb-10 lg:pr-24 [&_:is(input,button,a)]:scroll-mb-56">
       {back}
       <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-app-text">{request.title}</h1>
       <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{[request.area_text, request.months_text].filter(Boolean).join(', ')}</p>
@@ -82,27 +87,31 @@ export default function AdminRequest({ requestId }: { requestId: string }) {
           <section className="space-y-3" aria-labelledby="crew-day-match">
             <h2 id="crew-day-match" className="text-base font-bold leading-6 text-app-text">{open ? `Crews to ask, ${can.ask} at most` : 'Crews to ask'}</h2>
             {can.ask === 0 && can.ask_text && <p className="text-sm leading-5 text-app-text-strong">{can.ask_text}</p>}
-            {crews.length === 0 && <p className="text-sm leading-5 text-app-text-secondary">No other crew near here does this work.</p>}
+            {crews.length === 0 && <p className="text-sm leading-5 text-app-text-secondary">No other crew to ask.</p>}
+            {open && full && crews.length > ticked.length && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Untick one to pick another.</p>}
             {crews.map((crew) => {
               const detail = <>{crew.reason_text}{crew.distance_text ? ` ${crew.distance_text}` : ''}{!crew.can_offer && crew.offer_text && <span className="mt-0.5 block font-medium text-app-text-strong">{crew.offer_text}</span>}</>;
-              return open ? <Choice key={crew.id} type="checkbox" checked={ticked.includes(crew.id)} disabled={Boolean(busy) || (full && !ticked.includes(crew.id))} onChange={() => { setProblem(''); setTicked((now) => (now.includes(crew.id) ? now.filter((one) => one !== crew.id) : [...now, crew.id])); }} title={crew.name} detail={detail} />
+              return open ? <Choice key={crew.id} type="checkbox" checked={ticked.includes(crew.id)} disabled={Boolean(busy)} onChange={() => { setProblem(''); setTicked((now) => (now.includes(crew.id) ? now.filter((one) => one !== crew.id) : now.length < can.ask ? [...now, crew.id] : now)); }} title={crew.name} detail={detail} />
                 : <div key={crew.id} className="rounded-xl border border-app-border p-3"><p className="text-[0.9375rem] font-medium leading-6 text-app-text">{crew.name}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{detail}</p></div>;
             })}
           </section>
           <ul className="space-y-2.5"><Fact icon={Ban}>Never tell a crew what another one charges.</Fact><Fact icon={Scale}>Order by fit, distance and reviews. Nobody pays to be first.</Fact></ul>
           <div className={`${footBar} ${besidePlus} space-y-2.5`}>
             {!telling && <Problem>{problem}</Problem>}
+            {open && ticked.length > 0 && <p className="text-sm leading-5 text-app-text"><strong className="font-semibold">Asks now:</strong> {crews.filter((crew) => ticked.includes(crew.id)).map((crew) => crew.name).join(', ')}{request.ask_preview ? <span className="block text-[0.8125rem] text-app-text-secondary">They read: “{request.ask_preview}”</span> : null}</p>}
             {open && <button type="button" className={primaryButton} disabled={Boolean(busy) || ticked.length === 0} onClick={() => void act('ask', () => crewDays.adminAskCrews(requestId, ticked), ticked.length === 1 ? 'Asked one crew.' : `Asked ${ticked.length} crews.`)}><Busy on={busy === 'ask'}>{ticked.length === 0 ? 'Pick a crew to ask' : ticked.length === 1 ? 'Ask this crew' : `Ask these ${ticked.length} crews`}</Busy></button>}
             {can.tell_homes && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setTelling(true); }}>Tell homes: no crew yet</button>}
           </div>
           <Link href="/app/admin/crew-days/prepare" className={`${quietButton} w-full`}>Set up a day for a crew</Link>
+          <p className="!mt-0 text-center text-[0.8125rem] leading-5 text-app-text-secondary">A day set up there doesn&apos;t answer this request by itself.</p>
         </div>
       </div>
       <BottomSheet open={telling} onClose={() => setTelling(false)} title="Tell every home?">
-        <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Each home hears &quot;No crew yet&quot;, for itself. The request stays open, and crews can still answer.</p>
-          <Field label="Your own words (optional)" hint="In place of our sentence. Every home reads the same.">{(p) => <TextArea {...p} rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+        <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Every home on this request gets this message. The request stays open, and crews can still answer.</p>
+          {request.tell_text && !note.trim() && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">“{request.tell_text}”</p>}
+          <Field label={request.tell_text ? 'Your own words (optional)' : 'What they read'} hint={request.tell_text ? 'Sent in place of the sentence above.' : 'No names, streets or prices.'}>{(p) => <TextArea {...p} rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
-          <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void act('tell', () => crewDays.adminTellHomes(requestId, note.trim()), 'Every home was told.')}><Busy on={busy === 'tell'}>Tell the homes</Busy></button>
+          <button type="button" className={primaryButton} disabled={Boolean(busy) || (!request.tell_text && !note.trim())} onClick={() => void act('tell', () => crewDays.adminTellHomes(requestId, note.trim()), 'Every home was told.')}><Busy on={busy === 'tell'}>Tell the homes</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setTelling(false)}>Not now</button></div>
       </BottomSheet>
     </div>

@@ -118,7 +118,8 @@ function QueueRow({ href, title, line, chip, tone }: { href: string; title: stri
 }
 
 const matchHref = (requestId: string) => `/app/admin/crew-days/requests/${requestId}`;
-const unheard = (queue: Queue) => queue.requests.filter((request) => request.status === 'requested' && !request.crews_told);
+/** Streets that wait for us: nobody was asked, or their homes are due to hear from us. Late ones first. */
+const unheard = (queue: Queue) => queue.requests.filter((request) => request.status === 'requested' && (!request.crews_told || request.next_update)).sort((a, b) => Number(Boolean(b.next_update?.late)) - Number(Boolean(a.next_update?.late)));
 
 /** Everything waiting for a person at Pantopus, the soonest deadline first. */
 function QueueList({ queue }: { queue: Queue }) {
@@ -132,7 +133,7 @@ function QueueList({ queue }: { queue: Queue }) {
       {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.stop ? `Crew stopped: ${visit.stop.reason_text}` : visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={[visit.urgent ? 'Now' : null, visit.problem?.due_text ? `by ${visit.problem.due_text}` : null].filter(Boolean).join(', ').replace(/^b/, 'B') || null} tone="warn"
         line={[visit.day_title, visit.case?.with_support ? 'asked us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null].filter(Boolean).join(', ')} />))}
       {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
-      {part('Homes no crew has heard from', asked.map((request) => <QueueRow key={request.id} href={matchHref(request.id)} title={`${request.title}, ${request.city}`} chip={null} tone="neutral" line="No local crew does this yet. Find one." />))}
+      {part('Homes that want a crew', asked.map((request) => <QueueRow key={request.id} href={matchHref(request.id)} title={`${request.title}, ${request.city}`} chip={request.next_update ? `${request.next_update.late ? 'Late: ' : ''}${request.next_update.text}` : null} tone={request.next_update?.late ? 'warn' : 'neutral'} line={request.crews_told ? `${request.crews_told} ${request.crews_told === 1 ? 'crew' : 'crews'} told` : 'No crew asked yet.'} />))}
     </div>
   );
 }
@@ -171,7 +172,7 @@ export default function AdminCrewDays() {
         if (tab === 'problems') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} onChange={() => load(tab)} />;
         if (tab === 'requests') {
           const request = item as crewDays.AdminCrewDayRequest;
-          return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No local crew does this yet. Find one.'}</p>{request.status === 'requested' ? <div className="mt-3 flex flex-wrap gap-2"><Link href={matchHref(request.id)} className={`${primaryButton} !w-auto`}>Match it to crews</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>No crew this time</button></div> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;
+          return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No crew asked yet.'}{request.next_update ? ` ${request.next_update.text}.` : ''}</p>{request.status === 'requested' ? <div className="mt-3 flex flex-wrap gap-2"><Link href={matchHref(request.id)} className={`${primaryButton} !w-auto`}>Match it to crews</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>Close: no crew this time</button></div> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;
         }
         const day = item as crewDays.AdminCrewDayCard;
         return <Link key={day.id} href={`/app/admin/crew-days/d/${day.id}`} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-app-text">{day.title}</span><Chip tone={day.state.tone}>{day.state.label}</Chip></span><span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.city, day.date_text, `${day.committed} of ${day.capacity} homes`].filter(Boolean).join(', ')}</span></Link>;
@@ -186,7 +187,7 @@ export default function AdminCrewDays() {
           </div>
         </div>
       )}
-      <BottomSheet open={answering !== null} onClose={() => setAnswering(null)} title="No crew this time"><div className="space-y-4 pb-4"><Field label="A note to whoever asked">{(p) => <TextArea {...p} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}</Field><button type="button" className={primaryButton} disabled={!text.trim()} onClick={() => void answer()}>Send</button></div></BottomSheet>
+      <BottomSheet open={answering !== null} onClose={() => setAnswering(null)} title="Close this request?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">It ends the request, and whoever asked hears that no crew comes this time. To keep looking, use Match it to crews instead.</p><Field label="A note to whoever asked">{(p) => <TextArea {...p} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}</Field><button type="button" className={primaryButton} disabled={!text.trim()} onClick={() => void answer()}>Close it and tell them</button></div></BottomSheet>
     </section>
   );
 }

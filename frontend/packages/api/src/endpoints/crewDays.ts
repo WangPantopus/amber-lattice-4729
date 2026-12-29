@@ -398,7 +398,7 @@ export interface AdminCrewDayVisit {
   case?: CrewDayCase | null;
 }
 export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null };
-export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number }
+export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number; /** By when its homes should hear from us, while it is open. */ next_update?: { due_at: string; text: string; late: boolean } | null }
 /** One street that wants a crew, for Pantopus alone. Its homes are letters: never a name, an address or an id. */
 export interface AdminCrewDayMatch {
   id: string; title: string; service_label: string; area_text: string; months_text: string; status: string; note: string | null; created_at: string; state: { tone: Tone; title: string; body: string };
@@ -407,6 +407,7 @@ export interface AdminCrewDayMatch {
   /** Who could be asked, in the server's order. */ crews: { id: string; name: string; reason_text: string; distance_text: string | null; suggested: boolean; can_offer: boolean; offer_text: string | null }[];
   asked: { id: string; name: string; state: 'waiting' | 'offered' | 'started' | 'passed'; text: string }[];
   can: { /** How many more may be asked now. */ ask: number; ask_text?: string | null; tell_homes: boolean };
+  /** The sentence every home hears without a note of staff's own, and what an asked crew receives. */ tell_text?: string | null; ask_preview?: string | null;
 }
 export type AdminCrewDayTab = 'waiting' | 'problems' | 'open' | 'requests' | 'done';
 export interface AdminCrewDayList {
