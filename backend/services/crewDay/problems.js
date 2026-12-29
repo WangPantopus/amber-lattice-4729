@@ -111,8 +111,13 @@ async function gaveBack(booking) {
   return settled;
 }
 
-/** POST /api/admin/crew-days/bookings/:id/problem { action: note|release|refund|resolve, amount_cents?, note } */
+/**
+ * POST /api/admin/street-days/visits/:id/problem { action: note|release|refund|resolve, amount_cents, note }
+ * `amount_cents` goes with every refund, also one of all that is left: a missing one is an empty box or one the page
+ * couldn't read, never "all of it".
+ */
 async function operatorAction(bookingId, operatorId, body = {}) {
+  if (body.action === 'refund' && body.amount_cents == null) throw new CrewDayError(422, 'AMOUNT_NEEDED', 'Refresh this page and enter the amount.', { field: 'amount_cents' });
   // A charge that already went through is seen first, so nothing below asks the card again or "cancels" money taken.
   const booking = await money.settled(await bookings.loadBooking(bookingId));
   if (!booking || booking.status === 'unverified') throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that visit.");
@@ -134,7 +139,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (giveBack().pending(booking) && body.action !== 'note') {
     // The same press again goes on with the same refund. Anything else waits until it is back.
     const { from_cents: from, to_cents: to } = giveBack().refundOf(booking);
-    if (body.action === 'refund' && [undefined, null, to - from].includes(body.amount_cents)) return backOrSay(await giveBack().goOn(booking.id));
+    if (body.action === 'refund' && body.amount_cents === to - from) return backOrSay(await giveBack().goOn(booking.id));
     throw new CrewDayError(409, 'REFUND_PENDING', `A refund is still on its way. ${giveBack().text(booking, 'operator')}`);
   }
   if (body.action === 'release' || body.action === 'resolve') {
@@ -150,7 +155,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   }
   if (body.action !== 'refund') throw invalid('Pick note, release, refund or resolve.', 'action');
   const left = (booking.price_cents || 0) - (booking.refunded_cents || 0);
-  const amount = body.amount_cents == null ? left : Number(body.amount_cents);
+  const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount <= 0 || amount > left) throw invalid(`Give back from $0.01 to ${rules.formatReceipt(left)}.`, 'amount_cents');
   if (booking.status === 'paid') {
     // Written down first, with the crew's open offer closed, so nobody accepts it while this money goes back.
