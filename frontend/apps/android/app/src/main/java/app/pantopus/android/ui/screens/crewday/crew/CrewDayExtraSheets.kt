@@ -202,4 +202,12 @@ internal fun ExtraNow(home: CrewDayHomeDto) {
             }
         last != null -> CrewDayStateCard(if (home.extraLast?.status == "approved") "good" else "neutral", last, null)
     }
+    val approved = home.extras.orEmpty()
+    if (approved.isEmpty()) return
+    CrewDayCard(title = "Extra work they approved", modifier = Modifier.testTag("crewDay.extras")) {
+        CrewDayRows(
+            approved.map { CrewDayRowText(it.label, listOfNotNull(it.amountCents?.let(::crewDollars), it.stateText).joinToString(". ")) },
+            lined = true,
+        )
+    }
 }
