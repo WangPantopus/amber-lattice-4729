@@ -188,6 +188,34 @@ data class StorefrontCheckoutUi(
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
 
+private fun linesOf(lines: List<BagLine>): List<OrderLineRequest> =
+    lines.map { OrderLineRequest(it.itemId, it.quantity, it.optionIds, it.note) }
+
+/** What is ordered with [requestId]: the bag at the price that is on screen. */
+private fun StorefrontCheckoutUi.orderAs(
+    requestId: String,
+    preview: OrderPreviewDto,
+): CreateOrderRequest =
+    CreateOrderRequest(
+        clientRequestId = requestId,
+        expectedTotalCents = preview.totalCents,
+        customerNote = bag.note.trim().ifEmpty { null },
+        locationId = placeId,
+        paymentMode = payMode,
+        items = linesOf(here),
+        tipCents = preview.tipCents,
+        // One that comes off nothing stays behind: the total on the button never had it.
+        couponCode = bag.couponCode?.takeIf { preview.coupon?.applied == true },
+        offerDeliveryId = bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
+        wayIn = bag.wayIn,
+        scheduledForAt = pickup.chosen?.startAt,
+        pickupWindowEndAt = pickup.chosen?.endAt,
+        applyLoyaltyReward = true.takeIf { preview.loyalty?.applied == true },
+        giftCardId = bag.giftCardId?.takeIf { preview.giftCard?.applied == true },
+        giftCardCode = giftCode?.takeIf { bag.giftCardId == null && preview.giftCard?.applied == true },
+        expectedAmountDueCents = preview.amountDueCents?.takeIf { preview.giftCard?.applied == true },
+    )
+
 /** The ways of verifying, as the server names them. */
 internal const val VERIFY_PHONE = "phone"
 internal const val VERIFY_HOME = "home"
@@ -249,6 +277,9 @@ class StorefrontCheckoutViewModel
 
         /** Whose bag came up: another person signing in meanwhile keeps theirs. */
         private var owner = ""
+
+        /** The order the card sheet is up for: what comes of the sheet is about that one, whatever is on file by then. */
+        private var sheetOrder: String? = null
         private val last = LastOrder(orders, pending, { owner }, { subject })
 
         /** The bag came up: price it, offer the person's coupons, and finish what was started here before. */
@@ -566,9 +597,6 @@ class StorefrontCheckoutViewModel
             seenTotalCents = ui.bag.seenCents?.takeIf { ui.bag.wayIn == StorefrontBag.SUGGESTED && ui.notHere.isEmpty() },
         )
 
-        private fun linesOf(lines: List<BagLine>): List<OrderLineRequest> =
-            lines.map { OrderLineRequest(it.itemId, it.quantity, it.optionIds, it.note) }
-
         private fun tipFor(preview: OrderPreviewDto?): Int {
             val ui = _ui.value
             if (!ui.isPrepaid) return 0
@@ -677,31 +705,13 @@ class StorefrontCheckoutViewModel
             val ui = _ui.value
             val preview = ui.preview
             if (!ui.canPlace || preview == null) return
+            sheetOrder = null
             _ui.update { it.copy(placing = true, notice = null) }
             viewModelScope.launch {
                 // Null: what was ordered here before stands in the way, and they were told why.
                 val earlier = last.read()?.requestId
                 var started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) } ?: return@launch
-                val body =
-                    CreateOrderRequest(
-                        clientRequestId = started.requestId,
-                        expectedTotalCents = preview.totalCents,
-                        customerNote = ui.bag.note.trim().ifEmpty { null },
-                        locationId = ui.placeId,
-                        paymentMode = ui.payMode,
-                        items = linesOf(ui.here),
-                        tipCents = preview.tipCents,
-                        // One that comes off nothing stays behind: the total on the button never had it.
-                        couponCode = ui.bag.couponCode?.takeIf { preview.coupon?.applied == true },
-                        offerDeliveryId = ui.bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
-                        wayIn = ui.bag.wayIn,
-                        scheduledForAt = ui.pickup.chosen?.startAt,
-                        pickupWindowEndAt = ui.pickup.chosen?.endAt,
-                        applyLoyaltyReward = true.takeIf { preview.loyalty?.applied == true },
-                        giftCardId = ui.bag.giftCardId?.takeIf { preview.giftCard?.applied == true },
-                        giftCardCode = ui.giftCode?.takeIf { ui.bag.giftCardId == null && preview.giftCard?.applied == true },
-                        expectedAmountDueCents = preview.amountDueCents?.takeIf { preview.giftCard?.applied == true },
-                    )
+                val body = ui.orderAs(started.requestId, preview)
                 var sent = orders.create(businessId, body)
                 // The same request answers the order it made before, even one that came to nothing since (its time ran
                 // out, it was let go): this tap is then an order of its own, unless that one still has their card.
@@ -722,11 +732,14 @@ class StorefrontCheckoutViewModel
                             last.whyNotAfter(order)
                             return@launch refusedWith("Couldn't start your order. Try again.")
                         }
-                        val memo = started.memo.substringBefore(CONTENTS) + CONTENTS + ui.bag.contents
+                        val memo = started.memo.substringBefore(LastOrder.CONTENTS) + LastOrder.CONTENTS + ui.bag.contents
                         withContext(Dispatchers.IO) { pending.save(owner, subject, started.copy(invoiceId = order.id, memo = memo)) }
                         when {
                             order.status != OrderStatus.PENDING_PAYMENT -> finish(order)
-                            payment?.clientSecret != null -> _ui.update { it.copy(sheet = payment) }
+                            payment?.clientSecret != null -> {
+                                sheetOrder = order.id
+                                _ui.update { it.copy(sheet = payment) }
+                            }
                             else -> refusedWith("Couldn't open the card form. Try again.")
                         }
                     }
@@ -748,7 +761,7 @@ class StorefrontCheckoutViewModel
         ): PendingCheckout? {
             // What the bag was suggested with, or found by, doesn't make it another order.
             val asked = previewOf(ui, ui.preview?.tipCents ?: 0).copy(seenTotalCents = null, wayIn = null)
-            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode() + CONTENTS + ui.bag.contents
+            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode() + LastOrder.CONTENTS + ui.bag.contents
             val (request, why) = last.requestFor(cart, totalCents)
             why?.let { refusedWith(it) }
             return request
@@ -816,7 +829,8 @@ class StorefrontCheckoutViewModel
             requestId: String,
         ) {
             // Without a word on which one, nobody knows: it stays on file.
-            val made = orderId ?: last.read()?.invoiceId ?: return refusedWith(LastOrder.MAYBE_PLACED)
+            val made =
+                orderId ?: last.read()?.takeIf { it.requestId == requestId }?.invoiceId ?: return refusedWith(LastOrder.MAYBE_PLACED)
             last.made(made, requestId)
             val why = last.inTheWay(made)
             refusedWith(why ?: "Your bag changed while the last order was starting. Place your order again.")
@@ -853,7 +867,7 @@ class StorefrontCheckoutViewModel
             askFirst: Boolean,
         ) {
             viewModelScope.launch {
-                val orderId = last.read()?.invoiceId
+                val orderId = sheetOrder ?: last.read()?.invoiceId
                 if (orderId != null && askFirst) {
                     (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let {
                         finish(it.data)
@@ -874,7 +888,7 @@ class StorefrontCheckoutViewModel
         /** Asks the server whether the card went through; [sure] when the card sheet said it did. */
         private suspend fun settle(sure: Boolean) {
             val orderId =
-                last.read()?.invoiceId
+                sheetOrder ?: last.read()?.invoiceId
                     ?: return refusedWith("Place your order again.")
             repeat(CONFIRM_TRIES) { attempt ->
                 when (val result = orders.confirmAuth(orderId)) {
@@ -939,7 +953,7 @@ class StorefrontCheckoutViewModel
                 // Another store's bag, or another person's, came up here meanwhile: this is nothing to them.
                 if (accountId != owner || order.business?.id?.let { it != businessId } == true) return@withContext false
                 val started = last.read()?.takeIf { it.invoiceId == order.id }
-                val sent = started?.memo?.substringAfter(CONTENTS, "").orEmpty()
+                val sent = started?.memo?.substringAfter(LastOrder.CONTENTS, "").orEmpty()
                 val itsBag = started != null && (sent.isEmpty() || sent == bags.bag(businessId).first().contents)
                 last.forget(order.id)
                 if (started != null && !itsBag) {
@@ -959,8 +973,6 @@ class StorefrontCheckoutViewModel
             }
 
         private companion object {
-            /** In what an order on file is kept with: after it, what was in the bag. */
-            const val CONTENTS = "#"
             const val SETTLE_MS = 350L
             const val TIP_ROUNDS = 2
             const val PERCENT = 100.0

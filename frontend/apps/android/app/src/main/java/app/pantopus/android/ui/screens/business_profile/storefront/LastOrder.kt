@@ -56,11 +56,22 @@ internal class LastOrder(
         val before = read()
         // One whose answer never came may be in: its request goes along whatever changed since, and the server says which it is.
         val same = before?.memo == memo && before.amountCents == totalCents
-        if (before != null && (same || before.invoiceId == null)) return before to null
+        if (before != null && (same || before.invoiceId == null)) return withBag(before, memo) to null
         before?.invoiceId?.let { inTheWay(it) }?.let { return null to it }
         val fresh = PendingCheckout(amountCents = totalCents, memo = memo)
         withContext(Dispatchers.IO) { pending.save(account(), subject(), fresh) }
         return fresh to null
+    }
+
+    /** That request goes out again with what is in the bag now: sent with another one before, no bag is known to be its own. */
+    private suspend fun withBag(
+        before: PendingCheckout,
+        memo: String,
+    ): PendingCheckout {
+        if (before.invoiceId != null || before.memo.substringAfter(CONTENTS, "") == memo.substringAfter(CONTENTS, "")) return before
+        val unsure = before.copy(memo = before.memo.substringBefore(CONTENTS) + CONTENTS + UNSURE)
+        withContext(Dispatchers.IO) { pending.save(account(), subject(), unsure) }
+        return unsure
     }
 
     /** The order as the server has it now; null while nobody knows. Off file once it is over for certain, and only then. */
@@ -140,9 +151,12 @@ internal class LastOrder(
         if (words.contains("charged", ignoreCase = true)) words else "${words.trimEnd('.', ' ')}. You weren't charged."
 
     companion object {
+        /** In what an order on file is kept with: after it, what was in the bag. */
+        const val CONTENTS = "#"
+        private const val UNSURE = "?"
         const val MAYBE_PLACED = "We don't know yet if your order went through. Try again: it can't be ordered twice."
         const val WENT_THROUGH =
-            "Your last order here went through: it's in Orders, bookings & rewards. What's in your bag now is another order."
+            "Your last order here went through. See it in Orders, bookings & rewards before you order what's in your bag."
         private const val HOLD_GOING = "Your last order here ended, and its card hold is still being let go. Try again in a minute."
         private const val NOT_BACK_YET =
             "Your last order here ended, and your payment isn't back yet: Orders, bookings & rewards says how it stands. " +

@@ -106,13 +106,16 @@ extension StorefrontCheckoutModel {
     private func send(_ body: StorefrontOrderBody, as attempt: StorefrontBag.Attempt) async throws -> StorefrontOrderPlacedResponse {
         var request = body
         request.clientRequestId = attempt.requestId
+        let contents = bag?.contents
         var sent = attempt
-        sent.contents = bag?.contents
+        if sent.orderId == nil {
+            sent.contents = sent.contents == nil || sent.contents == contents ? contents : StorefrontBag.Attempt.unsure
+        }
         bags.setAttempt(sent, businessId: businessId)
         let answer: StorefrontOrderPlacedResponse = try await StorefrontAPI.send(
             StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api
         )
-        bags.made(answer.order.id, by: attempt.requestId, businessId: businessId, account: owner)
+        bags.made(answer.order.id, by: attempt.requestId, with: contents, businessId: businessId, account: owner)
         return answer
     }
 
