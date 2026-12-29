@@ -20,6 +20,7 @@ const { CrewDayError } = rules;
 const KIND = 'own_costs';
 const PRIVATE = 'Only people who see money here can read this. Pantopus doesn\'t use it.';
 const DAYS_AT_ONCE = 12;
+const CURSOR = /^(\d{4}-\d{2}-\d{2})(?:_([0-9a-f-]{36}))?$/;
 const MOST_CENTS = 10000000;
 const MOST_MINUTES = 100 * 60;
 const m = rules.formatReceipt;
@@ -81,7 +82,9 @@ function measured(rows) {
   return spans.length ? spans.reduce((sum, one) => sum + one, 0) : null;
 }
 const countText = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const costText = ({ work_cents: work, trip_cents: trip }) => [work !== null ? `${m(work)} of work` : null, trip !== null ? `${m(trip)} for the trip` : null].filter(Boolean).join(' and ');
+/** "$425.00 of work and $150.00 for the trip"; what cost nothing isn't named. */
+const costText = ({ work_cents: work, trip_cents: trip }) => [work ? `${m(work)} of work` : null, trip ? `${m(trip)} for the trip` : null].filter(Boolean).join(' and ');
+const lineOf = (left, costs) => (costText(costs) ? `${left < 0 ? 'less than it cost you' : 'left for you'}, after ${costText(costs)}` : 'left for you, with no costs of your own');
 
 /** Pure: one day's result from its statement, its homes and its costs. */
 function resultOf(day, rows, statement, costs) {
@@ -104,12 +107,12 @@ function resultOf(day, rows, statement, costs) {
     gone ? `${countText(gone, 'home', 'homes')} canceled after you confirmed.` : null,
   ].filter(Boolean);
   return {
-    id: day.id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
+    id: day.id, business_user_id: day.business_user_id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
     homes: paid || statement.homes.length, homes_text: countText(paid || statement.homes.length, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
     net_cents: net, tax_cents: tax, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: signed(kept),
-    result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : `left for you, after ${costText(costs)}`,
+    result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
     crew_minutes: minutes, minutes_text: minutes === null ? null : costs?.minutes != null ? 'Hours for the crew' : 'Time at the homes',
     per_hour_cents: minutes ? Math.round((kept * 60) / minutes) : null, notes,
   };
@@ -119,14 +122,14 @@ function resultOf(day, rows, statement, costs) {
 async function list(businessId, userId, before = null) {
   const statement = require('./statement');
   await statement.mustSeeMoney(businessId, userId);
-  const last = /^\d{4}-\d{2}-\d{2}$/.test(String(before || '')) ? before : DateTime.now().plus({ days: 1 }).toISODate();
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*, work:CrewDayBooking!inner(id)').not('work.done_at', 'is', null).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['open', 'in_progress', 'done']).lt('service_date', last).order('service_date', { ascending: false }).order('id').limit(DAYS_AT_ONCE + 1);
+  // Where the last page ended: a date, and the day on it. Several days on one date may lie on two pages, and none is lost between them.
+  const [, date, id] = CURSOR.exec(String(before || '')) || [];
+  const last = date || DateTime.now().plus({ days: 1 }).toISODate();
+  const { data, error } = await supabaseAdmin.from('CrewDay').select('*, work:CrewDayBooking!inner(id)').not('work.done_at', 'is', null).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['open', 'in_progress', 'done']).or(id ? `service_date.lt.${last},and(service_date.eq.${last},id.gt.${id})` : `service_date.lt.${last}`).order('service_date', { ascending: false }).order('id').limit(DAYS_AT_ONCE + 1);
   if (error) throw store.unavailable('results_days', error);
-  // The page ends between two dates, so none is torn apart; one date alone may fill it.
   const found = (data || []).map(({ work: _work, ...day }) => day);
   const more = found.length > DAYS_AT_ONCE;
-  const edge = more ? found[DAYS_AT_ONCE].service_date : null;
-  const whole = more && found[0].service_date !== edge ? found.filter((day) => day.service_date !== edge) : found.slice(0, DAYS_AT_ONCE);
+  const whole = found.slice(0, DAYS_AT_ONCE);
   const [rowsOf, costs] = await Promise.all([store.bookingsByDay(whole.map((day) => day.id)), costsOf(whole.map((day) => day.id))]);
   const days = [];
   for (const day of whole) {
@@ -135,7 +138,7 @@ async function list(businessId, userId, before = null) {
     const over = rows.some((b) => rules.workDone(b) || b.status === 'refunded') && !rows.some((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
     if (over) days.push(resultOf(day, rows, await statement.of(day, rows), costs.get(String(day.id)) || null)); // eslint-disable-line no-await-in-loop -- a dozen
   }
-  return { days, next_before: more ? whole[whole.length - 1].service_date : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
+  return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
 }
 
 /** One day's, whether it is over or not. */
