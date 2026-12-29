@@ -198,6 +198,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// "About 20 minutes short for the homes left today". It blocks nothing.
     @KeptPart var timeText: String?
+    /// What the household pays after refunds: the most a lower price can be.
+    @KeptPart var paysNowCents: Int?
+    @KeptList var extras: [CrewDayTakenExtraDTO]
 
     /// What can be done here. A late report is the one thing left to do, however quietly the server lists it.
     var steps: [CrewDayActionDTO] {
@@ -225,7 +228,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, fee
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
@@ -236,6 +239,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case startedText = "started_text"
         case existingDamage = "existing_damage"
         case timeText = "time_text"
+        case paysNowCents = "pays_now_cents"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"

@@ -208,17 +208,32 @@ struct CrewDayCantNow: View {
     }
 }
 
-/// A home whose work stopped, on the day's page: what it waits for, and going on with it.
+/// A home whose work stopped, on the day's page: what it waits for, and what is still to say about it.
 struct CrewDayStoppedStop: View {
     let home: CrewDayHomeDTO
     let model: CrewDayPageModel
     let onOpen: @MainActor (CrewDayHomeOpening?) -> Void
 
+    /// After an accident nothing asks for a form as if it were the next thing to do.
+    private func steps(_ stop: CrewDayStopDTO) -> [CrewDayActionDTO] {
+        home.actions.filter { ["stop_report", "resume"].contains($0.key) }.map { action in
+            var action = action
+            if stop.waits { action.style = "secondary" }
+            return action
+        }
+    }
+
     var body: some View {
         if let stop = home.stop {
             CrewDayStoppedWork(stop: stop, place: home.shownName) {
-                if let resume = home.actions.first(where: { $0.key == "resume" }) {
-                    CrewDayActionButton(action: resume, busy: model.busy) { Task { await model.tap(resume.key, home: home.id) } }
+                ForEach(steps(stop)) { action in
+                    CrewDayActionButton(action: action, busy: model.busy) {
+                        if action.key == "resume" {
+                            Task { await model.tap(action.key, home: home.id) }
+                        } else {
+                            onOpen(.stopReport)
+                        }
+                    }
                 }
                 CrewDayQuietButton(title: "Open this home") { onOpen(nil) }.accessibilityIdentifier("crewDay.stopped.open")
             }

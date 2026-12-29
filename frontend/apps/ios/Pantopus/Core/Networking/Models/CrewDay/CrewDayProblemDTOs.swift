@@ -70,12 +70,14 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         @Kept var appeal: Bool
         @Kept var propose: Bool
         @Kept var lowerPrice: Bool
+        /// Offering to come back and finish; nil from a server that doesn't say, and then whoever may propose may.
+        @KeptPart var finish: Bool?
         @Kept var finishDone: Bool
         /// Nobody has added a word yet: a report made by mistake can be taken back.
         @Kept var withdraw: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case answer, help, appeal, propose, withdraw
+            case answer, help, appeal, propose, withdraw, finish
             case lowerPrice = "lower_price"
             case finishDone = "finish_done"
         }

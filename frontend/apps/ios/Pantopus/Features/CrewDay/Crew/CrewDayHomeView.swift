@@ -84,6 +84,7 @@ struct CrewDayHomeView: View {
         case let .answer(step): CrewDayCaseSheet(step: step, page: page, model: model)
         case let .extra(prices): CrewDayExtraSheet(page: page, prices: prices, model: model)
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
+        case .stopReport: CrewDayStopReportSheet(page: page, model: model)
         case .damage: CrewDayDamageSheet(page: page, model: model)
         case .finish:
             CrewDayFinishSheet(
@@ -175,8 +176,15 @@ struct CrewDayHomeView: View {
                 if !note.isEmpty { CrewDayWords(text: note) }
                 CrewDayPhotoGrid(photos: page.problemPhotos, label: "Photo from the report")
                 if let outcome = problem.outcomeText, !outcome.isEmpty { CrewDayWords(text: outcome) }
-                ForEach(steps, id: \.self) { step in
-                    CrewDayIconButton(title: step.title, icon: step.icon) { model.open(step) }
+                // After a stop everybody waits for a price for the finished part, once it's said what that is.
+                let isPart = page.home.stop != nil
+                let priceLeads = page.home.stop?.report != nil && steps.contains(.lowerPrice)
+                if priceLeads {
+                    PrimaryButton(title: CrewDayCaseStep.lowerPrice.title(isPart: true)) { model.open(.lowerPrice) }
+                        .accessibilityIdentifier("crewDay.case.lower_price")
+                }
+                ForEach(steps.filter { !(priceLeads && $0 == .lowerPrice) }, id: \.self) { step in
+                    CrewDayIconButton(title: step.title(isPart: isPart), icon: step.icon) { model.open(step) }
                         .accessibilityIdentifier("crewDay.case.\(step.rawValue)")
                 }
                 if isOpen { CrewDayWords(text: "Only this home's payment waits. Pantopus support sees both sides.", isQuiet: true) }
@@ -254,7 +262,12 @@ struct CrewDayHomeView: View {
     private func known(_ home: CrewDayHomeDTO) -> [CrewDayActionDTO] {
         // A finished report has its own card, with its own buttons.
         let isFinished = [.waiting, .needsYou].contains(reports.report(of: home.id)?.stage)
-        return home.steps.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }
+        return home.steps.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }.map { action in
+            var action = action
+            // After an accident nothing asks for a form as if it were the next thing to do.
+            if home.stop?.waits == true { action.style = "secondary" }
+            return action
+        }
     }
 
     /// Every step of a visit but the next one.
@@ -339,7 +352,7 @@ struct CrewDayHomeView: View {
 }
 
 private extension CrewDayHomeView {
-    /// Work that stopped here: on this phone still, or with the server.
+    /// Work that stopped here: on this phone still, or with the server, and what was done until then.
     @ViewBuilder
     func stopped(_ page: CrewDayHomePageDTO) -> some View {
         let home = page.home
@@ -348,6 +361,7 @@ private extension CrewDayHomeView {
         }
         if let stop = home.stop {
             CrewDayStoppedWork(stop: stop) { EmptyView() }.crewDaySection(.leading, 1)
+            if let report = stop.report { CrewDayStoppedReport(report: report).crewDaySection(.leading, 2) }
         }
     }
 }

@@ -327,10 +327,14 @@ struct CrewDayMoneyCard: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
                     .wholePrice()
-                CrewDayWords(
-                    text: "\(CrewDayCount.homes(money.homes)) at agreed prices\(isOn ? "" : ", if the day goes ahead")",
-                    isQuiet: true
-                )
+                let priced = CrewDayCount.homes(money.homes - money.stoppedHomes)
+                CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
+                if money.stoppedHomes > 0 {
+                    CrewDayWords(
+                        text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
+                        isQuiet: true
+                    )
+                }
             }
             .accessibilityElement(children: .combine)
             CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))

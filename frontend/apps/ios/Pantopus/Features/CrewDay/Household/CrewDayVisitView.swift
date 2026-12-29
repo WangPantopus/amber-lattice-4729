@@ -49,7 +49,7 @@ struct CrewDayVisitView: View {
         let docked = docked
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(
-                title: model.visit.map { Stage($0).title } ?? "Your visit",
+                title: model.visit.map(Self.title) ?? "Your visit",
                 onBack: onBack,
                 action: nil,
                 scalesType: true
@@ -78,6 +78,12 @@ struct CrewDayVisitView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.visit")
+    }
+
+    /// Work that stopped is never called finished, also once there is a price for the part that was done.
+    private static func title(_ visit: CrewDayVisitDTO) -> String {
+        let stage = Stage(visit)
+        return visit.stop != nil && stage == .finished ? "Work stopped" : stage.title
     }
 
     private func showTop(_ proxy: ScrollViewProxy) {
@@ -256,7 +262,8 @@ struct CrewDayVisitView: View {
         if problem.can != nil { CrewDayCaseAnswer(problem: problem, model: model).crewDaySection(.leading, order) }
         // Without a word from the household only a charge that still waits is its doing: not a report that came late, where
         // paying is still open, and not a case that went on since or was opened again after the payment.
-        let isWaiting = visit.status == "done" && !visit.actions.contains { $0.key == "looks_good" }
+        // Nor where the crew stopped: nobody paused anything then.
+        let isWaiting = visit.status == "done" && visit.stop == nil && !visit.actions.contains { $0.key == "looks_good" }
         let isPaused = isWaiting && problem.history.count < 2
         if problem.status != "open" || !problem.saysNothing || isPaused {
             CrewDayReportPanel(problem: problem).crewDaySection(.leading, order)
@@ -293,6 +300,7 @@ struct CrewDayVisitView: View {
             if let progress = visit.day.card?.progress {
                 CrewDayProgress(committed: progress.committed, needed: progress.needed)
             }
+            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
         }
     }
 

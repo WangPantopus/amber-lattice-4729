@@ -29,6 +29,8 @@ final class CrewDayHomeModel {
         case problem
         /// Extra work, with its price for the household or without one for a manager.
         case extra(prices: Bool)
+        /// "What was done?", on stopped work.
+        case stopReport
         /// Damage that was there before the crew came.
         case damage
         /// The crew's answer to a report.
@@ -86,7 +88,9 @@ final class CrewDayHomeModel {
 
     /// Only what the server still offers for this home.
     func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
-        let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time"]
+        let steps: [CrewDayHomeOpening: String] = [
+            .report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .stopReport: "stop_report"
+        ]
         sheet = nil
         if asked == .damage, page.home.offers("stop") { return open(.damage) }
         // Extra work is priced by whoever may, and told to them by everybody else.
@@ -160,6 +164,7 @@ final class CrewDayHomeModel {
         case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
+        case "stop_report": return { self.open(.stopReport) }
         default:
             // "stop" is the red button's, which asks why first.
             guard let tap = CrewDayTap(key) else { return nil }
