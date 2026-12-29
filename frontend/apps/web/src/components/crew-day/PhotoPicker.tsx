@@ -53,8 +53,8 @@ function LookAtPhoto({ photos, at, adding, onAt, onLeaveOut, onClose }: { photos
 }
 
 /** Photos sent one at a time as they are picked. */
-export default function PhotoPicker({ photos, onPhotos, max, send, label, disabled }: {
-  photos: PickedPhoto[]; onPhotos: (photos: PickedPhoto[]) => void; max: number; send: (file: File) => Promise<{ path: string }>; label: string; disabled?: boolean;
+export default function PhotoPicker({ photos, onPhotos, max, send, label, disabled, onBusy }: {
+  photos: PickedPhoto[]; onPhotos: (photos: PickedPhoto[]) => void; max: number; send: (file: File) => Promise<{ path: string }>; label: string; disabled?: boolean; /** While photos are on their way up. */ onBusy?: (busy: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -66,6 +66,7 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
   const add = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
+    onBusy?.(true);
     setProblem('');
     let next = photos;
     try {
@@ -76,6 +77,7 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
       }
     } catch (error) { setProblem(apiError(error).message); }
     setBusy(false);
+    onBusy?.(false);
     if (input.current) input.current.value = '';
   };
   /** The picture that opened the sheet may be gone, or another one is in view by now: back to that one, or to the place for a new one. */

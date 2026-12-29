@@ -9,6 +9,7 @@ import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
+import { AskEnded, AskedOfHome, openAsk } from './Asks';
 import CardForm, { approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
@@ -46,6 +47,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const [choice, setChoice] = useState('');
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [pressed, setPressed] = useState(false);
+  // Which of the crew's questions was answered last: what went wrong is said there.
+  const [answeredAsk, setAnsweredAsk] = useState<string | null>(null);
   // The bank asked its own customer and nobody approved yet; and a payment nobody has an answer about.
   const [bank, setBank] = useState<crewDays.CrewDayApprove | null>(null);
   const [unsure, setUnsure] = useState<{ text: string; until: number; bank: boolean } | null>(null);
@@ -87,6 +90,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     if (busy) return;
     setBusy(key);
     setProblem('');
+    if (!key.startsWith('ask_') && key !== 'photos') setAnsweredAsk(null);
     try {
       const { booking } = await step();
       setVisit(booking);
@@ -97,7 +101,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (gone && gone.why !== 'unknown') { onGone?.(gone); return; }
       if (pays) { await notPaid(error); return; }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
-      if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
+      if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
     } finally { setBusy(''); }
   };
   /** From the tap up to where it now stands. */
@@ -251,6 +255,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     } catch (error) { setProblem(apiError(error).message); setBusy(''); }
   };
   const { quote, agreement, work } = visit;
+  // Asked of this home as a step of its own; what it asked itself is answered by the crew.
+  const asked = [openAsk(visit.asks, 'photo'), openAsk(visit.asks, 'address')].filter((ask): ask is crewDays.CrewDayAsk => ask !== null && ask.by === 'crew');
+  const answerAsk = (ask: crewDays.CrewDayAsk, key: string, paths?: string[]) => { setAnsweredAsk(ask.id); void run(`ask_${key}`, () => crewDays.answerAsk(id, { id: ask.id, answer: key === 'send_photo' ? 'photo' : key === 'share' ? 'share' : 'no', ...(paths ? { photo_paths: paths } : {}) }, who), key === 'send_photo' ? 'The crew has your photo.' : key === 'share' ? 'The crew can see your address now.' : 'They can quote without it.'); };
   const items = quote?.items ?? agreement?.items ?? [];
   const total = quote?.total_cents ?? agreement?.total_cents ?? null;
   const tax = quote?.tax_cents ?? agreement?.tax_cents ?? 0;
@@ -311,7 +318,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             {!held && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={() => { setBank(null); open('card'); }} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={() => open('card')}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving isn't open right now" body={visit.paid_routes.text} />}
-            {!sheet && !answering && !bankAsks && !payWaits && !offered && <Problem>{problem}</Problem>}
+            {!sheet && !answering && !bankAsks && !payWaits && !offered && !asked.some((ask) => ask.id === answeredAsk) && <Problem>{problem}</Problem>}
             {visit.extra && agreement && <ExtraAsked extra={visit.extra} agreed={agreement.total_cents} onOver={() => void read()}>
               <p className="text-sm leading-5 text-app-text-strong">{visit.extra.hold_text}</p>
               {actions.filter((action) => action.key === 'fix_card').map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={doing.fix_card}>{action.label}</button>)}
@@ -326,6 +333,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               </div>
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
+            {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths) => { setAnsweredAsk(ask.id); void run('photos', () => crewDays.setPhotos(id, paths, who), 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
@@ -347,11 +355,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{day.rain_date && !work && <Term name="Rain date">{day.rain_date.text}</Term>}</div></Card>
           )}
-          {visit.can_share_address && (
+          {visit.asks?.some((ask) => ask.state !== 'open') && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
+          {visit.can_share_address && !asked.some((ask) => ask.kind === 'address') && (
             <div className="order-2"><Choice type="checkbox" checked={Boolean(visit.address_shared)} disabled={Boolean(busy)} onChange={() => void run('share_address', () => crewDays.shareAddress(id, !visit.address_shared, who), visit.address_shared ? 'Your address is closed to the crew.' : 'The crew can see your address for this price.')}
               title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. You can turn it off any time." /></div>
           )}
-          {visit.request && ['price_pending', 'waitlisted'].includes(visit.status) && (
+          {visit.request && ['price_pending', 'waitlisted'].includes(visit.status) && !asked.some((ask) => ask.kind === 'photo') && (
             <Card title="Photos for your price" className="order-2">
               <p className="mb-3 text-sm leading-5 text-app-text-secondary">Optional. They help the crew price your home. Only the crew and Pantopus see them.</p>
               <PhotoPicker label="Add photos" max={3} photos={visit.request.photos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onPhotos={(next) => void run('photos', () => crewDays.setPhotos(id, next.map((p) => p.path), who))} />
