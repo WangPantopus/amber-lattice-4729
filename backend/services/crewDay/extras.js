@@ -143,7 +143,7 @@ async function propose(bookingId, userId, body = {}) {
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', "Extra work can be proposed once this home's card is holding its total, from two days before the visit.");
+  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
   await paidRoutes.mustBeOpen('crew', { cents: amount });
   const now = Date.now();
   const spare = await spareMinutes(booking, day, found.minutes || 0, now);
