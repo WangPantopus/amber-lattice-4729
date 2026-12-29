@@ -233,6 +233,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
+    @KeptPart var onDay: CrewDayOnDayDTO?
     /// Only on the home's own page.
     @KeptPart var managerPhone: CrewDayPhoneDTO?
 
@@ -276,6 +277,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case timeText = "time_text"
         case agreedUntilText = "agreed_until_text"
         case paysNowCents = "pays_now_cents"
+        case onDay = "on_day"
         case managerPhone = "manager_phone"
         case priceCents = "price_cents"
         case serviceDate = "service_date"
