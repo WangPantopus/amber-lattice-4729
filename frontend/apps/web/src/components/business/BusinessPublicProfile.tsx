@@ -172,9 +172,10 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   // A storefront link can replace a bag. Leave it untouched until the viewer and
   // current team membership are known, even if the menu has an older cached list.
   const myTeams = useQuery({
-    queryKey: queryKeys.myBusinesses(),
+    queryKey: [...queryKeys.myBusinesses(), 'storefront', currentUser?.id ?? null],
     queryFn: () => api.businesses.getMyBusinesses(),
     enabled: !!currentUser?.id && commerce?.ordering_enabled === true,
+    staleTime: 0,
     refetchOnMount: 'always',
     retry: false,
   });
