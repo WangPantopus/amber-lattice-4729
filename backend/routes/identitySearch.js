@@ -457,6 +457,8 @@ async function itemsBeside({ query, text, viewerId }) {
 }
 
 router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
+  // Found for this person, and a shop's mark in it is theirs: never kept by a cache.
+  res.set('Cache-Control', 'private, no-store');
   try {
     const queryText = String(req.query.q || '').trim().slice(0, MAX_QUERY_LENGTH);
     const scope = String(req.query.scope || 'all');
