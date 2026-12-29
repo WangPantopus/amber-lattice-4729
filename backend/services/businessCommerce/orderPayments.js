@@ -125,6 +125,12 @@ async function holdCoupon(payment, minutes = CHECKOUT_COUPON_MINUTES) {
   if (!couponOf(payment)) return { ok: true };
   const kept = await coupons().reserve({ redemptionId: couponOf(payment), paymentIntentId: payment.stripe_payment_intent_id, holdMinutes: minutes });
   if (kept.ok) return { ok: true };
+  if (kept.error === 'redeemed') {
+    // Used up by this very payment (two taps on Accept at once, or a repeat): it is this order's, and nobody else has it.
+    const row = await coupons().readRedemption(couponOf(payment)).catch(() => undefined);
+    if (row === undefined) return { ok: false, reason: 'unavailable' };
+    if (row?.payment_id === payment.id) return { ok: true };
+  }
   return { ok: false, reason: { redeemed: 'already_redeemed', in_use: 'in_use', expired: 'expired', unavailable: 'unavailable' }[kept.error] || 'not_applicable' };
 }
 

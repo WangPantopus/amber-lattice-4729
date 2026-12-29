@@ -332,7 +332,7 @@ async function refundChanged(payment) {
  * The order ended without being picked up. `by`: 'business' (declined, or cancelled after accepting), 'buyer' (they
  * cancelled), 'timeout' (nobody accepted in time), 'checkout' (the buyer never finished paying: nobody is told).
  */
-async function closed(order, { by }) {
+async function closed(order, { by, settling = false }) {
   if (by === 'checkout') return;
   const business = await businessOf(order);
   await toQueue(order);
@@ -370,9 +370,9 @@ async function closed(order, { by }) {
       words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason && order.decline_reason !== 'Refunded' ? ` (${order.decline_reason})` : ''}. ${refunded}` });
   } else {
     await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined',
-      title: `${business.name} couldn't take order ${order.order_number}`, body: `${card > 0 ? (gift > 0 ? `Your card hold was released, and your gift card has its ${giftText} back.` : 'Your card hold was released.')
+      title: `${business.name} couldn't take order ${order.order_number}`, body: `${card > 0 ? (gift > 0 ? `Your card hold ${settling ? 'is being' : 'was'} released, and your gift card has its ${giftText} back.` : settling ? 'Your card hold is being released.' : 'Your card hold was released.')
         : gift > 0 ? `Your gift card has its ${giftText} back.` : 'Nothing was charged.'}${gone ? ' The gift card on it can’t be used.' : ''}${rewardBack}` });
-    const released = [card > 0 ? 'Your card was not charged, and the hold on it has been released.' : null, gift > 0 ? `Your gift card has its ${giftText} back.` : null]
+    const released = [card > 0 ? (settling ? 'The hold on your card is being released.' : 'Your card was not charged, and the hold on it has been released.') : null, gift > 0 ? `Your gift card has its ${giftText} back.` : null]
       .filter(Boolean).join(' ');
     const why = order.status === 'expired' ? "didn't answer in time, so your order was cancelled" : `couldn't take your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}`;
     await emailGuest(order, { subject: `${business.name} couldn't take your order ${order.order_number}`,
