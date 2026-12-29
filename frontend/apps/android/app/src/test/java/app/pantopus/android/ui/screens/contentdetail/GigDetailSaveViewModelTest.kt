@@ -777,8 +777,15 @@ class GigDetailSaveViewModelTest {
     @Test
     fun a_new_time_that_is_refused_says_why() =
         runTest {
-            val vm = lifecycleVm(assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1"))
-            assertFalse(vm.canSuggestNewTime())
+            val unavailable = lifecycleVm(assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1"))
+            assertFalse(unavailable.canSuggestNewTime())
+            var refused = false
+            unavailable.suggestNewTime("2026-07-01T16:00:00Z", null, onFailure = {}) { refused = !it }
+            assertTrue(refused)
+            coVerify(exactly = 0) { extrasRepo.suggestNewTime("g1", any(), null) }
+
+            val vm = lifecycleVm(bookedWithNewTime("asked", "suggest"))
+            assertTrue(vm.canSuggestNewTime())
             coEvery { extrasRepo.suggestNewTime("g1", any(), null) } returns
                 NetworkResult.Failure(NetworkError.ClientError(400, """{"error":"Pick a time that is still ahead."}"""))
             var ok = true

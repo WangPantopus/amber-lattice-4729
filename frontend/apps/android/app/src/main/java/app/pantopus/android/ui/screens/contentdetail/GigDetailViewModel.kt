@@ -925,14 +925,43 @@ class GigDetailViewModel
         private var refreshQueued = false
         private var detailRead: Job? = null
 
-        /** Loading and failure say nothing about whether an open photo picker still belongs here. */
-        fun deliveryAssignmentLost(
-            id: String,
-            acceptedAt: String?,
-        ): Boolean {
-            val current = rawGig ?: return false
-            return _state.value is ContentDetailUiState.Loaded &&
-                current.id == id && (!viewerIsWorker || current.acceptedAt != acceptedAt)
+        // Keep only the terms the proof belongs to, never a private address.
+        data class DeliveryAssignment(
+            val task: String,
+            val worker: String,
+            val session: String,
+            val acceptedAt: String?,
+            val startedAt: String?,
+            val paymentId: String?,
+            val price: Double?,
+            val photoRequired: Boolean,
+            val legacyRead: Long?,
+        )
+
+        private var proofDenied = false
+
+        fun deliveryAssignment(): DeliveryAssignment? {
+            val gig = gigSnapshot() ?: return null
+            val actor = currentUserId() ?: return null
+            if (actor != gig.acceptedBy || gig.status !in listOf("in_progress", "completed")) return null
+            return DeliveryAssignment(
+                gig.id,
+                actor,
+                checkoutIdentities.scopeMarker(),
+                gig.acceptedAt,
+                gig.startedAt,
+                gig.paymentId,
+                gig.price,
+                gig.deliveryProofRequired == true,
+                detailRevision.takeIf { gig.acceptedAt == null && gig.startedAt == null },
+            )
+        }
+
+        /** Keep the picker registered through a transient failure. Only a fresh match can submit. */
+        fun deliveryAssignmentLost(original: DeliveryAssignment?): Boolean {
+            if (original == null || proofDenied || currentUserId() != original.worker) return true
+            if (checkoutIdentities.scopeMarker() != original.session) return true
+            return _state.value is ContentDetailUiState.Loaded && deliveryAssignment() != original
         }
 
         fun resumeDetail() {
@@ -1003,7 +1032,10 @@ class GigDetailViewModel
             if (revision != detailRevision) return false
             val allowed = bidCheckout.isCurrentReadScope()
             if (revision != detailRevision) return false
-            if (!allowed) withholdDetail("Your account changed. Reopen this task to continue.")
+            if (!allowed) {
+                proofDenied = true
+                withholdDetail("Your account changed. Reopen this task to continue.")
+            }
             return allowed
         }
 
@@ -1025,11 +1057,15 @@ class GigDetailViewModel
                         _fulfillment.value = null
                         _noShowConsequences.value = emptyList()
                     }
+                    proofDenied = false
                     viewerActsForBusiness = actsForBusiness
                     applyLoaded(gig, bids, historicalTip)
                     loadQuestions()
                 }
-                is NetworkResult.Failure -> withholdDetail(result.error.displayMessage("Couldn't load detail."))
+                is NetworkResult.Failure -> {
+                    if (result.error.code in listOf(401, 403, 404, 410)) proofDenied = true
+                    withholdDetail(result.error.displayMessage("Couldn't load detail."))
+                }
             }
         }
 
@@ -2039,9 +2075,10 @@ class GigDetailViewModel
             note: String?,
             onResult: (Boolean) -> Unit = {},
         ) {
-            val gig = rawGig
+            val gig = gigSnapshot()
             val actor = currentUserId()
-            if (gig == null || actor == null || (photos.isEmpty() && gig.deliveryProofRequired == true)) {
+            val original = deliveryAssignment()
+            if (gig == null || actor == null || original == null || (photos.isEmpty() && gig.deliveryProofRequired == true)) {
                 onResult(false)
                 return
             }
@@ -2063,7 +2100,9 @@ class GigDetailViewModel
                         }
                         val identity = checkoutIdentities.paymentIdentity() ?: return@launch
 
-                        suspend fun current(): Boolean = completionIsCurrent(identity, actor, marker, gig.id, generation)
+                        suspend fun current(): Boolean =
+                            completionIsCurrent(identity, actor, marker, gig.id, generation) &&
+                                sameStartAssignment(gigSnapshot(), gig) && deliveryAssignment() == original
 
                         if (!current()) return@launch
                         val urls = deliveryProofUrls(photos, gig.status?.lowercase() == "completed", ::current) ?: return@launch
@@ -2589,7 +2628,14 @@ class GigDetailViewModel
             note: String?,
             onFailure: (String) -> Unit,
             onResult: (Boolean) -> Unit,
-        ) = taskStep(onFailure, onResult, { "Your suggestion is out." }) { extrasRepo.suggestNewTime(gigId, startIso, note) }
+        ) {
+            if (!canSuggestNewTime()) {
+                onFailure("Check the latest task before suggesting a new time.")
+                onResult(false)
+                return
+            }
+            taskStep(onFailure, onResult, { "Your suggestion is out." }) { extrasRepo.suggestNewTime(gigId, startIso, note) }
+        }
 
         /** [answer] to the suggestion [id]: yes, no or withdraw. */
         fun answerNewTime(

@@ -35,9 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -338,6 +342,16 @@ fun GigDetailScreen(
 
     LaunchedEffect(stopState.recoveryError) { stopState.recoveryError?.let { showToast(it, true) } }
 
+    var proofAssignment by remember { mutableStateOf<GigDetailViewModel.DeliveryAssignment?>(null) }
+    val proofLost = deliveryTarget != null && viewModel.deliveryAssignmentLost(proofAssignment)
+    if (proofLost) {
+        LaunchedEffect(deliveryTarget) {
+            viewModel.retireDeliveryProof()
+            deliveryTarget = null
+            proofAssignment = null
+        }
+    }
+
     // Launch cut #4 (Open Gigs): a task the viewer neither posted nor works is open-task
     // browsing, hidden for the first launch; the detail and lifecycle of their own tasks stay,
     // and a business's owner and staff see its tasks.
@@ -364,7 +378,8 @@ fun GigDetailScreen(
                     tipRecovery.prepare()
                 }
                 // Assigned worker on an in-progress task → Delivery Proof sheet.
-                viewModel.canMarkDelivered() ->
+                viewModel.canMarkDelivered() -> {
+                    proofAssignment = viewModel.deliveryAssignment() ?: return@ContentDetailShell
                     deliveryTarget =
                         DeliveryProofTarget(
                             id = "deliver",
@@ -373,6 +388,7 @@ fun GigDetailScreen(
                             paid = viewModel.isPaidTask(),
                             photoRequired = viewModel.gigSnapshot()?.deliveryProofRequired == true,
                         )
+                }
                 // Assigned worker → start the task (the Task progress panel's action).
                 viewModel.canStartTask() -> viewModel.startTask()
                 // Phase 5 work item 3 — instant accept claims the task directly.
@@ -545,7 +561,9 @@ fun GigDetailScreen(
                         }.getOrNull()
                     },
                 onConfirm = { start, note ->
-                    if (submit.begin()) {
+                    if (!viewModel.canSuggestNewTime()) {
+                        submit.fail("Check the latest task before suggesting a new time.")
+                    } else if (submit.begin()) {
                         viewModel.suggestNewTime(
                             startIso =
                                 start
@@ -616,13 +634,8 @@ fun GigDetailScreen(
     }
 
     val delivery = deliveryTarget
-    val proofAssignment = remember(delivery) { if (delivery == null) null else viewModel.gigSnapshot()?.acceptedAt }
-    if (delivery != null && viewModel.deliveryAssignmentLost(delivery.gigId, proofAssignment)) {
-        LaunchedEffect(delivery.id) {
-            viewModel.retireDeliveryProof()
-            deliveryTarget = null
-        }
-    } else if (delivery != null) {
+    if (delivery != null && !proofLost) {
+        val verified = state is ContentDetailUiState.Loaded && proofAssignment == viewModel.deliveryAssignment()
         ModalBottomSheet(
             modifier = Modifier.sheetKeyboardRules(),
             onDismissRequest = {
@@ -631,19 +644,46 @@ fun GigDetailScreen(
             },
             sheetState = deliverySheetState,
         ) {
-            DeliveryProofSheet(
-                target = delivery,
-                onSubmit = { photos, note ->
-                    suspendCancellableCoroutine<Boolean> { cont ->
-                        cont.invokeOnCancellation { viewModel.retireDeliveryProof() }
-                        viewModel.submitDeliveryProof(photos, note) { result -> if (cont.isActive) cont.resume(result) }
+            // Keep the Activity Result registration in composition across the photo picker.
+            // Hide the existing form until the same assignment is confirmed.
+            val focus = LocalFocusManager.current
+            LaunchedEffect(verified) { if (!verified) focus.clearFocus(force = true) }
+            val concealed =
+                Modifier
+                    .size(0.dp)
+                    .clipToBounds()
+                    .focusProperties { canFocus = false }
+                    .clearAndSetSemantics {}
+            Box(if (verified) Modifier else concealed) {
+                DeliveryProofSheet(
+                    target = delivery,
+                    onSubmit = { photos, note ->
+                        if (!verified || viewModel.deliveryAssignmentLost(proofAssignment)) return@DeliveryProofSheet false
+                        suspendCancellableCoroutine<Boolean> { cont ->
+                            cont.invokeOnCancellation { viewModel.retireDeliveryProof() }
+                            viewModel.submitDeliveryProof(photos, note) { result -> if (cont.isActive) cont.resume(result) }
+                        }
+                    },
+                    onDismiss = {
+                        viewModel.retireDeliveryProof()
+                        deliveryTarget = null
+                    },
+                )
+            }
+            if (!verified) {
+                Column(Modifier.fillMaxWidth().padding(Spacing.s4), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (state is ContentDetailUiState.Error) {
+                        Text("Couldn’t check this assignment.")
+                        TextButton(onClick = { viewModel.load() }) { Text("Try again") }
+                    } else {
+                        Text("Checking assignment…")
                     }
-                },
-                onDismiss = {
-                    viewModel.retireDeliveryProof()
-                    deliveryTarget = null
-                },
-            )
+                    TextButton(onClick = {
+                        viewModel.retireDeliveryProof()
+                        deliveryTarget = null
+                    }) { Text("Discard and close") }
+                }
+            }
         }
     }
 
