@@ -25,6 +25,7 @@ const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
+const statement = require('../services/crewDay/statement');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -47,7 +48,7 @@ const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standard
 const startLimiter = limiter('start', 10 * 60 * 1000, 20);
 // Stopping an email goes by its own link: a mail provider's machines send many people's from one address, and none may be lost.
 const stopLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
-  keyGenerator: (req) => { const token = req.params.token || req.body?.token || req.headers['x-crew-day-token']; return `crew-day-stop:${guests.idFor('hear', token) || guests.idFor('season', token) || clientIpKey(req)}`; },
+  keyGenerator: (req) => `crew-day-stop:${guests.stopsFor(req.params.token || req.body?.token || req.headers['x-crew-day-token']) || clientIpKey(req)}`,
   message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const codeLimiter = limiter('code', 10 * 60 * 1000, 40);
 const privateLimiter = limiter('private', 60 * 1000, 120);
@@ -223,13 +224,21 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
 });
 router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) => hearAgain.list(req.params.id, req.user.id)));
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
+// Every dollar of the day by home, for whoever may see money there, and the same as a file.
+router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
+router.get('/:id/statement.csv', verifyToken, answer('crew_statement_file', async (req, res) => {
+  const file = statement.csvOf(await statement.read(req.params.id, req.user.id));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.name}"`, 'Cache-Control': 'no-store' });
+  res.send(file.text);
+}));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
 router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
 router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
 router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
-router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId, body) => hearAgain.invite(id, userId, body)));
+router.post('/:id/invite-chosen', verifyToken, crewDay('invite_chosen', (id, userId, body) => hearAgain.inviteChosen(id, userId, body)));
+router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => hearAgain.invite(id, userId)));
 router.post('/:id/route/order', verifyToken, crewDay('route_order', (id, userId, body) => dayOf.order(id, userId, body)));
 router.post('/:id/running-late', verifyToken, crewDay('running_late', (id, userId, body) => dayOf.runningLate(id, userId, body)));
 

@@ -39,6 +39,7 @@ function keys() {
 const sign = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
 /** A link in an email that does one thing, `purpose`, and opens no visit. */
 const purposeText = (purpose, id) => `pantopus:crew-day-${purpose}:v1:${id}`;
+const STOPS = ['hear', 'season'];
 const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
   return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -70,6 +71,9 @@ function idFor(purpose, token) {
   const id = idIn(token);
   return id && keys().some((key) => same(String(token).slice(32), sign(key, purposeText(purpose, id)))) ? id : null;
 }
+
+/** The booking whose emails a token stops, whichever they are, or null. */
+const stopsFor = (token) => STOPS.map((purpose) => idFor(purpose, token)).find(Boolean) || null;
 
 /** Whether a token opens this booking now. */
 function opens(booking, token) {
@@ -215,4 +219,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenOf, idFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
+module.exports = { tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };

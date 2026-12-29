@@ -181,4 +181,4 @@ function teamItem(item) {
   return { ...rest, low_stock: lowStock(rest) };
 }
 
-module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, KEYS, MAX_PAGE_ITEMS };
+module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, KEYS, MAX_PAGE_ITEMS };
