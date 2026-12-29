@@ -7,10 +7,12 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
@@ -99,6 +101,10 @@ open class StorefrontOrdersRepository
             buyers({ listOf(it) }) { api.confirmAuth(orderId).order }
 
         open suspend fun cancel(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.cancel(orderId).order }
+
+        /** A new pickup code; the one before stops working. */
+        open suspend fun newPickupCode(orderId: String): NetworkResult<BuyerOrderDto> =
+            buyers({ listOf(it) }) { api.newPickupCode(orderId).order }
 
         open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.order(orderId).order }
 
@@ -214,6 +220,20 @@ open class StorefrontOrdersRepository
             orderId: String,
             status: String,
         ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.setStatus(businessId, orderId, OrderStatusRequest(status)) }
+
+        /** The four digits the customer said; the server compares them and counts the tries. */
+        open suspend fun handOver(
+            businessId: String,
+            orderId: String,
+            code: String,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.handOver(businessId, orderId, HandOverRequest(code)) }
+
+        /** Money taken at the counter, or taken off the order again. */
+        open suspend fun counterPayment(
+            businessId: String,
+            orderId: String,
+            paid: Boolean,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.counterPayment(businessId, orderId, CounterPaymentRequest(paid)) }
 
         open suspend fun decline(
             businessId: String,

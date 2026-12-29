@@ -44,6 +44,7 @@ object CommerceCode {
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
     const val ASK_GONE = "ASK_GONE"
+    const val WRONG_PICKUP_CODE = "WRONG_CODE"
 
     /** Another refund of the same payment hasn't ended yet. In capitals when it answers a customer's request. */
     const val REFUND_UNDER_WAY = "refund_in_progress"
