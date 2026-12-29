@@ -200,7 +200,8 @@ class CrewDayHomeDetails(
             optionId = draft.optionId,
             addOnIds = draft.addOnIds,
             note = draft.note.trim().ifEmpty { null },
-            shareAddress = draft.shares.takeIf { looks },
+            // A no is always sent, or an address shared before would stay open; a yes only where the crew works out the price.
+            shareAddress = if (draft.shares) true.takeIf { looks } else false,
         )
     }
 

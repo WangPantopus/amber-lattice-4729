@@ -80,7 +80,7 @@ internal fun stopSteps(
             "start" -> viewModel.startWork(home.id)
             CrewDayHomeViewModel.DONE ->
                 scope.launch {
-                    viewModel.beginReport(home, day.included)
+                    viewModel.beginReport(home, day)
                     actions.onReport(viewModel.businessId, home.id)
                 }
             else -> actions.onOpenHome(home.id, key)
