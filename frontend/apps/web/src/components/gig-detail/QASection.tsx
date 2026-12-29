@@ -43,8 +43,7 @@ function publicFile(url: unknown): url is string {
 function TaskQuestions({ gigId, isMyGig, currentUserId, canAsk }: QASectionProps) {
   const session = useGigListSession();
   const [questions, setQuestions] = useState<GigQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [readState, setReadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const readGeneration = useRef(0);
   const activeScope = useRef<string | null>(null);
   const scope = `${gigId}:${currentUserId || ''}`;
@@ -59,36 +58,39 @@ function TaskQuestions({ gigId, isMyGig, currentUserId, canAsk }: QASectionProps
   const current = () => Boolean(currentUserId) && activeScope.current === scope && session.isCurrent();
 
   // Retire an upload before a replacement editor can appear, even on A → B → A.
-  useLayoutEffect(() => () => {
-    activeScope.current = null;
-    attempt.current = null;
-  }, []);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    return () => {
+      activeScope.current = null;
+      attempt.current = null;
+      readGeneration.current += 1;
+    };
+  }, [scope]);
 
-  const loadQuestions = useCallback(async () => {
+  const loadQuestions = useCallback(() => {
     if (activeScope.current !== scope) return;
     const generation = ++readGeneration.current;
     const isCurrent = () => activeScope.current === scope && readGeneration.current === generation;
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const data = await api.gigs.getGigQuestions(gigId);
-      if (isCurrent()) setQuestions(data.questions || []);
-    } catch {
-      if (isCurrent()) setLoadError(true);
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
+    return api.gigs.getGigQuestions(gigId).then(
+      data => {
+        if (!isCurrent()) return;
+        setQuestions(data.questions || []);
+        setReadState('ready');
+      },
+      () => {
+        if (isCurrent()) setReadState('failed');
+      },
+    );
   }, [gigId, scope]);
 
   useEffect(() => {
-    activeScope.current = scope;
-    setQuestions([]);
     void loadQuestions();
-    return () => {
-      activeScope.current = null;
-      readGeneration.current += 1;
-    };
-  }, [loadQuestions, scope]);
+  }, [loadQuestions]);
+
+  const retryQuestions = () => {
+    setReadState('loading');
+    void loadQuestions();
+  };
 
   const cancelAnswer = useCallback(() => {
     if (attempt.current?.posting) return;
@@ -319,16 +321,16 @@ function TaskQuestions({ gigId, isMyGig, currentUserId, canAsk }: QASectionProps
         </div>
       )}
 
-      {loadError && (
+      {readState === 'failed' && (
         <div role="alert">
-          <ErrorState message="We couldn't load questions. Please try again." onRetry={loadQuestions} />
+          <ErrorState message="We couldn't load questions. Please try again." onRetry={retryQuestions} />
         </div>
       )}
 
       {/* Questions list */}
-      {loading && questions.length === 0 ? (
+      {readState === 'loading' && questions.length === 0 ? (
         <p className="text-sm text-app-text-secondary text-center py-4">Loading questions...</p>
-      ) : loadError && questions.length === 0 ? null : otherQuestions.length === 0 && pinnedQuestions.length === 0 ? (
+      ) : readState === 'failed' && questions.length === 0 ? null : otherQuestions.length === 0 && pinnedQuestions.length === 0 ? (
         <p className="text-sm text-app-text-secondary text-center py-4">
           {currentUserId && !isMyGig && canAsk ? 'No questions yet. Be the first to ask!' : 'No questions yet.'}
         </p>
