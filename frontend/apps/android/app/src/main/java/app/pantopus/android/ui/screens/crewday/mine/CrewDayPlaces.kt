@@ -13,8 +13,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -23,6 +25,8 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayUnsentReports
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayWithoutSignal
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -30,6 +34,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,15 +53,42 @@ class TodayCrewDaysViewModel
         private val _today = MutableStateFlow(CrewDaysTodayResponse())
         val today: StateFlow<CrewDaysTodayResponse> = _today.asStateFlow()
 
+        private val _unread = MutableStateFlow(false)
+
+        /** The last read got no answer. */
+        val unread: StateFlow<Boolean> = _unread.asStateFlow()
+
         /** A read that fails leaves the card as it was; Today says for itself when the phone is offline. */
         fun load() {
-            viewModelScope.launch { (repository.today() as? NetworkResult.Success)?.let { _today.value = it.data } }
+            viewModelScope.launch {
+                when (val read = repository.today()) {
+                    is NetworkResult.Success -> {
+                        _today.value = read.data
+                        _unread.value = false
+                    }
+                    is NetworkResult.Failure -> _unread.value = read.error.code.let { it == null || it >= SERVER_FAULT }
+                }
+            }
         }
+
+        /** Reads again every half minute until there is an answer. */
+        fun tryAgain() =
+            viewModelScope.launch {
+                while (_unread.value) {
+                    delay(AGAIN_MS)
+                    load()
+                }
+            }
 
         /** "Not for me" hides that day for good. */
         fun dismiss(dayId: String) {
             _today.value = _today.value.copy(nearby = emptyList())
             viewModelScope.launch { repository.dismiss(dayId) }
+        }
+
+        private companion object {
+            const val SERVER_FAULT = 500
+            const val AGAIN_MS = 30_000L
         }
     }
 
@@ -76,6 +108,7 @@ fun TodayCrewDays(
         viewModel.load()
         onPauseOrDispose { }
     }
+    WorkingToday(viewModel, modifier)
     val near = today.nearby.firstOrNull()
     if (today.visits.isEmpty() && near == null) return
     Column(modifier = modifier.fillMaxWidth().testTag("today.crewDays"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -87,6 +120,27 @@ fun TodayCrewDays(
             CrewDayButton("Not for me", { viewModel.dismiss(day.id) }, style = CrewDayButtonStyle.Quiet)
         }
     }
+}
+
+/** For whoever works a route today: a stop nobody is known to have heard of, and without signal the way to stop at all. */
+@Composable
+private fun WorkingToday(
+    viewModel: TodayCrewDaysViewModel,
+    modifier: Modifier,
+) {
+    val unread by viewModel.unread.collectAsStateWithLifecycle()
+    LifecycleStartEffect(unread) {
+        // Signal may come back while Today stays open.
+        val again = if (unread) viewModel.tryAgain() else null
+        onStopOrDispose { again?.cancel() }
+    }
+    CrewDayUnsentReports({ _, _ -> }, withReports = false)
+    CrewDayWithoutSignal(
+        unread,
+        onReport = null,
+        onOpenDay = { DeepLinkRouter.handleOver("businesses/${it.businessId}/crew-days/d/${it.dayId}") },
+        modifier = modifier,
+    )
 }
 
 /** The open days a crew chose to be found by, for its page. */

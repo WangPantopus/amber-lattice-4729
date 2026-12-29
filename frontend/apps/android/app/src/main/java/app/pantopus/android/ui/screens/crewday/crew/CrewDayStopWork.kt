@@ -76,7 +76,7 @@ private fun Context.dial(number: String) {
     runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
 }
 
-private fun Context.dial911() = dial("911")
+internal fun Context.dial911() = dial("911")
 
 /** The crew's manager, under 911 and never in its place; nothing where the server gave no number. */
 @Composable

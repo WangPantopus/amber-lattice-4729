@@ -1,8 +1,5 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -93,20 +91,25 @@ class CrewDayWithoutSignalViewModel
         }
     }
 
-/** Over a page that got no answer today: work can still be stopped and reported, at each home it is about. */
+/**
+ * Where a page got no answer today: what to do if something is wrong, at each home it is about. The homes are the ones this
+ * phone last read, so nothing here says that the person is still on that route; the server checks it when it arrives.
+ */
 @Composable
 internal fun CrewDayWithoutSignal(
     /** The page got no answer. */
     unread: Boolean,
-    onReport: (businessId: String, homeId: String) -> Unit,
+    /** Opens a report; null where the page can only lead to the day ([onOpenDay]). */
+    onReport: ((businessId: String, homeId: String) -> Unit)?,
     /** Whether this page is about that home, and doesn't offer these steps itself. */
-    isHere: (CrewDayMorningHome) -> Boolean,
+    isHere: (CrewDayMorningHome) -> Boolean = { true },
+    onOpenDay: ((CrewDayMorningHome) -> Unit)? = null,
+    modifier: Modifier =
+        Modifier.heightIn(max = HEIGHT).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
     viewModel: CrewDayWithoutSignalViewModel = hiltViewModel(),
 ) {
     val kept by viewModel.homes.collectAsStateWithLifecycle(emptyList())
     var stopping by rememberSaveable { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val homes = kept.filter(isHere)
     // A sheet that is open stays, also when signal comes back under it.
     kept.firstOrNull { it.homeId == stopping }?.let { home ->
         CrewPane {
@@ -123,45 +126,68 @@ internal fun CrewDayWithoutSignal(
             )
         }
     }
+    val homes = kept.filter(isHere)
     if (!unread || homes.isEmpty()) return
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = HEIGHT)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.s4)
-                .padding(top = Spacing.s3)
-                .testTag("crewDay.withoutSignal"),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        CrewDayCard(title = "Without signal you can still") {
-            CrewDayQuiet("It's kept on this phone and goes by itself once there is signal.")
-            homes.forEach { home ->
-                CrewDayHeading(home.label, style = smallBold)
-                CrewDayButton(
-                    if (home.started) "Stop work" else "Report a problem",
-                    { stopping = home.homeId },
-                    Modifier.testTag("crewDay.withoutSignal.stop"),
-                    CrewDayButtonStyle.Stop,
-                    PantopusIcon.TriangleAlert,
-                )
-                if (home.onDay.report) {
-                    CrewDayButton(
-                        "Report finished work",
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    CrewDayCard(title = "Something wrong?", modifier = modifier.testTag("crewDay.withoutSignal")) {
+        CrewDayQuiet("If anyone is hurt or in danger, call 911 first.")
+        CrewDayButton(
+            "Call 911",
+            context::dial911,
+            Modifier.testTag("crewDay.withoutSignal.911"),
+            CrewDayButtonStyle.Secondary,
+            PantopusIcon.Phone,
+        )
+        homes.forEach { home ->
+            HomeSteps(
+                home,
+                onStop = { stopping = home.homeId },
+                onReport =
+                    onReport?.takeIf { home.onDay.report }?.let { open ->
                         {
                             scope.launch {
                                 viewModel.beginReport(home)
-                                onReport(home.businessId, home.homeId)
+                                open(home.businessId, home.homeId)
                             }
-                        },
-                        Modifier.testTag("crewDay.withoutSignal.report"),
-                        CrewDayButtonStyle.Secondary,
-                    )
-                }
+                        }
+                    },
+            )
+        }
+        CrewDayQuiet(
+            "Homes as this phone last read them. What you send is kept here, goes by itself once there is signal, and is " +
+                "checked then.",
+        )
+        onOpenDay?.let { open ->
+            homes.distinctBy { it.dayId }.filter { it.dayId.isNotEmpty() }.forEach { home ->
+                CrewDayButton(
+                    "Finished? Open the day",
+                    { open(home) },
+                    Modifier.testTag("crewDay.withoutSignal.day"),
+                    CrewDayButtonStyle.Quiet,
+                )
             }
         }
     }
 }
 
-private val HEIGHT = 420.dp
+@Composable
+private fun HomeSteps(
+    home: CrewDayMorningHome,
+    onStop: () -> Unit,
+    onReport: (() -> Unit)?,
+) {
+    CrewDayHeading(listOfNotNull(home.label, home.details).filter(String::isNotBlank).joinToString(", "), style = smallBold)
+    CrewDayButton(
+        if (home.started) "Stop work" else "Report a problem",
+        onStop,
+        Modifier.testTag("crewDay.withoutSignal.stop"),
+        CrewDayButtonStyle.Stop,
+        PantopusIcon.TriangleAlert,
+    )
+    onReport?.let {
+        CrewDayButton("Report finished work", { it() }, Modifier.testTag("crewDay.withoutSignal.report"), CrewDayButtonStyle.Secondary)
+    }
+}
+
+private val HEIGHT = 480.dp
