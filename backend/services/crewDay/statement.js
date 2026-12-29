@@ -110,18 +110,33 @@ function statementOf(day, homes) {
   };
 }
 
-async function read(dayId, userId) {
-  const day = await store.getDay(dayId, { kind: 'offer' });
-  const days = require('./days');
-  await days.requireRoute(day, userId);
-  const may = await Promise.all(['profile.edit', 'finance.view'].map((permission) => days.crewAccess(day.business_user_id, userId, permission)));
+async function mustSeeMoney(businessId, userId) {
+  const { crewAccess } = require('./days');
+  if (!/^[0-9a-f-]{36}$/i.test(String(businessId)) || !(await crewAccess(businessId, userId)).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that business.');
+  const may = await Promise.all(['profile.edit', 'finance.view'].map((permission) => crewAccess(businessId, userId, permission)));
   if (!may.some((one) => one.hasAccess)) throw new CrewDayError(403, 'NOT_ALLOWED', 'You can\'t see money here. Ask the owner if you need to.');
-  const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
+}
+/** The day, for somebody who may see its money. */
+async function openFor(dayId, userId) {
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  await require('./days').requireRoute(day, userId);
+  await mustSeeMoney(day.business_user_id, userId);
+  return day;
+}
+
+/** The statement of a day whose homes are read already. */
+async function of(day, rows) {
   const { payments, shares } = await money.sharesOf(day, rows);
-  const of = (b) => payments.get(String(b.id)) || [];
+  const paidBy = (b) => payments.get(String(b.id)) || [];
   await require('../businessStatement').markInWallet(day.business_user_id, [...payments.values()].flat());
-  const homes = rows.map((b, index) => (rules.COMMITTED.includes(b.status) || (b.status === 'refunded' && of(b).length) ? homeOf(b, index, day, shares.get(String(b.id)), of(b)) : null)).filter(Boolean);
-  return { day, statement: statementOf(day, homes) };
+  const homes = rows.map((b, index) => (rules.COMMITTED.includes(b.status) || (b.status === 'refunded' && paidBy(b).length) ? homeOf(b, index, day, shares.get(String(b.id)), paidBy(b)) : null)).filter(Boolean);
+  return statementOf(day, homes);
+}
+
+async function read(dayId, userId) {
+  const day = await openFor(dayId, userId);
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
+  return { day, rows, statement: await of(day, rows) };
 }
 
 const dollars = (cents) => (cents === null ? '' : `${cents < 0 ? '-' : ''}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, '0')}`);
@@ -136,4 +151,4 @@ function csvOf({ day, statement }) {
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, statementOf, csvOf };
+module.exports = { read, of, mustSeeMoney, statementOf, csvOf };
