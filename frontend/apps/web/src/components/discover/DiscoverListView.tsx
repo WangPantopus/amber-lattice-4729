@@ -18,7 +18,7 @@ import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
 import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { isSearchScopeAvailable, searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
-import ItemResults, { ItemResult, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
+import ItemResults, { ItemResult, ItemsUnread, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
 import FewFound, { useNearbyShops } from '@/components/storefront/FewFound';
 import { sameText } from '@/components/saved/SaveSearchDialog';
 import { plainText } from '@/lib/searchText';
@@ -398,6 +398,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Things to buy or book first */}
+                {!reading && !error && thing.unread && <ItemsUnread retry={thing.retry} />}
                 {!reading && !error && firstItems.length > 0 && (
                   <section className="mb-5" aria-labelledby="doorway-items-title" data-testid="doorway-items">
                     <div className="mb-2 flex min-h-[28px] items-center justify-between gap-3">
@@ -471,7 +472,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && !shops.reading && shops.shops.length === 0 && (answered && !noLocation ? <NothingElse /> : (
+                {!reading && !failure && !thing.unread && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && !shops.reading && shops.shops.length === 0 && (answered && !noLocation ? <NothingElse /> : (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}

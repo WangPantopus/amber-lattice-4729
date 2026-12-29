@@ -1329,6 +1329,8 @@ export interface ItemSearchResult {
     distance_miles: number | null;
     open_now: boolean | null;
     ordering_enabled: boolean;
+    /** The nearest of its places that sells it, which the distance and the hours are about. Only for one with several. */
+    location?: { id: string; name: string | null };
   };
 }
 
