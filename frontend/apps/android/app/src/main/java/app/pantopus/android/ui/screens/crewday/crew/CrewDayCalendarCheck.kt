@@ -112,7 +112,7 @@ fun CrewDayCalendarScreen(
                     if (check.canConfirm) "info" else "warn",
                     offer.title ?: "Are you really free?",
                     check.text,
-                    deadline = offer.confirmByText,
+                    deadline = offer.confirmByText?.let { "Answer by $it" },
                 )
                 CrewDayCard(title = "${offer.dateText}, ${offer.windowText}") {
                     if (check.jobs.isEmpty()) {

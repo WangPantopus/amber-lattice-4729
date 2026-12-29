@@ -46,7 +46,7 @@ internal fun OfferToCompare(
                 listOfNotNull(
                     offer.needsText?.let { CrewDayRowText("Goes ahead", it) },
                     offer.rainDate?.let { CrewDayRowText("Rain date", it.dateText) },
-                    offer.expiresText?.let { CrewDayRowText("Offer ends", it) },
+                    offer.expiresText?.let { CrewDayRowText("Offer ends", it.removePrefix("Offer ends ")) },
                 ),
             lined = true,
         )

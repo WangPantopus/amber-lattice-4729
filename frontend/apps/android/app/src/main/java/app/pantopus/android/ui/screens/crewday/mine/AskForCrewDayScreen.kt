@@ -160,7 +160,7 @@ private val SERVICES =
         "other" to "Something else",
     )
 
-private const val ANY_CREW_WORDS = " Local crews that do this work hear about your street, and the first to open a day answers you."
+private const val ANY_CREW_WORDS = " Local crews that do this work hear about your street and can send you offers to compare."
 
 @Composable
 fun AskForCrewDayScreen(

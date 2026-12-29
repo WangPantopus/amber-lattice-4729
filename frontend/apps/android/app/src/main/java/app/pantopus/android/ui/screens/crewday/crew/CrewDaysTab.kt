@@ -182,7 +182,7 @@ fun CrewDaysTab(
                             onWithdraw = viewModel::withdrawOffer,
                         )
                     },
-                    onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.readiness.ready },
+                    onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.maySetUp(request) },
                     onDecline = {
                         viewModel.clearProblem()
                         declining = request.id
@@ -254,6 +254,10 @@ private fun Readiness(
     }
 }
 
+/** With an offer out, its answer is the way to a day; a second way beside it would open another one. */
+private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
+    readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw } != true
+
 /** The server takes an offer only from a crew whose documents were checked. */
 private fun CrewDayListDto.mayOffer(): Boolean = readiness.ready && readiness.documentsVerified != false
 
@@ -301,7 +305,7 @@ private fun MyOffer(
             if (offer.can.confirm) "warn" else "info",
             offer.title ?: "Your offer for ${offer.dateText}",
             offer.text,
-            deadline = if (offer.can.confirm) offer.confirmByText else offer.expiresText,
+            deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
