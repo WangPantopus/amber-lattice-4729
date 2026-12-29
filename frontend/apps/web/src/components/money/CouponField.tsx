@@ -3,7 +3,7 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Ticket } from 'lucide-react';
-import { getAuthToken, mailCoupons } from '@pantopus/api';
+import { type businessMoney, getAuthToken, mailCoupons } from '@pantopus/api';
 import { apiError } from './money';
 
 /** A coupon taken to a checkout: its id, and the offer it is from (which lets it go when the payer backs out). */
@@ -11,6 +11,22 @@ export interface TakenCoupon {
   redemptionId: string;
   deliveryId: string;
   label: string;
+}
+
+export type CouponSheet = businessMoney.PaymentSheet & { releaseCoupon?: () => void };
+
+/** Keep cancellation tied to the checkout that created the hold, even if the user changes offers later. */
+export function bindCoupon(sheet: businessMoney.PaymentSheet, redemptionId?: string | null, deliveryId?: string | null): CouponSheet {
+  const version = sheet.coupon_reservation_version;
+  if (!version || !deliveryId || !redemptionId || sheet.quote.coupon?.redemption_id !== redemptionId) return sheet;
+
+  return {
+    ...sheet,
+    releaseCoupon: () => {
+      // A replaced hold belongs to another checkout. Never retry with a newer version.
+      void mailCoupons.releaseOffer(deliveryId, version).catch(() => {});
+    },
+  };
 }
 
 /** A code as it is compared: case, spaces, dashes and the business's letters in front don't matter. */

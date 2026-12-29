@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
-import CouponField from '@/components/money/CouponField';
+import { businessMoney, getAuthToken, guestCheckout } from '@pantopus/api';
+import CouponField, { bindCoupon, type CouponSheet } from '@/components/money/CouponField';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
@@ -34,7 +34,7 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [loadError, setLoadError] = useState('');
   const [choice, setChoice] = useState<TipChoice>(null);
   const [quote, setQuote] = useState<businessMoney.Quote | null>(null);
-  const [sheet, setSheet] = useState<businessMoney.PaymentSheet | null>(null);
+  const [sheet, setSheet] = useState<CouponSheet | null>(null);
   const [paid, setPaid] = useState<businessMoney.PaidScreen | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -193,7 +193,8 @@ export default function PayLinkClient({ token }: { token: string }) {
       }
       setReceiptToken(null);
       if (crewDay) keepPurchase(scope, { requestId: purchase.requestId, what: purchase.what, email: '', name: '' });
-      setSheet(await businessMoney.payPayLink(token, tip, totalCents, couponId, crewDay ? { house: purchase.what, client_request_id: purchase.requestId } : undefined));
+      const started = await businessMoney.payPayLink(token, tip, totalCents, couponId, crewDay ? { house: purchase.what, client_request_id: purchase.requestId } : undefined);
+      setSheet(bindCoupon(started, couponId, offerId));
     } catch (error) {
       const problem = apiError(error);
       // It went through before and only the answer was lost: its paid screen, never another payment.
@@ -332,8 +333,7 @@ export default function PayLinkClient({ token }: { token: string }) {
               onPaid={(r) => { setPaid(r.paid_screen); setSheet(null); }}
               onCancel={() => {
                 setSheet(null);
-                // Backing out lets the coupon go, so it can be used in store or on another try.
-                if (couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+                sheet.releaseCoupon?.();
               }} />
           )}
           {message && sheet && <p role="alert" className="text-sm text-red-600">{message}</p>}
