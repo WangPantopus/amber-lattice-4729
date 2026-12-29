@@ -192,7 +192,8 @@ const COUPON_HOLD_MINUTES = 30;
 async function pendingCouponCheckout(bookingId, expected) {
   const { paymentId, paymentIntentId, redemptionId, payerId } = expected || {};
   if (![bookingId, paymentId, redemptionId, payerId].every(isUuid)
-    || typeof paymentIntentId !== 'string' || !paymentIntentId.trim()) return null;
+    || typeof paymentIntentId !== 'string' || !paymentIntentId.trim()
+    || typeof expected.reservedUntil !== 'string' || !expected.reservedUntil) return null;
 
   const { data: booking, error } = await supabaseAdmin.from('Booking')
     .select(`id, owner_id, owner_user_id, invitee_user_id, policy_snapshot, updated_at,
@@ -228,7 +229,7 @@ async function pendingCouponCheckout(bookingId, expected) {
     .is('redeemed_at', null).is('business_invoice_id', null).is('listing_order_id', null)
     .gt('reserved_until', 'now').maybeSingle();
   if (holdError) throw holdError;
-  if (!hold || (expected.reservedUntil !== undefined && expected.reservedUntil !== hold.reserved_until)) return null;
+  if (!hold || expected.reservedUntil !== hold.reserved_until) return null;
   return { paymentStatus: payment.payment_status, updatedAt: booking.updated_at, reservedUntil: hold.reserved_until };
 }
 
@@ -240,7 +241,7 @@ async function cancelPendingCouponCheckout(bookingId, expected) {
   const { paymentId, paymentIntentId, redemptionId, payerId } = expected;
   const cancelled = await stripeService.cancelAuthorization(paymentId, {
     askStripe: true,
-    expectedUnpaidBooking: { bookingId, paymentIntentId, redemptionId, payerId },
+    expectedUnpaidBooking: { bookingId, paymentIntentId, redemptionId, payerId, reservedUntil: before.reservedUntil },
   });
   if (cancelled?.success !== true) return null;
 
@@ -253,6 +254,7 @@ async function cancelPendingCouponCheckout(bookingId, expected) {
   const { data, error } = await supabaseAdmin.rpc('cancel_unpaid_coupon_booking', {
     p_booking_id: bookingId, p_payment_id: paymentId, p_payment_intent_id: paymentIntentId,
     p_redemption_id: redemptionId, p_actor_id: payerId, p_expected_updated_at: before.updatedAt,
+    p_expected_reserved_until: before.reservedUntil,
   });
   if (error) throw error;
   const booking = data?.booking;
