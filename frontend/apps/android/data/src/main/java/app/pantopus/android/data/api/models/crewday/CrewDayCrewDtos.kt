@@ -195,6 +195,7 @@ data class CrewDayHomeProblemDto(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeDayDto(
+    val id: String = "",
     @Json(name = "window_start") val windowStart: String = "08:00",
     @Json(name = "window_end") val windowEnd: String = "14:00",
 )
