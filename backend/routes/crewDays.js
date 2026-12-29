@@ -21,6 +21,7 @@ const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
+const asks = require('../services/crewDay/asks');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -104,6 +105,8 @@ router.get('/visits/:id', answer('visit', async (req) => {
 }));
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
+// What the crew asked while it works out the price: a photo, the address, or a plain no.
+router.post('/visits/:id/ask-answer', visit('ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); return asks.answer(booking, day, who, body); }));
 router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   return messages.fromHousehold(day, booking, who, body.text);
@@ -222,6 +225,8 @@ router.post('/homes/:id/messages', verifyToken, home('message', async (id, userI
   return messages.fromCrew(day, booking, userId, body.text);
 }));
 router.post('/homes/:id/quote', verifyToken, home('quote', (id, userId, body) => bookings.sendQuote(id, userId, body)));
+router.post('/homes/:id/ask', verifyToken, home('ask', async (id, userId, body) => { const { booking, day } = await bookings.crewBooking(id, userId, 'profile.edit'); return asks.ask(booking, day, userId, body); }));
+router.post('/homes/:id/ask-end', verifyToken, home('ask_end', async (id, userId, body) => { const { booking } = await bookings.crewBooking(id, userId, 'profile.edit'); return asks.takeBack(booking, body); }));
 router.post('/homes/:id/decline', verifyToken, home('decline', (id, userId, body) => bookings.declineHome(id, userId, body)));
 router.post('/homes/:id/release', verifyToken, home('release', (id, userId, body) => bookings.release(id, userId, body)));
 router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => extras.propose(id, userId, body)));
