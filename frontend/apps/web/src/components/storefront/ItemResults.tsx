@@ -110,7 +110,7 @@ const SLOW_MS = 2000;
  * [waiting] holds the businesses back a moment; things that take longer stay in their own tab, never pushing down what
  * is already being read.
  */
-export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; waiting: boolean } {
+export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; namesBusiness: boolean; waiting: boolean } {
   const list = useItemsNearby(ask, false, on);
   const key = JSON.stringify(ask);
   const [tooSlow, setTooSlow] = useState('');
@@ -122,7 +122,7 @@ export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchRe
   }, [waiting, key]);
   // Not asked for: none, also of the ones an earlier look has kept.
   const first = on && tooSlow !== key ? list.data?.pages[0] : undefined;
-  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, waiting };
+  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, namesBusiness: first?.names_business === true, waiting };
 }
 
 /** "Items nearby": things to buy or book, the nearest good match first. */

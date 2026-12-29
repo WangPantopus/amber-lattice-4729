@@ -94,7 +94,7 @@ async function look({ lat, lon, text, radiusMiles, businesses, now }) {
     .slice(0, LOOKED_AT);
 
   const cards = await Promise.all(near.map(async (listing) => ({ listing, card: (await listingCard(listing.id))?.listing || null })));
-  return cards
+  const shops = cards
     // No card: closed or hidden. No candidate to claim: somebody has.
     .filter(({ card }) => card && !card.serves_area && card.claim_candidate_id && !tooOld(card.source_date, now))
     .slice(0, SHOWN)
@@ -112,7 +112,13 @@ async function look({ lat, lon, text, radiusMiles, businesses, now }) {
       website: card.website || null,
       listed_on: card.source_date || null,
     }));
+  // Some of the places there were still being read: with nothing to show, that isn't "none".
+  return { shops, unread: !shops.length && answers.some((answer) => answer.partly === true) };
 }
+
+/** Do the words ask for a kind of business ("dentist", "pizza place") rather than for a thing one sells? */
+const namesABusiness = (text) => !SOLD_AT.some(([things]) => things.test(String(text).toLowerCase()))
+  && searchWords.namesAKind(searchWords.withoutFiller(text) || text);
 
 /**
  * The shops worth a look for `text` near a point: the kinds that sell such a thing first, nearest first within a kind.
@@ -126,7 +132,7 @@ async function shopsFor({ lat, lon, text, radiusMiles, businesses = [], now = ne
   let timer;
   try {
     return await Promise.race([
-      look({ lat, lon, text, radiusMiles, businesses, now }).then((shops) => ({ shops, unread: false })),
+      look({ lat, lon, text, radiusMiles, businesses, now }),
       new Promise((resolve) => { timer = setTimeout(() => resolve({ shops: [], unread: true }), WAIT_MS); }),
     ]);
   } catch (err) {
@@ -137,4 +143,4 @@ async function shopsFor({ lat, lon, text, radiusMiles, businesses = [], now = ne
   }
 }
 
-module.exports = { FEW, shopsFor };
+module.exports = { FEW, shopsFor, namesABusiness };

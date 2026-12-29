@@ -75,7 +75,7 @@ async function viewerExclusions(userId) {
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
  *   image_url, is_orderable, in_stock, bookable, can_ask_quote, business { id, name, username, logo_url, verified,
  *   average_rating, review_count, distance_miles, open_now, ordering_enabled }. `few`: fewer than three of all of them can
- *   still be had.
+ *   still be had; then `names_business` when the words ask for a kind of business, not for a thing.
  * @throws when the businesses, the catalog or `exclude` cannot be read
  */
 async function searchItems({
@@ -156,6 +156,7 @@ async function searchItems({
   });
 
   return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length, few,
+    ...(few && nearbyShops.namesABusiness(text) ? { names_business: true } : {}),
     ...(near && (near.unread ? { shops_unread: true } : { shops: near.shops })) };
 }
 

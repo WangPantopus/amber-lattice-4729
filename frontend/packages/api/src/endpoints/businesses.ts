@@ -1367,6 +1367,8 @@ export async function searchItemsNearby(params: {
   items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean;
   /** Fewer than three of them can still be had. */
   few?: boolean;
+  /** Then, the words ask for a kind of business ("dentist"), which a list of businesses answers better. */
+  names_business?: boolean;
   shops?: NearbyShop[];
   /** They were asked for and couldn't be read. */
   shops_unread?: boolean;

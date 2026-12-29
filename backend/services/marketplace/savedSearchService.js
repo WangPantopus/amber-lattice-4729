@@ -4,8 +4,8 @@
  * A saved search is words and filters, looked for within `radius_miles` of the point it was saved around. Only the owner
  * sees it, in Saved (services/saved/savedList.js).
  *
- * A shop watch ("Watch for this", where an item search found little) is one with `filters.shops`: it tells of a shop's new
- * item (shopWatches.js) as well as of somebody's, for 30 days, and a person keeps ten at most.
+ * A shop watch ("Watch for this", where an item search found little) is one with `filters.shops`: it tells of what a
+ * shop has (shopWatches.js) as well as of what somebody lists, for 30 days, and a person keeps ten at most.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -116,7 +116,8 @@ async function matchNewListing(listing) {
         userId,
         type: 'saved_search_match',
         title: `New match: ${listing.title}`,
-        body: `It matches your saved search "${searchWords(search).name}", within ${Number(search.radius_miles)} mi.`,
+        body: isWatch(search) ? `You asked us to watch for “${search.query}”, within ${Number(search.radius_miles)} mi.`
+          : `It matches your saved search "${searchWords(search).name}", within ${Number(search.radius_miles)} mi.`,
         link: `/listing/${listing.id}`,
         metadata: { listingId: listing.id, searchId: search.id },
       };
@@ -200,7 +201,7 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
       await supabaseAdmin.from('SavedSearch').update({ created_at: row.created_at }).eq('id', row.id).eq('user_id', userId);
       throw tooManyWatches();
     }
-    return { search: data, updated: true };
+    return { search: watch ? await require('./shopWatches').begin(data) : data, updated: true };
   };
 
   const { searches } = await getSavedSearches(userId);
@@ -231,7 +232,7 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
     throw tooManyWatches();
   }
 
-  return { search, updated: false };
+  return { search: watch ? await require('./shopWatches').begin(search) : search, updated: false };
 }
 
 /** Read once a watch is saved: whoever saves last sees every other one, also from another device at that moment. */

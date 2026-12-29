@@ -20,6 +20,7 @@ import { isSearchScopeAvailable, searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
 import ItemResults, { ItemResult, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
 import FewFound, { useNearbyShops } from '@/components/storefront/FewFound';
+import { sameText } from '@/components/saved/SaveSearchDialog';
 import ChangeLocationModal from '@/components/hub/ChangeLocationModal';
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { closestNearLine } from '@/components/businessMap/format';
@@ -184,11 +185,14 @@ export default function DiscoverListView({
   const thing = useFirstItems({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, showBusinessUI && !homeLoading && (!!center || hasHome) && itemsFit);
   const firstItems = thing.items.filter((item) => itemFitsIntent(item, intent) && (!filters.openNow || item.business.open_now === true)).slice(0, FIRST_ITEMS);
   // Little to buy near there: a few shops to try and "Watch for this" (storefront/FewFound). What it names isn't listed again.
-  const few = !showLoading && !error && thing.few && !intent && filterCount === 0;
+  // Not for words that ask for businesses, a kind of them or one by its name: the lists here answer those.
+  const asked = sameText(debouncedQuery);
+  const byName = [...results, ...nearby.places].some(({ name }) => sameText(name) === asked || (asked.includes(' ') && sameText(name).startsWith(asked)));
+  const few = !showLoading && !error && thing.few && !thing.namesBusiness && !byName && !intent && filterCount === 0 && !filters.openNow;
   const shops = useNearbyShops({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, few);
   const places = nearby.places.filter((place) => !shops.shops.some((shop) => shop.id === place.id));
   const [choosingArea, setChoosingArea] = useState(false);
-  const area = { label: center && areaLabel !== 'Set area' ? areaLabel : null, change: () => setChoosingArea(true) };
+  const area = { label: !center || areaLabel === 'Set area' ? null : areaLabel === 'Current location' ? 'where you are' : areaLabel, change: () => setChoosingArea(true) };
   const reading = showLoading || (thing.waiting && !error);
   // Nothing near holds the words: the closest that do, and a line that says so.
   const closest = !reading && !error && results.length === 0 && firstItems.length === 0 ? nearby.closest : null;
@@ -384,7 +388,7 @@ export default function DiscoverListView({
                 {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} area={area} useMyLocation={useMyLocation} /></div>}
                 <div className={showItems ? 'hidden' : undefined}>
                 {/* Not over shops that are near: what is farther says so under its own title. */}
-                {closest && listed.length + places.length > 0 && !shops.reading && shops.shops.length === 0 && (
+                {closest && listed.length + places.length > 0 && (closest.businesses.length > 0 || (!shops.reading && shops.shops.length === 0)) && (
                   <p className="mb-3 flex items-start gap-2 rounded-xl bg-primary-50 px-4 py-3 text-sm font-semibold text-primary-700" role="status" data-testid="discover-closest">
                     <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
                     {closestNearLine(closest.near)}

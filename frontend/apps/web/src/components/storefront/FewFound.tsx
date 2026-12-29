@@ -122,10 +122,15 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
     query: q, filters: { shops: true }, latitude: point.lat, longitude: point.lng, radius_miles: milesOf(radiusMiles), notify: true,
   }));
   const Icon = watch ? BellRing : Bell;
+  // Unread is not "none": somebody may be watching already.
+  if (watches.isError && !watches.data) {
+    return <p role="alert" className="p-3 text-xs text-app-text-secondary">We couldn’t check what you’re watching for. <button type="button" onClick={() => void watches.refetch()} className="font-semibold underline">Try again</button></p>;
+  }
   return (
     <div className="p-3" data-testid="watch-for-this">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="flex min-w-0 flex-1 basis-56 items-start gap-2 text-xs text-app-text-secondary" role="status">
+      {/* The button stands by its words: at the far side the page's own + lies over it. */}
+      <div className="flex flex-col items-start gap-3 lg:flex-row lg:items-center">
+        <p className="flex min-w-0 items-start gap-2 text-xs text-app-text-secondary" role="status">
           <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" aria-hidden="true" />
           <span>
             {watch && elsewhere
@@ -161,26 +166,25 @@ export default function FewFound({ nearby, area, found, inCard = false, ...ask }
   inCard?: boolean;
 }) {
   const { shops, reading, none, failed, retry } = nearby;
-  const words = ask.words.trim();
   return (
     <section aria-label="Other ways to find it" className={inCard ? 'border-t border-app-border-subtle' : 'overflow-hidden rounded-2xl border border-app-border bg-app-surface'} data-testid="few-found">
       {shops.length > 0 && (
         <>
           <div className="border-b border-app-border-subtle px-3 py-2.5">
-            <h2 className="text-sm font-semibold text-app-text">Shops near you to try</h2>
-            <p className="mt-0.5 text-xs text-app-text-secondary">They’re from a public directory. We don’t know if they have “{words}” or what it costs, so check with them before you go.</p>
+            <h2 className="text-sm font-semibold text-app-text">Shops you could try</h2>
+            <p className="mt-0.5 text-xs text-app-text-secondary">They’re from a public directory. We don’t know what they have or what it costs, so check with them before you go.</p>
           </div>
-          <ul>{shops.map((shop) => <ShopRow key={shop.id} shop={shop} words={words} />)}</ul>
+          <ul>{shops.map((shop) => <ShopRow key={shop.id} shop={shop} words={ask.words.trim()} />)}</ul>
           <p className="border-b border-app-border-subtle px-3 py-2 text-[11px] text-app-text-secondary">Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors</p>
         </>
       )}
       {reading && <div className="space-y-2 border-b border-app-border-subtle p-3" role="status" aria-label="Looking for shops nearby">{[0, 1].map((n) => <div key={n} className="h-14 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>}
       {failed && !reading && <p role="alert" className="border-b border-app-border-subtle p-3 text-xs text-app-text-secondary">We couldn’t look for other shops just now. <button type="button" onClick={retry} className="font-semibold underline">Try again</button></p>}
-      {none && !found && <p className="border-b border-app-border-subtle p-3 text-xs text-app-text-secondary">We don’t know of a shop near there that sells it either.</p>}
+      {none && <p className="border-b border-app-border-subtle p-3 text-xs text-app-text-secondary">{found ? 'We don’t know of other shops near there that sell it.' : 'We don’t know of a shop near there that sells it.'}</p>}
       {area && (
         <p className="border-b border-app-border-subtle px-3 py-2 text-xs text-app-text-secondary">
           Looked within {mi(milesOf(ask.radiusMiles))} of {area.label ?? 'your area'}.{' '}
-          <button type="button" onClick={area.change} className="font-semibold text-primary-600 hover:underline">Change area</button>
+          <button type="button" onClick={area.change} className="-my-2 inline-flex min-h-[44px] items-center font-semibold text-primary-600 hover:underline">Change area</button>
         </p>
       )}
       <WatchForThis {...ask} />
