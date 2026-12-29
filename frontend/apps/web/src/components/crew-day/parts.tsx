@@ -121,7 +121,7 @@ export function When({ children }: { children: ReactNode }) {
 }
 
 export function Checks({ items }: { items: string[] }) {
-  return <ul className="space-y-1.5">{items.map((item) => <li key={item} className="flex gap-2 text-sm leading-5 text-app-text-strong"><Check className="mt-0.5 h-4 w-4 flex-none text-app-success" aria-hidden />{item}</li>)}</ul>;
+  return <ul className="space-y-1.5">{items.map((item, i) => <li key={`${item}${i}`} className="flex gap-2 text-sm leading-5 text-app-text-strong"><Check className="mt-0.5 h-4 w-4 flex-none text-app-success" aria-hidden />{item}</li>)}</ul>;
 }
 
 /** One of a few short answers, as buttons. */
@@ -137,12 +137,12 @@ export function Picks<T>({ legend, hint, name, options, value, onPick, crew = fa
   );
 }
 
-export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean }[] }) {
+export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean; /** Words of some length beside a short amount. */ wide?: boolean }[] }) {
   return (
     <dl className="divide-y divide-app-border-subtle">
       {rows.map((row, i) => (
         <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm leading-5">
-          <dt className={`max-w-[45%] flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
+          <dt className={`${row.wide ? 'max-w-[72%]' : 'max-w-[45%]'} flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
           <dd className={`min-w-0 break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
         </div>
       ))}

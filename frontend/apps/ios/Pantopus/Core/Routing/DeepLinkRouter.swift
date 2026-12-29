@@ -220,6 +220,8 @@ final class DeepLinkRouter {
         /// (mail_delivered / mail_claimed / mail_escrow_*), opened in the
         /// existing mail item detail.
         case mailItem(mailId: String)
+        /// `/app/mailbox/:drawer/offers/:deliveryId`: one local offer, over the Mailbox (a coupon in Saved opens it).
+        case mailOffer(deliveryId: String)
         /// `/app/mailbox/sent/:id` — a card the person sent, on its page in
         /// Sent (the holiday_card_claimed / holiday_card_expired notices, and
         /// holiday_card_email_failed for one card whose email didn't go out).
@@ -1498,6 +1500,11 @@ final class DeepLinkRouter {
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
             return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
+            // The web's drawers: an offer is the same one whichever it was opened from.
+            if segments.count == 4, ["personal", "home", "business", "earn"].contains(sub), segments[2] == "offers",
+               UUID(uuidString: segments[3]) != nil {
+                return .mailOffer(deliveryId: segments[3])
+            }
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
             return .mailItem(mailId: sub)
         }
@@ -1624,7 +1631,7 @@ extension DeepLinkRouter.Destination {
     var opensMailbox: Bool {
         switch self {
         case .vacationHold, .mailDay, .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
-             .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailbox, .mailItem, .mailOffer, .mailSentCard, .mailCards:
             true
         default:
             false

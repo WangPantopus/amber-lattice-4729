@@ -116,9 +116,10 @@ async function run(args) {
     businessUserId: user.id, columns: ITEM_COLUMNS, featuredFirst: true, locations: place.shown ? [place.shown] : [],
     limit: storefrontPage.MAX_PAGE_ITEMS,
   });
-  // forPage never throws, for the web page's sake: when the ordering settings can't be read it answers the bare catalog
-  // with no `commerce`, which here would read as "takes no orders, everything sold out" and be kept by a cache. A
-  // published business always has settings to read, so no `commerce` is a failed read: the tool answers UNAVAILABLE.
+  // forPage never throws, for the web page's sake: when the items, or what of them can be ordered, can't be read it says so
+  // (`unread`) and answers what it has, which here would read as "takes no orders, everything sold out" and be kept by a
+  // cache. A published business always has settings to read, so no `commerce` is a failed read too: the tool answers
+  // UNAVAILABLE.
   if (page.unread || !page.commerce) throw new Error('catalog unread');
   const store = page.commerce;
   const [catalog, canAsk] = await Promise.all([

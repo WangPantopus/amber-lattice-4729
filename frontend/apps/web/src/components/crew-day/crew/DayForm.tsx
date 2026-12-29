@@ -7,6 +7,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
+import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
 type Form = crewDays.CrewDayForm;
@@ -147,9 +148,9 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, steps = false, keepAs = null, offering = null }: {
+export default function DayForm({ businessId, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null }: {
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'fee_pct' | 'limits'> & Partial<Pick<crewDays.CrewDayList, 'readiness' | 'paid_routes' | 'templates'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
-  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number }) => Promise<void>; pantopus?: boolean;
+  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
 }) {
@@ -208,8 +209,12 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
 
-  const rate = tax.trim() === '' ? 0 : Math.round(Number(tax) * 100);
-  const rateOk = Number.isFinite(rate) && rate >= 0;
+  const typedRate = rateOf(tax);
+  const rateOk = typedRate !== null;
+  const rate = typedRate ?? 0;
+  const said = { rate: tax, none: form.not_taxed === true };
+  // Asked before anything goes out. A draft waits for it, and what Pantopus prepares is for the crew to say.
+  const taxAsked = !pantopus && !saved && can('tax_rate_bp') && taxOpen(said);
   const keep = (cents: number) => keeps(cents, rateOk ? rate : 0, list.fee_pct);
   const noStreet = !form.street_label.trim() || !form.center.latitude;
   const noPrice = !form.price_options.some((o) => o.label.trim() && (o.needs_look || o.price_cents));
@@ -256,11 +261,11 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const submit = async (open: boolean) => {
     if (busy) return;
     setProblem('');
-    const why = missingIn('work') ?? missingIn('prices');
-    if (why) { stop(why); return; }
+    const why = missingIn('work') ?? missingIn('prices') ?? (open && taxAsked ? TAX_ASK : null);
+    if (why) { if (why === TAX_ASK && step === 'preview') goTo('prices'); stop(why); return; }
     setBusy(open ? 'open' : 'draft');
     try {
-      await onSubmit({ ...form, tax_rate_bp: rate, busy: useTime ? form.busy : [], minutes_per_home: useTime ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
+      await onSubmit({ ...form, tax_rate_bp: rate, ...(pantopus ? {} : { not_taxed: said.none && rate === 0 }), busy: useTime ? form.busy : [], minutes_per_home: useTime ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
         ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open, { note: note.trim(), hours });
     } catch (error) {
       setEarliest((error as { data?: { earliest_date?: string } })?.data?.earliest_date ?? null);
@@ -270,7 +275,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   };
   const press = () => {
     if (!steps || step === 'preview') { void submit(true); return; }
-    const why = missingIn(step);
+    const why = missingIn(step) ?? (step === 'prices' && taxAsked ? TAX_ASK : null);
     if (why) { stop(why); return; }
     goTo(step === 'work' ? 'prices' : 'preview');
   };
@@ -281,12 +286,12 @@ export default function DayForm({ businessId, start: given, list, editable = nul
           <Field label="Service">{(p) => <select {...p} className={inputClass} value={form.service} onChange={(e) => { const next = list.services.find((s) => s.key === e.target.value);
             // Another kind of work starts from its own template, as long as nothing was priced by hand yet.
             if (next && list.templates?.length && JSON.stringify(form.price_options) === JSON.stringify(start.price_options)) {
-              const own = withTemplate({ ...form, ...pricesOf(blankForm(next.key, next.included)), service: next.key }, list.templates);
+              const own = withTemplate({ ...form, ...pricesOf(blankForm(next.key, next.included)), service: next.key, not_taxed: false }, list.templates);
               setTax(own.tax_rate_bp ? String(own.tax_rate_bp / 100) : '');
               set(own);
               return;
             }
-            set({ service: e.target.value, ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+            set({ service: e.target.value, not_taxed: false, ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const tripFields = (
@@ -336,7 +341,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
   const rain = can('rain_date') && <RainDate businessId={businessId} form={form} onChange={(next) => set({ rain_date: next })} />;
-  const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. Pantopus keeps {list.fee_pct}% of the price before tax, card processing included. The price stays the same if someone cancels.</p>;
+  const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. From a new customer, Pantopus keeps {list.fee_pct}% of the price before tax, card processing included, and what you keep is worked out from that. A customer who paid you before is charged at your own rate. The price stays the same if someone cancels.</p>;
   const priceRows = (
     <>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
@@ -348,8 +353,9 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     </>
   );
   const taxAndReply = (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {can('tax_rate_bp') && <Field label="Sales tax inside these prices, %" hint="Leave empty if this work isn't taxed. You report and pay it.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} placeholder="0" onChange={(e) => setTax(e.target.value)} />}</Field>}
+        <div className="space-y-4">
+          {can('tax_rate_bp') && (pantopus ? <Field label="Sales tax inside these prices, %" hint="Leave it empty and the crew says it when it approves the day.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} />}</Field>
+            : <TaxSaid tax={said} asked={pressed} onTax={(next) => { setTax(next.rate); set({ not_taxed: next.none }); }} />)}
           {!offering && <Field label="Answer quotes within">{(p) => <select {...p} className={inputClass} value={form.reply_hours} onChange={(e) => set({ reply_hours: Number(e.target.value) })}>{[4, 12, 24, 48, 72].concat([4, 12, 24, 48, 72].includes(form.reply_hours) ? [] : [form.reply_hours]).map((h) => <option key={h} value={h}>{h} hours</option>)}</select>}</Field>}
         </div>
   );
@@ -408,7 +414,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const leaves = (total: number) => keep(total) - taxIn(total) - (cost ?? 0);
   const signed = (cents: number) => (cents < 0 ? `−${dollars(-cents)}` : dollars(cents));
   const priced = form.price_options.filter((o) => o.label.trim() && !o.needs_look && o.price_cents);
-  const blocked = list.readiness && (!list.readiness.ready || (offering && !list.readiness.documents_verified));
+  const blocked = list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
   const paused = !offering && list.paid_routes && !list.paid_routes.open ? list.paid_routes.text : null;
   const columns = 'flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8';
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
@@ -453,7 +459,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
             <Card>{capacity}</Card>
             <Folded title="What homes should know" line={[form.included.filter((v) => v.trim()).join(', ') || 'Nothing listed as included', form.prep_note.trim() ? 'with a note' : ''].filter(Boolean).join(', ')} open={folds.know} onToggle={() => fold('know')}>{know}</Folded>
             {can('discoverable') && <Folded title="Who can find it" line={form.discoverable ? 'Anyone with the link, and people nearby on Pantopus.' : 'Only people with the link.'} open={folds.find} onToggle={() => fold('find')}>{find}</Folded>}
-            {foot('Next: preview')}
+            {foot('Next: preview', pressed && taxAsked ? draft : null)}
           </div>
         </div>
       )}
@@ -467,7 +473,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
             : <OfferPreview picture offer={{ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rateOk ? rate : 0, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: form.min_homes ?? null }} feePct={null} />}
           </Card>
           <div className={side}>
-            {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body="Publish your page, set up payouts and have Pantopus check your documents first." />}
+            {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body={list.readiness?.offer_text ?? 'Publish your page, set up payouts and have Pantopus check your documents first.'} />}
             {blocked && !offering && <StateCard tone="warn" title="Not ready to open yet" body={`${list.readiness?.missing.includes('publish_page') ? 'Publish your page' : ''}${(list.readiness?.missing.length ?? 0) > 1 ? ' and set up payouts' : list.readiness?.missing.includes('set_up_payouts') ? 'Set up payouts' : ''} first. Keep this as a draft and open it then.`} />}
             {!blocked && paused && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={paused} />}
             {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body="It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it." />}
@@ -478,7 +484,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
             {priced.length > 0 && <Card title="Only you see this"><Rows rows={[...priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0)) })), ...(rate > 0 && rateOk ? [{ label: `Sales tax to set aside, ${priced[0].label}`, value: `−${dollars(taxIn(priced[0].price_cents ?? 0))}` }] : []), ...(cost ? [{ label: 'Your cost for each stop', value: `−${dollars(cost)}` }] : []),
               ...(homesThatFit > 0 ? [{ label: <>{homesThatFit === 1 ? 'If one home books' : `If ${homesThatFit} homes book`}<span className="block text-[0.8125rem] font-normal text-app-text-secondary">{priced[0].label}{cost ? ', after your costs' : ', before your costs'}</span></>, value: signed(homesThatFit * leaves(priced[0].price_cents ?? 0)), strong: true }] : []),
               ...(homesThatFit > 1 && form.commitment === 'guaranteed' ? [{ label: 'If only one books', value: signed(leaves(priced[0].price_cents ?? 0)) }] : [])]} />
-              <div className="mt-3"><Field label="What one stop costs you (optional)" hint="Labor, fuel, dumping. It stays on this page.">{(p) => <DollarInput {...p} cents={cost} parse={parseDollars} placeholder="85" onCents={setCost} />}</Field></div><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">After Pantopus&apos;s {list.fee_pct}%, card processing included. {rate > 0 ? 'Sales tax is still inside what you keep for each home, yours to report and pay.' : 'You report and pay any tax.'} Your other jobs are never on the invitation.</p></Card>}
+              <div className="mt-3"><Field label="What one stop costs you (optional)" hint="Labor, fuel, dumping. It stays on this page.">{(p) => <DollarInput {...p} cents={cost} parse={parseDollars} placeholder="85" onCents={setCost} />}</Field></div><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">For new customers, after Pantopus&apos;s {list.fee_pct}%, card processing included. Customers who paid you before are charged at your own rate. {rate > 0 ? 'Sales tax is still inside what you keep for each home, yours to report and pay.' : said.none ? 'You said that this work isn\'t taxed.' : 'You report and pay any tax.'} Your other jobs are never on the invitation.</p></Card>}
             <Card title={offering ? 'The trip' : 'This day'}><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, ...(offering ? [] : [{ label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }])]} /></Card>
             {cancelLine}
             {blocked && offering ? null : blocked || paused ? (

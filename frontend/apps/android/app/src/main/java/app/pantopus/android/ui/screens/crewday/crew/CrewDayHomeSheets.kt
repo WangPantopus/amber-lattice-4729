@@ -16,11 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.crewCents
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -28,6 +30,7 @@ import app.pantopus.android.ui.screens.crewday.crewDollarsTyped
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
@@ -40,6 +43,8 @@ internal fun CrewDayHomeSheet(
     busy: String?,
     problem: String?,
     onClose: () -> Unit,
+    /** From "Can't get in": offer another time instead. */
+    onOther: () -> Unit,
 ) {
     val working = busy == step
     when (step) {
@@ -66,9 +71,21 @@ internal fun CrewDayHomeSheet(
                 onClose,
                 viewModel::release,
             )
-        "extra" -> ExtraSheet(home, working, problem, onClose, viewModel::proposeExtra)
+        "extra" -> ExtraSheet(home, viewModel, working, problem, onClose)
+        "extra_note" -> ExtraNoteSheet(viewModel, working, problem, onClose)
         "on_the_way" -> ArrivingSheet(home.address?.line ?: home.label, working, problem, onClose, viewModel::onTheWay)
-        "cant_get_in" -> BlockedSheet(working, problem, onClose, viewModel::cantGetIn)
+        "cant_get_in" ->
+            BlockedSheet(
+                home.address?.line ?: home.label,
+                working,
+                problem,
+                onOther.takeIf { home.has("new_time") },
+                { viewModel.simple(SKIP) }.takeIf { home.has(SKIP) },
+                onClose,
+                viewModel::cantGetIn,
+            )
+        in CASE_SHEETS -> CaseSheet(step, home, viewModel, working, problem, onClose)
+        in STOP_SHEETS -> StopWorkSheet(step, home, viewModel, working, problem, onClose)
         "new_time" ->
             CrewDaySheet("Offer another time", onClose, "crewDay.newTime") {
                 CrewDayDatesForm(
@@ -137,40 +154,6 @@ private fun NoteSheet(
     }
 }
 
-@Composable
-private fun ExtraSheet(
-    home: CrewDayHomeDto,
-    working: Boolean,
-    problem: String?,
-    onClose: () -> Unit,
-    onSend: (String, Int) -> Unit,
-) {
-    var what by rememberSaveable { mutableStateOf("") }
-    var typed by rememberSaveable { mutableStateOf("") }
-    val cents = crewCents(typed)
-    val wait = "Wait for their approval before you start it."
-    CrewDaySheet("Propose extra work", onClose, "crewDay.extra") {
-        CrewDayField("What is it?", what, {
-            what = it
-        }, placeholder = "Flush the detached garage downspout", lines = 2, testTag = "crewDay.extra.what")
-        CrewDayMoneyField(
-            "Added price, tax included",
-            typed,
-            { typed = it },
-            hint = cents?.let { "New total ${crewDollars((home.priceCents ?: 0) + it)}. $wait" } ?: wait,
-            placeholder = "$30",
-            testTag = "crewDay.extra.amount",
-        )
-        CrewDayProblem(problem)
-        CrewDayButton(
-            "Send for approval",
-            { cents?.let { onSend(what, it) } },
-            busy = working,
-            enabled = cents != null && what.isNotBlank(),
-        )
-    }
-}
-
 private val ARRIVALS = listOf(10, 20, 30, 45, 60)
 internal const val USUAL_ARRIVAL = 20
 
@@ -211,23 +194,51 @@ private fun ArrivingSheet(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun BlockedSheet(
+    where: String,
     working: Boolean,
     problem: String?,
+    onOther: (() -> Unit)?,
+    /** Once the household was asked. */
+    onSkip: (() -> Unit)?,
     onClose: () -> Unit,
     onSend: (String) -> Unit,
 ) {
     var note by rememberSaveable { mutableStateOf("We're outside and can't get in. Can you open the gate or tell us how?") }
-    CrewDaySheet("Can't get in", onClose, "crewDay.blocked") {
+    CrewDaySheet("Can't get in", onClose, "crewDay.blocked", subhead = where) {
         CrewDayField(
             "Message",
             note,
             { note = it },
-            hint = "Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done.",
+            hint = "Only this household gets it. You don't see their number.",
             lines = 3,
             max = 300,
         )
         CrewDayProblem(problem)
-        CrewDayButton("Ask the household", { onSend(note) }, busy = working)
+        CrewDayButton("Tell the home we're outside", { onSend(note) }, Modifier.testTag("crewDay.blocked.send"), busy = working)
+        onOther?.let {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                CrewDayHeading("No answer?", style = smallBold)
+                CrewDayQuiet("Go on to your next stop, and come back if they open. Never report work here that wasn't done.")
+                onSkip?.let { skip ->
+                    CrewDayButton(
+                        "Skip for now",
+                        skip,
+                        Modifier.testTag("crewDay.blocked.skip"),
+                        CrewDayButtonStyle.Secondary,
+                        enabled = !working,
+                    )
+                }
+                CrewDayButton(
+                    "Offer another time",
+                    it,
+                    Modifier.testTag("crewDay.blocked.other"),
+                    CrewDayButtonStyle.Secondary,
+                    PantopusIcon.CalendarClock,
+                    enabled = !working,
+                )
+            }
+        }
     }
 }

@@ -21,10 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.crewday.CrewDayActionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMoneyDto
@@ -52,6 +49,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
@@ -70,7 +68,6 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import kotlinx.coroutines.launch
 
 data class CrewDayBoardActions(
     val onBack: () -> Unit,
@@ -136,12 +133,18 @@ fun CrewDayBoardScreen(
                 ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
             },
         secondaryAction =
-            day?.takeIf { it.can.share }?.let {
+            day?.takeIf { it.can.share && (it.canEdit || it.money != null) }?.let {
                 ContentDetailTopBarAction(PantopusIcon.QrCode, "Share or print", "crewDay.sharePrint") { open(CrewDayBoardSheet.Share) }
             },
     ) { page ->
+        // Whoever only works the route gets the route: no prices, no sharing, nothing to run.
+        if (!page.canEdit && page.money == null) {
+            CrewDayWorkerRoute(page, route, busy, problem, actions, viewModel, onDate = { routeDate = it }) { open(CrewDayBoardSheet.Late) }
+            return@CrewDayPage
+        }
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
+            if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             BoardFirst(page, busy, actions, ::open)
             val onDay = page.onTheDay
@@ -277,22 +280,18 @@ private fun Route(
     onDate: (String) -> Unit,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
-    val next = route.nextStop()
-    val scope = rememberCoroutineScope()
+    val held by viewModel.held.collectAsStateWithLifecycle()
+    val next = route.nextStop(held)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (next != null) {
-            NextStop(next.first, next.second, busy, onOpen = { actions.onOpenHome(next.first.id, null) }) { key, minutes ->
-                when (key) {
-                    "on_the_way" -> viewModel.onTheWay(next.first.id, minutes)
-                    "start" -> viewModel.startWork(next.first.id)
-                    CrewDayHomeViewModel.DONE ->
-                        scope.launch {
-                            viewModel.beginReport(next.first, day.included)
-                            actions.onReport(viewModel.businessId, next.first.id)
-                        }
-                    else -> actions.onOpenHome(next.first.id, key)
-                }
-            }
+            StopCard(
+                next.first,
+                next.second,
+                CrewDayStopPlace(route.stops.indexOf(next.first) + 1, route.stops.size),
+                busy,
+                onOpen = { actions.onOpenHome(next.first.id, null) },
+                onStep = stopSteps(next.first, day, actions, viewModel),
+            )
         }
         Column {
             CrewDayHeading("Route", style = PantopusTextStyle.h3)
@@ -336,48 +335,9 @@ private fun Route(
     }
 }
 
-/** The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only. */
-internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
-    stops.firstNotNullOfOrNull { home ->
-        home.actions.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }?.let { home to it }
-    }
-
-/** The next stop, whole: where, how to get in, what the household said, the way there, and one large button that changes. */
-@Composable
-private fun NextStop(
-    home: CrewDayHomeDto,
-    step: CrewDayActionDto,
-    busy: String?,
-    onOpen: () -> Unit,
-    onStep: (key: String, minutes: Int) -> Unit,
-) {
-    var minutes by rememberSaveable(home.id) { mutableIntStateOf(USUAL_ARRIVAL) }
-    CrewDayCard(modifier = Modifier.testTag("crewDay.nextStop")) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            CrewDayQuiet("Next stop")
-            CrewDayHeading(home.address?.line ?: home.label, style = PantopusTextStyle.h3)
-            CrewDayQuiet(listOfNotNull(home.label.takeIf { home.address != null }, home.details).joinToString(", "))
-            CrewDayChip(home.state.label, home.state.tone)
-        }
-        home.note?.takeIf(String::isNotBlank)?.let {
-            Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
-        }
-        WhereAndHow(home)
-        if (step.key == "on_the_way") ArrivalPicker(minutes) { minutes = it }
-        CrewDayButton(
-            step.label,
-            { onStep(step.key, minutes) },
-            Modifier.heightIn(min = 56.dp).testTag("crewDay.nextStop.${step.key}"),
-            busy = busy == step.key,
-            enabled = busy == null || busy == step.key,
-        )
-        CrewDayButton("Open this home", onOpen, Modifier.testTag("crewDay.nextStop.open"), CrewDayButtonStyle.Secondary)
-    }
-}
-
 /** Moves a stop earlier or later, one place at a time: no dragging needed. */
 @Composable
-private fun MoveStop(
+internal fun MoveStop(
     home: CrewDayHomeDto,
     at: Int,
     count: Int,
@@ -415,6 +375,10 @@ private fun NoHomes(
     }
 }
 
+/** A percent only where it is true for every home of the day; the amount is the server's own. */
+private fun CrewDayMoneyDto.feeLabel(): String =
+    feePct?.takeIf { !feeMixed && it > 0 }?.let { "Pantopus fee (${percent(it)} before tax)" } ?: "Pantopus fee"
+
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @Composable
 private fun Money(
@@ -446,16 +410,23 @@ private fun Money(
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
             Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
-                "${homes(money.homes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
                 color = ink,
             )
+            if (money.stoppedHomes > 0) {
+                Text(
+                    "Without ${homes(money.stoppedHomes)} where work stopped, until a price is agreed.",
+                    style = PantopusTextStyle.small,
+                    color = ink,
+                )
+            }
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(
             listOf(
                 CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText("Pantopus fee (${percent(money.feePct)} before tax)", crewDollars(-money.feeCents)),
+                CrewDayRowText(money.feeLabel(), crewDollars(-money.feeCents)),
             ),
             ink = ink,
             quiet = ink,
@@ -484,6 +455,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
                 CrewDayRowText("Goes ahead", ahead).takeUnless { over },
                 CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
+                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeUnless { over },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),
