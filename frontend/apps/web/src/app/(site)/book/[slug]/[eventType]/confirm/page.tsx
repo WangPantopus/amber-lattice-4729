@@ -60,10 +60,10 @@ export default async function ConfirmPage({
   const data = result.data as PublicBookingPage | null;
 
   // The host's questions couldn't be read: a form without them would book without the answers the host asked for.
-  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState />;
+  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState status={asked.status} />;
 
   if (!data) {
-    if (readFailed(result.status)) return <PublicErrorState />;
+    if (readFailed(result.status)) return <PublicErrorState status={result.status} />;
     return (
       <UnavailableView
         title="This link isn't available"
