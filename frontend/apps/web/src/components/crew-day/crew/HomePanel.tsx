@@ -14,7 +14,7 @@ import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
 import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
 import DatesForm from './DatesForm';
-import { DamageForm, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
+import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
 
 type Home = crewDays.CrewDayHomePage;
 export type Step = 'quote' | 'decline' | 'release' | 'extra' | 'extra_note' | 'new_time' | 'on_the_way' | 'cant_get_in' | 'done' | 'finish' | 'lower_price' | 'explain' | 'returned' | 'appeal' | 'stop' | 'stop_report' | 'damage' | null;
@@ -84,7 +84,7 @@ const MINUTES = [10, 15, 30, 45, 60];
 const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZone: zone });
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
-export default function HomePanel({ homeId, first = null, known = null, onChanged, onReported, onClose }: { homeId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
+export default function HomePanel({ homeId, first = null, known = null, manager, onChanged, onReported, onClose }: { homeId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
   const [home, setHome] = useState<Home | null>(null);
   const [step, setStep] = useState<Step>(null);
   const [busy, setBusy] = useState('');
@@ -130,7 +130,7 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
   // In both places below under one key: what is picked and typed stays when the home arrives.
   const stopSheet = (
     <BottomSheet key="stop" open={step === 'stop' && Boolean(stopping)} onClose={() => { setProblem(''); setStep(null); if (!home) onClose(); }} title="What's the problem?" tall overTable>
-      {stopping && step === 'stop' && <StopForm home={stopping} typed={typed.current} busy={busy === 'stop'} problem={problem} onSend={(call, done) => void run('stop', call, done)} onDamage={home ? () => { setProblem(''); setStep('damage'); } : null}
+      {stopping && step === 'stop' && <StopForm home={stopping} manager={manager} typed={typed.current} busy={busy === 'stop'} problem={problem} onSend={(call, done) => void run('stop', call, done)} onDamage={home ? () => { setProblem(''); setStep('damage'); } : null}
         onStuck={home?.actions.some((a) => a.key === 'cant_get_in') ? () => { setProblem(''); setText(OUTSIDE); setStep('cant_get_in'); } : null} />}
     </BottomSheet>
   );
@@ -196,6 +196,7 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
       {!step && <Problem>{problem}</Problem>}
       {home.time_text && !home.stop && <p role="status" className="rounded-xl bg-app-warning-bg p-3 text-sm font-medium leading-5 text-app-text">{home.time_text}</p>}
       {home.stop && <Stopped stop={home.stop} />}
+      {home.stop && !home.stop.cleared && <ManagerCall phone={manager} />}
       <ExtraPending home={home} onOver={load} />
       {next.length > 0 && <div className="space-y-2.5">{next[0].key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
         {next.map((a) => (a.key === 'on_the_way' && a.style === 'primary' ? <button key={a.key} type="button" disabled={Boolean(busy)} onClick={() => void run('on_the_way', () => sayOnTheWay(home.id, eta), 'They know when to expect you.')} className={crewButton}><Busy on={busy === 'on_the_way'}>{a.label}</Busy></button> : button(a)))}</div>}
@@ -231,7 +232,7 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
       {!['ended', 'waitlist'].includes(home.state.group) && (home.included.length > 0 || home.scope) && <Card title={visiting ? 'Do here' : 'What it includes'}><DoHere home={home} included={home.included} /></Card>}
       {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) },
         ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
-        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.net_cents !== null && (home.pays_now_cents ?? home.price_cents) > home.net_cents ? [{ label: 'Pantopus fee, card processing included', value: `−${dollars((home.pays_now_cents ?? home.price_cents) - home.net_cents)}` }] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.net_cents !== null && (home.pays_now_cents ?? home.price_cents) > home.net_cents ? [{ label: home.fee ? <>Pantopus fee and card fees<span className="block text-[0.8125rem]">{home.fee.text}{home.fee.card_fee_cents > 0 && `. The card's fee is ${dollars(home.fee.card_fee_cents)}`}</span></> : 'Pantopus fee, card processing included', value: `−${dollars((home.pays_now_cents ?? home.price_cents) - home.net_cents)}`, wide: true }] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><Photos photos={home.photos} label="Photo of the finished work" /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { setHome((await crewDays.messageHome(home.id, words2)).home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
@@ -242,7 +243,7 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
           <div className="space-y-4 pb-4">
             {step === 'quote' && <><Field label="Total, tax included">{(p) => <DollarInput {...p} autoFocus cents={cents} parse={parseDollars} onCents={setCents} />}</Field>{words('What it includes', 'They approve exactly this price and scope. It stands even if you change it later in a message.')}{submit(cents ? `Send quote for ${dollars(cents)}` : 'Send quote', 'quote', () => crewDays.quoteHome(home.id, cents ?? 0, text.trim()), !cents ? 'Enter the total.' : !text.trim() && 'Say what the price includes.', 'Private quote sent.')}</>}
             {step === 'decline' && <>{words('A short note (optional)', undefined, "We don't do three-story homes.")}{submit('Tell them', 'decline', () => crewDays.declineHome(home.id, text.trim()))}</>}
-            {step === 'release' && <><p className="text-sm leading-5 text-app-text-strong">They pay nothing, their card hold is let go, and the spot opens for the next home. Other prices stay the same.</p>{words('A short note (optional)', undefined)}{submit('Release at no charge', 'release', () => crewDays.releaseHome(home.id, text.trim()))}</>}
+            {step === 'release' && <><p className="text-sm leading-5 text-app-text-strong">They pay nothing, and the spot opens for the next home. Other prices stay the same.</p>{words('A short note (optional)', undefined)}{submit('Release at no charge', 'release', () => crewDays.releaseHome(home.id, text.trim()))}</>}
             {(step === 'extra' || step === 'extra_note') && <>
               <Field label="Photo of what you found">{() => <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file, 'extra')} />}</Field>
               {words('What is it?', step === 'extra_note' ? 'Only your team sees this.' : undefined, 'Flush the detached garage downspout')}

@@ -14,7 +14,7 @@ import DayForm, { blankForm, dropKept, withTemplate } from './DayForm';
 const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayForm => ({
   service: day.service, street_label: day.street_label, city: day.city, state: day.region, center: day.center, radius_m: day.radius_m, service_date: repeat ? '' : day.service_date, window_start: day.window_start, window_end: day.window_end,
   capacity: day.capacity, commitment: day.commitment, min_homes: day.min_homes ?? 3, show_count: day.show_count || day.commitment === 'guaranteed', discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: repeat ? [] : day.busy,
-  reply_hours: day.reply_hours, tax_rate_bp: day.tax_rate_bp, included: day.included, excluded: day.excluded, outside_only: day.outside_only, prep_note: day.prep_note ?? '',
+  reply_hours: day.reply_hours, tax_rate_bp: day.tax_rate_bp, not_taxed: day.not_taxed === true, included: day.included, excluded: day.excluded, outside_only: day.outside_only, prep_note: day.prep_note ?? '',
   price_options: day.price_options.map((o) => (repeat ? { ...o, id: undefined } : o)), add_ons: day.add_ons.map((o) => (repeat ? { ...o, id: undefined } : o)),
   rain_date: repeat || !day.rain_date ? null : { date: day.rain_date.date, window_start: day.rain_date.window_start, window_end: day.rain_date.window_end },
   ...(repeat ? {} : { decide_by: day.decide_by, booking_closes_at: day.booking_closes_at }),
@@ -62,7 +62,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} steps={!isOpen} keepAs={keepAs}
+        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs}
           onSubmit={async (form, open, said) => {
             if (offerTo) {
               const { service: _service, street_label: _street, city: _city, state: _state, center: _center, discoverable: _found, ...terms } = form;

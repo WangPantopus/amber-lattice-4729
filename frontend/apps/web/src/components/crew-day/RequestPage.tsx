@@ -7,7 +7,7 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import HomeFit, { fitText } from './HomeFit';
+import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
@@ -172,6 +172,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
             </div></Card>
           )}
           {page.role === 'joined' && request.homes_text && <Card title="Nearby"><p className="text-sm leading-5 text-app-text-strong">{request.homes_text} near {request.street_label} are interested. You never see which, and they never see yours.</p></Card>}
+          {page.role === 'starter' && request.fit && <Answers service={request.service} fit={request.fit} />}
           {page.role === 'starter' && asking && <button type="button" className={secondaryButton} onClick={() => { setFit(request.fit ?? {}); setMonths(request.months); setProblem(''); setSheet('details'); }}>Change my answers</button>}
           {(can.withdraw || can.leave) && <button type="button" className={`${quietButton} w-full`} onClick={() => { setProblem(''); setSheet('leave'); }}>{can.leave ? "I'm not interested any more" : 'Take back my request'}</button>}
         </div>
