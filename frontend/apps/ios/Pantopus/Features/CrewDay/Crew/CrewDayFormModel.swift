@@ -23,6 +23,19 @@ final class CrewDayFormModel {
         var until: Date
     }
 
+    /// A new day is made in three steps; changing one stays on one page.
+    enum Step: Int, CaseIterable {
+        case work, prices, preview
+
+        var title: String {
+            switch self {
+            case .work: "Work and time"
+            case .prices: "Prices"
+            case .preview: "Preview"
+            }
+        }
+    }
+
     /// What a person fills in.
     struct Draft: Hashable {
         var service = ""
@@ -38,6 +51,10 @@ final class CrewDayFormModel {
         var hasOtherWork = false
         var busy: [Hours] = []
         var minutesPerHome = 45
+        var hasRainDate = false
+        var rainDate: Date?
+        var rainFrom = CrewDayClock.time("08:00")
+        var rainUntil = CrewDayClock.time("14:00")
         var capacity = 5
         var isConditional = false
         var minHomes = 3
@@ -69,10 +86,13 @@ final class CrewDayFormModel {
     var draft = Draft()
     private(set) var original = Draft()
     private(set) var jobs: [CrewDayJobsDTO.Job]?
+    /// The crew's other jobs on the rain date, to say whether it is free; nil until they are read.
+    private(set) var rainJobs: [CrewDayJobsDTO.Job]?
+    private(set) var step = Step.work
     private(set) var busy: String?
     var problem: String?
-    /// Says the invitation as homes will see it, before it opens.
-    var isLooking = false
+    /// How often something was missing at a press: each time, the page goes to it.
+    private(set) var asked = 0
 
     init(businessId: String, start: CrewDayStart, editing: String?) {
         self.businessId = businessId
@@ -158,6 +178,12 @@ final class CrewDayFormModel {
         draft.busy = repeats ? [] : form.busy.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         draft.hasOtherWork = !draft.busy.isEmpty || form.minutesPerHome != nil
         draft.minutesPerHome = form.minutesPerHome ?? 45
+        if let rain = day.offer.rainDate, !repeats {
+            draft.hasRainDate = true
+            draft.rainDate = CrewDayClock.date(rain.date)
+            draft.rainFrom = CrewDayClock.time(rain.windowStart)
+            draft.rainUntil = CrewDayClock.time(rain.windowEnd)
+        }
         draft.capacity = day.capacity
         draft.isConditional = form.commitment == "conditional"
         draft.minHomes = day.offer.minHomes ?? 3
@@ -221,6 +247,38 @@ final class CrewDayFormModel {
         }
     }
 
+    /// A rain date starts on the visit's own hours, on the first day after it.
+    func toggleRainDate() {
+        draft.hasRainDate.toggle()
+        guard draft.hasRainDate, draft.rainDate == nil else { return }
+        draft.rainDate = rainDates?.lowerBound
+        draft.rainFrom = draft.from
+        draft.rainUntil = draft.until
+    }
+
+    /// The fourteen days after the visit; nil until its date is picked.
+    var rainDates: ClosedRange<Date>? {
+        guard let visit = draft.date, let first = Calendar.current.date(byAdding: .day, value: 1, to: visit),
+              let last = Calendar.current.date(byAdding: .day, value: 14, to: visit) else { return nil }
+        return first...last
+    }
+
+    /// Another visit date takes a rain date that no longer follows it along.
+    func keepRainDateAfterVisit() {
+        guard let picked = draft.rainDate, let dates = rainDates, !dates.contains(picked) else { return }
+        draft.rainDate = dates.lowerBound
+    }
+
+    func readRainJobs() async {
+        rainJobs = nil
+        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return }
+        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
+            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
+        )
+        guard !Task.isCancelled else { return }
+        rainJobs = read?.jobs
+    }
+
     /// How many homes fit in the time left, to say as they fill it in; the server has the last word.
     var fits: Int? {
         guard draft.hasOtherWork, draft.minutesPerHome > 0 else { return nil }
@@ -246,33 +304,45 @@ final class CrewDayFormModel {
 
     // MARK: Sending
 
-    /// What is missing before it can be sent; nil once nothing is.
-    private func missing() -> String? {
+    /// What is missing in the first step.
+    private func missingWork() -> String? {
         if draft.streetLabel.isEmpty || draft.center == nil {
             return "Pick an address on the street from the list, so homes nearby can find their price."
         }
         if draft.date == nil { return "Pick the date." }
+        if draft.hasRainDate, draft.rainDate == nil { return "Pick the rain date, or turn it off." }
+        return nil
+    }
+
+    /// What is missing before it can be sent; nil once nothing is.
+    private func missing() -> String? {
+        if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
         let hasPrice = draft.prices
             .contains { !$0.label.trimmingCharacters(in: .whitespaces).isEmpty && ($0.needsLook || $0.priceCents != nil) }
         return hasPrice ? nil : "Set at least one price."
     }
 
-    /// Shows the invitation as homes will see it, once nothing is missing.
-    func look() {
-        problem = missing()
-        if problem == nil { isLooking = true }
-    }
-
-    func keepEditing() {
-        isLooking = false
+    /// To the next step, once nothing is missing in this one.
+    func next() {
+        problem = step == .work ? missingWork() : missing()
+        guard problem == nil else {
+            asked += 1
+            return
+        }
+        if let after = Step(rawValue: step.rawValue + 1) { step = after }
     }
 
     /// Makes the day, or changes the saved one; answers its id.
     func send(opens: Bool) async -> String? {
         guard busy == nil else { return nil }
         problem = missing()
-        guard problem == nil else { return nil }
+        guard problem == nil else {
+            // A draft saved from the first step can miss a price: the page goes to where that is.
+            if editing == nil, missingWork() == nil { step = .prices }
+            asked += 1
+            return nil
+        }
         busy = opens ? "open" : "draft"
         defer { busy = nil }
         do {
@@ -289,66 +359,32 @@ final class CrewDayFormModel {
             changed()
             return day.id
         } catch {
-            isLooking = false
             problem = CrewDayErrors.message(error)
             return nil
         }
     }
 
     private func changed() {
-        isLooking = false
         original = draft
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
-    }
-
-    private var fields: CrewDayFormBody.Fields {
-        var fields = CrewDayFormBody.Fields()
-        fields.service = draft.service
-        fields.streetLabel = draft.streetLabel
-        fields.city = draft.city
-        fields.state = draft.state
-        fields.center = draft.center
-        fields.radiusM = draft.radius
-        fields.serviceDate = draft.date.map(CrewDayClock.day)
-        fields.windowStart = CrewDayClock.hour(draft.from)
-        fields.windowEnd = CrewDayClock.hour(draft.until)
-        fields.capacity = draft.capacity
-        fields.commitment = draft.isConditional ? "conditional" : "guaranteed"
-        fields.minHomes = draft.isConditional ? min(draft.minHomes, draft.capacity) : nil
-        fields.decideBy = draft.isConditional ? decideBy : nil
-        fields.showCount = draft.isConditional && draft.showsCount
-        fields.discoverable = draft.isDiscoverable
-        fields.busy = draft.hasOtherWork
-            ? draft.busy.map { CrewDayBusy(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) } : []
-        fields.minutesPerHome = .some(draft.hasOtherWork ? draft.minutesPerHome : nil)
-        fields.replyHours = draft.replyHours
-        fields.taxRateBp = taxRateBp ?? 0
-        fields.included = Self.words(draft.included)
-        fields.excluded = Self.words(draft.excluded)
-        fields.outsideOnly = draft.isOutside
-        fields.prepNote = draft.prepNote.trimmingCharacters(in: .whitespacesAndNewlines)
-        fields.priceOptions = draft.prices
-        fields.addOns = draft.addOns
-        return fields
-    }
-
-    /// The deadline as it was saved, to the minute; six in the evening of a day picked here.
-    private var decideBy: String? {
-        guard let picked = draft.decideBy else { return nil }
-        if let kept = saved?.form.decideBy, StorefrontTime.date(kept) == picked { return kept }
-        return Self.sixInTheEvening(picked)
-    }
-
-    private static func words(_ lines: [Line]) -> [String] {
-        lines.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-    }
-
-    private static func sixInTheEvening(_ date: Date) -> String? {
-        Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: date)?.formatted(.iso8601)
     }
 }
 
 extension CrewDayFormModel {
+    /// Back to an earlier step: everything filled in stays.
+    func back(to earlier: Step? = nil) {
+        problem = nil
+        if let step = earlier ?? Step(rawValue: step.rawValue - 1) { self.step = step }
+    }
+
+    /// The first field that still needs an answer, by the name its place on the page has.
+    var missingPart: String? {
+        if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
+        if draft.date == nil { return "crewDay.form.date" }
+        if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
+        return taxRateBp == nil ? "crewDay.form.tax" : "crewDay.form.prices"
+    }
+
     /// The offer as homes will read it.
     var preview: CrewDayOfferPreview.Offer {
         CrewDayOfferPreview.Offer(
@@ -367,7 +403,11 @@ extension CrewDayFormModel {
                 .filter { !$0.0.label.trimmingCharacters(in: .whitespaces).isEmpty }
                 .map { .init(label: $0.1 + $0.0.label, cents: $0.0.needsLook ? nil : $0.0.priceCents) },
             taxRateBp: taxRateBp ?? 0,
-            feePct: list?.feePct
+            feePct: list?.feePct,
+            rain: draft.hasRainDate ? draft.rainDate.map {
+                "\(CrewDayClock.words($0)), \(CrewDayClock.words(hour: draft.rainFrom)) to \(CrewDayClock.words(hour: draft.rainUntil))"
+            } : nil,
+            foundBy: draft.isDiscoverable ? "The link, and homes nearby" : "Only the link"
         )
     }
 }

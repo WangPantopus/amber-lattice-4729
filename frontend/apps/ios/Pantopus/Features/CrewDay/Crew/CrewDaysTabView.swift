@@ -107,6 +107,11 @@ struct CrewDaysTabView: View {
             }
         }
         .crewDaySection(.leading, 0)
+        if let closed = list.paidRoutes?.closedText {
+            CrewDayStateCard(tone: "info", title: "New paid bookings are closed", words: closed)
+                .accessibilityIdentifier("crewDay.paidRoutes")
+                .crewDaySection(.leading, 1)
+        }
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
         if !list.requests.isEmpty {
             group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.leading, 2)

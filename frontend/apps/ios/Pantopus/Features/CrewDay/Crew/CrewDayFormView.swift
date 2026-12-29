@@ -10,6 +10,8 @@ import SwiftUI
 
 struct CrewDayFormView: View {
     @State private var model: CrewDayFormModel
+    /// The invitation stands beside the fields already, so the last step doesn't show it twice.
+    @State private var isPreviewBeside = false
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -62,6 +64,8 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
+        // Back leads to the step before, never out of the form with everything in it.
+        .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.
         .onChange(of: model.draft) { model.problem = nil }
         .accessibilityElement(children: .contain)
@@ -74,22 +78,30 @@ struct CrewDayFormView: View {
             leading: .back,
             rightActionLabel: nil,
             isValid: true,
-            isDirty: model.isDirty,
+            // Only leaving the form loses something: Back from a later step doesn't.
+            isDirty: model.isDirty && model.step == .work,
             isSaving: model.busy != nil,
-            onClose: onBack,
+            onClose: { if model.step == .work { onBack() } else { model.back() } },
             onCommit: commit,
+            scrollsToTopOnChange: model.step.rawValue,
             content: {
-                CrewDayWords(text: line, isQuiet: true).padding(.horizontal, Spacing.s4)
-                if let asked = asked(list) {
+                if model.editing == nil {
+                    CrewDaySteps(step: model.step) { model.back(to: $0) }.padding(.horizontal, Spacing.s4)
+                }
+                if model.step == .work { CrewDayWords(text: line, isQuiet: true).padding(.horizontal, Spacing.s4) }
+                if model.step == .work, let asked = asked(list) {
                     CrewDayPanel(identifier: "crewDay.form.asked") { CrewDayWords(text: asked) }.padding(.horizontal, Spacing.s4)
                 }
                 CrewDayFormSections(model: model, list: list)
-                CrewDayWords(
-                    text: "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and "
-                        + "charged after they've seen the work.",
-                    isQuiet: true
-                )
-                .padding(.horizontal, Spacing.s4)
+                if model.step == .preview { summary(list) }
+                if model.editing != nil || model.step == .prices {
+                    CrewDayWords(
+                        text: "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and "
+                            + "charged after they've seen the work.",
+                        isQuiet: true
+                    )
+                    .padding(.horizontal, Spacing.s4)
+                }
                 if model.editing == nil {
                     CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
                         .disabled(model.busy != nil)
@@ -100,13 +112,40 @@ struct CrewDayFormView: View {
         )
         .livePreview {
             CrewDayPanel(title: "What homes will see") { CrewDayOfferPreview(offer: model.preview) }
+                .onAppear { isPreviewBeside = true }
+                .onDisappear { isPreviewBeside = false }
         }
-        .crewDayShowsPartsAtTop()
-        .sheet(isPresented: $model.isLooking) { look }
+        .crewDayShowsPartsAtTop(press: model.asked, missing: model.missingPart)
     }
 
     private func commit() {
-        if model.editing == nil { model.look() } else { Task { await send(opens: false) } }
+        if model.editing != nil {
+            Task { await send(opens: false) }
+        } else if model.step != .preview {
+            model.next()
+        } else {
+            Task { await send(opens: true) }
+        }
+    }
+
+    /// The last look before homes can: the invitation, then what only the crew reads.
+    @ViewBuilder
+    private func summary(_ list: CrewDayListDTO) -> some View {
+        if !isPreviewBeside {
+            CrewDayPanel(title: "What homes will see", identifier: "crewDay.form.summary") { CrewDayOfferPreview(offer: model.preview) }
+                .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
+        }
+        CrewDayPanel(title: "Only you see this") {
+            CrewDayKeeps(offer: model.preview)
+            CrewDayWords(text: "Your other jobs and who books are never on the invitation either.")
+            CrewDayQuietLine(icon: .info, text: "Nobody sees the day until you open it. Then homes can book right away.")
+        }
+        .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
+        if let closed = list.paidRoutes?.closedText {
+            CrewDayStateCard(tone: "warn", title: "Saved as a draft for now", words: closed).padding(.horizontal, Spacing.s4)
+        }
     }
 
     private func send(opens: Bool) async {
@@ -121,28 +160,72 @@ struct CrewDayFormView: View {
             if model.editing != nil {
                 PrimaryButton(title: "Save changes", isLoading: model.busy != nil) { await send(opens: false) }
                     .accessibilityIdentifier("crewDay.form.save")
+            } else if model.step == .preview {
+                let isOpen = model.list?.paidRoutes?.closedText == nil
+                PrimaryButton(
+                    title: isOpen ? "Open for booking" : "Save the draft",
+                    isLoading: model.busy == (isOpen ? "open" : "draft"),
+                    isEnabled: model.busy == nil
+                ) { await send(opens: isOpen) }
+                    .accessibilityIdentifier("crewDay.form.open")
             } else {
-                PrimaryButton(title: "See what homes will see", isEnabled: model.busy == nil) { model.look() }
-                    .accessibilityIdentifier("crewDay.form.look")
+                PrimaryButton(title: model.step == .work ? "Next: prices" : "Next: preview", isEnabled: model.busy == nil) { model.next() }
+                    .accessibilityIdentifier("crewDay.form.next")
             }
         }
         .environment(\.mainButtonKind, .business)
     }
+}
 
-    private var look: some View {
-        CrewDaySheet(
-            title: "What homes will see",
-            line: "Nobody sees it until you open it.",
-            closes: "Close",
-            isBusy: model.busy != nil,
-            detents: [.large],
-            onClose: model.keepEditing
-        ) {
-            CrewDayPanel { CrewDayOfferPreview(offer: model.preview) }
-            PrimaryButton(title: "Open for booking", isLoading: model.busy == "open") { await send(opens: true) }
-                .accessibilityIdentifier("crewDay.form.open")
-            GhostButton(title: "Keep editing", isEnabled: model.busy == nil) { model.isLooking = false }
+/// "1. Work and time", "2. Prices", "3. Preview": where the form is, and the way back to a step already done.
+struct CrewDaySteps: View {
+    let step: CrewDayFormModel.Step
+    let onBack: @MainActor (CrewDayFormModel.Step) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Text("Step \(step.rawValue + 1) of \(CrewDayFormModel.Step.allCases.count): \(step.title)")
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("crewDay.form.steps")
+        } else {
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                ForEach(CrewDayFormModel.Step.allCases, id: \.rawValue) { one in bar(one) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("crewDay.form.steps")
         }
-        .environment(\.mainButtonKind, .business)
+    }
+
+    /// Only a step that is done is a button: a disabled one would be drawn too pale to read.
+    @ViewBuilder private func bar(_ one: CrewDayFormModel.Step) -> some View {
+        if one.rawValue < step.rawValue {
+            Button { onBack(one) } label: { mark(one) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Step \(one.rawValue + 1), \(one.title)")
+                .accessibilityValue("Done")
+                .accessibilityHint("Goes back to it")
+        } else {
+            mark(one)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Step \(one.rawValue + 1), \(one.title)")
+                .accessibilityValue(one == step ? "Current" : "Not yet")
+        }
+    }
+
+    private func mark(_ one: CrewDayFormModel.Step) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Capsule()
+                .fill(one.rawValue <= step.rawValue ? Theme.Color.businessSolid : Theme.Color.appBorderStrong)
+                .frame(height: 5)
+            Text("\(one.rawValue + 1). \(one.title)")
+                .scaledFont(12.5, weight: one == step ? .semibold : .regular)
+                .foregroundStyle(one == step ? Theme.Color.business : Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+        .contentShape(Rectangle())
     }
 }

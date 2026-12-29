@@ -174,11 +174,13 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
+    @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
         case thread, calendar, receipts
         case extraLast = "extra_last"
+        case paidRoutes = "paid_routes"
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"
         case problemKinds = "problem_kinds"

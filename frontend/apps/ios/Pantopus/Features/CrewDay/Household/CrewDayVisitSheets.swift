@@ -66,7 +66,8 @@ private struct CrewDayReserveSheet: View {
                     CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".")
                 }
                 if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
-                CrewDayLabelled(label: "Cancelling:", text: quote.cancelText)
+                CrewDayLabelled(label: "Canceling:", text: quote.cancelText)
+                if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
                 if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
             }
             CrewDayQuietLine(icon: .creditCard, text: "You add your card in the next step. It's saved for this visit only.")

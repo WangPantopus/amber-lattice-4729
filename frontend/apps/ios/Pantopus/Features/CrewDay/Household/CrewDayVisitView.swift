@@ -160,6 +160,9 @@ struct CrewDayVisitView: View {
         }
         if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
+        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
+            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
+        }
         if visit.canShareAddress { sharing(visit).crewDaySection(.leading, 4) }
         if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 4) }
         if visit.quote != nil || visit.agreement != nil { price(visit).crewDaySection(.trailing, 5) }
@@ -358,6 +361,7 @@ private extension CrewDayVisitView {
             CrewDayChecks(items: visit.day.included)
             if !visit.day.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".") }
             if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
+            if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
         }
     }
 

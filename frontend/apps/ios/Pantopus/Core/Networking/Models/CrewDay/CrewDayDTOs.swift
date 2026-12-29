@@ -82,6 +82,36 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     }
 }
 
+/// Whether new paid reservations are being taken, in the server's words while they aren't.
+struct CrewDayPaidRoutesDTO: Decodable, Hashable {
+    @Kept var open: Bool
+    @KeptPart var text: String?
+
+    /// What to say; nil while everything is open.
+    var closedText: String? {
+        open ? nil : text
+    }
+}
+
+/// The backup date a crew offers with the day: each home chooses it, and nothing moves by itself.
+struct CrewDayRainDTO: Decodable, Hashable {
+    @Kept var date: String
+    @Kept var windowStart: String
+    @Kept var windowEnd: String
+    @Kept var dateText: String
+    @Kept var windowText: String
+    /// The whole sentence a household reads.
+    @Kept var text: String
+
+    private enum CodingKeys: String, CodingKey {
+        case date, text
+        case windowStart = "window_start"
+        case windowEnd = "window_end"
+        case dateText = "date_text"
+        case windowText = "window_text"
+    }
+}
+
 /// The day as every household reads it.
 struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var id: String
@@ -109,6 +139,7 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @KeptList var addOns: [CrewDayOptionDTO]
     @KeptPart var crew: CrewDayCrewDTO?
     @KeptPart var card: CrewDayGoingDTO?
+    @KeptPart var rainDate: CrewDayRainDTO?
     @Kept var shareUrl: String
     @Kept var canShare: Bool
 
@@ -128,6 +159,7 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
         case priceFrom = "price_from"
         case priceOptions = "price_options"
         case addOns = "add_ons"
+        case rainDate = "rain_date"
         case shareUrl = "share_url"
         case canShare = "can_share"
     }
@@ -165,10 +197,12 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     /// "Reserve by …" or "Book by …"; none once it is closed.
     let bookByLine: String?
     let viewer: Viewer?
+    let paidRoutes: CrewDayPaidRoutesDTO?
 
     private enum CodingKeys: String, CodingKey {
         case availability, viewer
         case bookByLine = "book_by_line"
+        case paidRoutes = "paid_routes"
     }
 
     init(from decoder: any Decoder) throws {
@@ -177,6 +211,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         availability = (try? container.decodeIfPresent(String.self, forKey: .availability)) ?? ""
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
+        paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
     }
 }
 

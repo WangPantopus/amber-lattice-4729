@@ -12,6 +12,12 @@ struct CrewDayFormSections: View {
     let list: CrewDayListDTO
 
     var body: some View {
+        if model.editing != nil || model.step == .work { work }
+        if model.editing != nil || model.step == .prices { prices }
+    }
+
+    /// What, where, when, and whether it goes ahead.
+    @ViewBuilder private var work: some View {
         if model.can("service") {
             FormFieldGroup("The work") {
                 CrewDayPicker(
@@ -24,6 +30,10 @@ struct CrewDayFormSections: View {
         }
         if model.can("service_date") { CrewDayFormPlace(model: model, list: list) }
         if model.can("capacity") { CrewDayFormHomes(model: model, list: list) }
+        if model.can("rain_date") { CrewDayFormRain(model: model) }
+    }
+
+    @ViewBuilder private var prices: some View {
         CrewDayFormPrices(model: model, list: list)
         FormFieldGroup("What homes should know") {
             CrewDayFormLines(
@@ -102,11 +112,13 @@ private struct CrewDayFormPlace: View {
                     model.draft.date = date
                     model.draft.busy = []
                     model.draft.decideBy = nil
+                    model.keepRainDateAfterVisit()
                 }),
                 range: dates,
                 problem: model.problem != nil && model.draft.date == nil ? "Pick the date." : nil,
                 identifier: "crewDay.form.date"
             )
+            .id("crewDay.form.date")
             CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                 CrewDayTimeBox(label: "From", time: $model.draft.from)
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
@@ -210,15 +222,15 @@ private struct CrewDayFormHomes: View {
                 identifier: "crewDay.form.capacity"
             )
             if model.can("commitment") {
-                CrewDayField(label: "When does it go ahead?", isGroup: true) {
+                CrewDayField(label: "Are you coming anyway?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         CrewDayChoice(
-                            title: "Guaranteed",
-                            detail: "You come whoever books. Best when you have a job nearby.",
+                            title: "Yes, whoever books",
+                            detail: "One home is enough. Best when you have a job nearby.",
                             isOn: !model.draft.isConditional
                         ) { model.draft.isConditional = false }
                         CrewDayChoice(
-                            title: "Only with enough homes",
+                            title: "Only if enough homes book",
                             detail: "It confirms by itself at your minimum. You can confirm sooner at the same prices. If it falls short, "
                                 + "nobody pays.",
                             isOn: model.draft.isConditional
@@ -280,7 +292,7 @@ private struct CrewDayFormPrices: View {
                     + "processing included. The price stays the same if someone cancels.",
                 isQuiet: true
             )
-            CrewDayHeading(text: "Kinds of homes")
+            CrewDayHeading(text: "Kinds of homes").id("crewDay.form.prices")
             ForEach(model.draft.prices) { price in
                 CrewDayPriceEditor(
                     price: $model.draft.prices.row(price),
@@ -318,6 +330,7 @@ private struct CrewDayFormPrices: View {
                     keyboard: .decimalPad,
                     identifier: "crewDay.form.tax"
                 )
+                .id("crewDay.form.tax")
             }
             CrewDayPicker(
                 label: "Answer quotes within",

@@ -75,6 +75,7 @@ struct CrewDayInvitationView: View {
             CrewDayChecks(items: offer.included)
             if !offer.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: offer.excluded.joined(separator: ". ") + ".") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
+            if let rain = offer.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
             if offer.outsideOnly { CrewDayWords(text: "Outside only. You don't need to be home.", isQuiet: true) }
         }
         .crewDaySection(.trailing, 3)
@@ -150,6 +151,7 @@ struct CrewDayInvitationView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+                if let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
             }
             CrewDayBeside(alignment: .center) {
                 if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {

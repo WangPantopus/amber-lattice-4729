@@ -294,7 +294,10 @@ struct CrewDayMoneyCard: View {
             .accessibilityElement(children: .combine)
             CrewDayRows(rows: [
                 .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
-                .init(label: "Pantopus fee (\(money.feePct.formatted())% before tax)", value: CrewDayMoney.text(-money.feeCents))
+                .init(
+                    label: money.feePct > 0 ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
+                    value: CrewDayMoney.text(-money.feeCents)
+                )
             ])
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {

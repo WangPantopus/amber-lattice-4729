@@ -155,7 +155,7 @@ struct CrewDayPageView: View {
             CrewDayGroupSection(group: group, chosen: opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
-        if day.status == "open", !day.groups.contains(where: { !$0.homes.isEmpty }) { noHomes(day).crewDaySection(.leading, 20) }
+        if isWaitingForHomes(day) { noHomes(day).crewDaySection(.leading, 20) }
         if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed).crewDaySection(.trailing, 21) }
         facts(day).crewDaySection(.trailing, 22)
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
@@ -170,7 +170,7 @@ struct CrewDayPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: "\(day.offer.dateText), \(day.offer.windowText)")
-            if day.can.share {
+            if day.can.share, !isWaitingForHomes(day) {
                 CrewDayIconButton(title: "Share or print", icon: .qrCode) { model.open(.share) }
                     .accessibilityIdentifier("crewDay.day.share")
             }
@@ -188,9 +188,13 @@ struct CrewDayPageView: View {
                 }
             }
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if day.canEdit, let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {
                     CrewDayOfferPreview(offer: .init(day))
+                }
+                if CrewDayOfferPreview.Offer(day).feePct != nil {
+                    CrewDayPanel(title: "Only you see this") { CrewDayKeeps(offer: .init(day)) }
                 }
                 PrimaryButton(
                     title: day.status == "awaiting_crew" ? "Approve and open" : "Open for booking",
@@ -215,6 +219,11 @@ struct CrewDayPageView: View {
                 }
             }
         }
+    }
+
+    /// Open and still without a home: sharing it is the page's main button then.
+    private func isWaitingForHomes(_ day: CrewDayDetailDTO) -> Bool {
+        day.status == "open" && !day.groups.contains { !$0.homes.isEmpty }
     }
 
     private func noHomes(_ day: CrewDayDetailDTO) -> some View {
@@ -244,6 +253,9 @@ struct CrewDayPageView: View {
         // A day that was called off goes nowhere.
         if day.status != "cancelled" { rows.append(.init(label: "Goes ahead", value: goesAhead(day.offer))) }
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
+        if let rain = day.offer.rainDate {
+            rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))
+        }
         rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
         rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))
         return rows
