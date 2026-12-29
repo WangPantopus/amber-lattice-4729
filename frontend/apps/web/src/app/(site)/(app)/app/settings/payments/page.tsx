@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use client";
 
-import { Suspense, useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as api from "@pantopus/api";
@@ -22,6 +22,7 @@ import WalletTransactionList from "../../../../../../components/wallet/WalletTra
 import SchedulingConnectPanel from "@/components/scheduling/payments/SchedulingConnectPanel";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
 import { handoverPath } from "@/components/deals/items/paths";
+import { useMe } from "@/lib/me";
 import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 function PaymentSettingsPageContent() {
@@ -534,23 +535,27 @@ function EarningsCard() {
  * ───────────────────────────────────────────── */
 function TransactionHistory() {
   const [transactions, setTransactions] = useState<any[]>([]);
-  const [heldItems, setHeldItems] = useState<Map<string, string>>(new Map());
+  /** What the card of whoever was signed in when it was read is held for. */
+  const [heldItems, setHeldItems] = useState<api.listings.HeldItem[]>([]);
+  const me = useMe().data?.id;
+  const latest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
+    // Only the newest read counts, and nothing of the one before stays beside it.
+    const read = ++latest.current;
+    setHeldItems([]);
     try {
       setError(null);
       setLoading(true);
       const result = await api.payments.getTransactionHistory();
-      const rows: any[] = (result as any)?.transactions || (result as any)?.payments || [];
-      setTransactions(rows);
-      // Which item a held card is for, only the list of payments says: read when there is one, and the history is there all the same without it.
-      if (rows.some((tx) => tx._isSender && tx.payment_status === "authorized" && tx.payment_type === "gig_payment" && !tx.gig)) {
-        const held = await api.payments.getPaymentHistory({ type: "sent", status: "authorized", limit: 100 }).catch(() => null);
-        setHeldItems(new Map((held?.payments || []).flatMap((payment) => { const path = heldItemPath(payment); return path ? [[payment.id, path] as const] : []; })));
-      }
+      if (read !== latest.current) return;
+      setTransactions((result as any)?.transactions || (result as any)?.payments || []);
+      // Which item a held card is for, its own list says. The history is there all the same without it.
+      void api.listings.getHeldItems().then(({ held }) => { if (read === latest.current) setHeldItems(held); }).catch(() => {});
     } catch (err: any) {
+      if (read !== latest.current) return;
       // Only show error if we have no existing data to display.
       // Use functional updater to check current state without stale closure.
       setTransactions((prev) => {
@@ -560,13 +565,27 @@ function TransactionHistory() {
         return prev;
       });
     } finally {
-      setLoading(false);
+      if (read === latest.current) setLoading(false);
     }
   }, []);
 
+  // Another person's history is read anew, and a read that is still on its way when the page goes counts for nobody.
   useEffect(() => {
     loadHistory();
-  }, [loadHistory]);
+    return () => { latest.current += 1; };
+  }, [loadHistory, me]);
+
+  // The way to a held item, by its own payment: only where the person who is signed in now is the one whose card it is.
+  const held = new Map(heldItems.filter((item) => me && item.payer_id === me).map((item) => [item.id, item]));
+  const wayTo = (tx: any): string | null => {
+    const item = tx.payer_id === me && tx.payment_status === "authorized" ? held.get(tx.id) : null;
+    return item ? handoverPath(item.listing_id, item.offer_id) : null;
+  };
+  // The history has the newest payments only. One that is older and still held stays in it, with its way out.
+  const shown = new Set(transactions.map((tx) => tx.id));
+  const older = [...held.values()].filter((item) => !shown.has(item.id))
+    .map((item) => ({ ...item, entry_type: "payment", payment_status: "authorized", amount_cents: item.amount_total, direction: "debit", _isSender: true }));
+  const rows = older.length ? [...transactions, ...older].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) : transactions;
 
   if (loading) {
     return (
@@ -589,7 +608,7 @@ function TransactionHistory() {
     );
   }
 
-  if (transactions.length === 0) {
+  if (rows.length === 0) {
     return (
       <div className="bg-app-surface rounded-xl border border-app-border p-10 text-center">
         <p className="text-4xl mb-3">&#128176;</p>
@@ -607,7 +626,7 @@ function TransactionHistory() {
         <h2 className="font-semibold text-app-text">Transaction History</h2>
       </div>
       <div className="divide-y divide-app-border-subtle">
-        {transactions.map((tx) => (
+        {rows.map((tx) => (
           <div
             key={tx.id}
             className="px-4 py-3 flex items-center justify-between hover:bg-app-hover"
@@ -663,8 +682,8 @@ function TransactionHistory() {
                         {tx.refund_note ? `· ${REFUND_CAME_BACK.toLowerCase()}` : words ? `· ${words}` : ""}
                       </p>
                       <RefundNote note={tx.refund_note} className="text-xs" />
-                      {heldItems.has(tx.id) && (
-                        <Link href={heldItems.get(tx.id)!} className="text-xs font-semibold text-app-text underline" data-testid="history.heldItem">
+                      {wayTo(tx) && (
+                        <Link href={wayTo(tx)!} className="text-xs font-semibold text-app-text underline" data-testid="history.heldItem">
                           Confirm or cancel
                         </Link>
                       )}
@@ -687,12 +706,6 @@ function TransactionHistory() {
     </div>
   );
 }
-
-/** Where something of the Marketplace whose card is held is confirmed or canceled, also while the Marketplace is hidden. */
-const heldItemPath = (payment: any): string | null => {
-  const { type, listing_id: listingId, offer_id: offerId } = payment.metadata || {};
-  return type === "listing_offer_checkout" && listingId && offerId ? handoverPath(listingId, offerId) : null;
-};
 
 /** A payment that never took money: canceled, refused or not finished. */
 const NEVER_CHARGED = new Set([

@@ -216,6 +216,32 @@ async function cardHeldAmong(offers) {
   return new Set(data.filter((one) => ids.has(one.offer_id) && (one.held_at || one.payment_status === PAYMENT_STATES.AUTHORIZED)).map((one) => one.offer_id));
 }
 
+/**
+ * Everything this person's own card is held for in the Marketplace now, newest first, and all of it however long ago it was: a hundred at a time, on from the last one. Only where they are
+ * still the buyer of the offer, as its page asks too. `description`: as their payment says it.
+ */
+async function heldCardsOf(userId) {
+  const held = [];
+  for (let last = null, more = true; more;) {
+    let query = supabaseAdmin.from('Payment').select('id, payer_id, amount_total, description, created_at, listing_id:metadata->>listing_id, offer_id:metadata->>offer_id')
+      .eq('payer_id', userId).eq('payment_status', PAYMENT_STATES.AUTHORIZED).eq('payment_type', 'gig_payment').is('gig_id', null)
+      .contains('metadata', { type: 'listing_offer_checkout' }).order('id').limit(100);
+    if (last) query = query.gt('id', last);
+    const { data: page, error } = await query;
+    const { data: offers, error: offersError } = error || !page.length ? { data: [], error }
+      : await supabaseAdmin.from('ListingOffer').select('id, listing_id').in('id', page.map((one) => one.offer_id).filter(Boolean)).eq('buyer_id', userId);
+    if (offersError) {
+      logger.error('Could not read the held cards of a person', { userId, error: offersError.message });
+      throw PAYMENT_UNCHECKED();
+    }
+    const theirs = new Map(offers.map((offer) => [offer.id, offer.listing_id]));
+    held.push(...page.filter((one) => theirs.has(one.offer_id) && theirs.get(one.offer_id) === one.listing_id));
+    more = page.length === 100;
+    last = page[page.length - 1]?.id;
+  }
+  return held.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
 const isTaken = (payment) => invoicePayments().PAID_STATES.has(payment.payment_status) || payment.payment_status === PAYMENT_STATES.DISPUTED;
 
 /** Lets a payment that hasn't been taken go at Stripe. Throws (503) when Stripe can't say it has. */
@@ -2068,6 +2094,7 @@ async function expireStaleOffers() {
 module.exports = {
   buyerCheckoutSummary,
   cardHeldAmong,
+  heldCardsOf,
   BEING_HELD,
   offerRefusal,
   termsKey,

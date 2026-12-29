@@ -90,6 +90,21 @@ async function verifyOfferBelongsToListing(req, res, next) {
 // ============ ROUTES ============
 
 /**
+ * GET /api/listings/offers/held
+ * What the signed-in person's own card is held for now: each payment with its listing and offer, so that their payments history leads to where it is confirmed or
+ * canceled. Behind no switch, as what was begun with a held card goes on to its end.
+ */
+router.get('/offers/held', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ held: await listingOfferService.heldCardsOf(req.user.id) });
+  } catch (err) {
+    if (!err.status) logger.error('listing_offer.held.error', { error: err.message, userId: req.user.id });
+    return res.status(err.status || 500).json(refused(err, 'Failed to read what your card is held for'));
+  }
+});
+
+/**
  * POST /api/listings/:listingId/offers
  * Create an offer on a listing.
  */
