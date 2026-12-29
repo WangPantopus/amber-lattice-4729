@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -105,6 +106,7 @@ private fun toneLook(tone: String): ToneLook =
         "good" -> ToneLook(PantopusColors.successBg, PantopusColors.success, PantopusIcon.CheckCircle, StatusChipVariant.Success)
         "info" -> ToneLook(PantopusColors.infoBg, PantopusColors.info, PantopusIcon.Info, StatusChipVariant.Info)
         "warn" -> ToneLook(PantopusColors.warningBg, PantopusColors.warning, PantopusIcon.AlertCircle, StatusChipVariant.Warning)
+        "error" -> ToneLook(PantopusColors.errorBg, PantopusColors.error, PantopusIcon.AlertCircle, StatusChipVariant.ErrorVariant)
         else ->
             ToneLook(
                 PantopusColors.appSurfaceSunken,
@@ -129,6 +131,7 @@ fun CrewDayStateCard(
     body: String?,
     modifier: Modifier = Modifier,
     deadline: String? = null,
+    icon: PantopusIcon? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val look = toneLook(tone)
@@ -142,7 +145,7 @@ fun CrewDayStateCard(
                 .testTag("crewDay.state"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        PantopusIconImage(look.icon, null, size = 20.dp, tint = look.ink, modifier = Modifier.padding(top = 2.dp))
+        PantopusIconImage(icon ?: look.icon, null, size = 20.dp, tint = look.ink, modifier = Modifier.padding(top = 2.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             Text(
                 title,
@@ -327,9 +330,12 @@ fun CrewDayRows(
     modifier: Modifier = Modifier,
     ink: Color = PantopusColors.appText,
     quiet: Color = PantopusColors.appTextSecondary,
+    /** A hairline between them, for an agreement or a receipt. */
+    lined: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        rows.forEach { row ->
+        rows.forEachIndexed { at, row ->
+            if (lined && at > 0) HorizontalDivider(color = PantopusColors.appBorder)
             // At the largest text sizes a long answer goes under its words, instead of a few letters a line beside them.
             val under = row.value.length > SHORT_VALUE && LocalDensity.current.fontScale >= LARGE_TEXT
             val words: @Composable (Modifier) -> Unit = {

@@ -3,13 +3,19 @@ package app.pantopus.android.ui.screens.crewday.crew
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
+import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,22 +32,11 @@ class CrewDayHomeViewModel
     @Inject
     constructor(
         private val repository: CrewDayCrewRepository,
-        private val kept: SavedStateHandle,
+        private val reports: CrewDayReports,
+        kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
-        private val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
-
-        /** The report of the work while it is written: its photos and words outlive the app being closed behind the camera. */
-        val photos = CrewDayPhotoTray(viewModelScope, kept, "crewDay.work.photos", max = 8) { repository.uploadWorkPhoto(id, it) }
-        val summary: StateFlow<String> = kept.getStateFlow(SUMMARY, "")
-
-        fun writeSummary(words: String) {
-            kept[SUMMARY] = words
-        }
-
-        override fun onCleared() {
-            photos.clear()
-            super.onCleared()
-        }
+        val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
+        val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
@@ -71,10 +66,70 @@ class CrewDayHomeViewModel
 
         fun release(note: String) = step("release") { repository.releaseHome(id, note.trim()) }
 
+        /** Photos of something found on the way, up as they are taken: an answer is only minutes away. */
+        val extraPhotos =
+            CrewDayPhotoTray(
+                viewModelScope,
+                kept,
+                "crewDay.extra.photos",
+                max = 4,
+            ) { repository.uploadWorkPhoto(id, it, purpose = "extra") }
+
         fun proposeExtra(
             what: String,
             cents: Int,
-        ) = step("extra", "Sent. The original agreement stands until they approve.") { repository.proposeExtra(id, what.trim(), cents) }
+            minutes: Int,
+        ) = step("extra", "Sent. The original agreement stands until they approve.") {
+            val sent = extraPhotos.paths
+            // What a colleague photographed goes with it, unless there are newer ones.
+            val photos = sent.ifEmpty { state.value.loaded?.extraNote?.photos.orEmpty().map { it.path } }
+            repository.proposeExtra(id, CrewDayExtraBody(what.trim(), cents, minutes, photos.ifEmpty { null })).also(::cleared)
+        }
+
+        /** For someone who can't set a price: the business hears, the household doesn't. */
+        fun noteExtra(
+            what: String,
+            minutes: Int,
+        ) = step("extra_note", "Your manager has it. Don't start it until the household says yes.") {
+            repository.noteExtra(id, CrewDayExtraNoteBody(what.trim(), minutes, extraPhotos.paths)).also(::cleared)
+        }
+
+        private fun cleared(result: NetworkResult<*>) {
+            if (result is NetworkResult.Success) extraPhotos.clear()
+        }
+
+        /** Photos for an answer to a problem, or of the return visit. */
+        val answerPhotos =
+            CrewDayPhotoTray(
+                viewModelScope,
+                kept,
+                "crewDay.answer.photos",
+                max = 4,
+            ) { repository.uploadWorkPhoto(id, it, purpose = "answer") }
+
+        fun answerProblem(
+            key: String,
+            body: CrewDayProblemAnswerBody,
+        ) = step(key, "Sent. The household and Pantopus support have it.") {
+            repository.answerProblem(id, body.copy(photoPaths = answerPhotos.paths)).also(::answered)
+        }
+
+        fun finishProblem(note: String) =
+            step("problem_done", "Sent. The household can look at it now.") {
+                repository.finishProblem(id, CrewDayProblemDoneBody(note.trim(), answerPhotos.paths)).also(::answered)
+            }
+
+        fun appeal(note: String) = step("problem_appeal", "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
+
+        private fun answered(result: NetworkResult<*>) {
+            if (result is NetworkResult.Success) answerPhotos.clear()
+        }
+
+        override fun onCleared() {
+            extraPhotos.clear()
+            answerPhotos.clear()
+            super.onCleared()
+        }
 
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 
@@ -86,17 +141,17 @@ class CrewDayHomeViewModel
 
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
-        fun reportDone() =
-            step(DONE, "Reported. The household has 24 hours to look.") { repository.reportDone(id, photos.paths, summary.value.trim()) }
+        /** The report opens on this phone, whether or not there is signal by then. */
+        suspend fun beginReport(home: CrewDayHomeDto) = reports.begin(home, businessId, home.agreedWork(home.included))
 
         companion object {
             const val HOME_ID_KEY = "homeId"
 
-            /** Opened on a step: [DONE] from "Next stop". */
+            /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
             const val DONE = "done"
+            const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."
-            private const val SUMMARY = "crewDay.work.summary"
         }
     }
 

@@ -145,16 +145,17 @@ function terms(offer, request) {
     needs_text: offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
     price_options: offer.price_options.map(option), add_ons: offer.add_ons.map(option), included: offer.included, excluded: offer.excluded, outside_only: offer.outside_only, prep_note: offer.prep_note, note: offer.note,
     rain_date: rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null,
-    expires_at: offer.expires_at, expires_text: `Ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
+    expires_at: offer.expires_at, expires_text: `Offer ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
     confirm_by: offer.confirm_by, confirm_by_text: offer.confirm_by ? rules.formatDeadline(offer.confirm_by, timezone) : null,
   };
 }
 
 /**
  * A request's offers as a home compares them: the live ones, and the ended ones that can be asked again. `rows`: this
- * person's own interest rows (none for the home that asked).
+ * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
+ * nobody can choose while they aren't.
  */
-function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set() }) {
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), paid }) {
   const checking = offers.find((o) => standing(o) === 'chosen');
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
@@ -164,12 +165,15 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
     const reached = starter || rows.some((row) => interest.suits(row, placeOf(o, request)));
     const mayChoose = open && status === 'pending' && reached && !checking;
     const from = neighborsFrom(o);
-    const now = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
+    const turn = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
+    const late = turn && !fits(o, request.timezone, confirmBy(new Date(), request.timezone));
+    const why = !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
+      : !paid.open ? paid.text : late ? 'It is too late to open this day: homes need time to book.' : null;
     return {
       ...terms(o, request), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
       recommended_text: everyone.some((row) => row.recommends_id === o.id && !rows.includes(row)) ? 'A neighbor recommends this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
-      can: { choose: now, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
-      choose_text: mayChoose && !now ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.` : null, asked_again: asked.has(o.id),
+      can: { choose: turn && !why, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
+      choose_text: why, asked_again: asked.has(o.id),
     };
   });
 }
@@ -196,9 +200,7 @@ async function send(requestId, userId, body = {}) {
   const businessUserId = String(body.business_id || '');
   await days.editorOf(businessUserId, userId);
   const ready = await store.readiness(businessUserId);
-  if (!ready.ready || !ready.documents_verified) {
-    throw refuse('BUSINESS_NOT_READY', 'Publish your page, set up payouts and have your documents checked before you send an offer.', { missing: [...ready.missing, ...(ready.documents_verified ? [] : ['verify_documents'])] });
-  }
+  if (!ready.can_offer) throw refuse('BUSINESS_NOT_READY', ready.offer_text, { missing: ready.offer_missing });
   const request = await requests.forCrew(requestId, businessUserId);
   const hours = body.hours == null ? OFFER_HOURS.usual : Number(body.hours);
   if (!Number.isInteger(hours) || hours < OFFER_HOURS.min || hours > OFFER_HOURS.usual) throw invalid(`An offer lasts ${OFFER_HOURS.min} to ${OFFER_HOURS.usual} hours.`, 'hours');
@@ -236,6 +238,39 @@ const dayFrom = (request) => ({ service: request.service, street_label: request.
 function earliest(request, commitment, latest) {
   return latest.plus({ hours: NEEDS_HOURS[commitment] }).setZone(request.timezone).plus({ days: 1 }).toISODate();
 }
+
+/** The first dates an offer sent now with its usual 24 hours can name, in a month the street asked for: { conditional, guaranteed }. */
+function firstDates(request, now = DateTime.now()) {
+  const latest = confirmBy(now.plus({ hours: OFFER_HOURS.usual }).toJSDate(), request.timezone);
+  const months = (request.request_months || []).filter((month) => month !== 'any').sort();
+  return Object.fromEntries(['conditional', 'guaranteed'].map((commitment) => {
+    const from = earliest(request, commitment, latest);
+    const month = months.find((one) => one >= from.slice(0, 7));
+    return [commitment, month && month > from.slice(0, 7) ? `${month}-01` : from];
+  }));
+}
+
+/** The last crew that was chosen and then couldn't come, or never answered, by request id: { offer, note }. */
+async function lastNo(requestIds, offers) {
+  const last = new Map();
+  for (const id of requestIds) {
+    const no = (offers.get(String(id)) || []).filter((o) => o.status === 'declined' || (o.chosen_at && standing(o) === 'expired')).sort((a, b) => Date.parse(a.chosen_at) - Date.parse(b.chosen_at)).pop();
+    if (no) last.set(String(id), { offer: no, note: null });
+  }
+  if (!last.size) return last;
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').eq('kind', 'offer_declined').in('crew_day_id', [...last.keys()]).limit(1000);
+  if (error) throw store.unavailable('offer_notes', error);
+  for (const one of last.values()) one.note = data.find((e) => e.data.offer_id === one.offer.id)?.data.note || null;
+  return last;
+}
+
+/** The same as a home reads it: who, which day and the crew's own words. */
+const forHomesNo = (no, request, facts) => {
+  const crew = facts.get(String(no.offer.business_user_id));
+  const day = rules.formatDay(no.offer.service_date, { long: true });
+  return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: no.offer.status === 'declined', note: no.note,
+    text: no.offer.status === 'declined' ? `${crew?.name || 'The crew'} can't come ${day}. Nothing was reserved or charged.` : `${crew?.name || 'The crew'} didn't confirm ${day} in time. Nothing was reserved or charged.` };
+};
 
 /** POST /offers/:id/withdraw: before anyone chose it. */
 async function withdraw(offerId, userId) {
@@ -326,12 +361,12 @@ async function check(offer, request) {
 /** GET /offers/:id/calendar: the crew's own day beside this trip, read now. */
 async function calendar(offerId, userId) {
   const { offer, request } = await forCrew(offerId, userId);
-  const { jobs, clash, late } = await check(offer, request);
+  const [{ jobs, clash, late }, paid] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
   const left = Math.max(0, Math.floor(hoursToBook(offer, request.timezone, DateTime.now())));
   const status = standing(offer);
   const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
-    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
-  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late, text };
+    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
+  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && paid.open, text };
 }
 
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
@@ -474,4 +509,4 @@ async function run() {
   return result;
 }
 
-module.exports = { confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };
+module.exports = { firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };

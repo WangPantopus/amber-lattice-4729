@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
@@ -33,6 +34,7 @@ class CrewDayBoardViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val teams: BusinessTeamRepository,
+        private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
@@ -98,6 +100,12 @@ class CrewDayBoardViewModel
         ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) { repository.arriving(homeId, minutes) }
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+
+        /** The report opens on this phone, whether or not there is signal by then. */
+        suspend fun beginReport(
+            home: CrewDayHomeDto,
+            day: CrewDayDetailDto,
+        ) = reports.begin(home, businessId, home.agreedWork(day.included, day.addOns))
 
         /** A step at one home, then the day as it is after it. */
         private fun atHome(

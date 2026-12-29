@@ -30,7 +30,7 @@ const { validTimezone } = require('../utils/timezone');
 const { homeTimezone } = require('../services/supportTrainZone');
 const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
-const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
+const { businessNameOf, hostBookingLink, waitlistNotice } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
@@ -43,7 +43,7 @@ const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
 const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
-const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 const { ilikeContains } = require('../utils/escapeIlike');
@@ -1967,19 +1967,100 @@ router.post('/connected-calendars/connect', asyncHandler(async (req, res) => {
 // ============================================================
 router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req);
-  const { data } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('event_type_id', et.id).eq('status', 'waiting').order('created_at');
+  const { data, error } = await supabaseAdmin.from('SchedulingWaitlist').select('*')
+    .eq('event_type_id', et.id).eq('status', 'waiting')
+    .or(`desired_to.is.null,desired_to.gt.${new Date().toISOString()}`).order('created_at');
+  if (error) throw error;
   res.json({ waitlist: data || [] });
 }));
-router.post('/waitlist/:id/promote', asyncHandler(async (req, res) => {
-  const { data: entry } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (req, res) => {
+  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+  if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
-  await supabaseAdmin.from('SchedulingWaitlist').update({ status: 'promoted', notified_at: new Date().toISOString() }).eq('id', entry.id);
-  if (entry.invitee_user_id) {
-    await notificationService.createNotification({ userId: entry.invitee_user_id, type: 'waitlist_promoted', title: 'A slot opened up', body: 'A spot is now available — book it before it fills.', icon: '🎟️', metadata: { event_type_id: entry.event_type_id }, context: 'personal' });
-  } else if (entry.invitee_email && schedulingOn()) {
-    await emailService.sendEmail({ to: entry.invitee_email, subject: 'A slot opened up', html: '<p>A spot is now available — book it before it fills.</p>' });
+  const unavailable = () => res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This request is no longer available.' });
+  const now = Date.now();
+  if (entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+
+  const et = await bookingService.getEventTypeById(entry.event_type_id);
+  if (!et?.is_active || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone, slug')
+    .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
+    .eq('is_live', true).eq('is_paused', false).maybeSingle();
+  if (pageError) throw pageError;
+  if (!page?.slug || !et.slug || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
+  try {
+    await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
+    if (entry.invitee_user_id && et.owner_type !== 'business' && await isBlocked(entry.invitee_user_id, req.user.id)) {
+      return unavailable();
+    }
+    await bookingService.assertMayBookFor(et, entry.invitee_email, req.user.id);
+  } catch (err) {
+    if (err.code === 'UNABLE_TO_BOOK') return unavailable();
+    throw err;
   }
+
+  // A notice invites the customer to choose. It never reserves the opening.
+  const lengths = waitlistLengths(et);
+  // An individual opening can always fit the shortest length. Class seats
+  // can require a specific duration to join an existing session.
+  let available = false;
+  for (const durationMin of et.assignment_mode === 'group' ? lengths : lengths.slice(0, 1)) {
+    const slots = await availabilityService.computeSlots({
+      ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
+      from: entry.desired_from || new Date(now).toISOString(),
+      to: entry.desired_to || new Date(now + (et.max_horizon_days || 60) * 86400000).toISOString(),
+    });
+    if (slots.length) {
+      available = true;
+      break;
+    }
+  }
+  if (!available) {
+    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
+  }
+
+  if (!entry.invitee_user_id) {
+    if (!entry.invitee_email) return unavailable();
+    const { data: suppressed, error: suppressionError } = await supabaseAdmin.from('EmailSuppression')
+      .select('id').eq('email_hash', hashEmail(entry.invitee_email))
+      .eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).maybeSingle();
+    if (suppressionError) throw suppressionError;
+    if (suppressed) return unavailable();
+  }
+  const { title, body, link, html } = waitlistNotice(page.slug, et.slug);
+  // Two operators may see the same opening. Only one may send this notice.
+  const at = new Date().toISOString();
+  const { data: claimed, error } = await supabaseAdmin.from('SchedulingWaitlist')
+    .update({ status: 'promoted' }).eq('id', entry.id).eq('status', 'waiting')
+    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`).select('id').maybeSingle();
+  if (error) throw error;
+  if (!claimed) return unavailable();
+
+  // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
+  let sent = false;
+  if (entry.invitee_user_id) {
+    const notice = await notificationService.createNotification({
+      userId: entry.invitee_user_id, type: 'waitlist_promoted', title, body, link, icon: '🎟️',
+      metadata: { event_type_id: entry.event_type_id }, context: 'personal', idempotencyKey: `waitlist:${entry.id}`,
+    });
+    sent = !!notice?.id;
+  } else if (entry.invitee_email && schedulingOn()) {
+    const result = await emailService.sendEmail({ to: entry.invitee_email, subject: title, html });
+    sent = result?.success === true && !result.preview;
+    if (result?.preview || ['EMAIL_REJECTED', 'EMAIL_UNAVAILABLE', 'EMAIL_INTERNAL_ADDRESS'].includes(result?.error)) {
+      // These outcomes are definitive non-sends. Leave the request available to its host.
+      const { error: resetError } = await supabaseAdmin.from('SchedulingWaitlist').update({ status: 'waiting' })
+        .eq('id', entry.id).eq('status', 'promoted').is('notified_at', null);
+      if (resetError) throw resetError;
+    }
+  }
+  if (!sent) {
+    return res.status(503).json({ error: 'NOTICE_UNCONFIRMED', message: 'We could not confirm the waitlist notice.' });
+  }
+  const { error: stampError } = await supabaseAdmin.from('SchedulingWaitlist')
+    .update({ notified_at: new Date().toISOString() }).eq('id', entry.id).eq('status', 'promoted');
+  if (stampError) throw stampError;
   res.json({ ok: true });
 }));
 
@@ -2024,14 +2105,19 @@ router.get('/team-availability', withOwner('view'), asyncHandler(async (req, res
   if (req.scheduling.ownerType !== 'business') return res.status(400).json({ error: 'BUSINESS_ONLY' });
   const { from, to } = req.query;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
-  const { data: team } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', req.scheduling.ownerId).eq('is_active', true);
-  const memberIds = [...new Set((team || []).map((m) => m.user_id))];
+  const team = await readAllRows((start, end) => supabaseAdmin.from('BusinessTeam')
+    .select('user_id', { count: 'exact' }).eq('business_user_id', req.scheduling.ownerId)
+    .eq('is_active', true).neq('role_base', 'viewer').order('id').range(start, end));
+  const memberIds = [...new Set(team.map((m) => m.user_id))];
   const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', availability_source: 'hybrid' };
   const freeByMember = {};
   for (const id of memberIds) {
-    freeByMember[id] = await availabilityService.computeSlots({
+    const slots = await availabilityService.computeSlots({
       ownerType: 'business', ownerId: req.scheduling.ownerId, hostUserId: id, eventType: probe, from, to, viewerTimezone: req.query.tz,
     });
+    // A removed host can fall back to the owner's opening hours during this read.
+    // Only show times that can actually be assigned to this team member.
+    freeByMember[id] = slots.filter((slot) => slot.eligibleHosts.includes(id));
   }
   res.json({ members: memberIds, freeByMember });
 }));
