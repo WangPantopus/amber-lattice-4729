@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { KeyRound, MapPin, Navigation } from 'lucide-react';
+import { KeyRound, Lock, MapPin, Navigation } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -26,8 +26,8 @@ export const sayOnTheWay = (homeId: string, minutes: number) => { const from = D
 export function EtaPicker({ value, onChange }: { value: number; onChange: (minutes: number) => void }) {
   const name = useId();
   return (
-    <fieldset><legend className="mb-1.5 text-sm font-semibold text-app-text">Arriving in about</legend>
-      <div className="flex flex-wrap gap-2">{[10, 20, 30, 45, 60].map((n) => <label key={n} className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-app-business ${value === n ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong bg-app-surface text-app-text'}`}><input type="radio" name={name} className="sr-only" checked={value === n} onChange={() => onChange(n)} />{n} min</label>)}</div></fieldset>
+    <fieldset><legend className="mb-1.5 text-sm font-semibold text-app-text">Arriving in about, minutes</legend>
+      <div className="grid grid-cols-5 gap-1.5 sm:max-w-md">{[10, 20, 30, 45, 60].map((n) => <label key={n} className={`grid min-h-11 cursor-pointer place-items-center rounded-full border text-[0.9375rem] font-semibold tabular-nums focus-within:outline focus-within:outline-2 focus-within:outline-app-business ${value === n ? 'border-app-business bg-app-business-solid text-white' : 'border-app-border-strong bg-app-surface text-app-text'}`}><input type="radio" name={name} className="sr-only" checked={value === n} onChange={() => onChange(n)} />{n}<span className="sr-only"> minutes</span></label>)}</div></fieldset>
   );
 }
 
@@ -77,6 +77,7 @@ export function AddressOpens({ home }: { home: crewDays.CrewDayHome }) {
   return words ? <p className="flex items-center gap-2 text-sm leading-5 text-app-text-secondary"><MapPin className="h-4 w-4 flex-none" aria-hidden />{words}</p> : null;
 }
 
+const OUTSIDE = "We're outside and can't get in. Can you open the gate or tell us how?";
 const MINUTES = [10, 15, 30, 45, 60];
 const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZone: zone });
 
@@ -97,7 +98,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
   const drafts = useRef(new Map<string, { text: string; cents: number | null; minutes: number | null; photos: PickedPhoto[]; when: typeof when }>());
   const heading = useRef<HTMLHeadingElement>(null);
   const load = useCallback(() => { crewDays.readHome(homeId).then((r) => setHome(r.home)).catch((error) => setProblem(apiError(error).message)); }, [homeId]);
-  useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(''); load(); }, [load, first]);
+  useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(first === 'cant_get_in' ? OUTSIDE : ''); load(); }, [load, first]);
   // Opened beside the list, it says which home it is; on a phone the sheet does.
   const shownId = home?.id;
   useEffect(() => { if (shownId && !first && window.matchMedia('(min-width: 1024px)').matches) heading.current?.focus({ preventScroll: true }); }, [shownId, first]);
@@ -127,7 +128,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
     setProblem('');
     const kept = next ? drafts.current.get(next) : undefined;
     if (kept) { setText(kept.text); setCents(kept.cents); setMinutes(kept.minutes); setPhotos(kept.photos); setWhen(kept.when); setStep(next); return; }
-    setText(next === 'quote' ? home.scope || home.included.join('. ') : next === 'cant_get_in' ? "We're outside and can't get in. Can you open the gate or tell us how?" : '');
+    setText(next === 'quote' ? home.scope || home.included.join('. ') : next === 'cant_get_in' ? OUTSIDE : '');
     setCents(next === 'quote' ? home.price_cents : null);
     setPhotos([]);
     setMinutes(null);
@@ -144,7 +145,8 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
   // One next step is large; what else can be done waits below, under what it is for.
   const STEPS = ['on_the_way', 'start', 'done'];
   const next = actions.filter((a) => a.style === 'primary' || STEPS.includes(a.key)).sort((a, b) => Number(b.style === 'primary') - Number(a.style === 'primary'));
-  const [eased, changes] = [actions.filter((a) => a.style === 'secondary' && !next.includes(a)), actions.filter((a) => a.style === 'quiet' && !next.includes(a))];
+  const stuck = actions.find((a) => a.key === 'cant_get_in' && a.style === 'secondary');
+  const [eased, changes] = [actions.filter((a) => a.style === 'secondary' && a !== stuck && !next.includes(a)), actions.filter((a) => a.style === 'quiet' && !next.includes(a))];
   const visiting = actions.some((a) => STEPS.includes(a.key));
   const button = (a: crewDays.CrewDayAction) => <button key={a.key} type="button" disabled={Boolean(busy) || (a.key === 'done' && Boolean(home.extra || home.extra_waiting))} onClick={doing[a.key]} className={a.style === 'primary' ? crewButton : a.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === a.key}>{a.label}</Busy></button>;
   const can = home.problem?.can;
@@ -159,6 +161,8 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       <div ref={top} className="flex scroll-mt-20 items-start justify-between gap-3"><div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="text-xl font-bold leading-7 text-app-text outline-none">{home.address?.line ?? home.label}</h2>
         <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
       {home.state.line && <p className="text-sm leading-5 text-app-text-strong">{home.state.line}</p>}
+      {home.started_text && !home.photos.length && <p className="text-sm leading-5 text-app-text-secondary">{home.started_text}</p>}
+      {home.report_by_text && <p role="status" className={`rounded-xl p-3 text-sm font-medium leading-5 text-app-text ${home.report_late ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}>{home.report_by_text}</p>}
       <AddressOpens home={home} />
       <AccessNote home={home} />
       {home.address && !home.address_opens_at && home.address_shared && <p className="text-sm leading-5 text-app-text-secondary">They shared their address so you can work out a price. It closes when you&apos;ve agreed.</p>}
@@ -166,7 +170,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       <ExtraPending home={home} onOver={load} />
       {next.length > 0 && <div className="space-y-2.5">{next[0].key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
         {next.map((a) => (a.key === 'on_the_way' && a.style === 'primary' ? <button key={a.key} type="button" disabled={Boolean(busy)} onClick={() => void run('on_the_way', () => sayOnTheWay(home.id, eta), 'They know when to expect you.')} className={crewButton}><Busy on={busy === 'on_the_way'}>{a.label}</Busy></button> : button(a)))}</div>}
-      {home.address && <MapsButton place={mapsPlaceOf(home.address)} className={secondaryButton}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}
+      {(home.address || stuck) && <div className="flex flex-wrap gap-2.5">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4 flex-none" aria-hidden />Directions</MapsButton>}{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} disabled={Boolean(busy)} onClick={doing.cant_get_in}><Lock className="h-4 w-4 flex-none" aria-hidden />{stuck.label}</button>}</div>}
       {home.extra_last && !home.extra && !home.extra_waiting && visiting && <ExtraEnded last={home.extra_last} />}
       {home.extra_note && (
         <Card title={home.extra_note.by_name ? `What ${home.extra_note.by_name} found` : 'Extra work found'}><div className="space-y-3"><p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.extra_note.description}{home.extra_note.minutes ? `, about ${home.extra_note.minutes} minutes` : ''}</p><Photos photos={home.extra_note.photos ?? []} label="Photo of the extra work" />
@@ -180,7 +184,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
             <button type="button" className={home.problem.offer ? secondaryButton : crewButton} onClick={() => open('finish')}>Offer to finish it</button>
             {can.lower_price && <button type="button" className={secondaryButton} onClick={() => open('lower_price')}>Offer a lower price</button>}
             <button type="button" className={secondaryButton} onClick={() => open('explain')}>Explain with photos</button></div></Card>}
-          <CaseReport title="What they reported" problem={home.problem} photos={home.problem_photos}>
+          <CaseReport title={home.problem.note ? 'What they reported' : 'Being looked at'} problem={home.problem} photos={home.problem_photos}>
             {home.problem.money_text && home.sees_money !== false && <p className="mt-3 text-sm font-medium leading-5 text-app-text">{home.problem.money_text}</p>}
             {can ? can.appeal && <button type="button" className={`${secondaryButton} mt-3`} onClick={() => open('appeal')}>I don&apos;t agree with this decision</button> : <p className="mt-3 text-sm leading-5 text-app-text-secondary">Pantopus support has this. Message the household if you can put it right.</p>}
           </CaseReport>
@@ -190,7 +194,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       {(home.note || home.request_photos.length > 0) && <Card title="What they told you"><div className="space-y-3">{home.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.note}</p>}<Photos photos={home.request_photos} label="Photo from the household" /></div></Card>}
       {eased.length > 0 && <Card title={visiting ? 'If something\'s off' : 'What you can do'}><div className="space-y-2.5">{eased.map(button)}</div></Card>}
       {!['ended', 'waitlist'].includes(home.state.group) && (home.included.length > 0 || home.scope) && <Card title={visiting ? 'Do here' : 'What it includes'}><DoHere home={home} included={home.included} /></Card>}
-      {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) }, ...(home.net_cents !== null ? [{ label: 'You keep', value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+      {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) }, ...(home.net_cents !== null && home.price_cents > home.net_cents ? [{ label: 'Pantopus fee, card processing included', value: `−${dollars(home.price_cents - home.net_cents)}` }] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><Photos photos={home.photos} label="Photo of the finished work" /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { setHome((await crewDays.messageHome(home.id, words2)).home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
@@ -229,8 +233,8 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
             {step === 'appeal' && <>{words('What should be looked at again?', 'Somebody at Pantopus reads both sides again. You can ask once.')}{submit('Send', 'appeal', () => crewDays.appealHomeProblem(home.id, text.trim()), !text.trim() && 'Write what should be looked at again.', 'We have it.')}</>}
             {step === 'on_the_way' && <><EtaPicker value={eta} onChange={setEta} />
               {submit('Tell this home', 'on_the_way', () => sayOnTheWay(home.id, eta), false, 'They know when to expect you.')}</>}
-            {step === 'cant_get_in' && <>{words('Message', 'Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done.')}{submit('Ask the household', 'cant_get_in', () => crewDays.cantGetIn(home.id, text.trim()))}</>}
-            {step === 'done' && <><Field label="Photos of the finished work">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file)} />}</Field>{words('What you did here', 'They see this and the photos, and have 24 hours to look before the charge.', 'Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.')}{submit('Report done', 'done', async () => { const answer = await crewDays.reportDone(home.id, photos.map((p) => p.path), text.trim()); onReported(); return answer; }, !photos.length ? 'Add at least one photo.' : !text.trim() && 'Write what you did here.', 'Reported. The household has 24 hours to look.')}</>}
+            {step === 'cant_get_in' && <>{words('Message', 'Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done.')}{submit('Ask the household', 'cant_get_in', () => crewDays.cantGetIn(home.id, text.trim()), false, 'Sent. We asked the household.')}</>}
+            {step === 'done' && <><Field label="Photos of the finished work">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file)} />}</Field>{words('What you did here', home.report_late ? "They see this and the photos. It came late, so nothing is charged until they say it looks good or Pantopus accepts it." : 'They see this and the photos, and have 24 hours to look before the charge.', 'Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.')}{submit('Report done', 'done', async () => { const answer = await crewDays.reportDone(home.id, photos.map((p) => p.path), text.trim()); onReported(); return answer; }, !photos.length ? 'Add at least one photo.' : !text.trim() && 'Write what you did here.', home.report_late ? 'Sent. Pantopus looks at it before anyone is charged.' : 'Reported. The household has 24 hours to look.')}</>}
           </div>
         )}
       </BottomSheet>

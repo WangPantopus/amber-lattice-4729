@@ -22,17 +22,20 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return (await crewDays.checkCard(bookingId, who)).booking;
 }
 
-function Form({ setupId, consent, consentTo, button, note, page, bookingId, who, send, onDone }: {
-  setupId: string; consent: string | null; consentTo?: number; button: string; note?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
+function Form({ setupId, consent, permission, consentTo, button, note, page, bookingId, who, send, onDone }: {
+  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string; note?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
   send: (setupIntentId: string) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
   const [agreed, setAgreed] = useState(false);
+  const [mayArrange, setMayArrange] = useState(false);
   const [untouched, setUntouched] = useState(false);
   const tick = useRef<HTMLDivElement>(null);
   // A tick is for the words and the quote it was given to: a new price asks again.
   useEffect(() => { setAgreed(false); setUntouched(false); }, [consent, consentTo]);
+  useEffect(() => { setMayArrange(false); }, [permission]);
+  const unticked = (permission && !mayArrange) || (consent && !agreed);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   // The card was saved by an earlier press: another press only sends it again.
@@ -41,9 +44,9 @@ function Form({ setupId, consent, consentTo, button, note, page, bookingId, who,
   const [bank, setBank] = useState<{ approve: crewDays.CrewDayApprove; booking: crewDays.CrewDayVisit } | null>(null);
   const submit = async () => {
     if (!stripe || !elements || busy) return;
-    if (consent && !agreed) {
+    if (unticked) {
       setUntouched(true);
-      tick.current?.querySelector('input')?.focus();
+      tick.current?.querySelector<HTMLInputElement>('input:not(:checked)')?.focus();
       return;
     }
     setBusy(true);
@@ -84,13 +87,16 @@ function Form({ setupId, consent, consentTo, button, note, page, bookingId, who,
       </div>
     );
   }
-  const missing = untouched && !agreed ? 'Tick the box so we may use your card this way.' : '';
+  const missing = !untouched || !unticked ? '' : permission && !mayArrange ? 'Tick the box that says you may arrange this work.' : 'Tick the box so we may use your card this way.';
   /* The consent below is ours and says exactly what this card is saved for; Stripe's own line speaks of future payments. */
   const card = <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
   return (
     <form className={page ? 'contents lg:block lg:space-y-4' : 'space-y-4'} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       {page ? <Card title="Your card">{card}</Card> : card}
-      {consent && <div ref={tick}><Choice type="checkbox" checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} /></div>}
+      {(consent || permission) && <div ref={tick} className="space-y-2.5">
+        {permission && <Choice type="checkbox" checked={mayArrange} onChange={() => setMayArrange((v) => !v)} title={<span className="text-sm font-normal leading-5">{permission}</span>} />}
+        {consent && <Choice type="checkbox" checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} />}
+      </div>}
       <div className={page ? `${footBar} ${who ? '' : besidePlus} space-y-2.5` : 'space-y-4'}>
         <Problem>{problem || missing}</Problem>
         {note && !problem && !missing && <p className="text-center text-sm font-medium leading-5 text-app-text">{note}</p>}
@@ -104,8 +110,8 @@ function Form({ setupId, consent, consentTo, button, note, page, bookingId, who,
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, consent = null, consentTo, button, note, page = false, send, onDone }: {
-  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; button: string;
+export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, note, page = false, send, onDone }: {
+  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; button: string;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void;
 }) {
@@ -125,7 +131,7 @@ export default function CardForm({ bookingId, who, consent = null, consentTo, bu
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} consentTo={consentTo} button={button} note={note} page={page} bookingId={bookingId} who={who} onDone={onDone}
+      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} note={note} page={page} bookingId={bookingId} who={who} onDone={onDone}
         send={async (setupId) => {
           try {
             return await send(setupId);

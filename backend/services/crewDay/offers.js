@@ -145,7 +145,7 @@ function terms(offer, request) {
     needs_text: offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
     price_options: offer.price_options.map(option), add_ons: offer.add_ons.map(option), included: offer.included, excluded: offer.excluded, outside_only: offer.outside_only, prep_note: offer.prep_note, note: offer.note,
     rain_date: rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null,
-    expires_at: offer.expires_at, expires_text: `Ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
+    expires_at: offer.expires_at, expires_text: `Offer ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
     confirm_by: offer.confirm_by, confirm_by_text: offer.confirm_by ? rules.formatDeadline(offer.confirm_by, timezone) : null,
   };
 }
@@ -236,6 +236,39 @@ const dayFrom = (request) => ({ service: request.service, street_label: request.
 function earliest(request, commitment, latest) {
   return latest.plus({ hours: NEEDS_HOURS[commitment] }).setZone(request.timezone).plus({ days: 1 }).toISODate();
 }
+
+/** The first dates an offer sent now with its usual 24 hours can name, in a month the street asked for: { conditional, guaranteed }. */
+function firstDates(request, now = DateTime.now()) {
+  const latest = confirmBy(now.plus({ hours: OFFER_HOURS.usual }).toJSDate(), request.timezone);
+  const months = (request.request_months || []).filter((month) => month !== 'any').sort();
+  return Object.fromEntries(['conditional', 'guaranteed'].map((commitment) => {
+    const from = earliest(request, commitment, latest);
+    const month = months.find((one) => one >= from.slice(0, 7));
+    return [commitment, month && month > from.slice(0, 7) ? `${month}-01` : from];
+  }));
+}
+
+/** The last crew that was chosen and then couldn't come, or never answered, by request id: { offer, note }. */
+async function lastNo(requestIds, offers) {
+  const last = new Map();
+  for (const id of requestIds) {
+    const no = (offers.get(String(id)) || []).filter((o) => o.status === 'declined' || (o.chosen_at && standing(o) === 'expired')).sort((a, b) => Date.parse(a.chosen_at) - Date.parse(b.chosen_at)).pop();
+    if (no) last.set(String(id), { offer: no, note: null });
+  }
+  if (!last.size) return last;
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').eq('kind', 'offer_declined').in('crew_day_id', [...last.keys()]).limit(1000);
+  if (error) throw store.unavailable('offer_notes', error);
+  for (const one of last.values()) one.note = data.find((e) => e.data.offer_id === one.offer.id)?.data.note || null;
+  return last;
+}
+
+/** The same as a home reads it: who, which day and the crew's own words. */
+const forHomesNo = (no, request, facts) => {
+  const crew = facts.get(String(no.offer.business_user_id));
+  const day = rules.formatDay(no.offer.service_date, { long: true });
+  return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: no.offer.status === 'declined', note: no.note,
+    text: no.offer.status === 'declined' ? `${crew?.name || 'The crew'} can't come ${day}. Nothing was reserved or charged.` : `${crew?.name || 'The crew'} didn't confirm ${day} in time. Nothing was reserved or charged.` };
+};
 
 /** POST /offers/:id/withdraw: before anyone chose it. */
 async function withdraw(offerId, userId) {
@@ -474,4 +507,4 @@ async function run() {
   return result;
 }
 
-module.exports = { confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };
+module.exports = { firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };

@@ -124,8 +124,11 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/edit\/?$/],
   [launchFeatures.openGigs, /^\/app\/gigs-v2(?:\/new)?\/?$/],
   [launchFeatures.openGigs, /^\/app\/(?:my-bids|offers)(?:\/|$)/],
-  // Compare bids, an offer for discussion, and the deal agent's own pages (each is behind its own switch too).
-  [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/(?:bids|talks)(?:\/|$)|^\/app\/deals(?:\/|$)/],
+  // Compare bids, an offer for discussion, and the deal agent's pages about tasks (each is behind its own switch too).
+  [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/(?:bids|talks)(?:\/|$)|^\/app\/deals\/(?:find-work|plan-weekend|repeat-tasks)(?:\/|$)/],
+  // Its page for something to buy, and its pages that are about a task or an item: they need the one or the other, as on the phones.
+  [launchFeatures.marketplace, /^\/app\/deals\/find-item(?:\/|$)/],
+  [launchFeatures.openGigs || launchFeatures.marketplace, /^\/app\/deals(?:\/|$)/],
   [launchFeatures.openGigs, /^\/gigs(?:\/new)?\/?$/],
   // #5 Public scheduling; its invoices, packages and payouts pages stay.
   [launchFeatures.publicScheduling, /^\/app\/scheduling(?:\/(?!(?:invoices|packages|my-packages)(?:\/|$)|payments\/?$)|$)/],

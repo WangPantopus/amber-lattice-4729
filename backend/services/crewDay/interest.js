@@ -53,6 +53,24 @@ function fitFrom(value) {
   return { stories, guards, days };
 }
 
+const STORIES = { 1: 'one story', 2: 'two stories', 3: 'three stories' };
+/**
+ * What the homes of a street said about themselves, for a crew: together and without a number of homes, so nobody is told
+ * apart. Null when nobody said anything.
+ */
+function fitText(fits) {
+  const said = fits.filter((fit) => fit && Object.keys(fit).length);
+  const stories = [...new Set(said.map((fit) => fit.stories).filter(Boolean))].sort();
+  const guards = [...new Set(said.map((fit) => fit.guards).filter((one) => one !== null && one !== undefined))];
+  const days = [...new Set(said.map((fit) => fit.days || 'any'))];
+  const parts = [
+    stories.map((n) => STORIES[n]).join(' and '),
+    guards.length === 2 ? 'gutter guards on some' : guards.length ? (guards[0] ? 'gutter guards' : 'no gutter guards') : '',
+    days.length === 1 && days[0] !== 'any' ? { weekday: 'weekdays suit them', weekend: 'weekends suit them' }[days[0]] : '',
+  ].filter(Boolean).join(', ');
+  return parts ? `${parts[0].toUpperCase()}${parts.slice(1)}` : null;
+}
+
 // ── Counting homes ─────────────────────────────────────────────
 
 /** Interest rows by request id, oldest first. */
@@ -177,4 +195,4 @@ const wants = (months, serviceDate) => (months || ['any']).some((month) => month
 /** Whether a day or an offer reaches a home that joined, in a month it asked for. */
 const suits = (row, place) => rules.inArea(place, row) && wants(row.months, place.service_date);
 
-module.exports = { NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, countFor, nearby, read, join, leave, dismiss, wants, suits };
+module.exports = { fitText, NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, countFor, nearby, read, join, leave, dismiss, wants, suits };

@@ -42,9 +42,10 @@ function card(booking, day) {
 
 /** Who reads the address and the access instructions, and from when: the rule in ./access.js, said before anyone agrees. */
 function whoSees(booking, day, crewName) {
+  const reserved = rules.COMMITTED.includes(booking.status);
   const planner = startOf(booking, day).minus({ hours: access.PLANNER_HOURS });
   const evening = DateTime.fromISO(booking.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: access.EVENING_HOUR });
-  const from = (at) => (at > DateTime.now() ? `from ${rules.formatDeadline(at.toUTC().toISO(), day.timezone)}` : 'as soon as you reserve');
+  const from = (at) => (at > DateTime.now() ? `from ${rules.formatDeadline(at.toUTC().toISO(), day.timezone)}` : reserved && day.confirmed_at ? 'now' : 'as soon as you reserve');
   const going = day.confirmed_at ? '' : ', once the day is going ahead';
   return [
     { key: 'address', text: `The person who plans ${crewName}'s day sees your address ${from(planner)}${going}.` },
