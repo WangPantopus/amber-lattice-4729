@@ -20,6 +20,8 @@ import QuickModifiers, { type SelectedLocation } from './QuickModifiers';
 import InspirationPrompts from './InspirationPrompts';
 import PostConfirmation from './PostConfirmation';
 
+const REMOTE_LOCATION: SelectedLocation = { mode: 'remote' };
+
 // No ID means the request may have gone through but we haven't received a usable receipt.
 type Receipt = { gig: MagicPostResponse['gig'] | null; sentAt: number };
 
@@ -47,7 +49,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
   const [chosenLocation, setSelectedLocation] = useState<SelectedLocation | null>();
   const selectedLocation: SelectedLocation | null = chosenLocation !== undefined
     ? chosenLocation
-    : draft?.draft.task_archetype === 'remote_task' ? { mode: 'remote' } : null;
+    : draft?.draft.task_archetype === 'remote_task' ? REMOTE_LOCATION : null;
   const [priceOption, setPriceOption] = useState<'ai' | 'custom'>('ai');
   const [customPrice, setCustomPrice] = useState('');
   const [scheduledDate, setScheduledDate] = useState('');
@@ -234,7 +236,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
   return (
     <div className="v2-overlay" onClick={close}>
-      <div ref={dialog} className="v2-modal" role="dialog" aria-modal="true" aria-label={receipt ? 'Your task' : 'Post a task'}
+      <div ref={dialog} className="v2-modal" data-receipt={!!receipt} role="dialog" aria-modal="true" aria-label={receipt ? 'Your task' : 'Post a task'}
         aria-busy={busy} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Close" className="v2-close" disabled={busy} onClick={close}>
           <X size={20} aria-hidden />
@@ -325,6 +327,14 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           overflow: hidden;
           box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
           animation: modalIn 0.3s ease;
+        }
+        @media (min-width: 769px) {
+          .v2-modal[data-receipt='true'] {
+            height: auto;
+            max-width: 820px;
+            display: flex;
+            flex-direction: column;
+          }
         }
         @keyframes modalIn {
           from { opacity: 0; transform: translateY(20px) scale(0.97); }
