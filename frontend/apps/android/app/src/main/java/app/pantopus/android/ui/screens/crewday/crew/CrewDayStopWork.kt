@@ -190,7 +190,7 @@ private fun WrongHome(started: Boolean) {
     )
     CrewDayQuiet(
         if (started) {
-            "Don't finish it. The person who lives here isn't charged."
+            "Don't finish it. Pantopus support looks at it first."
         } else {
             "Once it is sent, your manager and Pantopus know. This household isn't told: its own visit is still to come."
         },
