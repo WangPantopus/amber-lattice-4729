@@ -38,20 +38,34 @@ async function fetchTrade(tradeId) {
 
 // Moves a trade on only from the status its caller read, so two people acting at once can't both move it: the
 // loser gets `refusal` (the answer it would have had a moment later) and nothing changes.
+// An error says nothing about whether it happened: the answer may be what was lost. So it is asked for again, and then the row says whether it was this step that moved it.
+// `unknown`: nobody could say. Then nothing may be undone.
 async function moveTrade(tradeId, fromStatus, fields, refusal) {
-  const { data: rows, error } = await supabaseAdmin
-    .from('ListingTrade')
-    .update({ ...fields, updated_at: new Date().toISOString() })
-    .eq('id', tradeId)
-    .eq('status', fromStatus)
-    .select();
-  if (error) return { error };
-  if (!rows || rows.length === 0) {
+  const isThis = (row) => row.status === fields.status && ['responded_at', 'completed_at'].every((at) => !fields[at] || Date.parse(row[at]) === Date.parse(fields[at]));
+  let failed = null;
+  for (let i = 0; i < 3; i += 1) {
+    const { data: rows, error } = await supabaseAdmin
+      .from('ListingTrade')
+      .update({ ...fields, updated_at: new Date().toISOString() })
+      .eq('id', tradeId)
+      .eq('status', fromStatus)
+      .select();
+    if (error) { failed = error; continue; }
+    if (rows?.length) return { trade: rows[0] };
+    if (failed) {
+      const { data: row, error: readErr } = await supabaseAdmin.from('ListingTrade').select('*').eq('id', tradeId).maybeSingle();
+      if (readErr) { failed = readErr; continue; }
+      if (row && isThis(row)) return { trade: row };
+    }
     const err = new Error(refusal);
     err.status = 400;
     return { error: err, refused: true };
   }
-  return { trade: rows[0] };
+  // It couldn't be asked for, but it may be read: still as it was, nothing has happened.
+  const { data: row, error: unread } = await supabaseAdmin.from('ListingTrade').select('*').eq('id', tradeId).maybeSingle();
+  if (!unread && row) return isThis(row) ? { trade: row } : { error: failed };
+  logger.error('trade.move_unknown', { error: failed.message, tradeId, to: fields.status });
+  return { error: failed, unknown: true };
 }
 
 const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
@@ -99,8 +113,8 @@ async function releaseTrade(trade, { except = null, only = null } = {}) {
       const free = kept.filter((one) => !others.has(one.id));
       if (!free.length) return;
       const { data: back, error } = await supabaseAdmin.from('Listing').update({ status: 'active', updated_at: new Date().toISOString() }).eq('status', 'pending_pickup').or(asRead(free)).select('id');
-      if (error) throw new Error(error.message);
-      left = free.map((one) => one.id).filter((id) => !back.some((one) => one.id === id));
+      // (Unanswered, it may have been done: the next reading says.)
+      left = error ? free.map((one) => one.id) : free.map((one) => one.id).filter((id) => !back.some((one) => one.id === id));
     }
     if (left.length) logger.error('trade.release_listings_error', { error: 'changed at every try', tradeId: trade.id, listingIds: left });
   } catch (err) {
@@ -268,6 +282,10 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
     // When this yes was given: put back again, an item stays with whoever came to hold it after that.
     const at = new Date().toISOString();
     const giveUp = (ids) => (ids.length ? releaseTrade({ ...trade, responded_at: at }, { only: ids }) : null);
+    // On sale a moment before: what is kept after a step that nobody answered for is kept by that step, or by somebody whom giveUp leaves alone.
+    const { data: open, error: openErr } = await supabaseAdmin.from('Listing').select('id').in('id', listingIds).eq('status', 'active');
+    if (openErr) throw new Error(`Failed to read the trade's listings: ${openErr.message}`);
+    if (open.length !== listingIds.length) throw Object.assign(new Error('A listing in this trade is no longer available'), { status: 409 });
     const { data: held, error: holdErr } = await supabaseAdmin
       .from('Listing')
       .update({ status: 'pending_pickup', updated_at: new Date().toISOString() })
@@ -275,7 +293,10 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
       .eq('status', 'active')
       .select('id');
 
-    if (holdErr) throw new Error(`Failed to hold the trade's listings: ${holdErr.message}`);
+    if (holdErr) {
+      await giveUp(listingIds);
+      throw new Error(`Failed to hold the trade's listings: ${holdErr.message}`);
+    }
     if (!held || held.length !== listingIds.length) {
       await giveUp((held || []).map((l) => l.id));
       const err = new Error('A listing in this trade is no longer available');
@@ -284,12 +305,13 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
     }
 
     // Update trade status
-    const { trade: updated, error: updateErr, refused } = await moveTrade(
+    const { trade: updated, error: updateErr, refused, unknown } = await moveTrade(
       tradeId, 'proposed', { status: 'accepted', responded_at: at }, 'Trade is no longer pending',
     );
 
     if (updateErr) {
-      await giveUp(listingIds);
+      // Accepted, as far as anybody can tell: then its items stay as they are.
+      if (!unknown) await giveUp(listingIds);
       if (refused) throw updateErr;
       throw new Error(`Failed to accept trade: ${updateErr.message}`);
     }
@@ -365,32 +387,40 @@ async function completeTrade({ tradeId, userId }) {
   if (updateErr) throw new Error(`Failed to complete trade: ${updateErr.message}`);
 
   // Mark every listing in the trade as gone: 'sold', which the screens and the money flow read (never 'traded'). All of them as they were read, or none.
+  // What this very step marked sold is told by its time, also when its answer was lost.
   const now = new Date().toISOString();
+  const markedNow = async () => {
+    const { data, error } = await supabaseAdmin.from('Listing').select('id, sold_at').in('id', tradedIds).eq('status', 'sold');
+    if (error) throw new Error(error.message);
+    return data.filter((one) => Date.parse(one.sold_at) === Date.parse(now)).map((one) => one.id);
+  };
   let failed = null;
   let done = false;
+  let known = false;
   try {
-    for (let i = 0; i < TRIES && kept && !done; i += 1) {
-      const { data: sold, error: soldErr } = await supabaseAdmin.from('Listing').update({ status: 'sold', sold_at: now, updated_at: now }).eq('status', 'pending_pickup').or(asRead(kept)).select('id');
-      if (soldErr) throw new Error(soldErr.message);
-      done = sold.length === tradedIds.length;
-      if (done) break;
-      if (sold.length) {
-        const { error: undoErr } = await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() }).in('id', sold.map((one) => one.id)).eq('status', 'sold').eq('sold_at', now);
-        if (undoErr) throw new Error(undoErr.message);
+    for (let i = 0; i < TRIES && !done; i += 1) {
+      known = false;
+      if (kept) {
+        const { error: soldErr } = await supabaseAdmin.from('Listing').update({ status: 'sold', sold_at: now, updated_at: now }).eq('status', 'pending_pickup').or(asRead(kept)).select('id');
+        if (soldErr) failed = soldErr;
       }
-      kept = await standing();
+      const marked = await markedNow();
+      done = marked.length === tradedIds.length;
+      known = !marked.length;
+      if (done || (known && !kept)) break;
+      if (marked.length) await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() }).in('id', marked).eq('status', 'sold').eq('sold_at', now);
+      else kept = await standing();
     }
-  } catch (err) { failed = err; }
+  } catch (err) { failed = err; known = false; }
 
   if (!done) {
-    const { error: revertErr } = await supabaseAdmin
-      .from('ListingTrade')
-      .update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
-      .eq('id', tradeId)
-      .eq('status', 'completed');
-    if (revertErr) logger.error('trade.complete.revert_error', { error: revertErr.message, tradeId });
-    if (!failed) throw over();
-    throw new Error(`Failed to mark the trade's listings sold: ${failed.message}`);
+    // Undone only once it is known that none of them is sold by it.
+    if (known) {
+      const { error: revertErr } = await moveTrade(tradeId, 'completed', { status: 'accepted', completed_at: null }, 'Trade is no longer completed');
+      if (revertErr) logger.error('trade.complete.revert_error', { error: revertErr.message, tradeId });
+      if (!kept) throw over();
+    } else logger.error('trade.complete.unknown', { error: failed?.message, tradeId, listingIds: tradedIds });
+    throw new Error(`Failed to mark the trade's listings sold: ${failed?.message || 'changed at every try'}`);
   }
 
   // Nobody else who had begun to pay for one of them can have it now, as with every other sale.
