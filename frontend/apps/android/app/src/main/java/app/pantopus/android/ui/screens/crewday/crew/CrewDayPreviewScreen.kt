@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -37,6 +38,7 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCaution
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPaused
@@ -47,8 +49,11 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
+private const val TAX_UNSAID = "Tick that this work isn't taxed, or keep editing to enter the sales tax inside your prices."
+
 /** Before a day opens: the invitation as homes will see it, then "Open for booking" or back to the form. */
 @Composable
+@Suppress("LongMethod")
 fun CrewDayPreviewScreen(
     onBack: () -> Unit,
     /** Back to the form, to change something first. */
@@ -103,8 +108,25 @@ fun CrewDayPreviewScreen(
                         .padding(Spacing.s4),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
-                CrewDayProblem(problem)
+                // A day somebody else prepared can still be without it: the crew says it here.
+                var untaxed by rememberSaveable { mutableStateOf(false) }
+                var pressed by rememberSaveable { mutableStateOf(false) }
+                val asks = day.can.open && day.notTaxed == false && day.taxRateBp == 0
+                val unsaid = asks && !untaxed
+                CrewDayProblem(problem ?: TAX_UNSAID.takeIf { unsaid && pressed })
                 CrewDayPaused(day.paidRoutes)
+                if (asks) {
+                    CrewDayChoice(
+                        untaxed,
+                        { untaxed = !untaxed },
+                        "This work isn't taxed",
+                        Modifier.testTag("crewDay.preview.notTaxed"),
+                        detail = day.taxText,
+                        multiple = true,
+                    )
+                } else {
+                    day.taxText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
+                }
                 day.rainCheck?.text?.let { said ->
                     val text = "Rain date${day.rainDate?.let { ", ${it.dateText}" }.orEmpty()}: ${said.replaceFirstChar(Char::lowercase)}"
                     if (day.rainCheck?.free == true) CrewDayQuiet(text, Modifier.fillMaxWidth(), TextAlign.Center) else CrewDayCaution(text)
@@ -112,7 +134,10 @@ fun CrewDayPreviewScreen(
                 if (problem == null) CrewDayQuiet("Nobody sees it until you open it.", Modifier.fillMaxWidth(), TextAlign.Center)
                 CrewDayButton(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",
-                    viewModel::openDay,
+                    {
+                        pressed = true
+                        if (!unsaid) viewModel.openDay(notTaxed = asks)
+                    },
                     Modifier.testTag("crewDay.openForBooking"),
                     busy = busy == CrewDayBoardViewModel.OPEN,
                     enabled = day.can.open,

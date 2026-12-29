@@ -39,6 +39,8 @@ data class CrewDayForm(
     val rainEnd: String = "",
     val replyHours: Int = 24,
     val taxRateBp: Int = 0,
+    /** The crew's own word that this work isn't taxed; a rate of 0 alone says nothing. */
+    val notTaxed: Boolean = false,
     val included: List<String> = emptyList(),
     val excluded: List<String> = listOf("Repairs need separate approval"),
     val outsideOnly: Boolean = true,
@@ -48,6 +50,7 @@ data class CrewDayForm(
     val addOns: List<CrewDayOptionDto> = emptyList(),
 ) {
     /** The whole form, or only the [fields] an open day may still change. */
+    @Suppress("LongMethod")
     fun json(fields: List<String>? = null): JSONObject {
         val all =
             linkedMapOf<String, Any?>(
@@ -72,6 +75,7 @@ data class CrewDayForm(
                 "rain_date" to rainDate.takeIf(String::isNotEmpty)?.let { rainJson() },
                 "reply_hours" to replyHours,
                 "tax_rate_bp" to taxRateBp,
+                "not_taxed" to (notTaxed && taxRateBp == 0),
                 "included" to JSONArray(included.map(String::trim).filter(String::isNotEmpty)),
                 "excluded" to JSONArray(excluded.map(String::trim).filter(String::isNotEmpty)),
                 "outside_only" to outsideOnly,
@@ -103,6 +107,8 @@ data class CrewDayForm(
     fun using(template: CrewDayTemplateDto): CrewDayForm =
         copy(
             taxRateBp = template.taxRateBp,
+            // Said for each day, never by a template.
+            notTaxed = notTaxed && template.taxRateBp == 0,
             included = template.included,
             excluded = template.excluded,
             outsideOnly = template.outsideOnly,
@@ -148,6 +154,7 @@ data class CrewDayForm(
             minHomes = saved.optInt("min_homes", minHomes),
             decideBy = words("decide_by"),
             showCount = saved.optBoolean("show_count"),
+            notTaxed = saved.optBoolean("not_taxed"),
             discoverable = saved.optBoolean("discoverable"),
             minutesPerHome = if (saved.isNull("minutes_per_home")) null else saved.optInt("minutes_per_home"),
             busy =
@@ -182,7 +189,8 @@ data class CrewDayForm(
                 "price_options", "add_ons", "included", "excluded", "outside_only", "prep_note", "tax_rate_bp", "capacity", "radius_m",
                 "minutes_per_home",
             )
-        private val OFFERED = KEPT + listOf("service_date", "window_start", "window_end", "commitment", "min_homes", "rain_date")
+        private val OFFERED =
+            KEPT + listOf("service_date", "window_start", "window_end", "commitment", "min_homes", "rain_date", "not_taxed")
 
         /** A blank form for the crew's first service, or for a street that asked ([request]). */
         fun blank(
@@ -228,6 +236,7 @@ data class CrewDayForm(
                 rainEnd = day.rainDate?.windowEnd.orEmpty(),
                 replyHours = day.replyHours,
                 taxRateBp = day.taxRateBp,
+                notTaxed = day.notTaxed == true,
                 included = day.included,
                 excluded = day.excluded,
                 outsideOnly = day.outsideOnly,

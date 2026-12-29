@@ -1591,6 +1591,9 @@ extension DeepLinkRouter.Destination {
         // Launch cut #2 (Personas): "View as".
         case .viewAs:
             LaunchFeatures.personas
+        // A card that is held keeps its page, for its two people alone: they can still confirm it or cancel it.
+        case .listingPart(_, .handover(.some)):
+            true
         // Launch cut #3 (Marketplace).
         case .listing, .listingPart, .findItem, .homeSearch:
             LaunchFeatures.marketplace
