@@ -637,7 +637,7 @@ class GigDetailViewModel
         val workerReminderCooldownEndsAt: StateFlow<Long?> = _workerReminderCooldownEndsAt.asStateFlow()
 
         /** Current gig snapshot — null until the first fetch resolves. */
-        fun gigSnapshot(): GigDto? = rawGig
+        fun gigSnapshot(): GigDto? = rawGig.takeIf { _state.value is ContentDetailUiState.Loaded }
 
         /** True when the viewer is the assigned worker on an in-progress task. */
         fun canMarkDelivered(): Boolean = canMarkDelivered
@@ -2581,7 +2581,7 @@ class GigDetailViewModel
         ) = taskStep(onFailure, onResult, { "We have your message and answer by email." }) { extrasRepo.reportProblem(gigId, message) }
 
         /** The poster of a booked task, until the start; the server says when. */
-        fun canSuggestNewTime(): Boolean = "suggest" in rawGig?.newTime?.can.orEmpty()
+        fun canSuggestNewTime(): Boolean = "suggest" in gigSnapshot()?.newTime?.can.orEmpty()
 
         /** Suggests a new time for a booked task. The time they agreed on stands until the helper says yes. */
         fun suggestNewTime(
