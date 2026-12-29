@@ -7,7 +7,7 @@
  * silence is never a yes, and support answers by the case's own time. After support decided, each side may appeal once.
  *
  * The case is kept on the booking as `proposal.case`: { offer, return, original_total_cents, with_support_at, closed_by,
- * decided_at, appeals }. Every step also stays in the events, so the first agreement and each change after it can be read.
+ * decided, appeals, past_return }. Every step also stays in the events, so the first agreement and each change after it can be read.
  */
 
 const crypto = require('crypto');
@@ -348,6 +348,8 @@ async function view(booking, day, side, events, reader = {}) {
   const now = caseOf(booking);
   const open = isOpen(booking);
   const { offer, return: visit } = now;
+  // One that was made before support decided can still be read, and counts for nothing.
+  const shown = visit || (now.past_return?.status === 'reported' ? now.past_return : null);
   const works = side === 'crew' && (reader.canEdit || reader.onRoute);
   const answerBy = booking.problem_due_at ? `Pantopus support answers by ${rules.formatDeadline(booking.problem_due_at, day.timezone)} if nothing is agreed.` : null;
   const showMoney = side !== 'crew' || reader.seesMoney;
@@ -365,7 +367,7 @@ async function view(booking, day, side, events, reader = {}) {
       ...(side === 'household' && open && offer.status === 'open' && offer.total_cents !== undefined && booking.status !== 'paid' ? { pay: again.words(booking, offer.total_cents, { accepting: true }) } : {}),
       ...(side === 'crew' && reader.seesMoney && offer.total_cents !== undefined ? { you_keep_cents: offer.total_cents ? await money.keeps(day, booking, offer.total_cents, offer.tax_cents) : 0 } : {}),
     } : null,
-    return: visit ? { status: visit.status, visit_text: visitText(visit), note: visit.note || null, photos: await signed(visit.photo_paths) } : null,
+    return: shown ? { status: shown.status, visit_text: visitText(shown), note: shown.note || null, photos: await signed(shown.photo_paths) } : null,
     history: events.slice(Math.max(0, since)).filter((e) => LINES[e.kind] && (showMoney || !['refunded'].includes(e.kind))).map((e) => ({ at: e.created_at, at_text: rules.formatDeadline(e.created_at, day.timezone),
       who: e.actor_role === side ? 'you' : ['system', 'operator'].includes(e.actor_role) ? 'pantopus' : e.actor_role,
       text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day, side) })),
