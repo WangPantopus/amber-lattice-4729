@@ -77,7 +77,7 @@ export default async function PublicSlotPickerPage({
   const data = result.data as PublicBookingPage | null;
 
   if (!data) {
-    if (readFailed(result.status)) return <PublicErrorState />;
+    if (readFailed(result.status)) return <PublicErrorState status={result.status} />;
     return (
       <UnavailableView
         title="This link isn't available"
