@@ -18,12 +18,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNearbyRequestDto
-import app.pantopus.android.data.api.models.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayInterestBody
+import app.pantopus.android.data.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
@@ -197,7 +197,7 @@ fun CrewDayRequestScreen(
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
             }
             CrewDayTimeline("What happened", request.steps)
-            if (page.role == "nearby") Join(request.id, busy, viewModel)
+            if (page.role == "nearby") Join(request, busy, viewModel)
             if (page.role == "starter") Yours(request, busy, viewModel) { answering = true }
             Promises()
             if (can?.withdraw == true || can?.leave == true) {
@@ -315,24 +315,30 @@ private fun Yours(
 /** "Count me in": for one of their homes, or another one near it later. */
 @Composable
 private fun Join(
-    requestId: String,
+    request: CrewDayRequestDto,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
     lists: MyCrewDaysViewModel = hiltViewModel(),
 ) {
     val mine by lists.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { lists.arrive() }
-    val near: CrewDayNearbyRequestDto? = mine.loaded?.nearbyRequests?.firstOrNull { it.id == requestId }
+    val near: CrewDayNearbyRequestDto? = mine.loaded?.nearbyRequests?.firstOrNull { it.id == request.id }
     val homes = near?.myHomes.orEmpty().filterNot { it.joined }
     var homeId by rememberSaveable { mutableStateOf<String?>(null) }
     var answers by rememberSaveable(stateSaver = CrewDayAnswers.SAVER) { mutableStateOf(CrewDayAnswers()) }
     if (homes.size > 1) {
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             CrewDayHeading("Which home?", style = smallBold)
-            homes.forEach { home -> CrewDayChoice(homeId == home.id, { homeId = home.id }, home.line, enabled = busy == null) }
+            homes.forEach { home ->
+                val pick = {
+                    if (homeId != null && home.id != homeId) answers = answers.askedAnew()
+                    homeId = home.id
+                }
+                CrewDayChoice(homeId == home.id, pick, home.line, enabled = busy == null)
+            }
         }
     }
-    CrewDayFitQuestions(answers, { answers = it }, enabled = busy == null, gutters = near?.serviceLabel?.contains("utter") == true)
+    CrewDayFitQuestions(request.service, answers, { answers = it }, enabled = busy == null)
     val home = homeId ?: homes.singleOrNull()?.id
     if (homes.size > 1 && home == null) CrewDayQuiet("Pick the home first.")
     CrewDayButton(
@@ -363,7 +369,7 @@ private fun AnswersSheet(
             CrewDayButton("Save", { onSave(answers) }, Modifier.testTag("crewDays.request.answers.save"), busy = working)
         },
     ) {
-        CrewDayFitQuestions(answers, { answers = it }, enabled = !working, gutters = request.service == "gutter_cleaning")
+        CrewDayFitQuestions(request.service, answers, { answers = it }, enabled = !working)
         Text("Crews see these, never which home gave them.", style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
     }
 }
