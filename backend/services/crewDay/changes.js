@@ -67,7 +67,7 @@ function deadlineFor(day, dates, asked) {
 
 /** One home is offered new dates; its hold for the old one is let go. Null when it changed meanwhile. */
 async function offerHome(day, booking, proposal) {
-  const moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal, new_date_choice: null, eta_start: null, eta_end: null,
+  const moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...(booking.proposal?.case ? { case: booking.proposal.case } : {}) }, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null)).catch((err) => {
     logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
     return null;
@@ -82,13 +82,24 @@ async function offerHome(day, booking, proposal) {
 const proposalOf = (day, dates, body, reason) => ({ id: crypto.randomUUID(), reason, dates, deadline_at: deadlineFor(day, dates, body.deadline_at),
   note: bookings().text(body.note, 300), sent_at: nowIso() });
 
-/** POST /:id/propose-dates { dates (2–3), deadline_at?, note? }: rain. The visit is off for every reserved home until it picks a date. */
+/**
+ * POST /:id/propose-dates { dates (2–3, or the day's own rain date alone), deadline_at?, note? }: rain. The rain date was never
+ * held, so the crew's calendar is read again before it is offered alone. The visit is off for every
+ * reserved home until it picks a date.
+ */
 async function proposeDates(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days().requireCrew(day, userId, 'profile.edit');
   if (!['open', 'in_progress'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_OPEN', 'Only an open Crew Day can move.');
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', "This day hasn't been confirmed yet. Confirm it first, or cancel it.");
-  const proposal = proposalOf(day, parseDates(day, body, 2), body, 'rain');
+  const rain = day.pilot?.rain_date;
+  const alone = Boolean(rain) && Array.isArray(body.dates) && body.dates.length === 1 && body.dates[0]?.date === rain.date;
+  if (alone) {
+    const [clash] = await days().rainClashes(day);
+    if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. Pick another time.`);
+  }
+  const asked = alone ? { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] } : body;
+  const proposal = proposalOf(day, parseDates(day, asked, alone ? 1 : 2), body, 'rain');
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // Nobody new joins the day that is off.
@@ -180,10 +191,8 @@ async function cancelDay(dayId, actorId, { reason, byOperator }) {
 
 /** Accounts this crew served within this day's area in the last 400 days and hasn't told of this day, the latest first. */
 async function pastCustomers(day) {
-  const { data: theirDays } = await supabaseAdmin.from('CrewDay').select('id').eq('business_user_id', day.business_user_id).eq('kind', 'offer').neq('id', day.id);
-  const ids = (theirDays || []).map((d) => d.id);
-  if (!ids.length) return [];
-  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('household_user_id, latitude, longitude, service_date').in('crew_day_id', ids).eq('status', 'paid')
+  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('household_user_id, latitude, longitude, service_date, day:crew_day_id!inner(business_user_id)')
+    .eq('day.business_user_id', day.business_user_id).neq('crew_day_id', day.id).eq('status', 'paid')
     .not('household_user_id', 'is', null).gte('service_date', DateTime.now().minus({ days: 400 }).toISODate()).order('service_date', { ascending: false });
   if (error) throw store.unavailable('past_customers', error);
   const { data: sent } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', day.id).eq('kind', 'invited_past');

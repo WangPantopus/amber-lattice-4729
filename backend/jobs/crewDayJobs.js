@@ -5,6 +5,7 @@
 const logger = require('../utils/logger');
 const money = require('../services/crewDay/money');
 const schedule = require('../services/crewDay/schedule');
+const extras = require('../services/crewDay/extras');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -12,9 +13,13 @@ const logged = (name, run) => async () => {
   return result;
 };
 
+// Extra work is answered within minutes: every one of these runs looks at it too, for what a restart of the server lost.
+const withExtras = (run) => async () => ({ ...await run(), ...await extras.run() });
+
 module.exports = {
-  crewDayHolds: logged('crewDayHolds', () => money.runHolds()),
-  crewDayCharges: logged('crewDayCharges', () => money.runCharges()),
-  crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
-  crewDayDeadlines: logged('crewDayDeadlines', () => schedule.runDeadlines()),
+  crewDayExtras: logged('crewDayExtras', () => extras.run()),
+  crewDayHolds: logged('crewDayHolds', withExtras(() => money.runHolds())),
+  crewDayCharges: logged('crewDayCharges', withExtras(() => money.runCharges())),
+  crewDayReminders: logged('crewDayReminders', withExtras(() => schedule.runReminders())),
+  crewDayDeadlines: logged('crewDayDeadlines', withExtras(() => schedule.runDeadlines())),
 };

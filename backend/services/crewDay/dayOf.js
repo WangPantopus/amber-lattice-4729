@@ -4,6 +4,9 @@
  * The visit itself: the route and its order, "On our way", running late, a gate that is ready or locked, starting the
  * work, and reporting it done with photos and a summary, which opens the household's 24 hours of review.
  *
+ * A missed tap on Start is no missed visit. The work can be reported until midnight as usual; a report that comes later, with
+ * no start on record, is kept whole and looked at by a person: nothing is charged by itself (./cases.js, `late`).
+ *
  * A home is on the active route only while its card holds its total. One whose card needs attention is listed apart.
  */
 
@@ -156,34 +159,55 @@ async function cantGetIn(bookingId, userId, body = {}) {
   return updated;
 }
 
+/** When the phone says the photos were taken. A clock that can't be right is left out: it never stands in a report's way. */
+function photoTime(value, booking, day) {
+  const at = DateTime.fromISO(String(value || ''));
+  return at.isValid && at <= DateTime.now().plus({ minutes: 5 }) && at >= DateTime.fromISO(booking.service_date, { zone: day.timezone }).minus({ days: 1 }) ? at.toUTC().toISO() : null;
+}
+
+/** Until when a visit nobody started is reported as usual: midnight of its day. For the crew: { at, text, late }. */
+function reportBy(booking, day, now = new Date()) {
+  if (!ON_ROUTE.includes(booking.status) || booking.started_at || !day.confirmed_at || booking.service_date > rules.todayIn(day.timezone, now)) return { at: null, text: null, late: false };
+  const midnight = DateTime.fromISO(booking.service_date, { zone: day.timezone }).plus({ days: 1 });
+  const late = DateTime.fromJSDate(now) >= midnight;
+  return { at: midnight.toUTC().toISO(), late, text: late ? 'This report is late. You can still send it: Pantopus looks at it before anyone is charged.' : 'Send your report by midnight tonight.' };
+}
+
 /**
- * POST /bookings/:id/done { photo_paths (1–8), summary }: the work is reported. The household has 24 hours to look; then,
+ * POST /bookings/:id/done { photo_paths (1–8), summary, captured_at? }: the work is reported. `captured_at` is when the phone
+ * says the photos were taken: kept beside the time the report arrived, and never what a charge goes by. The household has 24 hours to look; then,
  * or as soon as it says it looks good, its card is charged.
  */
 async function markDone(bookingId, userId, body = {}) {
   const now = await bookings.crewBooking(bookingId, userId);
   if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
-  const { booking, day } = await onItsDay(bookingId, userId, { late: true });
-  if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
+  const late = ON_ROUTE.includes(now.booking.status) && !now.booking.started_at && now.booking.service_date < rules.todayIn(now.day.timezone) && Boolean(now.day.confirmed_at);
+  const { booking, day } = late ? now : await onItsDay(bookingId, userId, { late: true });
+  if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
   if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');
   const summary = bookings.text(body.summary, 500);
   if (!summary) throw invalid('Write a short summary of the work.', 'summary');
   const doneAt = DateTime.now().toUTC();
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: booking.started_at || doneAt.toISO(), done_by: userId,
+  const capturedAt = photoTime(body.captured_at, booking, day);
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: late ? null : booking.started_at || doneAt.toISO(), done_by: userId, missed_at: null,
+    ...(late ? require('./cases').lateCase(booking, day) : {}),
     done_note: summary, photo_paths: paths, charge_due_at: doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO(), access_note: null, cant_get_in_at: null },
   (q) => q.eq('price_cents', booking.price_cents));
   await startDay(day);
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, charge_due_at: updated.charge_due_at }, visibleTo: 'both' });
-  await notices.workDone(day, updated).catch(() => {});
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, charge_due_at: updated.charge_due_at, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
+  if (rules.lateReport(updated)) {
+    await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'report_late', data: capturedAt ? { captured_at: capturedAt } : {}, visibleTo: 'both' });
+    await notices.workLate(day, updated).catch(() => {});
+  } else await notices.workDone(day, updated).catch(() => {});
   return updated;
 }
 
-/** Stores a photo: the crew's finished work, or the household's for a price or a problem. Answers its path. */
+/** Stores a photo: the crew's finished work or extra work it found, or the household's for a price or a problem. Answers its path. */
 async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   const { booking } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
   if (!buffer?.length) throw invalid('Add a photo.', 'photo');
   return { path: await photos.store({ booking, purpose, buffer }) };
 }
 
-module.exports = { order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+module.exports = { reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
