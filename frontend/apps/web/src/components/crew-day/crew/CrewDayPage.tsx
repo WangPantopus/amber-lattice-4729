@@ -144,6 +144,19 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     ...(can.repeat ? [['repeat', Repeat, 'Repeat this route', () => router.push(`/app/businesses/${businessId}/crew-days/new?repeat=${day.id}`)] as [string, typeof Users, string, () => void]] : []),
   ];
   const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} first={firstStep} onChanged={load} onReported={() => { setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  // Beside the route; under it while a stop is open there.
+  const dayCards = (
+    <>
+          {day.money && <MoneyCard money={day.money} day={day} />}
+          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
+          {tools.length > 0 && (
+            <Card title={onDay ? 'Run the day' : 'What you can do'}><div className="space-y-2.5">
+              {tools.map(([key, Icon, label, act]) => <button key={key} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={act}><Busy on={busy === key}><Icon className="h-4 w-4 flex-none" aria-hidden />{label}</Busy></button>)}
+            {can.cancel && <button type="button" className={`${quietButton} w-full`} onClick={() => open('cancel')}>Call off this day</button>}
+            </div></Card>
+          )}
+    </>
+  );
   return (
     <div className={`mx-auto max-w-6xl px-4 py-4 ${besideRound}`}>
       <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>
@@ -176,17 +189,11 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
             <section key={group.key} className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{group.label} <span className="font-medium text-app-text-secondary">{group.homes.length}</span></h2><ul className="space-y-2">{group.homes.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></section>
           ))}
           {groups.length === 0 && onRoute.size === 0 && day.status === 'open' && <Card><Users className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">No homes yet</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Share the link or hang printed cards on the street. {day.invitations_opened > 0 ? `The invitation was opened ${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}.` : ''}</p><button type="button" className={`${crewButton} mt-3`} onClick={() => open('share')}>Share or print</button></Card>}
+          {wide && panel && dayCards}
         </div>
         <div className="space-y-5">
           {wide && panel && <div className="rounded-2xl border border-app-border bg-app-surface p-5">{panel}</div>}
-          {day.money && <MoneyCard money={day.money} day={day} />}
-          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
-          {tools.length > 0 && (
-            <Card title={onDay ? 'Run the day' : 'What you can do'}><div className="space-y-2.5">
-              {tools.map(([key, Icon, label, act]) => <button key={key} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={act}><Busy on={busy === key}><Icon className="h-4 w-4 flex-none" aria-hidden />{label}</Busy></button>)}
-            {can.cancel && <button type="button" className={`${quietButton} w-full`} onClick={() => open('cancel')}>Call off this day</button>}
-            </div></Card>
-          )}
+          {!(wide && panel) && dayCards}
         </div>
       </div>
       <BottomSheet open={!wide && Boolean(homeId)} onClose={() => setHomeId(null)} title={homeId ? 'One home' : undefined} tall fill className={longSheet}><div className="pb-6">{!wide && panel}</div></BottomSheet>
