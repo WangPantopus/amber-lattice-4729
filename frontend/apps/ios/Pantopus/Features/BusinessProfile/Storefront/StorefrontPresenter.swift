@@ -17,7 +17,7 @@ final class StorefrontPresenter {
     var booking: BusinessServiceBooking?
     /// The bag opens once the item's sheet has closed.
     @ObservationIgnored private var opensBagNext: StorefrontCheckoutTarget?
-    /// What Pantopus suggested, while the person's own bag holds something else.
+    /// What a link brought to order, while the person's own bag holds something else.
     var replacing: SuggestedBag?
     /// When this page was opened (`StorefrontOpening.take`).
     @ObservationIgnored private let openedAt = Date()
@@ -106,8 +106,8 @@ final class StorefrontPresenter {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
         case let .link(link):
-            if let suggestion = link.suggestion {
-                Task { await openSuggested(link, suggestion, on: page, viewModel: viewModel) }
+            if link.suggestion != nil || !link.entries.isEmpty {
+                Task { await openHanded(link, on: page, viewModel: viewModel) }
             } else {
                 open(link, on: page, viewModel: viewModel)
             }
@@ -150,17 +150,7 @@ final class StorefrontPresenter {
     }
 
     private func open(_ link: StorefrontLink, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        let lines = page.storefront.map(link.lines) ?? []
-        if !lines.isEmpty {
-            // As "Order again" does: the bag is what the link says, and the order says where it came from.
-            StorefrontBags.shared.replace(
-                lines,
-                businessId: page.businessId,
-                businessName: page.header.displayName,
-                wayIn: link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
-            )
-            openBag(page, pickupAt: link.pickupAt)
-        } else if let itemId = link.itemId {
+        if let itemId = link.itemId {
             open(itemId: itemId, on: page, viewModel: viewModel)
         } else if link.opensBag {
             openBagIfAny(page)

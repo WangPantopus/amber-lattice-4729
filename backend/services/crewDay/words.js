@@ -14,6 +14,7 @@ const rules = require('./rules');
 const cards = require('./cards');
 const again = require('./again');
 const asks = require('./asks');
+const pilot = require('./pilot');
 
 const m = rules.formatMoney;
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -124,6 +125,11 @@ const stopState = (b, crewName, state) => state('stopped', 'warn', b.started_at 
 const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
 /** A reported problem, for its household: whose move it is now. */
 function problemState(b, day, state, paused) {
+  const said = problemWords(b, day, state, paused);
+  if (!said.deadline_at || !rules.caseOverdue(b)) return said;
+  return { ...said, deadline_at: null, deadline_line: null, body: `${said.body} ${/^We'll/.test(said.deadline_line) ? rules.OVERDUE.ours : rules.OVERDUE.theirs}` };
+}
+function problemWords(b, day, state, paused) {
   const onItsWay = require('./giveBack').text(b, 'household');
   if (onItsWay) return state('refunding', 'info', 'Your money is on its way back', onItsWay, null);
   const { offer, return: visit } = b.proposal?.case || {};
@@ -264,7 +270,8 @@ function crewActions(b, day, { canEdit, today }) {
     if (!b.started_at && day.confirmed_at && b.service_date < rules.todayIn(day.timezone)) out.push(act('done', 'Send a late report', 'secondary'));
     if (rules.extraOpen(b)) out.push(act('withdraw_extra', 'Take back the extra work'));
     // From when the card holds the total. Whoever may not set a price tells someone who does.
-    else if (holds && b.hold_state === 'placed') out.push(canEdit ? act('extra', 'Propose extra work') : act('extra_note', 'Tell a manager about extra work'));
+    else if (holds && b.hold_state === 'placed' && !canEdit) out.push(act('extra_note', 'Tell a manager about extra work'));
+    else if (holds && b.hold_state === 'placed' && pilot.setting.extras()) out.push(act('extra', 'Propose extra work'));
     if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
   }
   if (b.status === 'new_dates') { out.push(act('new_time', 'Change the dates')); edit(act('release', 'Release this home', 'quiet')); }

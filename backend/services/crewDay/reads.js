@@ -252,7 +252,7 @@ async function householdPage(booking, given = null) {
       eta_text: booking.status === 'on_the_way' && booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : null },
     address: booking.address_line ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip,
       latitude: booking.latitude, longitude: booking.longitude } : null,
-    asks: [askDate.view(booking, day, 'household', { crewName }), ...asks.view(booking, day, 'household', { crewName })].filter(Boolean), can_ask_date: askDate.canAsk(booking, day), address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
+    asks: [askDate.view(booking, day, 'household', { crewName }), ...asks.view(booking, day, 'household', { crewName })].filter(Boolean), can_ask_date: await paidRoutes.mayMove() ? askDate.canAsk(booking, day) : null, address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     steps: rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName), walk_up: walking,
@@ -446,7 +446,7 @@ async function routeOn(date, rows, homeOf, day, joining = null) {
 async function rainCheck(day) {
   if (!day.pilot?.rain_date || ['done', 'cancelled'].includes(day.status)) return null;
   const [clash] = await days.rainClashes(day);
-  return { free: !clash, held: false, text: clash ? `You're busy then, ${clash.time_text}. Pick another time before you offer it.` : 'You\'re free then, but the time isn\'t held for you. We check again before you offer it.' };
+  return { free: !clash, held: false, text: clash ? `You're busy then, ${clash.time_text}. ${['open', 'in_progress'].includes(day.status) ? 'Free that time before you offer it, or offer each home another day.' : 'Pick another time.'}` : 'You\'re free then, but the time isn\'t held for you. We check again before you offer it.' };
 }
 
 /** GET /:id/crew: the whole day for its crew. */
@@ -475,7 +475,8 @@ async function crewDay(dayId, userId) {
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
     can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && paid.open && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
-      move: reader.canEdit && Boolean(day.confirmed_at) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
+      // Rain moves a day only to the rain date it has (./pilot.js); one home by itself can always be offered another day.
+      move: reader.canEdit && Boolean(day.confirmed_at) && Boolean(day.pilot?.rain_date) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
     cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: pilot.view(day.business_user_id), rain_check: reader.canEdit ? await rainCheck(day) : null,
     past_customers: reader.canEdit ? await hearAgain.count(day) : 0,

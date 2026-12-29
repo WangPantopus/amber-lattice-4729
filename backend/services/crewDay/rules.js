@@ -71,6 +71,9 @@ const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.
 /** Passed over for now, before any work: it waits at the end of today's route until there is a way in. */
 const skipped = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && Boolean(b.proposal?.route?.skipped_at) && !b.proposal.route.restored_at;
 /** Reported after midnight without a tap on Start: a person looks before any money moves, unless its household says it is fine. */
+/** An open case whose time to answer is over. Nothing ends by itself then: Pantopus support has it in its queue, and an answer still counts. */
+const caseOverdue = (b) => b.problem_status === 'open' && Boolean(b.problem_due_at) && Date.parse(b.problem_due_at) <= Date.now();
+const OVERDUE = { theirs: 'The time to answer is over. Pantopus support looks at it.', ours: 'Pantopus support\'s answer is late. We\'re still looking at it.' };
 const lateReport = (b) => b.problem_status === 'open' && b.proposal?.case?.late === true && !b.problem_note;
 // Days a household can reach by link: open, started or finished.
 const LIVE_DAY_STATUSES = ['open', 'in_progress', 'done'];
@@ -311,6 +314,8 @@ module.exports = {
   doneFree,
   workDone,
   lateReport,
+  caseOverdue,
+  OVERDUE,
   skipped,
   stopped,
   LIVE_DAY_STATUSES,

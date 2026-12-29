@@ -404,7 +404,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
     return waiting;
   }
   const guaranteed = day.commitment === 'guaranteed';
-  const opened = await update(day, { status: 'open', submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
+  const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(day), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
     price_options: await withUsualPrices(day.business_user_id, day.price_options) });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
@@ -661,8 +661,7 @@ async function jobsFor(businessUserId, date) {
 }
 
 /** What the crew already has while a rain date would run, read now: [] when it is free. */
-async function rainClashes(day) {
-  const rain = day.pilot?.rain_date;
+async function rainClashes(day, rain = day.pilot?.rain_date) {
   if (!rain) return [];
   return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
 }
