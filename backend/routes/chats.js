@@ -2672,7 +2672,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       }
       const prior = await findRetryMessage();
       if (prior) return answerRetry(prior);
-      inquirySnapshot = await require('../services/businessInsights/funnel').taskInquirySnapshot(quoteRequest, userId);
+      inquirySnapshot = await require('../services/businessInsights/funnel').taskInquirySnapshot(quoteRequest, userId, resolvedMessage);
       if (!inquirySnapshot) {
         return res.status(409).json({ code: 'QUOTE_REQUEST_CHANGED', error: 'Check this task and business before requesting a quote.' });
       }

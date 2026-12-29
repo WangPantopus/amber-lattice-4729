@@ -21,7 +21,8 @@ const { TtlLru } = require('./cache');
 
 // A Task inquiry is a personal message to one published, quotable business.
 // This evidence never supplies a discovery source or changes an agreed price.
-async function taskInquirySnapshot({ gigId, scopeVersion, businessUserId }, customerId) {
+async function taskInquirySnapshot(request, customerId, question) {
+  const { gigId, scopeVersion, businessUserId } = request;
   if (!require('../../utils/featureFlags').isLaunchFeatureEnabled('open_gigs')) return null;
   const eligibility = require('../gigEligibility');
   const { clinicalDirectoryOnly } = require('../../utils/clinicalDirectory');
@@ -54,7 +55,11 @@ async function taskInquirySnapshot({ gigId, scopeVersion, businessUserId }, cust
   const allowed = await require('../quotes/askForQuote').canAskQuote({
     businessId: businessUserId, businessType: profile.data.business_type, viewerId: customerId,
   });
-  return allowed ? gig : null;
+  if (!allowed) return null;
+  // Use the same nearby businesses as the Task page, with the actual words
+  // about to be sent (or the stored text when recording the receipt).
+  const { mayAskBusiness } = require('../gig/outreach');
+  return await mayAskBusiness(request, customerId, question) === true ? gig : null;
 }
 
 function inquiryKey({ gigId, scopeVersion, businessUserId }, customerId) {
@@ -82,7 +87,7 @@ async function recordTaskInquiry({ request, snapshot, customerId, roomId, messag
     || message.room_id !== roomId || members.length !== 2
     || !members.some(m => m.user_id === customerId && m.user?.account_type === 'individual')
     || !members.some(m => m.user_id === businessUserId && m.user?.account_type === 'business')) return;
-  const latest = await taskInquirySnapshot(request, customerId);
+  const latest = await taskInquirySnapshot(request, customerId, message.message);
   if (!latest || !isDeepStrictEqual(latest, snapshot)) return;
 
   // The audit primary key arbitrates concurrent sends from multiple devices.
