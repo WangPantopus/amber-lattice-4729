@@ -82,7 +82,7 @@ internal fun CrewDayWorkerRoute(
             Ahead(day, route)
         }
         Others(route, next?.first, busy, actions, viewModel)
-        if (next != null) {
+        if (next != null && !next.first.reportLate) {
             CrewDayButton("Running late", onLate, style = CrewDayButtonStyle.Secondary, icon = PantopusIcon.Clock)
         }
     }
@@ -211,7 +211,7 @@ private fun NotNow(
             )
         }
         // Someone who forgot to tap Start still sends what they did.
-        val offered = home.actions.firstOrNull { it.key == CrewDayHomeViewModel.DONE && it.style != "primary" }
+        val offered = home.actions.firstOrNull { it.key == CrewDayHomeViewModel.DONE && it.key != now && it.style != "primary" }
         val late = offered?.label ?: "Already done here? Report it".takeIf { home.has("start") }
         if (late != null) {
             CrewDayButton(

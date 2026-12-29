@@ -60,10 +60,15 @@ internal val DAY_STEPS = setOf("on_the_way", "start", "done", "access_restored")
 internal const val HERE = "here"
 internal const val SKIP = "skip"
 
-/** The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only. */
+/**
+ * The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only.
+ * After the day it is the first report that is still missing.
+ */
 internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
     stops.firstNotNullOfOrNull { home ->
         home.actions.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }?.let { home to it }
+    } ?: stops.firstNotNullOfOrNull { home ->
+        home.actions.firstOrNull { home.reportLate && it.key == CrewDayHomeViewModel.DONE }?.let { home to it }
     }
 
 internal fun CrewDayHomeDto.has(step: String): Boolean = actions.any { it.key == step }
@@ -218,7 +223,7 @@ private const val BY_RULE = "The address and access instructions open to the peo
 @Composable
 internal fun HowToGetIn(home: CrewDayHomeDto) {
     val access = home.accessNote
-    val waits = home.state.group in ON_ROUTE_GROUPS
+    val waits = home.state.group in ON_ROUTE_GROUPS && !home.reportLate
     if (home.address == null && waits) {
         CrewDayIconLine(
             PantopusIcon.MapPin,
