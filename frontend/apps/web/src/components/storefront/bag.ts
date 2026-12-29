@@ -68,7 +68,8 @@ function parse(text: string | null): Bag {
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
-      expectsLess: kept.expectsLess === true, agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
+      // An offer brought them, also in a bag from before this was written down.
+      expectsLess: kept.expectsLess === true || typeof kept.offerDeliveryId === 'string', agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
   } catch {
     return EMPTY;
   }

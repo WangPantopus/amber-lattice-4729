@@ -96,6 +96,11 @@ struct StorefrontBag: Codable, Hashable {
         lines.reduce(0) { $0 + $1.quantity }
     }
 
+    /// An offer's coupon on it, also in a bag from before this was written down, or a coupon that came off it.
+    var countsOnCoupon: Bool {
+        expectsLess == true || coupon?.deliveryId != nil
+    }
+
     /// Another pickup time: the coupon that couldn't be kept for the last one is tried again.
     mutating func takeCouponBack() {
         guard let setAside, coupon == nil else { return }
@@ -157,7 +162,10 @@ final class StorefrontBags {
         guard let key, let data = defaults.data(forKey: key),
               let kept = try? JSONDecoder().decode([String: StorefrontBag].self, from: data) else { return }
         bags = kept
-            .filter { (!$0.value.lines.isEmpty || $0.value.coupon != nil) && Date().timeIntervalSince($0.value.changedAt) < Self.keptFor }
+            .filter {
+                (!$0.value.lines.isEmpty || $0.value.coupon != nil || $0.value.attempt != nil) && Date()
+                    .timeIntervalSince($0.value.changedAt) < Self.keptFor
+            }
     }
 
     /// Signing out takes every bag off this phone, as it does everything else kept here.
@@ -173,8 +181,8 @@ final class StorefrontBags {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
             bag.seenCents = nil
-            // Only a coupon waited here: what is in the bag came from the suggestion.
-            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested { bag.wayIn = wayIn }
+            // Only a coupon waited here: what is in the bag came from the suggestion. Without one, only an order nobody has answered for.
+            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested || bag.coupon == nil { bag.wayIn = wayIn }
             if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
                 bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, bag.lines[index].quantity + line.quantity)
                 bag.lines[index].priceCents = line.priceCents
@@ -186,7 +194,10 @@ final class StorefrontBags {
 
     /// Puts a whole earlier order in the bag again, in place of what was in it.
     func replace(_ lines: [StorefrontBagLine], businessId: String, businessName: String, wayIn: String) {
-        bags[businessId] = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
+        var bag = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
+        // An order whose answer was lost, or whose card isn't settled, isn't forgotten with what was in the bag.
+        bag.attempt = bags[businessId]?.attempt
+        bags[businessId] = bag
         save()
     }
 
@@ -195,7 +206,7 @@ final class StorefrontBags {
     func suggest(_ suggested: StorefrontBag, movesPlace: Bool) {
         var bag = suggested
         if let mine = bags[suggested.businessId] {
-            bag.coupon = mine.coupon
+            (bag.coupon, bag.setAside, bag.expectsLess, bag.attempt) = (mine.coupon, mine.setAside, mine.expectsLess, mine.attempt)
             if holdsJust(suggested.lines, businessId: suggested.businessId) {
                 bag = mine
                 // An order whose answer was lost is asked for again as it was, or it would become a second one.
@@ -328,8 +339,14 @@ final class StorefrontBags {
         guard var bag = bags[businessId] ?? new else { return }
         change(&bag)
         bag.changedAt = Date()
-        // An empty bag keeps only a coupon that is waiting for its first item.
-        bags[businessId] = bag.lines.isEmpty && bag.coupon == nil ? nil : bag
+        // An empty bag keeps only a coupon that is waiting for its first item, and an order nobody has answered for.
+        if bag.lines.isEmpty, bag.coupon == nil {
+            var left = StorefrontBag(businessId: businessId, businessName: bag.businessName, wayIn: bag.wayIn)
+            left.attempt = bag.attempt
+            bags[businessId] = left.attempt == nil ? nil : left
+        } else {
+            bags[businessId] = bag
+        }
         save()
     }
 

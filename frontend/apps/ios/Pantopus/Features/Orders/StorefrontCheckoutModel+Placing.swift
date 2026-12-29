@@ -19,7 +19,7 @@ extension StorefrontCheckoutModel {
             "\(card)",
             "\(preview.totalCents)",
             gift ?? "",
-            bag?.locationId ?? "",
+            pickupPlaceId ?? "",
             pickup?.startAt ?? "",
             pickup?.endAt ?? ""
         ]
@@ -28,7 +28,7 @@ extension StorefrontCheckoutModel {
 
     /// The coupon they counted on doesn't come off: the total without it needs a yes first, for just what is on screen.
     var asksForNewTotal: Bool {
-        guard mode == .prepaid, !isPricing, let bag, let preview, bag.expectsLess == true,
+        guard mode == .prepaid, !isPricing, let bag, let preview, bag.countsOnCoupon,
               preview.coupon?.applied != true else { return false }
         return bag.agreedTo != asked
     }
@@ -53,7 +53,7 @@ extension StorefrontCheckoutModel {
         request.customerNote = note.isEmpty ? nil : note
         request.expectedTotalCents = preview.totalCents
         if preview.giftCard?.applied == true { request.expectedDueCents = preview.amountDueCents }
-        let wasOpen = bag.attempt != nil
+        var wasOpen = bag.attempt != nil
         var attempt = attempt(in: bag)
         var answer: StorefrontOrderPlacedResponse
         do {
@@ -66,6 +66,7 @@ extension StorefrontCheckoutModel {
                     return
                 }
                 attempt = .init(requestId: UUID().uuidString.lowercased(), orderId: nil)
+                wasOpen = false
                 answer = try await send(request, as: attempt)
             }
         } catch let failure as StorefrontFailure {
@@ -186,7 +187,7 @@ extension StorefrontCheckoutModel {
         // Without a plain no it may have gone through, a fault at the server included: it stays on file (`unknownOrder`).
         guard failure.isPlainNo, let refusal = failure.refusal else { return }
         if failure.code == .requestReused { return await reused(refusal.details?.orderId) }
-        if failure.settlesOrder || !wasOpen { await wasRefused() }
+        await wasRefused(firstTry: !wasOpen)
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,

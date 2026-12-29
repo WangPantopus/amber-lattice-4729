@@ -5,7 +5,7 @@
 
 import { storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
-import { dropPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { dropPurchase, keptPurchase, keptScopes } from '@/lib/guestPurchase';
 import { asMyself } from './asMyself';
 
 const key = (businessId: string) => `pantopus.bag-checkout.${businessId}`;
@@ -34,7 +34,7 @@ export type Became =
   | 'charged';
 
 /** A guest's own link says only whether the card's side is over (`card_settled`). */
-type Known = Pick<BuyerOrder, 'id' | 'status' | 'payment_mode'> & { payment_state?: string | null; card_settled?: boolean };
+export type Known = Pick<BuyerOrder, 'id' | 'status' | 'payment_mode'> & { payment_state?: string | null; card_settled?: boolean };
 
 export function became(order: Known): Became {
   if (order.status === 'pending_payment') return 'open';
@@ -45,24 +45,25 @@ export function became(order: Known): Became {
   return state === 'paid' || state === 'partially_refunded' ? 'charged' : 'settling';
 }
 
-/** The order as the server has it now: null while nobody knows, 'gone' when it isn't there (or isn't theirs). */
-export async function asItIs(orderId: string, token: string | null): Promise<BuyerOrder | 'gone' | null> {
-  try {
-    return (await asMyself(() => storefrontOrders.getOrder(orderId, token))).order;
-  } catch (error) {
-    return (error as { statusCode?: number } | null)?.statusCode === 404 ? 'gone' : null;
-  }
-}
+/** What this tab keeps of one person's order here: their account's own, or a guest's. */
+export const bagScopeOf = (businessId: string, account: string | null) => (account ? `bag:${businessId}:${account}` : `bag:${businessId}`);
+
+/** The order as the server has it now; null while nobody knows, also when it can't be read as whoever is here now. */
+export const asItIs = (orderId: string, token: string | null): Promise<Known | null> =>
+  asMyself(() => storefrontOrders.getOrder(orderId, token)).then((answer) => answer.order as Known, () => null);
 
 /** Calls the order off and answers how it stands. */
-export const callOff = (orderId: string, token: string | null): Promise<BuyerOrder | 'gone' | null> =>
-  asMyself(() => storefrontOrders.cancelOrder(orderId, token)).then((answer) => answer.order as BuyerOrder, () => asItIs(orderId, token));
+export const callOff = (orderId: string, token: string | null): Promise<Known | null> =>
+  asMyself(() => storefrontOrders.cancelOrder(orderId, token)).then((answer) => answer.order as Known, () => asItIs(orderId, token));
 
-/** Nothing of that order is left: this tab forgets it, and the next one gets a request of its own. */
-export function letGoOf(businessId: string, orderId: string | null): void {
-  forgetCheckout(businessId);
-  dropPurchase(`bag:${businessId}`);
-  if (orderId) dropPurchase(`order:${orderId}`);
+/**
+ * That order stands in nobody's way: this tab forgets the request it was made with, and only that one. Another that was begun
+ * meanwhile stays. `over`: nothing of it is left to open either.
+ */
+export function letGoOf(businessId: string, orderId: string, over = true): void {
+  if (unfinishedCheckout(businessId) === orderId) forgetCheckout(businessId);
+  for (const scope of keptScopes(`bag:${businessId}`)) if (keptPurchase(scope)?.orderId === orderId) dropPurchase(scope);
+  if (over) dropPurchase(`order:${orderId}`);
 }
 
 /**
@@ -75,17 +76,15 @@ export async function settleCheckout(businessId: string): Promise<string | null>
   if (!orderId) return null;
   const token = keptPurchase(`order:${orderId}`)?.receiptToken ?? null;
   let order = await asItIs(orderId, token);
-  if (order && order !== 'gone' && became(order) === 'open') {
+  if (order && became(order) === 'open') {
     // Asked of Stripe, through the server, before anything is called off.
     const placed = await storefrontOrders.confirmOrderAuth(orderId, token).then((answer) => answer.order.status !== 'pending_payment', () => false);
-    if (placed) { forgetCheckout(businessId); return orderId; }
+    if (placed) return orderId;
     order = await callOff(orderId, token);
   }
   if (!order) return null;
   // Stripe told the server before this page could: it was sent.
-  if (order !== 'gone' && became(order) === 'in') { forgetCheckout(businessId); return orderId; }
-  // Somebody else's order by now (another account on this browser), or gone: nothing of ours to settle.
-  if (order === 'gone') forgetCheckout(businessId);
-  else if (became(order) === 'over') letGoOf(businessId, null);
+  if (became(order) === 'in') return orderId;
+  if (became(order) === 'over') letGoOf(businessId, orderId, false);
   return null;
 }

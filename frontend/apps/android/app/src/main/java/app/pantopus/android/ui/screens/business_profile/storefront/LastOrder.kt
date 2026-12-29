@@ -3,8 +3,9 @@
 package app.pantopus.android.ui.screens.business_profile.storefront
 
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
-import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.orders.CommerceCode
+import app.pantopus.android.data.orders.CommerceProblem
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.paylinks.PendingCheckout
 import app.pantopus.android.data.paylinks.PendingCheckoutStore
@@ -30,18 +31,35 @@ internal class LastOrder(
 
     suspend fun forget() = withContext(Dispatchers.IO) { pending.clear(account(), subject()) }
 
-    /** The order as the server has it now; null while nobody knows. Off file once it is over for certain, or isn't there at all. */
+    /** The order as the server has it now; null while nobody knows. Off file once it is over for certain, and only then. */
     suspend fun asItIs(orderId: String): BuyerOrderDto? {
-        val result = orders.order(orderId)
-        val order = (result as? NetworkResult.Success)?.data
-        if (order?.became == Became.Over || (result as? NetworkResult.Failure)?.error == NetworkError.NotFound) forget()
+        val order = (orders.order(orderId) as? NetworkResult.Success)?.data
+        if (order?.became == Became.Over) forget()
         return order
     }
 
-    /** The request was refused: nothing was made of it. An order it had begun before is asked about first. */
-    suspend fun wasRefused() {
+    /**
+     * The request was refused. On its first try nothing was made of it. A request that was sent before stays on file: that answer may
+     * be the one that was lost, and a refusal can come before the server looks for it.
+     */
+    private suspend fun wasRefused(firstTry: Boolean) {
         val begun = read()?.invoiceId
-        if (begun == null) forget() else asItIs(begun)
+        if (begun != null) {
+            asItIs(begun)
+        } else if (firstTry) {
+            forget()
+        }
+    }
+
+    /** True when that answer says nothing about the order: none came, or it can't be read. It may have been placed then. */
+    suspend fun unheard(
+        error: NetworkError,
+        problem: CommerceProblem,
+        firstTry: Boolean,
+    ): Boolean {
+        val unheard = problem.mayPassLater || error is NetworkError.Decoding
+        if (!unheard && problem.code != CommerceCode.REQUEST_REUSED) wasRefused(firstTry)
+        return unheard
     }
 
     /** Calls the order off and answers how it stands; null while nobody knows. */
@@ -58,7 +76,7 @@ internal class LastOrder(
             forget()
             return null
         }
-        toldOf = order.id
+        if (charged) toldOf = order.id
         return if (charged) NOT_BACK_YET else HOLD_GOING
     }
 

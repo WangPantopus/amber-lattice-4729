@@ -140,7 +140,13 @@ data class StorefrontBag(
         seenCents: Int?,
     ): StorefrontBag {
         val theirs =
-            StorefrontBag(offerDeliveryId = offerDeliveryId, couponCode = couponCode, useReward = useReward, giftCardId = giftCardId)
+            StorefrontBag(
+                offerDeliveryId = offerDeliveryId,
+                couponCode = couponCode,
+                useReward = useReward,
+                giftCardId = giftCardId,
+                expectsLess = expectsLess,
+            )
         val bag = if (holdsJust(with)) this else with.fold(theirs, StorefrontBag::adding)
         return bag.copy(wayIn = SUGGESTED, locationId = placeId ?: bag.locationId, seenCents = seenCents)
     }
@@ -224,7 +230,9 @@ class StorefrontBagStore
 
         private fun read(raw: String?): StorefrontBag {
             val bag = raw?.let { runCatching { adapter.fromJson(it) }.getOrNull() } ?: return StorefrontBag()
-            return if (System.currentTimeMillis() - bag.at > KEPT_MS) StorefrontBag() else bag
+            if (System.currentTimeMillis() - bag.at > KEPT_MS) return StorefrontBag()
+            // One kept by an app from before this was written down: an offer brought them, so they count on it.
+            return if (bag.offerDeliveryId != null) bag.copy(expectsLess = true) else bag
         }
 
         companion object {

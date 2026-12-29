@@ -51,16 +51,11 @@ extension StorefrontCheckoutModel {
         } catch {}
     }
 
-    /// The order as the server has it now; nil while nobody knows. Off file once it is over for certain, or isn't there at all.
+    /// The order as the server has it now; nil while nobody knows. Off file once it is over for certain, and only then.
     func asItIs(_ orderId: String) async -> StorefrontOrderDTO? {
-        do {
-            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.order(id: orderId), api: api)
-            if answer.order.became == .over { bags.setAttempt(nil, businessId: businessId) }
-            return answer.order
-        } catch {
-            if (error as? StorefrontFailure)?.refusal?.status == 404 { bags.setAttempt(nil, businessId: businessId) }
-            return nil
-        }
+        let answer: StorefrontOrderResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.order(id: orderId), api: api)
+        if answer?.order.became == .over { bags.setAttempt(nil, businessId: businessId) }
+        return answer?.order
     }
 
     /// Calls the order off and answers how it stands; nil while nobody knows.
@@ -79,18 +74,19 @@ extension StorefrontCheckoutModel {
             bags.setAttempt(nil, businessId: businessId)
             return nil
         }
-        toldOf = order.id
+        if charged { toldOf = order.id }
         return charged
             ? "Your last order here ended, and your payment isn't back yet: Orders, bookings & rewards says how it stands. "
             + "To order again all the same, tap once more."
             : "Your last order here ended, and its card hold is still being let go. Try again in a minute."
     }
 
-    /// The request was refused: nothing was made of it. An order it had begun before is asked about first.
-    func wasRefused() async {
+    /// The request was refused. On its first try nothing was made of it. A request that was sent before stays on file: that answer
+    /// may be the one that was lost, and a refusal can come before the server looks for it.
+    func wasRefused(firstTry: Bool) async {
         if let begun = bag?.attempt?.orderId {
             _ = await asItIs(begun)
-        } else {
+        } else if firstTry {
             bags.setAttempt(nil, businessId: businessId)
         }
     }
@@ -98,11 +94,8 @@ extension StorefrontCheckoutModel {
     /// An order was made with another bag under this request: what became of that one comes first.
     func reused(_ orderId: String?) async {
         let again = "Your bag changed while the last order was starting. Place your order again."
-        guard let made = orderId ?? bag?.attempt?.orderId else {
-            bags.setAttempt(nil, businessId: businessId)
-            notice = again
-            return
-        }
+        // Without a word on which one, nobody knows: it stays on file, and the line under the bag says so (`unknownOrder`).
+        guard let made = orderId ?? bag?.attempt?.orderId else { return }
         let now = await asItIs(made)
         // Nobody authorized a card for it: it is given up for the new one.
         let order = now?.became == .open ? await callOff(made) : now

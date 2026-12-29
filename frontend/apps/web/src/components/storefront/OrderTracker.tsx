@@ -23,7 +23,7 @@ import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import { emptyBag, reorder } from './bag';
-import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
+import { letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -99,8 +99,7 @@ export default function OrderTracker({ id }: { id: string }) {
     setChecking(true);
     asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
       emptyBag(businessId);
-      forgetCheckout(businessId);
-      dropPurchase(`bag:${businessId}`);
+      letGoOf(businessId, orderId, false);
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
@@ -115,8 +114,7 @@ export default function OrderTracker({ id }: { id: string }) {
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
     emptyBag(businessId);
-    forgetCheckout(businessId);
-    dropPurchase(`bag:${businessId}`);
+    letGoOf(businessId, orderId, false);
   }, [sent, orderId, businessId]);
 
   const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);

@@ -167,7 +167,7 @@ data class StorefrontCheckoutUi(
         get() =
             isPrepaid && !pricing && preview != null && bag.expectsLess && preview.coupon?.applied != true && bag.agreedTo != asked
 
-    /** What a yes is for: what a card and a gift card pay, where and when it is picked up, and without which coupon. */
+    /** What a yes is for: what a card and a gift card pay, and where and when it is picked up. Another coupon takes it back by itself. */
     val asked: String
         get() =
             listOf(
@@ -177,8 +177,6 @@ data class StorefrontCheckoutUi(
                 placeId,
                 pickup.chosen?.startAt,
                 pickup.chosen?.endAt,
-                bag.offerDeliveryId,
-                bag.couponCode,
             ).joinToString("|")
 
     val canPlace: Boolean
@@ -677,6 +675,7 @@ class StorefrontCheckoutViewModel
             _ui.update { it.copy(placing = true, notice = null) }
             viewModelScope.launch {
                 // Null: what was ordered here before stands in the way, and they were told why.
+                val earlier = last.read()?.requestId
                 var started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) } ?: return@launch
                 val body =
                     CreateOrderRequest(
@@ -709,7 +708,7 @@ class StorefrontCheckoutViewModel
                     sent = orders.create(businessId, body.copy(clientRequestId = started.requestId))
                 }
                 when (val result = sent) {
-                    is NetworkResult.Failure -> refused(result.error)
+                    is NetworkResult.Failure -> refused(result.error, firstTry = started.requestId != earlier)
                     is NetworkResult.Success -> {
                         val order = result.data.order
                         val payment = result.data.payment
@@ -754,10 +753,12 @@ class StorefrontCheckoutViewModel
             return PendingCheckout(amountCents = totalCents, memo = cart).also { pending.save(accountId, subject, it) }
         }
 
-        private suspend fun refused(error: NetworkError) {
+        private suspend fun refused(
+            error: NetworkError,
+            firstTry: Boolean,
+        ) {
             val problem = error.commerceProblem("That didn't go through. Try again.")
-            // A refused request answers only the order it began, which has ended: the next tap is one of its own.
-            if (!problem.mayPassLater && problem.code != CommerceCode.REQUEST_REUSED) last.wasRefused()
+            val unheard = last.unheard(error, problem, firstTry)
             when (problem.code) {
                 CommerceCode.PRICE_CHANGED -> refusedWith(problem.message, repriced = true)
                 CommerceCode.OUT_OF_STOCK -> {
@@ -802,16 +803,16 @@ class StorefrontCheckoutViewModel
                 CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
                     refusedWith(problem.message, repriced = true)
                 // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
-                null -> refusedWith(if (problem.mayPassLater) LastOrder.MAYBE_PLACED else problem.message)
+                null -> refusedWith(if (unheard) LastOrder.MAYBE_PLACED else problem.message)
                 else -> refusedWith(problem.message)
             }
         }
 
         /** An order was made with another bag under this request: what became of that one comes first. */
         private suspend fun reused(orderId: String?) {
-            val made = orderId ?: last.read()?.invoiceId
-            val why = made?.let { last.inTheWay(it) }
-            if (why == null) last.forget()
+            // Without a word on which one, nobody knows: it stays on file.
+            val made = orderId ?: last.read()?.invoiceId ?: return refusedWith(LastOrder.MAYBE_PLACED)
+            val why = last.inTheWay(made)
             refusedWith(why ?: "Your bag changed while the last order was starting. Place your order again.")
         }
 
