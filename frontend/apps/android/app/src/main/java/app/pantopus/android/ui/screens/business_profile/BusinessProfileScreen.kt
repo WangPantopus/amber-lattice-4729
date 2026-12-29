@@ -619,7 +619,6 @@ fun BusinessProfileScreen(
                     onVerifyHome()
                 },
                 onSoldOut = viewModel::load,
-                username = loaded.header.handle,
             )
         }
 

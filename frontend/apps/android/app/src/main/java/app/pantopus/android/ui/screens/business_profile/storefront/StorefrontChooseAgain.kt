@@ -14,8 +14,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessPagesRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -41,6 +43,7 @@ sealed interface ChooseAgainState {
 class ChooseAgainViewModel
     @Inject
     constructor(
+        private val businesses: BusinessesRepository,
         private val pages: BusinessPagesRepository,
         private val bags: StorefrontBagStore,
     ) : ViewModel() {
@@ -49,7 +52,7 @@ class ChooseAgainViewModel
         private var job: Job? = null
 
         fun read(
-            username: String,
+            businessId: String,
             line: BagLine,
             places: StorefrontPlaces,
         ) {
@@ -58,12 +61,11 @@ class ChooseAgainViewModel
             job =
                 viewModelScope.launch {
                     _state.value =
-                        when (val answer = pages.publicCatalogItems(username, listOf(line.itemId))) {
-                            is NetworkResult.Failure ->
-                                ChooseAgainState.Failed("Couldn't read what they have now. Check your connection and try again.")
-                            is NetworkResult.Success -> {
+                        when (val answer = itemNow(businessId, line.itemId)) {
+                            null -> ChooseAgainState.Failed("Couldn't read what they have now. Check your connection and try again.")
+                            else -> {
                                 val item =
-                                    answer.data.items.firstOrNull { it.id.equals(line.itemId, ignoreCase = true) }?.let {
+                                    answer.firstOrNull { it.id.equals(line.itemId, ignoreCase = true) }?.let {
                                         StorefrontItem.from(
                                             it,
                                             it.priceCents?.let(MoneyText::money).orEmpty(),
@@ -82,6 +84,16 @@ class ChooseAgainViewModel
                 }
         }
 
+        /** The item as the business's page has it now, by its address; none when it is gone, null when nobody could tell. */
+        private suspend fun itemNow(
+            businessId: String,
+            itemId: String,
+        ): List<BusinessCatalogItemDto>? {
+            val username = (businesses.business(businessId) as? NetworkResult.Success)?.data?.business?.username
+            if (username.isNullOrBlank()) return null
+            return (pages.publicCatalogItems(username, listOf(itemId)) as? NetworkResult.Success)?.data?.items
+        }
+
         fun change(
             businessId: String,
             key: String,
@@ -95,14 +107,13 @@ class ChooseAgainViewModel
 @Composable
 internal fun StorefrontChooseAgain(
     businessId: String,
-    username: String,
     line: BagLine,
     places: StorefrontPlaces,
     onDone: () -> Unit,
     viewModel: ChooseAgainViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(line.key) { viewModel.read(username, line, places) }
+    LaunchedEffect(line.key) { viewModel.read(businessId, line, places) }
     when (val now = state) {
         ChooseAgainState.Reading -> Unit
         is ChooseAgainState.Ready ->

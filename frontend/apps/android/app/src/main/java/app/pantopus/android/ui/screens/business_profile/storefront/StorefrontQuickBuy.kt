@@ -115,7 +115,6 @@ fun StorefrontQuickBuyHost(
     var paying by rememberSaveable { mutableStateOf<String?>(null) }
     var payingName by rememberSaveable { mutableStateOf("") }
     var payingAt by remember { mutableStateOf(StorefrontPlaces()) }
-    var payingHandle by rememberSaveable { mutableStateOf<String?>(null) }
     val busy by rememberUpdatedState(onBusy)
     val openItem by rememberUpdatedState(onOpenItem)
     LaunchedEffect(ui != null, paying != null) { busy(ui != null || paying != null) }
@@ -134,7 +133,6 @@ fun StorefrontQuickBuyHost(
                 bag.add(line, shown.request.wayIn)
                 payingName = shown.request.businessName
                 payingAt = shown.places
-                payingHandle = shown.request.username
                 paying = shown.request.businessId
                 viewModel.close()
             },
@@ -154,7 +152,6 @@ fun StorefrontQuickBuyHost(
                 paying = null
                 onVerifyHome()
             },
-            username = payingHandle,
         )
     }
 }

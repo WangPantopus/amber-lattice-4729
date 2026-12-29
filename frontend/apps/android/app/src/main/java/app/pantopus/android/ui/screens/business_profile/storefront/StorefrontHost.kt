@@ -38,8 +38,6 @@ internal fun StorefrontCheckoutHost(
     onSoldOut: () -> Unit = {},
     /** The start of a pickup window a link asked for; chosen while the store still offers it. */
     pickupAt: String? = null,
-    /** The business's own name in its address, to read one of its items by. */
-    username: String? = null,
     viewModel: StorefrontCheckoutViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -84,10 +82,10 @@ internal fun StorefrontCheckoutHost(
             onDismiss = { if (!ui.placing) onClose() },
             onVerify = onVerify,
             onVerifyPhone = { verifiesPhone = true },
-            onChooseAgain = username?.takeIf { it.isNotBlank() }?.let { { line -> choosing = line } },
+            onChooseAgain = { choosing = it },
         )
         choosing?.let { line ->
-            StorefrontChooseAgain(businessId, username.orEmpty(), line, places, onDone = { choosing = null })
+            StorefrontChooseAgain(businessId, line, places, onDone = { choosing = null })
         }
         if (verifiesPhone) {
             PhoneVerifySheet(
