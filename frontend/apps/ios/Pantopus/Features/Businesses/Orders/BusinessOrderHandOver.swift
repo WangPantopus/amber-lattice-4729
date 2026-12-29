@@ -109,6 +109,8 @@ struct BusinessOrderHandOver: View {
                     let digits = String(typed.filter { $0.isASCII && $0.isNumber }.prefix(4))
                     if digits != typed { code = digits }
                     if !digits.isEmpty { problem = nil }
+                    // The iPad's keypad floats, and the first tap outside only closes it: with all four in, it closes itself.
+                    if digits.count == 4 { isTyping = false }
                 }
                 // The box rests while the server answers, which closes the keyboard: after a wrong code it is open for the next.
                 .onChange(of: isBusy) { _, busy in
