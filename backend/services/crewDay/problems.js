@@ -165,6 +165,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount <= 0 || amount > left) throw invalid(`Give back from $0.01 to ${rules.formatReceipt(left)}.`, 'amount_cents');
   if (booking.status === 'paid') {
+    if (await giveBack().begun(booking)) throw new CrewDayError(409, 'REFUND_PENDING', 'An earlier refund for this visit is still on its way. Refresh in a few minutes to see what went back, then decide.');
     // Written down first, with the crew's open offer closed, so nobody accepts it while this money goes back.
     const now = booking.proposal?.case || {};
     const refund = giveBack().decided(booking, amount, { by: 'support', resolution: amount === left ? 'refunded' : 'partial_refund', note, operator_id: operatorId });
