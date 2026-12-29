@@ -442,7 +442,8 @@ public final class GigDetailViewModel {
     /// Keep the picker draft while the assignment is unknown, but hide the worker's
     /// private details and invalidate reads and upload callbacks from before the pause.
     func suspendAssignment() {
-        guard viewerIsWorker, !away else { return }
+        guard !away, viewerIsWorker || rawGig == nil else { return }
+        startAttempt = nil
         away = true
         foregroundID = UUID()
         ownerBidsRefreshing = false
@@ -468,14 +469,30 @@ public final class GigDetailViewModel {
         canMarkDelivered = false
     }
 
+    var assignmentIdentityChanged: Bool {
+        (viewerIsWorker || assignmentPending) && tipOpeningIdentity != nil && !writeIdentityIsCurrent
+    }
+
+    func retireAssignment() {
+        readID = UUID()
+        ownerBidsRefreshing = false
+        startAttempt = nil
+        endAssignment()
+        rawGig = nil
+        viewerIsWorker = false
+        assignmentPending = true
+        state = .error(message: "Your account changed. Reopen the task to continue.")
+    }
+
     private func checkAssignment(_ gig: GigDTO) throws {
         guard gig.id == gigId else { throw APIError.invalidResponse }
-        if viewerIsWorker || assignmentPending, tipOpeningIdentity != nil, !writeIdentityIsCurrent {
-            throw APIError.unauthorized
-        }
+        if assignmentIdentityChanged { throw APIError.unauthorized }
         if viewerIsWorker, let previous = rawGig,
            !Self.matchesStartAssignment(gig, previous)
            || (assignmentPending && previous.acceptedAt == nil)
+           || (previous.status == "in_progress" && gig.status == "assigned")
+           || (previous.startedAt != nil && gig.startedAt != previous.startedAt)
+           || gig.words?.photoRequired != previous.words?.photoRequired
            || !["assigned", "in_progress", "completed"].contains(gig.status ?? "") {
             endAssignment()
             state = .loading
@@ -521,6 +538,10 @@ public final class GigDetailViewModel {
         await refreshSilently()
     }
 
+    private func finishRead(_ request: UUID) {
+        if readID == request { ownerBidsRefreshing = false }
+    }
+
     private func fetch(silently: Bool, whileCurrent permitted: () -> Bool = { true }) async {
         guard permitted(), !away else { return }
         let request = UUID()
@@ -529,11 +550,17 @@ public final class GigDetailViewModel {
             readID == request && permitted()
         }
         ownerBidsRefreshing = true
-        defer { if readID == request { ownerBidsRefreshing = false } }
+        defer { finishRead(request) }
         do {
             let detail: GigDetailResponse = try await api.request(GigsEndpoints.detail(id: gigId))
             guard whileCurrent() else { return }
             try checkAssignment(detail.gig)
+            // Replacing an assignment retires its pending Start. Finish with a
+            // fresh read independent of that action, even when it can no longer report success.
+            guard permitted() else {
+                await load()
+                return
+            }
             rawGig = detail.gig
             isSaved = detail.gig.savedByUser ?? false
             viewerIsOwner = currentUserId != nil && detail.gig.userId == currentUserId
