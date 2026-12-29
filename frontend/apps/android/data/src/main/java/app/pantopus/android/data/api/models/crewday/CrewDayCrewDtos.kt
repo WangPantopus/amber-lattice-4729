@@ -92,6 +92,10 @@ data class CrewDayJobsResponse(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeProblemDto(
+    /** `open`, or `resolved` once it is settled. */
+    val status: String? = null,
+    /** Somebody asked Pantopus support, or a decision is looked at again. */
+    @Json(name = "with_support") val withSupport: Boolean = false,
     @Json(name = "kind_label") val kindLabel: String? = null,
     val note: String? = null,
     /** The crew's answer, as it was sent; a new one replaces it. */
