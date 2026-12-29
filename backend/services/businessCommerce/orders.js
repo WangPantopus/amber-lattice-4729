@@ -769,11 +769,13 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     if (!(status === 'authorized' || status === 'capture_pending' || payments.isKept(status))) return order;
     if (status === 'authorized' && order.coupon_redemption_id) {
       // Kept until the shop answers, before the shop hears of it. Gone to another purchase: the discounted total can't be charged,
-      // so nothing is sent. Can't be checked now: it waits, and whoever asks next (the page, Stripe, the sweeper) checks again.
+      // so nothing is sent. Can't be checked now: an error, never an answer, so that nobody takes
+      // the order for unpaid; whoever asks next (the page, Stripe, the sweeper) checks again.
       const { settings } = await settingsOf.read(order.business_user_id);
       const payment = await payments.readPayment(order.payment_id).catch(() => null);
       const kept = payment ? await payments.holdCoupon(payment, Math.min(60, settings.accept_timeout_minutes + 10)) : { ok: false, reason: 'unavailable' };
-      if (!kept.ok) return kept.reason === 'unavailable' ? order : endForCoupon(order, 'Your coupon went to another purchase');
+      if (!kept.ok && kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again in a moment.");
+      if (!kept.ok) return endForCoupon(order, 'Your coupon went to another purchase');
     }
   }
   const ctx = await settingsOf.read(order.business_user_id);
