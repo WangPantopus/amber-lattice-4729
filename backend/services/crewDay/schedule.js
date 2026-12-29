@@ -153,6 +153,9 @@ async function runDeadlines({ now = new Date() } = {}) {
     return endFor('missed')(b, day);
   });
 
+  // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
+  result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });
+
   // A day is over once its dates have passed and none of its homes waits for work, an answer or money.
   const live = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).lt('service_date', DateTime.fromJSDate(now).toISODate()), 'live_days');
   const rowsOf = await store.bookingsByDay(live.map((d) => d.id));

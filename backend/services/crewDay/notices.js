@@ -254,8 +254,29 @@ async function missed(day, booking) {
 
 // ── The work, the charge and problems ──────────────────────────
 
-async function workDone(day, booking) {
-  await household(day, booking, { type: visit('done'), title: `${await crewName(day)} reported your work done`, body: `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : `We'll charge ${m(booking.price_cents)} ${by(booking.charge_due_at, day)}, unless you say it looks good sooner or report a problem.`}`, button: 'Review the work' });
+/**
+ * The work is done. `due`: when the card is charged if nobody says anything. Answers whether the household was reached: the
+ * notice saved for an account (once, however often it is tried), or the email taken for a guest.
+ */
+async function workDone(day, booking, due) {
+  const title = `${await crewName(day)} reported your work done`;
+  const body = `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : `We'll charge ${m(booking.price_cents)} ${by(due, day)}, unless you say it looks good sooner or report a problem.`}`;
+  const link = guests.pagePath(booking);
+  const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Review the work', link };
+  if (!booking.household_user_id) return Boolean(booking.contact_email) && await queueEmail(() => email(booking.contact_email, { ...letter, footer: GUEST_FOOTER })) === true;
+  try {
+    const made = await notificationService.createNotification({ userId: booking.household_user_id, type: visit('done'), title, body, icon: '🧰', link, context: 'personal', orThrow: true,
+      metadata: { crew_day_id: day.id, booking_id: booking.id }, idempotencyKey: `crew-day-done:${booking.id}:${booking.done_at}` });
+    if (made) queueEmail(async () => { for (const to of await addressesOf([booking.household_user_id])) await email(to, { ...letter, settings: true, footer: 'You got this about your Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
+    return true;
+  } catch (err) {
+    logger.warn('crewDay.done_not_told', { bookingId: booking.id, error: err.message });
+    return false;
+  }
+}
+/** The household couldn't be told twice: a person reaches it another way. Nothing is charged meanwhile. */
+async function reviewStuck(day, booking) {
+  await team('A household can\'t be told its work is done', day, { type: visit('problem_opened'), body: `${day.title}. We tried twice. Its 24 hours to look haven't started, and nothing is charged until it was told or opens its visit.` });
 }
 /** Reported after midnight with no start: its household looks, a person at Pantopus does too, and nothing is charged by itself. */
 async function workLate(day, booking) {
@@ -510,4 +531,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, crewHere, skipped, workDone, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

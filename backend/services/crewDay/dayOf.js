@@ -230,7 +230,7 @@ function reportBy(booking, day, now = new Date()) {
 }
 
 /**
- * POST /bookings/:id/done { photo_paths (1–8), summary, captured_at? }: the work is reported. `captured_at` is when the phone
+ * POST /bookings/:id/done { photo_paths (1–8), summary, captured_at? }: the work is reported and the household told. `captured_at` is when the phone
  * says the photos were taken: kept beside the time the report arrived, and never what a charge goes by. The household has 24 hours to look; then,
  * or as soon as it says it looks good, its card is charged.
  */
@@ -250,15 +250,19 @@ async function markDone(bookingId, userId, body = {}) {
   const capturedAt = photoTime(body.captured_at, booking, day);
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: late ? null : booking.started_at || doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
-    done_note: summary, photo_paths: paths, charge_due_at: doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO(), access_note: null, cant_get_in_at: null },
+    done_note: summary, photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
+    charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
   (q) => notStopped(q).eq('price_cents', booking.price_cents));
   await startDay(day);
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, charge_due_at: updated.charge_due_at, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {
     await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'report_late', data: capturedAt ? { captured_at: capturedAt } : {}, visibleTo: 'both' });
     await notices.workLate(day, updated).catch(() => {});
-  } else await notices.workDone(day, updated).catch(() => {});
-  return updated;
+    return updated;
+  }
+  const telling = require('./review').tell(day, updated.id);
+  // A guest hears by email, which the crew doesn't wait for.
+  return updated.household_user_id ? await telling || updated : updated;
 }
 
 /** Stores a photo: the crew's finished work or extra work it found, or the household's for a price or a problem. Answers its path. */

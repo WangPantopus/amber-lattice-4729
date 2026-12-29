@@ -29,6 +29,7 @@ const interest = require('../services/crewDay/interest');
 const offers = require('../services/crewDay/offers');
 const homeSave = require('../services/crewDay/homeSave');
 const stops = require('../services/crewDay/stops');
+const review = require('../services/crewDay/review');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
 
@@ -69,13 +70,16 @@ router.post('/starts/:id/verify', codeLimiter, answer('verify', async (req) => {
   return { ...await page(booking, { withToken: true }), existing };
 }));
 
+/** Seeing finished work is being told of it, also when no message got through: the 24 hours start. */
+const seen = async (booking) => (review.waits(booking) ? review.start(booking.id, 'opened') : booking);
+
 // ── A household ────────────────────────────────────────────────
 
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
   await messages.markRead(booking, 'household');
-  return page(booking);
+  return page(await seen(booking));
 }));
 router.get('/mine', verifyToken, answer('mine', (req) => reads.mine(req.user.id)));
 router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.id)));
@@ -91,7 +95,7 @@ const own = async (id, who) => bookings.householdBooking(id, who);
 router.get('/visits/:id', answer('visit', async (req) => {
   const { booking } = await own(req.params.id, req.who);
   await messages.markRead(booking, 'household');
-  return page(booking);
+  return page(await seen(booking));
 }));
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
