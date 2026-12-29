@@ -31,11 +31,20 @@ async function getDayByCode(code) {
   return data || null;
 }
 
+/** A long list of ids is asked for in parts: they travel in the address of the request, which has a limit. */
+async function inParts(ids, size, read) {
+  const parts = [];
+  for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
+  const answers = await Promise.all(parts.map(read));
+  const failed = answers.find((one) => one.error);
+  return { data: answers.flatMap((one) => one.data || []), error: failed ? failed.error : null };
+}
+
 /** The given days, by id. */
 async function daysById(ids) {
   const unique = [...new Set(ids.filter(Boolean).map(String))];
   if (!unique.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').in('id', unique);
+  const { data, error } = await inParts(unique, 100, (some) => supabaseAdmin.from('CrewDay').select('*').in('id', some));
   if (error) throw unavailable('days', error);
   return new Map((data || []).map((d) => [String(d.id), d]));
 }
@@ -44,8 +53,8 @@ async function daysById(ids) {
 async function bookingsByDay(dayIds) {
   const map = new Map(dayIds.map((id) => [String(id), []]));
   if (dayIds.length === 0) return map;
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').in('crew_day_id', dayIds).neq('status', 'unverified')
-    .order('created_at', { ascending: true }).order('id');
+  const { data, error } = await inParts(dayIds, 50, (some) => supabaseAdmin.from('CrewDayBooking').select('*').in('crew_day_id', some).neq('status', 'unverified')
+    .order('created_at', { ascending: true }).order('id'));
   if (error) throw unavailable('bookings', error);
   for (const row of data || []) map.get(String(row.crew_day_id))?.push(row);
   return map;

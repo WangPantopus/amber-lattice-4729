@@ -31,7 +31,7 @@ export function businessFeeCopy(fees: BusinessFees | null): BusinessFeeCopy {
     claim: [summary.founding, summary.customers],
     steps: [
       saleLine(fees, 'invoices'),
-      [...saleLine(fees, 'bookings'), summary.free_bookings],
+      [...saleLine(fees, 'bookings'), ...saleLine(fees, 'packages'), summary.free_bookings],
       [summary.customers, ...saleLine(fees, 'pay_links')],
       [fees.payout.text, summary.tips, summary.pantopus_customers],
     ],
