@@ -137,7 +137,7 @@ export interface CrewDayVisit {
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
   /** Every payment of the visit, the first one included. */
   receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string }[];
-  refunded_cents: number; remind_next_season: boolean; /** Whether this crew may write when it is back near; null while anything on the visit waits. */ hear_again?: { on: boolean; title: string; text: string } | null; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
+  refunded_cents: number; remind_next_season: boolean; /** The same switch with its date; null once it went out, left out by an older server. */ reminder?: CrewDayReminder | null; /** Whether this crew may write when it is back near; null while anything on the visit waits. */ hear_again?: { on: boolean; title: string; text: string } | null; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
   calendar: { title: string; location: string; notes: string } | null; created_at: string;
   paid_routes?: CrewDayPaidRoutes;
 }
@@ -251,6 +251,9 @@ export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo'
 export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
 export const endOwnAsk = (bookingId: string, askId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-end`, { id: askId }, as(who));
 export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
+/** One reminder for a paid visit, in half a year or a year. Each choice says around when. */
+export interface CrewDayReminder { on: boolean; months: number; choices: { months: number; label: string; text: string }[]; text: string }
+export const setReminder = (bookingId: string, data: { on: boolean; months?: number }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/reminder`, data, as(who));
 /** The home's own yes to this crew's emails about new days. */
 export const hearAgain = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/hear-again`, { on }, as(who));
 /** From an email's "Stop these emails": whose they are. Reading it stops nothing. */
