@@ -91,6 +91,9 @@ internal fun LazyListScope.shopResults(
             if (state.noneFit) item(key = "noneFit") { NoneFit(state.intent, onShowAll = { viewModel.pick(null) }) }
             businessRows(businesses, state, viewModel, routes)
             if (state.unread) item(key = "failed") { CouldNotSearch(hasRows = !nothing, onRetry = viewModel::refresh) }
+            if (state.showsFewFound) {
+                item(key = "fewFound") { FewFound(state.searched, state.near, routes.onMap, Modifier.padding(horizontal = Spacing.s4)) }
+            }
             placeRows(state, routes)
             if (nothing && !state.unread && !state.noneFit) {
                 item(key = "empty") { NothingHere(state, viewModel::clearFilters, routes.onInviteBusiness) }
@@ -489,4 +492,4 @@ private const val SKELETON_ROWS = 6
 private const val FIRST_ITEMS = 5
 
 /** As the business map names them on its own list. */
-private const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"
+internal const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"

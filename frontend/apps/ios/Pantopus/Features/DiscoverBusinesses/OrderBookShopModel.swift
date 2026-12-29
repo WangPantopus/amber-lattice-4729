@@ -47,6 +47,8 @@ final class OrderBookShopModel {
     /// The places not on Pantopus yet that came back.
     private(set) var places = Places()
     private(set) var items: [BusinessItemSearchResponse.Item] = []
+    /// Fewer than three things near there can still be had, and the words ask for a thing.
+    private var few = false
     private(set) var loading = false
     private(set) var failed = false
     /// There is nowhere to look: no home, and this phone's location isn't shared.
@@ -278,13 +280,13 @@ final class OrderBookShopModel {
     /// What was read for `text`, on the page.
     private func show(
         _ found: Found,
-        items matched: [BusinessItemSearchResponse.Item]?,
+        items matched: ItemsFound?,
         places nearby: Places?,
         for text: String
     ) {
         let sameWords = searched == text
         searched = text
-        if let matched { items = matched } else if !sameWords { items = [] }
+        if let matched { (items, few) = (matched.items, matched.few) } else if !sameWords { (items, few) = ([], false) }
         switch found {
         case let .answer(answer):
             businesses = answer.results
@@ -333,6 +335,12 @@ final class OrderBookShopModel {
         DeviceLocationProvider.shared.lastKnown().map {
             UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0)
         }
+    }
+
+    /// What the item search found, and whether that is little.
+    private struct ItemsFound {
+        var items: [BusinessItemSearchResponse.Item] = []
+        var few = false
     }
 
     /// Places not on Pantopus yet.
@@ -396,8 +404,8 @@ final class OrderBookShopModel {
         matching text: String,
         around: UserCoordinate?,
         api: APIClient
-    ) async -> [BusinessItemSearchResponse.Item]? {
-        guard text.count >= 2 else { return [] }
+    ) async -> ItemsFound? {
+        guard text.count >= 2 else { return ItemsFound() }
         let endpoint = StorefrontEndpoints.searchItems(
             q: text,
             latitude: around?.latitude,
@@ -407,11 +415,27 @@ final class OrderBookShopModel {
         )
         do {
             let answer: BusinessItemSearchResponse = try await StorefrontAPI.send(endpoint, api: api)
-            return answer.items
+            return ItemsFound(items: answer.items, few: answer.few && !answer.namesBusiness)
         } catch let failure as StorefrontFailure {
-            return [400, 404].contains(failure.refusal?.status) ? [] : nil
+            return [400, 404].contains(failure.refusal?.status) ? ItemsFound() : nil
         } catch {
             return nil
+        }
+    }
+}
+
+extension OrderBookShopModel {
+    /// A few shops to try and "Watch for this" follow. Not for a business looked for by its name: the lists here answer that.
+    var showsFewFound: Bool {
+        guard few, intent == nil else { return false }
+        /// However it was typed: the keyboard's ’ is the ' a name was saved with.
+        func plain(_ text: String) -> String {
+            SearchWords.withOneApostrophe(text).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        let asked = plain(searched)
+        return !(businesses.map(\.name) + listings.map(\.name)).contains { name in
+            let name = plain(name)
+            return name == asked || (asked.contains(" ") && name.hasPrefix(asked))
         }
     }
 }

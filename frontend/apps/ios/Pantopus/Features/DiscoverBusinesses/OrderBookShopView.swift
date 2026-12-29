@@ -325,7 +325,7 @@ struct OrderBookShopView: View {
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
             .centeredClearOfFold(minHeight: noteHeight)
-        } else if WideLayout.isBigScreen, hasNothing {
+        } else if WideLayout.isBigScreen, hasNothing, !model.showsFewFound {
             nothing
         } else {
             if !model.shownItems.isEmpty {
@@ -342,6 +342,9 @@ struct OrderBookShopView: View {
             }
             if model.noneFit, let intent = model.intent, !model.loading {
                 noneFit(intent)
+            }
+            if model.showsFewFound {
+                FewFoundSection(words: model.searched, around: model.here, openMap: actions.openMap)
             }
             places
             if model.isEmpty, !model.loading {
