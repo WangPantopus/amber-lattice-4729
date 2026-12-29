@@ -79,8 +79,12 @@ async function withOrderHold(row) {
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
   if (!order) return row;
   const status = order.payment.payment_status;
-  if (!order.payment.dispute_id && ['canceled', 'refunded_full', 'authorization_failed'].includes(status)) return row;
-  if (order.status === 'pending_payment' && !['capture_pending', 'captured_hold', 'processing'].includes(status)) return row;
+  // A delayed callback can leave a paid or disputed order in pending_payment.
+  // Only an unstarted card or a confirmed release can make the elapsed hold usable.
+  if (!order.payment.dispute_id) {
+    if (['canceled', 'refunded_full', 'authorization_failed'].includes(status)) return row;
+    if (order.status === 'pending_payment' && ['none', 'setup_pending', 'ready_to_authorize'].includes(status)) return row;
+  }
   return { ...row, awaitingOrderPayment: true, reserved_until: null };
 }
 
