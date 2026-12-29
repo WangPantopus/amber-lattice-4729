@@ -42,7 +42,7 @@ const REFUSED = {
   NOT_YOURS: (what) => refuse(403, undefined, { accept: 'Only the target user can respond to this trade', decline: 'Only the target user can respond to this trade', complete: 'Only trade participants can complete a trade' }[what] || 'Only the proposer can cancel a trade'),
   NOT_OPEN: (what) => refuse(400, undefined, { complete: 'Trade must be accepted before completing', call_off: 'This trade is over already' }[what] || 'Trade is no longer pending'),
   UNAVAILABLE: () => refuse(409, undefined, 'A listing in this trade is no longer available'),
-  TRADE_OVER: () => refuse(409, 'TRADE_OVER', 'An item in this trade isn’t kept for it any more, so it can’t be completed. You can call the trade off.'),
+  TRADE_OVER: () => refuse(409, 'TRADE_OVER', 'An item in this trade isn’t available any more, so the trade can’t be completed. You can call it off.'),
   CHANGED: () => refuse(409, 'TRADE_CHANGED', 'This trade changed a moment ago. Look at it again.'),
 };
 
@@ -75,8 +75,9 @@ const tellOver = (trade, userId) => notificationService.createNotification({
   body: `Your trade for ${trade.title || 'an item'} has ended: something in it isn’t available any more.`,
 }).catch((err) => logger.warn('trade.over.notification_error', { error: err.message, tradeId: trade.id }));
 
-/** The other side of a trade that was called off hears it. `title`: what it was about. */
+/** The other side of a trade that was called off hears it. `title`: what it was about. An item of it may be a third person's by now: what they do with it is news to both sides, without their name. */
 async function tellCalledOff(trade, byUserId, sold = null) {
+  if (![trade.proposer_id, trade.target_user_id].includes(byUserId)) return void await Promise.all([trade.proposer_id, trade.target_user_id].map((userId) => tellOver(trade, userId)));
   try {
     const userId = byUserId === trade.proposer_id ? trade.target_user_id : trade.proposer_id;
     const [{ data: listing }, name] = await Promise.all([

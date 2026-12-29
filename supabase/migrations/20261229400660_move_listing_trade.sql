@@ -15,8 +15,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
    AND (x.responded_at, x.id) > (coalesce(p_trade.responded_at, '-infinity'::timestamptz), p_trade.id));
 $$;
 
--- An accepted trade is over, and what it kept goes back on sale, but for what somebody else holds and for `p_except`, whose owner says themself what becomes of it. Its items and its row are
--- locked by whoever calls. Answers what its two people are told.
+-- Whether an item is still its giver's own: the target's, or the proposer's for what they offered. It can change hands while a trade keeps it.
+CREATE FUNCTION public.trade_item_is_givers(l public."Listing", p_trade public."ListingTrade") RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
+ SELECT coalesce(l.user_id = CASE WHEN l.id = p_trade.target_listing_id THEN p_trade.target_user_id ELSE p_trade.proposer_id END, false);
+$$;
+
+-- An accepted trade is over, and what it kept goes back on sale, but for what somebody else holds or owns by now, which stays as it is, and `p_except`, whose owner says themself what becomes
+-- of it. What Pantopus took down is put away instead (listing_comes_back). Its items and its row are locked by whoever calls. Answers what its two people are told, `back` being what is on
+-- sale again.
 CREATE FUNCTION public.end_listing_trade(p_trade_id uuid, p_except uuid, p_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE t public."ListingTrade"; back uuid[];
@@ -25,16 +32,16 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'end_listing_trade: % is not accepted', p_trade_id USING ERRCODE = '22023'; END IF;
  WITH free AS (
   UPDATE public."Listing" l SET status = 'active', updated_at = p_at WHERE (l.id = t.target_listing_id OR l.id = ANY (t.offered_listing_ids)) AND l.id IS DISTINCT FROM p_except
-   AND l.status = 'pending_pickup' AND NOT public.trade_item_held_elsewhere(l.id, t) RETURNING l.id)
- SELECT coalesce(array_agg(id ORDER BY id), '{}') INTO back FROM free;
+   AND l.status = 'pending_pickup' AND public.trade_item_is_givers(l, t) AND NOT public.trade_item_held_elsewhere(l.id, t) RETURNING l.id, l.status)
+ SELECT coalesce(array_agg(id ORDER BY id) FILTER (WHERE status = 'active'), '{}') INTO back FROM free;
  RETURN jsonb_build_object('id', t.id, 'target_listing_id', t.target_listing_id, 'target_user_id', t.target_user_id, 'proposer_id', t.proposer_id,
   'title', (SELECT title FROM public."Listing" WHERE id = t.target_listing_id), 'back', to_jsonb(back));
 END $$;
 
 -- One step of a trade, with every item of it: accept, decline, complete, or call_off (its proposer takes a proposal back, or either side calls off an accepted trade).
 -- Answers { trade, title, closed }, `closed` being accepted trades of the same items from before this one, which end with it (as end_listing_trade answers them), or { error }:
--- NOT_FOUND, NOT_YOURS, NOT_OPEN (`status`: what it is by now), UNAVAILABLE (an item can't be promised), TRADE_OVER (an item isn't kept for it any more), CHANGED (something moved this very
--- moment: ask again).
+-- NOT_FOUND, NOT_YOURS, NOT_OPEN (`status`: what it is by now), UNAVAILABLE (an item can't be promised), TRADE_OVER (an item isn't kept for it any more,
+-- is somebody else's by now, or was taken down), CHANGED (something moved this very moment: ask again).
 CREATE FUNCTION public.move_listing_trade(p_trade_id uuid, p_actor_id uuid, p_what text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE t public."ListingTrade"; one public."ListingTrade"; items uuid[]; locked uuid[]; at timestamptz; fit integer; closed jsonb := '[]'::jsonb;
@@ -70,8 +77,7 @@ BEGIN
    AND NOT (x.offered_listing_ids || x.target_listing_id) <@ locked) THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
  IF p_what = 'accept' THEN
   -- Every item is on sale, its giver's own, and promised to nobody.
-  SELECT count(*) INTO fit FROM public."Listing" l WHERE l.id = ANY (items) AND l.status = 'active' AND l.taken_down_at IS NULL
-   AND l.user_id = CASE WHEN l.id = t.target_listing_id THEN t.target_user_id ELSE t.proposer_id END
+  SELECT count(*) INTO fit FROM public."Listing" l WHERE l.id = ANY (items) AND l.status = 'active' AND l.taken_down_at IS NULL AND public.trade_item_is_givers(l, t)
    AND NOT EXISTS (SELECT FROM public."ListingOffer" o WHERE o.listing_id = l.id AND ((o.status = 'accepted' AND o.ending IS NULL) OR o.ending = 'charging'));
   IF fit <> cardinality(items) THEN RETURN jsonb_build_object('error', 'UNAVAILABLE'); END IF;
   -- Later than every yes before it, whatever the clocks did.
@@ -80,8 +86,9 @@ BEGIN
   UPDATE public."Listing" SET status = 'pending_pickup', updated_at = at WHERE id = ANY (items);
   UPDATE public."ListingTrade" SET status = 'accepted', responded_at = at, updated_at = at WHERE id = t.id RETURNING * INTO t;
  ELSIF p_what = 'complete' THEN
-  -- Every item is still kept, and for this very trade.
-  SELECT count(*) INTO fit FROM public."Listing" l WHERE l.id = ANY (items) AND l.status = 'pending_pickup' AND NOT public.trade_item_held_elsewhere(l.id, t);
+  -- Every item is still kept, for this very trade, is still its giver's own, and wasn't taken down.
+  SELECT count(*) INTO fit FROM public."Listing" l WHERE l.id = ANY (items) AND l.status = 'pending_pickup' AND l.taken_down_at IS NULL AND public.trade_item_is_givers(l, t)
+   AND NOT public.trade_item_held_elsewhere(l.id, t);
   IF fit <> cardinality(items) THEN RETURN jsonb_build_object('error', 'TRADE_OVER'); END IF;
   UPDATE public."Listing" SET status = 'sold', sold_at = at, updated_at = at WHERE id = ANY (items);
   UPDATE public."ListingTrade" SET status = 'completed', completed_at = at, updated_at = at WHERE id = t.id RETURNING * INTO t;
@@ -144,7 +151,7 @@ BEGIN
  RETURN jsonb_build_object('listing', jsonb_build_object('id', l.id, 'status', l.status, 'sold_at', l.sold_at, 'archived_at', l.archived_at), 'title', l.title, 'ended', ended, 'trades', trades);
 END $$;
 
-REVOKE ALL ON FUNCTION public.trade_item_held_elsewhere(uuid, public."ListingTrade"), public.end_listing_trade(uuid, uuid, timestamptz), public.move_listing_trade(uuid, uuid, text),
+REVOKE ALL ON FUNCTION public.trade_item_held_elsewhere(uuid, public."ListingTrade"), public.trade_item_is_givers(public."Listing", public."ListingTrade"), public.end_listing_trade(uuid, uuid, timestamptz), public.move_listing_trade(uuid, uuid, text),
  public.take_listing_back(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.move_listing_trade(uuid, uuid, text), public.take_listing_back(uuid, uuid, text, text) TO service_role;
 
