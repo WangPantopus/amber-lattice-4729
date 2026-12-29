@@ -305,7 +305,8 @@ extension LocalOfferDetailViewModel {
         guard offer?.redemption?.isHeld != true else { return }
         tapped(.order)
         // The offer as it is now, its business's choice of where it is spent too. Nothing opens over a page they left meanwhile.
-        guard let redemption = await couponToOrderWith(), isForeground, !closed, let offer, !offer.isExpired else { return }
+        guard let redemption = await couponToOrderWith() else { return }
+        guard isForeground, !closed, let offer, !offer.isExpired else { return }
         let target = offer.creative.orderTarget
         if target?.available == false { return say("\(offer.business.name) isn't taking orders on Pantopus right now.") }
         if let shop = target?.storefront {
