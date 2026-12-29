@@ -96,6 +96,8 @@ final class LocalOfferDetailViewModel {
     private var isForeground = false
     private var ticker: Task<Void, Never>?
     var qrLoop: Task<Void, Never>?
+    /// Takes the code away when the offer itself ends.
+    @ObservationIgnored var offerEnd: Task<Void, Never>?
     /// When the QR came, on a clock that runs while the phone sleeps.
     private var qrCameAt: ContinuousClock.Instant?
     /// Which showing of the code an answer is for: one that lands after it was hidden, or the page was put away, is left out.
@@ -248,7 +250,7 @@ final class LocalOfferDetailViewModel {
     /// The screen went away: the read ends with what it had, and the QR stops refreshing.
     func leave() {
         isForeground = false
-        stopQRLoop()
+        hideHeldCode()
         Task { await closeRead() }
     }
 
@@ -454,9 +456,14 @@ extension LocalOfferDetailViewModel {
                 guard isForeground else { continue }
                 await reread()
                 if offer?.isRedeemed == true { return }
-                // With no signal to hear it from: past the offer's own end no code is any use.
-                if let ends = MailOffersFormat.date(offer?.expiresAt), ends < .now { return hideHeldCode() }
             }
+        }
+        // Past the offer's own end no code is any use. On its own: with no signal the loop hears nothing of it.
+        guard let ends = MailOffersFormat.date(offer?.expiresAt) else { return }
+        offerEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, ends.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            self?.hideHeldCode()
         }
     }
 

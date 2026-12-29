@@ -125,7 +125,9 @@ function useNewestOffer(deliveryId: string, onDenied: () => void) {
     const take = asking();
     return mailCoupons.getOffer(deliveryId).then((answer) => take(answer.offer), (error) => {
       // Signed out, not theirs, or not there any more: no code of it stays on screen.
-      if ([401, 403, 404].includes(apiError(error).status ?? 0)) onDenied();
+      const status = apiError(error).status ?? 0;
+      if ([401, 403, 404].includes(status)) onDenied();
+      if (status === 403 || status === 404) setOffer(null);
       throw error;
     });
   }, [asking, deliveryId, onDenied]);
@@ -519,7 +521,7 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
           terms={termsLine(offer)}
           trustText={verification?.text || (offer.business.verified ? 'Verified business' : undefined)}
           ribbon={redeemed ? { text: 'Redeemed', tone: 'success' } : expired ? { text: 'Ended', tone: 'muted' } : saved ? { text: 'Saved', tone: 'success' } : null}
-          stub={qr && live ? (
+          stub={qr && live && !qrOver ? (
             <>
               <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#92400e]">Single-use code</div>
               <div className="break-all font-mono text-[13px] font-extrabold tracking-wider text-[#451a03]" data-testid="offer-code">{qr.manual_code}</div>

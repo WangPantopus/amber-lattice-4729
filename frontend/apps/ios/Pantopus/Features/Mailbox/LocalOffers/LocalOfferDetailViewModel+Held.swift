@@ -51,6 +51,8 @@ extension LocalOfferDetailViewModel {
     func stopQRLoop() {
         qrLoop?.cancel()
         qrLoop = nil
+        offerEnd?.cancel()
+        offerEnd = nil
     }
 
     /// "Cancel that checkout": the coupon is the home's again. An order already sent is cancelled from the order, and the
@@ -85,6 +87,11 @@ extension LocalOfferDetailViewModel {
             _ = try await readNow()
         } catch {
             if Self.isRefusal(error) { hideHeldCode() }
+            // Not theirs, or not there any more: nothing of it stays on screen.
+            switch error as? APIError {
+            case .forbidden, .notFound: return state = .gone
+            default: break
+            }
             guard announce, toast == nil, !Task.isCancelled else { return }
             toast = ToastMessage(text: "Couldn't read this coupon again. Check your connection.", kind: .error)
         }

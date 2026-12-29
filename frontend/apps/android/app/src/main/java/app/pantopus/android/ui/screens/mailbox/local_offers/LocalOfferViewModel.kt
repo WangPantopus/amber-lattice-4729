@@ -438,8 +438,8 @@ class LocalOfferViewModel
                     is NetworkResult.Success -> {
                         if (!inForeground || turn != qrTurn) return@act
                         showCode(result.data, askedAt)
-                        refreshOffer()
                         watchQr()
+                        refreshOffer()
                     }
                     is NetworkResult.Failure -> {
                         if (result.error.isRefusal) refreshOffer()
@@ -475,9 +475,13 @@ class LocalOfferViewModel
             askedAt: Long,
         ) {
             qrAskedAt = askedAt
-            // An answer that lands after a checkout took the coupon shows nothing.
-            updateContent { if (it.offer.redemption?.isHeld == true) it else it.copy(qr = code, qrExpired = false) }
+            // An answer that lands after a checkout took the coupon, or after the offer ended, shows nothing; a slow one may have run out.
+            updateContent { if (it.offer.redemption?.isHeld == true) it else it.copy(qr = code, qrExpired = false).onTheClock() }
         }
+
+        /** The code as it stands by now. Past the offer's own end none is any use, also with no signal to hear it from. */
+        private fun LocalOfferContent.onTheClock(): LocalOfferContent =
+            if (offer.hasEnded()) copy(qr = null) else copy(qrExpired = qr != null && qrAge() >= qrDueMs() + QR_SPARE_MS)
 
         /** While the QR shows: the page flips to Redeemed when staff scan it, and the code is renewed before it expires. */
         private fun watchQr() {
@@ -487,17 +491,7 @@ class LocalOfferViewModel
             qrClock =
                 viewModelScope.launch {
                     while (isActive && content()?.qr != null) {
-                        // Past the offer's own end no code is any use, also with no signal to hear it from.
-                        updateContent {
-                            it.copy(
-                                qr =
-                                    it.qr.takeUnless {
-                                            _ ->
-                                        it.offer.hasEnded()
-                                    },
-                                qrExpired = qrAge() >= it.qrDueMs() + QR_SPARE_MS,
-                            )
-                        }
+                        updateContent { it.onTheClock() }
                         delay(QR_CLOCK_MS)
                     }
                 }
@@ -573,6 +567,8 @@ class LocalOfferViewModel
             val turn = ++asked
             val result = offers.offer(deliveryId)
             if (result is NetworkResult.Failure && result.error.isRefusal) hideQr()
+            // Not theirs, or not there any more: nothing of it stays on screen.
+            if (result is NetworkResult.Failure && result.error.code in GONE) showFailure(result.error)
             val fresh = (result as? NetworkResult.Success)?.data ?: return false
             val justUsed = fresh.isRedeemed && content()?.offer?.isRedeemed == false
             if (take(fresh, turn) && justUsed) offers.noteOfferUsed()
@@ -672,6 +668,7 @@ class LocalOfferViewModel
 
             /** Signed out, not theirs, not there, used or held, ended. */
             private val REFUSALS = setOf(401, 403, 404, 409, HTTP_GONE)
+            private val GONE = setOf(403, 404)
             private const val TICK_MS = 250L
             private const val RETRY_MS = 1000L
             private const val MAX_BEAT_FAILURES = 5
