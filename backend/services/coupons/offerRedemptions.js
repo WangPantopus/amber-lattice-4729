@@ -698,10 +698,15 @@ async function recoverOrderCoupon({ orderId, paymentId, redemptionId }) {
  * checkout's unfinished payment is let go at Stripe and the coupon is theirs to use again. A payment already being
  * taken is not undone here. Answers { released, redemption }.
  */
-async function releaseForResident({ deliveryId, user }) {
+async function releaseForResident({ deliveryId, user, expectedReservationVersion }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id, { allowExpired: true });
   let redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw COUPON_GONE();
+  // Compare before touching any booking or payment. Older checkout cleanup calls
+  // have no version. A stale tap must never be retried against the next checkout.
+  if (expectedReservationVersion !== undefined && expectedReservationVersion !== deliveries.reservationVersion(redemption)) {
+    throw fail(409, 'COUPON_HOLD_CHANGED', 'This checkout changed. Check your coupon again.');
+  }
   if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption, user) };
   const intentId = redemption.reserved_payment_intent_id;
   const { data: payment, error } = intentId
