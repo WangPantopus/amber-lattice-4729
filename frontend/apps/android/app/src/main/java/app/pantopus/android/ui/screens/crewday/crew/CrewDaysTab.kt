@@ -169,6 +169,7 @@ fun CrewDaysTab(
             if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready
             if (canCreate && !empty) CreateButton(businessId, actions)
+            val mayOffer = list.readiness.ready && list.readiness.documentsVerified != false
             Section("Streets that want a crew", list.requests) { request ->
                 AskingStreet(
                     request,
@@ -176,7 +177,7 @@ fun CrewDaysTab(
                         MyOffer(
                             request,
                             busy,
-                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.readiness.ready && request.canOffer },
+                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { mayOffer && request.canOffer },
                             onCalendar = { actions.onCalendar(businessId, it) },
                             onWithdraw = viewModel::withdrawOffer,
                         )
@@ -188,6 +189,9 @@ fun CrewDaysTab(
                         passing = request.anyCrew
                     },
                 )
+            }
+            if (list.requests.isNotEmpty() && list.readiness.ready && !mayOffer) {
+                CrewDayQuiet("You can send offers once your business documents are checked.")
             }
             list.requestsNote?.takeIf(String::isNotBlank)?.let { CrewDayCard { CrewDayQuiet(it) } }
             Section("Needs you", list.needsYou) { DayRow(it, open) }

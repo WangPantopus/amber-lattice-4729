@@ -72,8 +72,8 @@ internal fun CrewDayWorkerRoute(
             val home = next.first.withoutMoney()
             val steps = stopSteps(home, day, actions, viewModel)
             StopCard(home, next.second, CrewDayStopPlace(route.stops.indexOf(next.first) + 1, route.stops.size), busy, steps)
-            AgreedWork("Do here", home.agreedWork(day.included), day.excluded)
-            NotNow(home, actions) { steps(CrewDayHomeViewModel.DONE, USUAL_ARRIVAL) }
+            AgreedWork("Do here", home.agreedWork(day.included, day.addOns), day.excluded)
+            NotNow(home, next.second.key, busy, actions) { steps(it, USUAL_ARRIVAL) }
         } else if (finished) {
             CrewDayStateCard("good", "Every stop is reported", "The reports arrived. Thanks.")
         } else if (day.status !in OVER) {
@@ -134,11 +134,25 @@ private val ASIDE = setOf("extra_note", "extra", "withdraw_extra", "new_time")
 @Composable
 private fun NotNow(
     home: CrewDayHomeDto,
+    /** The step of the card above. */
+    now: String,
+    busy: String?,
     actions: CrewDayBoardActions,
-    onReport: () -> Unit,
+    onStep: (String) -> Unit,
 ) {
     val open = { step: String -> actions.onOpenHome(home.id, step) }
     CrewDayCard(title = "Something else?") {
+        // The next home is often next door: nobody has to say they are on the way first.
+        if (home.has("start") && now != "start") {
+            CrewDayButton(
+                "Already here? Start work",
+                { onStep("start") },
+                Modifier.testTag("crewDay.stop.start"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == "start",
+                enabled = busy == null || busy == "start",
+            )
+        }
         CrewDayButton(
             "Message this home",
             { open(CrewDayHomeViewModel.MESSAGE) },
@@ -151,10 +165,14 @@ private fun NotNow(
         }
         // Someone who forgot to tap Start still sends what they did.
         val offered = home.actions.firstOrNull { it.key == CrewDayHomeViewModel.DONE && it.style != "primary" }
-        if (offered != null) {
-            CrewDayButton(offered.label, onReport, Modifier.testTag("crewDay.stop.report"), CrewDayButtonStyle.Quiet)
-        } else if (home.has("start")) {
-            CrewDayButton("Already done here? Report it", onReport, Modifier.testTag("crewDay.stop.report"), CrewDayButtonStyle.Quiet)
+        val late = offered?.label ?: "Already done here? Report it".takeIf { home.has("start") }
+        if (late != null) {
+            CrewDayButton(
+                late,
+                { onStep(CrewDayHomeViewModel.DONE) },
+                Modifier.testTag("crewDay.stop.report"),
+                CrewDayButtonStyle.Quiet,
+            )
         }
     }
 }

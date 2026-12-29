@@ -27,6 +27,8 @@ data class CrewDayReadinessDto(
     val ready: Boolean = false,
     /** `publish_page` and `set_up_payouts`. */
     val missing: List<String> = emptyList(),
+    /** An offer for a street that asked needs it; null from an older server. */
+    @Json(name = "documents_verified") val documentsVerified: Boolean? = null,
 )
 
 /** The crew's own published catalog price: the only thing a saving is shown against. */

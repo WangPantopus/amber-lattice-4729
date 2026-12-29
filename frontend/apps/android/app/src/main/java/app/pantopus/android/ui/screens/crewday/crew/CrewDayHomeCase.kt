@@ -55,7 +55,7 @@ internal fun HomeCase(
 ) {
     val report = home.problem ?: return
     val can = report.can
-    CrewDayCard(title = "What they reported") {
+    CrewDayCard(title = if (report.note.isNullOrBlank() && home.problemPhotos.isEmpty()) "Under review" else "What they reported") {
         report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(home.problemPhotos, "Photo from the report")
@@ -77,12 +77,15 @@ internal fun HomeCase(
             title = if (report.offer?.isOpen == true) "Offer something else" else "Your answer",
             modifier = Modifier.testTag("crewDay.case.answer"),
         ) {
-            CrewDayButton(
-                "Offer to come back",
-                { onStep(FINISH) },
-                Modifier.testTag("crewDay.case.finish"),
-                icon = PantopusIcon.CalendarClock,
-            )
+            // Coming back puts reported work right; before a report it is another time for the visit.
+            if (home.state.group == "reported") {
+                CrewDayButton(
+                    "Offer to come back",
+                    { onStep(FINISH) },
+                    Modifier.testTag("crewDay.case.finish"),
+                    icon = PantopusIcon.CalendarClock,
+                )
+            }
             if (can.lowerPrice) {
                 CrewDayButton(
                     "Offer a lower price",

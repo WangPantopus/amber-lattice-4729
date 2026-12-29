@@ -32,6 +32,8 @@ private val CrewDayCompareOfferDto.crewName: String get() = crew?.name ?: "this 
 @Composable
 internal fun OfferToCompare(
     offer: CrewDayCompareOfferDto,
+    /** New paid visits aren't paused: only then can a crew be asked to confirm. */
+    taking: Boolean,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
     onChoose: () -> Unit,
@@ -57,13 +59,14 @@ internal fun OfferToCompare(
         if (offer.fitsMyHome == false) CrewDayQuiet("Your home may need its own price from this crew.")
         offer.recommendedText?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
         offer.chooseText?.let { CrewDayQuiet(it) }
-        Answers(offer, busy, viewModel, onChoose)
+        Answers(offer, taking, busy, viewModel, onChoose)
     }
 }
 
 @Composable
 private fun Answers(
     offer: CrewDayCompareOfferDto,
+    taking: Boolean,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
     onChoose: () -> Unit,
@@ -77,7 +80,7 @@ private fun Answers(
             deadline = offer.confirmByText,
         )
     }
-    if (can.choose) {
+    if (can.choose && taking) {
         CrewDayButton(
             "Ask ${offer.crewName} to confirm",
             onChoose,

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReport
@@ -30,10 +31,16 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
-/** What is agreed to be done at a home: its own quote's words, else the day's list. */
-internal fun CrewDayHomeDto.agreedWork(dayIncludes: List<String>): List<String> {
+/** What is agreed to be done at a home: its own quote's words, else the day's list; and the extras this home took. */
+internal fun CrewDayHomeDto.agreedWork(
+    dayIncludes: List<String>,
+    addOns: List<CrewDayOptionDto>? = null,
+): List<String> {
     val own = scope?.trim().orEmpty()
-    return if (own.isEmpty() || dayIncludes.all { it.trimEnd('.') in own }) dayIncludes else listOf(own)
+    val work = if (own.isEmpty() || dayIncludes.all { it.trimEnd('.') in own }) dayIncludes else listOf(own)
+    // The server names them in one line ("One story, gutter guards check").
+    val taken = addOns.orEmpty().map { it.label }.filter { it.isNotBlank() && details.orEmpty().contains(", $it", ignoreCase = true) }
+    return (work + taken).distinct()
 }
 
 /** A report on this phone, or one that arrived. */
