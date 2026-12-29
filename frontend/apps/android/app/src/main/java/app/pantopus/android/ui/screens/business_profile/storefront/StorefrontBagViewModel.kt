@@ -40,13 +40,21 @@ class StorefrontBagViewModel
 
         suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
-        /** What a link brought goes in ([StorefrontBag.suggested]); [wayIn] is Pantopus's own suggestion, or where the link came from. */
+        /** Who is signed in now: a link's bag is for whoever opened the link. */
+        val account: String? get() = store.accountId()
+
+        /**
+         * What a link brought goes in ([StorefrontBag.suggested]), while [owner], who opened it, is still the one signed in.
+         * [wayIn] is Pantopus's own suggestion, or where the link came from. False when nothing was changed.
+         */
         suspend fun takeSuggested(
             businessId: String,
             step: SuggestedStep.Bag,
             placeId: String?,
             wayIn: String?,
-        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents).copy(wayIn = wayIn) }
+            owner: String?,
+        ): Boolean =
+            owner != null && store.updateFor(owner, businessId) { it.suggested(step.lines, placeId, step.seenCents).copy(wayIn = wayIn) }
 
         suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
 

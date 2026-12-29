@@ -221,6 +221,8 @@ fun BusinessProfileScreen(
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    // Whoever opened the link: what it brings never goes into somebody else's bag.
+    var linkOwner by rememberSaveable { mutableStateOf<String?>(null) }
     // The page's own: the question's would end with it, and "Replace" with nothing done.
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -282,6 +284,16 @@ fun BusinessProfileScreen(
 
     suspend fun opensBag(businessId: String) = opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(businessId))
 
+    /** The link's bag goes in, as the shop sells it now: once, for the same person and at the same shop. False when it couldn't. */
+    suspend fun takesLink(businessId: String): Boolean {
+        val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.takeIf { it.businessId == businessId }
+        val step = shown?.storefront?.suggestedStep(opening) as? SuggestedStep.Bag
+        val place = shown?.storefront?.placeOf(opening.suggested)
+        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, orderWayIn, linkOwner)
+        if (took) askedPickupAt = opening.pickupAt else viewModel.showToast("That didn't go in your bag. Open the link again.")
+        return took
+    }
+
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
     LaunchedEffect(loadedId, storefront != null, storefront?.isUnread) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
@@ -301,6 +313,7 @@ fun BusinessProfileScreen(
         }
         // It waits until it is known what can be ordered: the page says that it isn't, with "Try again".
         if (opening.bringsOrder && loaded.storefront.isUnread) return@LaunchedEffect
+        linkOwner = linkOwner ?: bagViewModel.account
         // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
         val knowsMenu = !opening.bringsOrder || viewModel.findFurther(opening.wantedIds())
         opened = true
@@ -320,9 +333,7 @@ fun BusinessProfileScreen(
                 is SuggestedStep.Bag -> {
                     val mine = bagViewModel.current(loaded.businessId)
                     if (mine.isEmpty || mine.holdsJust(step.lines)) {
-                        bagViewModel.takeSuggested(loaded.businessId, step, sold.placeOf(opening.suggested), orderWayIn)
-                        askedPickupAt = opening.pickupAt
-                        showsBag = true
+                        showsBag = takesLink(loaded.businessId)
                     } else {
                         asksToReplace = true
                     }
@@ -649,12 +660,7 @@ fun BusinessProfileScreen(
                                 viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
                                 return@launch
                             }
-                            val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
-                            (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
-                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested), orderWayIn)
-                                askedPickupAt = opening.pickupAt
-                            }
-                            showsBag = true
+                            showsBag = takesLink(loaded.businessId)
                         }
                     },
                     onKeep = {
