@@ -23,13 +23,17 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/orders", body: body, timeout: 40)
     }
 
-    /// `GET /api/businesses/:businessId/pickup-slots?location_id=` — the times an order for later can be picked up, as
-    /// many days ahead as the business takes them. Route `backend/routes/businessOrders.js` (businessRouter).
-    public static func pickupSlots(businessId: String, locationId: String?) -> Endpoint {
-        Endpoint(
+    /// `GET /api/businesses/:businessId/pickup-slots?location_id=&prep_minutes=` — the times an order for later can be
+    /// picked up, as many days ahead as the business takes them; with `prepMinutes`, only those that leave so long to make it.
+    /// Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func pickupSlots(businessId: String, locationId: String?, prepMinutes: Int? = nil) -> Endpoint {
+        var query: [String: String] = [:]
+        if let locationId { query["location_id"] = locationId }
+        if let prepMinutes { query["prep_minutes"] = String(prepMinutes) }
+        return Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/pickup-slots",
-            query: locationId.map { ["location_id": $0] } ?? [:],
+            query: query,
             cachePolicy: .reloadIgnoringLocalCacheData
         )
     }

@@ -12,6 +12,8 @@ import SwiftUI
 @MainActor
 struct StorefrontItemSheet: View {
     let item: StorefrontItem
+    /// Whose it is, for "How you can get it"; nil where the sheet it is in says that.
+    var shop: StorefrontShop?
     let onAdd: @MainActor (StorefrontBagLine) -> Void
     /// Adds it and goes straight to the bag; nil leaves the one button.
     var onBuyNow: (@MainActor (StorefrontBagLine) -> Void)?
@@ -30,11 +32,13 @@ struct StorefrontItemSheet: View {
 
     init(
         item: StorefrontItem,
+        shop: StorefrontShop? = nil,
         sizesItself: Bool = true,
         onBuyNow: (@MainActor (StorefrontBagLine) -> Void)? = nil,
         onAdd: @escaping @MainActor (StorefrontBagLine) -> Void
     ) {
         self.item = item
+        self.shop = shop
         self.sizesItself = sizesItself
         self.onAdd = onAdd
         self.onBuyNow = onBuyNow
@@ -79,6 +83,7 @@ struct StorefrontItemSheet: View {
             detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
             groups: item.options.count,
             choices: item.options.reduce(0) { $0 + $1.options.count },
+            saysHow: shop != nil,
             pageHeight: fillsAPage ? height + barHeight : nil
         ))
         .dismissesKeyboardOnTapOutside()
@@ -142,6 +147,11 @@ struct StorefrontItemSheet: View {
             }
             .padding(.top, Spacing.s5)
             .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
+            if let shop {
+                StorefrontHowToGet(item: item, shop: shop)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
+            }
         }
     }
 
@@ -407,6 +417,8 @@ private struct ItemSheetSize: ViewModifier {
     let detents: Set<PresentationDetent>
     let groups: Int
     let choices: Int
+    /// With "How you can get it" under the rest.
+    let saysHow: Bool
     /// How tall what is in it is, for one that is as wide as a page on an iPad; nil for a small card.
     let pageHeight: CGFloat?
     /// The iPad card's height at the default text size: the picture, a note, how many and the button, and a title for
@@ -414,6 +426,7 @@ private struct ItemSheetSize: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var plainHeight: CGFloat = 440
     @ScaledMetric(relativeTo: .body) private var groupHeight: CGFloat = 46
     @ScaledMetric(relativeTo: .body) private var choiceHeight: CGFloat = 54
+    @ScaledMetric(relativeTo: .body) private var howHeight: CGFloat = 200
 
     func body(content: Content) -> some View {
         if sizesItself, let pageHeight {
@@ -422,7 +435,9 @@ private struct ItemSheetSize: ViewModifier {
                 .presentationSizingPageFittedOnIPad(detents, dragIndicator: .visible)
         } else if sizesItself {
             content
-                .frame(idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices))
+                .frame(
+                    idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices) + (saysHow ? howHeight : 0)
+                )
                 .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         } else {
             content.presentationDragIndicator(.visible)
