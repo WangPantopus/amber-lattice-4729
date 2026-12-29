@@ -59,6 +59,9 @@ const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'o
 // The work is still to do on the home's day.
 const ON_ROUTE = ['booked', 'on_the_way'];
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
+/** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
+const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
+const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
 // Days a household can reach by link: open, started or finished.
 const LIVE_DAY_STATUSES = ['open', 'in_progress', 'done'];
 
@@ -241,6 +244,21 @@ function distanceMeters(a, b) {
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** "1420 Maple Street, 2B" and "1420 maple st #2b" are one home. */
+function addressKey(address) {
+  const words = { street: 'st', avenue: 'ave', road: 'rd', drive: 'dr', lane: 'ln', court: 'ct', place: 'pl', circle: 'cir', boulevard: 'blvd',
+    parkway: 'pkwy', terrace: 'ter', trail: 'trl', highway: 'hwy', north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw',
+    southeast: 'se', southwest: 'sw', apartment: '', apt: '', unit: '', suite: '', ste: '' };
+  const line = String(address.line).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map((w) => words[w] ?? w).filter(Boolean).join(' ');
+  return `${line}|${String(address.zip || address.city || '').toLowerCase().slice(0, 40)}`.slice(0, 240);
+}
+
+/** Words passed between strangers, without a phone number or an email address in them. */
+function withoutContact(text) {
+  if (!text) return text || null;
+  return text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '').replace(/\s{2,}/g, ' ').trim() || null;
+}
+
 function inArea(day, point) {
   if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
   const center = { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) };
@@ -274,6 +292,8 @@ module.exports = {
   LEAVABLE,
   ON_ROUTE,
   WORK_DONE,
+  doneFree,
+  workDone,
   LIVE_DAY_STATUSES,
   CAPACITY,
   RADIUS_M,
@@ -308,6 +328,8 @@ module.exports = {
   formatMoney,
   formatReceipt,
   distanceMeters,
+  addressKey,
+  withoutContact,
   inArea,
   timezoneFor,
   webUrl,

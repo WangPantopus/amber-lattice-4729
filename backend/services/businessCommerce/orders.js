@@ -377,8 +377,8 @@ async function close(order, to, { from, patch = {}, by }) {
   const moved = await transition(order.id, from, to, patch);
   if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
   if (moved.changed) {
-    await payments.settleClosed(moved.order);
-    await events.closed(moved.order, { by }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+    const settled = await payments.settleEnded(moved.order);
+    await events.closed(moved.order, { by, settled }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   }
   return moved.order;
 }
@@ -389,11 +389,13 @@ async function close(order, to, { from, patch = {}, by }) {
  * ended (settleClosed; the sweeper goes on with what couldn't be). One that was already sent, or whose money is in, stays as it is.
  */
 const couponForLater = (order) => order.status === 'pending_payment' && Boolean(order.scheduled_for_at && order.coupon_redemption_id);
-async function endCouponForLater(order) {
-  logger.info('businessOrders.coupon_for_later_ended', { orderId: order.id });
+const endCouponForLater = (order) => endForCoupon(order, "Your coupon can't be used for a later pickup time yet");
+
+/** A checkout that can't go on with its coupon ends unsent: the shop never hears of it. Answers the order as it stands. */
+async function endForCoupon(order, why) {
+  logger.info('businessOrders.checkout_ended_for_coupon', { orderId: order.id });
   try {
-    return await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout',
-      patch: { decline_reason: "Your coupon can't be used for a later pickup time yet" } });
+    return await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout', patch: { decline_reason: why } });
   } catch (err) {
     if (err.code !== 'ORDER_ALREADY_CLOSED') throw err;
     return (await readOrder(order.id)) || order;
@@ -670,7 +672,11 @@ const giftCardsOff = (body) => invalid(body.gift_card_id ? 'gift_card_id' : 'gif
 /** An order whose card payment was already started: its payment sheet again, or the order as Stripe says it now stands. */
 async function pickUp(order, answer) {
   const again = await payments.resume(order);
-  if (again) return answer(order, 200, again);
+  if (again) {
+    // The payment sheet opens again only with the coupon still kept for it: its total counts on it.
+    await keepCoupon(order, again.payment);
+    return answer(order, 200, again);
+  }
   return answer(await markAuthorized(order, { source: 'replay' }), 200);
 }
 
@@ -717,13 +723,17 @@ async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, stat
     logger.error('businessOrders.payment_not_started', { orderId: order.id, error: err.message });
     throw unavailable("We couldn't start the payment. Please try again.");
   }
-  const kept = await payments.holdCoupon(started.payment);
-  if (!kept.ok) {
-    await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
-    if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
-    throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
-  }
+  await keepCoupon(order, started.payment, { started: true });
   return answer(order, status, started);
+}
+
+/** Keeps the coupon for this checkout, or ends the checkout and throws why. One that can't be checked ends only a new checkout. */
+async function keepCoupon(order, payment, { started = false } = {}) {
+  const kept = await payments.holdCoupon(payment);
+  if (kept.ok) return;
+  if (started || kept.reason !== 'unavailable') await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+  if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
+  throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
 }
 
 // ── The card is authorized ───────────────────────────────────
@@ -757,6 +767,16 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     const status = await payments.authorization(order);
     // Money that went back, or is in dispute, makes no new order: it runs out as any unpaid checkout, and is settled as one.
     if (!(status === 'authorized' || status === 'capture_pending' || payments.isKept(status))) return order;
+    if (status === 'authorized' && order.coupon_redemption_id) {
+      // Kept until the shop answers, before the shop hears of it. Gone to another purchase: the discounted total can't be charged,
+      // so nothing is sent. Can't be checked now: an error, never an answer, so that nobody takes
+      // the order for unpaid; whoever asks next (the page, Stripe, the sweeper) checks again.
+      const { settings } = await settingsOf.read(order.business_user_id);
+      const payment = await payments.readPayment(order.payment_id).catch(() => null);
+      const kept = payment ? await payments.holdCoupon(payment, Math.min(60, settings.accept_timeout_minutes + 10)) : { ok: false, reason: 'unavailable' };
+      if (!kept.ok && kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again in a moment.");
+      if (!kept.ok) return endForCoupon(order, 'Your coupon went to another purchase');
+    }
   }
   const ctx = await settingsOf.read(order.business_user_id);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
@@ -770,9 +790,6 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
   }
   if (!moved.changed) return moved.order;
   logger.info('businessOrders.placed', { orderId: order.id, source });
-  const payment = await payments.readPayment(order.payment_id).catch(() => null);
-  // The coupon is held until the business answers.
-  if (payment) await payments.holdCoupon(payment, Math.min(60, ctx.settings.accept_timeout_minutes + 10)).catch(() => null);
   const tellPlaced = (placedOrder) => events.placed(placedOrder)
     .catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
   if (ctx.settings.auto_accept_prepaid) {
@@ -824,8 +841,13 @@ async function accept(order, { actorId = null, prepMinutes = null, source = 'bus
     } catch (err) {
       if (err.captureRefused) {
         // Its coupon went to another purchase: the discounted total is never charged, and the order ends.
-        await close(order, 'declined', { from: ['placed'], patch: { decline_reason: 'The coupon on this order was no longer available.' }, by: 'business' }).catch(() => null);
-        throw closedError('declined');
+        await close(order, 'declined', { from: ['placed'], patch: { decline_reason: 'The coupon on this order was no longer available.' }, by: 'business' })
+          .catch((e) => logger.warn('businessOrders.not_ended_for_coupon', { orderId: order.id, error: e.message }));
+        // Answered from how it stands, never from what was tried: someone else may have accepted it, or ended it another way.
+        const now = await readOrder(order.id);
+        if (['accepted', 'preparing', 'ready', 'completed'].includes(now?.status)) return now;
+        if (views.RELEASED.includes(now?.status)) throw closedError(now.status);
+        throw unavailable("We couldn't answer this order. Please try again.");
       }
       if (err.statusCode === 503) throw err;
       logger.warn('businessOrders.capture_failed', { orderId: order.id, error: err.message });
@@ -1055,8 +1077,8 @@ async function cancelPaid(order, words, actorId) {
     ended = (noted.ok && noted.order) || moved.order;
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
-  await tender.settleClosed(ended);
-  await events.closed(ended, { by: 'business' }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  const restBack = await tender.settleClosed(ended);
+  await events.closed(ended, { by: 'business', settled: { card: 'refunded', restBack } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
 }
 

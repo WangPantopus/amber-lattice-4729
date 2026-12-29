@@ -128,6 +128,17 @@ function freeMinutes(windowStart, windowEnd, busy = []) {
   return to - from - busy.reduce((sum, span) => sum + Math.max(0, Math.min(to, minutesOf(span.end)) - Math.max(from, minutesOf(span.start))), 0);
 }
 
+/** Homes that fit the time left, each in one stretch: two short gaps never make one visit. */
+function homesThatFit(windowStart, windowEnd, busy, minutesPerHome) {
+  const [from, to] = [minutesOf(rules.hhmm(windowStart)), minutesOf(rules.hhmm(windowEnd))];
+  let [homes, at] = [0, from];
+  for (const span of [...busy, { start: windowEnd, end: windowEnd }]) {
+    homes += Math.max(0, Math.floor((Math.min(to, minutesOf(rules.hhmm(span.start))) - at) / minutesPerHome));
+    at = Math.max(at, minutesOf(rules.hhmm(span.end)));
+  }
+  return homes;
+}
+
 function parseTime(value, field, label) {
   const m = /^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/.exec(String(value || ''));
   if (!m) throw invalid(`${label} needs a time like 09:00.`, field);
@@ -184,7 +195,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const minutesPerHome = pick('minutes_per_home') == null ? null
     : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', min: 10, max: 600 });
   if (minutesPerHome) {
-    const fits = Math.floor(freeMinutes(windowStart, windowEnd, busy) / minutesPerHome);
+    const fits = homesThatFit(windowStart, windowEnd, busy, minutesPerHome);
     if (capacity > fits) {
       throw invalid(fits > 0 ? `Only ${fits} ${fits === 1 ? 'home fits' : 'homes fit'} in the time you have left that day.` : 'Your other jobs take the whole window.', 'capacity');
     }
@@ -520,6 +531,44 @@ async function review(dayId, operatorId, { approve, note }) {
   return reviewed;
 }
 
+// ── What a crew saves for its next day ─────────────────────────
+
+const TEMPLATE_FIELDS = ['price_options', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note', 'tax_rate_bp', 'capacity', 'radius_m', 'minutes_per_home'];
+const templateView = (row) => ({ service: row.service, service_label: rules.SERVICES[row.service]?.label || row.service, updated_at: row.updated_at, ...Object.fromEntries(TEMPLATE_FIELDS.map((key) => [key, row[key]])) });
+
+/** GET /business/:id/templates: what it saved, one for each service. Prices and terms only: never a street, a home or a customer. */
+async function templatesOf(businessUserId, userId) {
+  await editorOf(businessUserId, userId);
+  const { data, error } = await supabaseAdmin.from('CrewDayTemplate').select('*').eq('business_user_id', businessUserId).order('service');
+  if (error) throw store.unavailable('templates', error);
+  return data.filter((row) => rules.SERVICES[row.service]).map(templateView);
+}
+
+/** PUT /business/:id/templates/:service: saved or replaced. Days and offers made from it before keep their own terms. */
+async function saveTemplate(businessUserId, userId, service, body = {}) {
+  await editorOf(businessUserId, userId);
+  if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
+  const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
+  const row = {
+    business_user_id: businessUserId, service, price_options: await withUsualPrices(businessUserId, parseOptions(body.price_options)), add_ons: parseAddOns(body.add_ons),
+    included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
+    outside_only: body.outside_only == null ? true : Boolean(body.outside_only), prep_note: text(body.prep_note, { field: 'prep_note', label: 'The note for households', max: 500 }),
+    tax_rate_bp: number('tax_rate_bp', 'The sales tax', { min: 0, max: 1500 }) || 0, capacity: number('capacity', 'How many homes you can take', rules.CAPACITY), radius_m: number('radius_m', 'The reach in meters', rules.RADIUS_M),
+    minutes_per_home: number('minutes_per_home', 'The minutes a home takes', { min: 10, max: 600 }), updated_by: userId, updated_at: new Date().toISOString(),
+  };
+  const { data, error } = await supabaseAdmin.from('CrewDayTemplate').upsert(row, { onConflict: 'business_user_id,service' }).select('*').single();
+  if (error) throw store.unavailable('template_save', error);
+  return templateView(data);
+}
+
+/** DELETE /business/:id/templates/:service */
+async function removeTemplate(businessUserId, userId, service) {
+  await editorOf(businessUserId, userId);
+  const { error } = await supabaseAdmin.from('CrewDayTemplate').delete().eq('business_user_id', businessUserId).eq('service', String(service));
+  if (error) throw store.unavailable('template_remove', error);
+  return { removed: true };
+}
+
 // ── Filling a day that has room left ───────────────────────────
 
 /**
@@ -577,5 +626,5 @@ async function usualPrices(businessUserId) {
 
 module.exports = {
   parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
-  usualPrices, update, rainClashes,
+  usualPrices, update, rainClashes, jobsFor, editorOf, withUsualPrices, homesThatFit, templatesOf, saveTemplate, removeTemplate,
 };

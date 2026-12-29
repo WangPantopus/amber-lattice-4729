@@ -64,7 +64,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
               {day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}
               {day.prep_note && <Term name="Before the visit">{day.prep_note}</Term>}
               <Term name="Canceling">{quote.cancel_text}</Term>
-              <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>
+              {day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
             </div>
           </section>
         </div>
