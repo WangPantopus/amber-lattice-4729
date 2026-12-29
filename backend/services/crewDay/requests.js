@@ -86,7 +86,7 @@ async function create(userId, body = {}) {
     city: home.city || 'Unknown', state: home.state || 'WA', center_latitude: home.point.latitude,
     center_longitude: home.point.longitude, timezone,
     request_months: months, request_note: note || null, request_home_id: home.id, status: 'requested',
-    pilot: { neighbors: body.neighbors === true, fit: interest.fitFrom(body.fit), ...(!crewId && activeFrom(months, timezone) > rules.todayIn(timezone) ? { advance: true } : {}) },
+    pilot: { neighbors: body.neighbors === true, fit: interest.fitFrom(body.fit, body.service), ...(!crewId && activeFrom(months, timezone) > rules.todayIn(timezone) ? { advance: true } : {}) },
   }).select('*').single();
   if (error) throw store.unavailable('request_create', error);
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'request_created', visibleTo: 'operator' });
@@ -134,7 +134,7 @@ async function change(requestId, userId, body = {}) {
   if (body.ask_others === true) return askOthers(request, userId);
   const fields = {};
   if (typeof body.neighbors === 'boolean') fields.neighbors = body.neighbors;
-  if (body.fit !== undefined) fields.fit = interest.fitFrom(body.fit);
+  if (body.fit !== undefined) fields.fit = interest.fitFrom(body.fit, request.service, request.pilot?.fit);
   if (body.renew === true) {
     if (!endsAt(request)) throw invalid('Only a request for any month is kept open longer.', 'renew');
     fields.renewed_at = nowIso();
@@ -370,7 +370,7 @@ async function waitingFor(businessUserId) {
       street_label: r.street_label, city: r.city, state: r.state, months: months.includes('any') ? ['any'] : months.sort(), created_at: r.created_at,
       // Every app puts quotation marks around it.
       note: notes,
-      fit_text: interest.fitText(asked.flatMap((o) => [o.pilot?.fit, ...(rows.get(String(o.id)) || []).map((row) => row.fit)])), offer_from: offersOf.firstDates(r),
+      fit_text: interest.fitText(asked.flatMap((o) => [o.pilot?.fit, ...(rows.get(String(o.id)) || []).map((row) => row.fit)]), r.service), offer_from: offersOf.firstDates(r),
       any_crew: meters !== null, homes: interest.band(here.size), homes_text: interest.bandText(here.size),
       // Only whether there is room for an offer: a crew never learns that another sent one, or its price.
       my_offer: mine && offersOf.forItsCrew(mine, place), asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by), detail: detail.filter(Boolean).join(' '),

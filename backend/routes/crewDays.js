@@ -26,6 +26,8 @@ const cases = require('../services/crewDay/cases');
 const changes = require('../services/crewDay/changes');
 const extras = require('../services/crewDay/extras');
 const interest = require('../services/crewDay/interest');
+const rules = require('../services/crewDay/rules');
+const scopes = require('../services/crewDay/scopes');
 const offers = require('../services/crewDay/offers');
 const homeSave = require('../services/crewDay/homeSave');
 const stops = require('../services/crewDay/stops');
@@ -150,6 +152,8 @@ router.post('/requests', verifyToken, askLimiter, answer('request', async (req) 
 
 const requestPage = async (id, userId) => ({ ...await requests.page(id, userId), paid_routes: await paidRoutes.view('household') });
 const about = (where, fn) => answer(`request_${where}`, async (req) => { await fn(req.params.id, req.user.id, req.body || {}); return requestPage(req.params.id, req.user.id); });
+// What a home is asked for each kind of work. The same for everybody.
+router.get('/questions', verifyToken, answer('questions', async () => ({ services: rules.SERVICE_KEYS.map((service) => ({ service, questions: scopes.questions(service) })) })));
 router.get('/nearby-requests', verifyToken, answer('nearby_requests', async (req) => ({ requests: await interest.nearby(req.user.id) })));
 router.get('/requests/:id', verifyToken, about('read', async () => {}));
 router.post('/requests/:id/change', verifyToken, about('change', (id, userId, body) => requests.change(id, userId, body)));
