@@ -40,12 +40,18 @@ const NEARBY_ROWS = 400;
 const WIDER_ROWS = 4000;
 const WIDER_KEEP = 150;
 // All the word searches of one lookup together; then it answers with what it has.
-const WORDS_MS = 1500;
+const WORDS_MS = 2500;
 // Words on millions of rows. Matched whole, not as the start of a longer word: a start is worked out over every row that
 // has it before the first is answered.
 const COMMON_WORDS = new Set(['llc', 'inc', 'ltd', 'corp', 'corporation', 'company', 'the', 'and', 'for', 'service',
   'services', 'group', 'center', 'store', 'shop', 'association', 'foundation', 'enterprises', 'holdings', 'trucking',
   'transport', 'construction', 'restaurant', 'church', 'health', 'care', 'medical', 'auto', 'home']);
+// Trailing legal entity suffixes dropped on a retry when a strict search finds nothing: "Acme Plumbing LLC" still
+// finds "Acme Plumbing", and cleanly confirms a miss when a cold-cache "llc" scan runs out of time.
+const LEGAL_SUFFIXES = new Set([
+  'llc', 'inc', 'incorporated', 'corp', 'corporation', 'co', 'company', 'ltd', 'limited',
+  'lp', 'llp', 'lllp', 'pllc', 'pc', 'pa', 'plc',
+]);
 // The longer words a common one is short for, matched whole beside it: "Acme Corp" is Acme Corporation.
 const LONGER_FORMS = {
   inc: ['incorporated'], ltd: ['limited'], corp: ['corporation'], service: ['services'], group: ['groups'], center: ['centers'],
@@ -350,6 +356,49 @@ const DEFAULT_ID_KEY = {
   pgh_food: 'licence',
   clark_food: 'licence',
   or_olcc_liquor: 'licence',
+  dc_corp: 'state_entity_id',
+  tx_tdlr: 'licence',
+  tx_insurance: 'licence',
+  fl_dbpr: 'licence',
+  ny_liquor: 'licence',
+  ny_beauty: 'licence',
+  ny_contractors: 'licence',
+  ny_food_retail: 'licence',
+  ny_food_service: 'licence',
+  ny_realestate: 'licence',
+  mo_liquor: 'licence',
+  sd_biz: 'licence',
+  berkeley_biz: 'licence',
+  nyc_dcwp: 'licence',
+  nyc_food: 'licence',
+  tacoma_biz: 'licence',
+  lasvegas_biz: 'licence',
+  tucson_biz: 'licence',
+  philly_biz: 'licence',
+  norfolk_biz: 'licence',
+  de_food: 'licence',
+  pgc_food: 'licence',
+  brla_food: 'licence',
+  fairfax_food: 'licence',
+  louisville_food: 'licence',
+  ak_biz: 'licence',
+  fl_dbpr_hr: 'licence',
+  chicago_biz: 'licence',
+  chicago_food: 'licence',
+  ny_tobacco: 'licence',
+  ny_cannabis: 'licence',
+  dc_alcohol: 'licence',
+  moco_alcohol: 'licence',
+  detroit_biz: 'licence',
+  dol_5500: 'ein',
+  va_sos: 'state_entity_id',
+  va_dpor: 'licence',
+  ca_abc: 'licence',
+  ca_cslb: 'licence',
+  longbeach_biz: 'licence',
+  sacramento_biz: 'licence',
+  anaheim_biz: 'licence',
+  ia_sos: 'state_entity_id',
 };
 
 const DEFAULT_STATUS = {
@@ -357,7 +406,11 @@ const DEFAULT_STATUS = {
   fmcsa: 'ACTIVE',
   wa_doh_health: 'ACTIVE',
   wa_lni_contractor: 'ACTIVE',
+  wa_del_childcare: 'ACTIVE',
   or_ccb: 'ACTIVE',
+  or_sos: 'ACTIVE',
+  ny_dos: 'ACTIVE',
+  fl_sunbiz: 'ACTIVE',
   ct_sos: 'ACTIVE',
   irs_eo_bmf: 'Unconditional exemption',
   co_sos: 'Good Standing',
@@ -404,6 +457,53 @@ const DEFAULT_STATUS = {
   pgh_food: 'ACTIVE',
   clark_food: 'ACTIVE',
   or_olcc_liquor: 'ACTIVE',
+  sba_loans: 'ACTIVE',
+  dc_corp: 'ACTIVE',
+  tx_tdlr: 'ACTIVE',
+  tx_insurance: 'ACTIVE',
+  fl_dbpr: 'ACTIVE',
+  ny_liquor: 'ACTIVE',
+  ny_beauty: 'ACTIVE',
+  ny_contractors: 'ACTIVE',
+  ny_food_retail: 'ACTIVE',
+  ny_food_service: 'ACTIVE',
+  ny_realestate: 'ACTIVE',
+  mo_liquor: 'ACTIVE',
+  sd_biz: 'ACTIVE',
+  berkeley_biz: 'ACTIVE',
+  nyc_dcwp: 'ACTIVE',
+  nyc_food: 'ACTIVE',
+  tacoma_biz: 'ACTIVE',
+  lasvegas_biz: 'ACTIVE',
+  tucson_biz: 'ACTIVE',
+  philly_biz: 'ACTIVE',
+  norfolk_biz: 'ACTIVE',
+  de_food: 'ACTIVE',
+  pgc_food: 'ACTIVE',
+  brla_food: 'ACTIVE',
+  fairfax_food: 'ACTIVE',
+  louisville_food: 'ACTIVE',
+  ak_biz: 'ACTIVE',
+  fl_dbpr_hr: 'ACTIVE',
+  chicago_biz: 'ACTIVE',
+  chicago_food: 'ACTIVE',
+  ny_tobacco: 'ACTIVE',
+  ny_cannabis: 'ACTIVE',
+  dc_alcohol: 'ACTIVE',
+  moco_alcohol: 'ACTIVE',
+  detroit_biz: 'ACTIVE',
+  dol_5500: 'ACTIVE',
+  irs_ptin: 'ACTIVE',
+  va_sos: 'ACTIVE',
+  va_dpor: 'ACTIVE',
+  ca_abc: 'ACTIVE',
+  ca_cslb: 'ACTIVE',
+  longbeach_biz: 'ACTIVE',
+  sacramento_biz: 'ACTIVE',
+  anaheim_biz: 'ACTIVE',
+  ia_sos: 'ACTIVE',
+  il_sos: 'ACTIVE',
+  sec_companies: 'ACTIVE',
 };
 
 const DEFAULT_CATEGORY = {
@@ -450,6 +550,53 @@ const DEFAULT_CATEGORY = {
   pgh_food: 'Food establishment',
   clark_food: 'Food establishment',
   or_olcc_liquor: 'Liquor license',
+  sba_loans: 'Small business',
+  dc_corp: 'Business registration',
+  tx_tdlr: 'Trade license',
+  tx_insurance: 'Insurance agency',
+  fl_dbpr: 'Contractor',
+  ny_liquor: 'Liquor license',
+  ny_beauty: 'Salon / barbershop',
+  ny_contractors: 'Contractor',
+  ny_food_retail: 'Retail food store',
+  ny_food_service: 'Food establishment',
+  ny_realestate: 'Real estate license',
+  mo_liquor: 'Liquor license',
+  sd_biz: 'Business registration',
+  berkeley_biz: 'Business license',
+  nyc_dcwp: 'Business license',
+  nyc_food: 'Food establishment',
+  tacoma_biz: 'Business license',
+  lasvegas_biz: 'Business license',
+  tucson_biz: 'Business license',
+  philly_biz: 'Business license',
+  norfolk_biz: 'Business license',
+  de_food: 'Food establishment',
+  pgc_food: 'Food establishment',
+  brla_food: 'Food establishment',
+  fairfax_food: 'Food establishment',
+  louisville_food: 'Food establishment',
+  ak_biz: 'Business license',
+  fl_dbpr_hr: 'Restaurant',
+  chicago_biz: 'Business license',
+  chicago_food: 'Food establishment',
+  ny_tobacco: 'Retail store',
+  ny_cannabis: 'Cannabis license',
+  dc_alcohol: 'Liquor license',
+  moco_alcohol: 'Liquor license',
+  detroit_biz: 'Business license',
+  dol_5500: 'Employer',
+  irs_ptin: 'Tax preparation',
+  va_sos: 'Business registration',
+  va_dpor: 'Professional license',
+  ca_abc: 'Liquor licence',
+  ca_cslb: 'Contractor',
+  longbeach_biz: 'Business license',
+  sacramento_biz: 'Business license',
+  anaheim_biz: 'Business license',
+  ia_sos: 'Business registration',
+  il_sos: 'Business registration',
+  sec_companies: 'Public company',
 };
 
 /** Loads optional registry_meta for one row (schema v2 only). */
@@ -580,10 +727,13 @@ function nineCells(lat, lng) {
 function matchRank(row, query, words) {
   const name = fold(row.name);
   if (name === query) return 0;
-  if (name.startsWith(query)) return 1;
+  if (name.startsWith(`${query} `)) return 1;
   const nameWords = ` ${name} `;
-  if (words.every((w) => nameWords.includes(` ${w}`))) return 2;
-  return 3;
+  // Whole words before the beginnings of longer ones: "Meta" is Meta Platforms before it is Metal Coat Tile.
+  if (words.every((w) => nameWords.includes(` ${w} `))) return 2;
+  if (name.startsWith(query)) return 3;
+  if (words.every((w) => nameWords.includes(` ${w}`))) return 4;
+  return 5;
 }
 
 /** The rows in order (name match, open before closed, nearest, place before registry-only, surest). */
@@ -618,8 +768,9 @@ function startOf(word) {
   return longer.length ? `(${[w, ...quoted(longer)].join(' OR ')})` : w;
 }
 
-function ftsQuery(words, { state = null, city = null } = {}) {
-  const name = words.map(startOf).join(' AND ');
+/** `whole`: only names that hold the words as they were typed, for the ones to read first. */
+function ftsQuery(words, { state = null, city = null, whole = false } = {}) {
+  const name = (whole ? quoted(words) : words.map(startOf)).join(' AND ');
   if (!state) return name;
   const place = city ? quoted(fold(city).split(' ').filter(Boolean)) : [`"${stateWord(state)}"`];
   return `{name brand category} : (${name}) AND city : (${place.join(' AND ')})`;
@@ -652,7 +803,7 @@ function townAt(lat, lng) {
 async function widerInHandle(handle, words, { state = null, city = null, placeOnly = false, time, query } = {}) {
   if (placeOnly && handle.part === 'registries') return [];
   const ids = await wordSearch.rowIds({ file: handle.file, files: handles().map((h) => h.file),
-    match: ftsQuery(words, { state, city }), limit: WIDER_ROWS, keep: WIDER_KEEP, query, state, city, until: time.until });
+    match: ftsQuery(words, { state, city }), first: ftsQuery(words, { state, city, whole: true }), limit: WIDER_ROWS, keep: WIDER_KEEP, query, state, city, until: time.until });
   // Not answered in time, or a new file went live meanwhile and this one is closed.
   if (!ids || !handles().includes(handle)) { time.missed = true; return []; }
   const byRid = prepared(handle, `SELECT ${columns(handle)} FROM places WHERE rid = ?`);
@@ -671,14 +822,83 @@ async function widerInHandle(handle, words, { state = null, city = null, placeOn
   return entries;
 }
 
+// Of the companies one name can mean, this many, and none much less known than the first: "linkedin" is not LinkedIn Learning.
+const KNOWN_MOST = 2;
+const AROUND_M = 40000;
+
+/**
+ * The headquarters of the companies known by just this name (the build's `known_names`, lib/headquarters.cjs), the better
+ * known first: "tesla" is Tesla in Austin before any of its shops. `placeOnly`: the one the map can show.
+ */
+function headquartersOf(words, { state = null, city = null, placeOnly = false } = {}) {
+  const typed = words.join(' ');
+  const plain = typed.replace(/ (headquarters?|hq|corporate|head office|home office|main office)$/, '');
+  const names = [...new Set([typed, plain, (withoutLegalSuffix(plain.split(' ')) || []).join(' ')])].filter((name) => name.length >= 2);
+  const found = new Map();
+  for (const handle of handles()) {
+    if (!extrasOf(handle).knownNames || (placeOnly && handle.part === 'registries')) continue;
+    for (const name of names) {
+      for (const known of prepared(handle, 'SELECT company, weight, rid FROM known_names WHERE name = ?').all(name)) {
+        const row = prepared(handle, `SELECT ${columns(handle)} FROM places WHERE rid = ?`).get(known.rid);
+        if (!row || row.is_individual === 1 || (placeOnly && !onMap(handle, row))) continue;
+        if ((state && row.state !== state) || (city && String(row.city || '').toLowerCase() !== city.toLowerCase())) continue;
+        // One company can have two: its filing's address, and the listing on the map. The map's leads if it is at that address.
+        const other = found.get(known.company);
+        const shown = onMap(handle, row);
+        const better = !other || (shown === onMap(other.handle, other.row) ? false : shown === (row.zipcode === other.row.zipcode));
+        if (better) found.set(known.company, { handle, row, company: known.company, weight: known.weight });
+      }
+    }
+  }
+  // Google and Alphabet, known by one name in one building, are one line.
+  const lines = new Map();
+  const seats = [...found.values()].sort((a, b) => b.weight - a.weight);
+  for (const seat of seats.filter(({ weight }) => weight * 2 >= seats[0].weight)) {
+    const line = `${fold(seat.row.name)}|${seat.row.zipcode || seat.row.city}`;
+    if (!lines.has(line)) lines.set(line, seat);
+  }
+  return [...lines.values()].slice(0, KNOWN_MOST);
+}
+
+/**
+ * For a list that is ordered elsewhere (services/businessMap/suggest.js): the headquarters on the map of the companies known
+ * by what was typed, and whether a name is one of theirs.
+ * @returns {{ places: object[], isOwn: (name: string) => boolean }}
+ */
+function headquarters(q, from = null) {
+  const words = fold(q).split(' ').filter(Boolean).slice(0, MAX_WORDS);
+  const seats = ready() && words.length ? headquartersOf(words, { placeOnly: true }) : [];
+  const typed = words.join(' ');
+  const companies = seats.map((seat) => seat.company);
+  return {
+    places: seats.map(({ handle, row }) => ({ ...placeOf(handle, row, from), headquarters: true })),
+    isOwn: (name) => fold(name) === typed || isNameOf(fold(name), companies),
+  };
+}
+
+/** Whether one of these companies is known by this (folded) name. */
+function isNameOf(name, companies) {
+  return handles().some((handle) => extrasOf(handle).knownNames
+    && companies.some((company) => prepared(handle, 'SELECT 1 FROM known_names WHERE name = ? AND company = ?').get(name, company)));
+}
+
+/** Drops trailing legal entity words ("Acme Plumbing LLC" -> ["acme", "plumbing"]), or null when nothing changes. */
+function withoutLegalSuffix(words) {
+  let end = words.length;
+  while (end > 1 && LEGAL_SUFFIXES.has(words[end - 1])) end -= 1;
+  const trimmed = words.slice(0, end);
+  return trimmed.length < words.length && trimmed.some((w) => w.length >= 2) ? trimmed : null;
+}
+
 async function wider(words, opts) {
   const { primary, registries } = live || {};
   if (!primary) return [];
-  const entries = await widerInHandle(primary, words, opts);
-  if (!opts?.placeOnly && registries) {
-    entries.push(...await widerInHandle(registries, words, opts));
-  }
-  return entries;
+  if (opts?.placeOnly || !registries) return widerInHandle(primary, words, opts);
+  const [primaryEntries, registryEntries] = await Promise.all([
+    widerInHandle(primary, words, opts),
+    widerInHandle(registries, words, opts),
+  ]);
+  return [...primaryEntries, ...registryEntries];
 }
 
 /**
@@ -696,34 +916,61 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   const from = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && lat !== null && lng !== null
     ? { lat: Number(lat), lng: Number(lng) } : null;
   const wantedState = /^[A-Za-z]{2}$/.test(String(state || '').trim()) ? String(state).trim().toUpperCase() : null;
-  // "A & A Construction" is a name of its own among all the constructions; one letter alone is too little to look for.
-  const indexed = words.some((w) => w.length >= 2) ? words : [];
-  const typed = words.join(' ');
   const out = [];
   const seen = new Set();
   const time = { until: Date.now() + WORDS_MS, missed: false };
-  const add = (rows) => {
-    for (const place of rank(rows, words.join(' '), words, from, want + seen.size)) {
+  const add = (rows, rankWords) => {
+    for (const place of rank(rows, rankWords.join(' '), rankWords, from, want + seen.size)) {
       if (out.length >= want) return;
       if (seen.has(place.pantopus_id)) continue;
       seen.add(place.pantopus_id);
       out.push(place);
     }
   };
-  try {
-    let town = city && wantedState ? { city: String(city), state: wantedState } : null;
-    if (from) {
-      add(nearby(words, from.lat, from.lng));
-      if (!town) town = townAt(from.lat, from.lng);
-    }
+  let town = city && wantedState ? { city: String(city), state: wantedState } : null;
+  if (from && !town) town = townAt(from.lat, from.lng);
+  const inState = wantedState || (town && town.state);
+  const runPass = async (passWords, passTime) => {
+    // "A & A Construction" is a name of its own among all the constructions; one letter alone is too little to look for.
+    const indexed = passWords.some((w) => w.length >= 2) ? passWords : [];
+    const typed = passWords.join(' ');
+    if (from) add(nearby(passWords, from.lat, from.lng), passWords);
     if (indexed.length) {
-      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time, query: typed }));
-      const inState = wantedState || (town && town.state);
-      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time, query: typed }));
-      if (out.length < want) add(await wider(indexed, { placeOnly, time, query: typed }));
+      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time: passTime, query: typed }), passWords);
+      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time: passTime, query: typed }), passWords);
+      if (out.length < want) add(await wider(indexed, { placeOnly, time: passTime, query: typed }), passWords);
+    }
+  };
+  try {
+    await runPass(words, time);
+    if (!out.length) {
+      const stripped = withoutLegalSuffix(words);
+      if (stripped) {
+        // Retry without trailing legal suffixes ("LLC", "Inc", ...): finds businesses listed under their trading name,
+        // and when this broader search finishes cleanly with 0 hits it also proves the stricter search had no matches.
+        const retryTime = { until: Date.now() + WORDS_MS, missed: false };
+        await runPass(stripped, retryTime);
+        time.missed = retryTime.missed;
+      }
     }
   } catch (err) {
     logger.warn('business_catalog.search_failed', { error: err.message });
+  }
+  try {
+    const seats = headquartersOf(words, { state: wantedState, city: wantedState ? city : null, placeOnly })
+      .map(({ handle, row, company }) => ({ company, place: { ...placeOf(handle, row, from), headquarters: true } }));
+    if (seats.length) {
+      const typed = words.join(' ');
+      const companies = seats.map((seat) => seat.company);
+      const others = out.filter((place) => !seats.some((seat) => seat.place.pantopus_id === place.pantopus_id));
+      // Somebody who said where they are gets the company's own places around them first (the nearest Costco Wholesale for
+      // "costco"), but not Apple Tree Day Care before Apple.
+      const around = new Set(from ? others.filter((place) => place.distance_m != null && place.distance_m <= AROUND_M
+        && (fold(place.name) === typed || isNameOf(fold(place.name), companies))).slice(0, Math.max(0, want - seats.length)) : []);
+      out.splice(0, out.length, ...[...around, ...seats.map((seat) => seat.place), ...others.filter((place) => !around.has(place))].slice(0, want));
+    }
+  } catch (err) {
+    logger.warn('business_catalog.headquarters_failed', { error: err.message });
   }
   // Nothing found because the search didn't finish is not "no such business".
   if (!out.length && time.missed) throw new Error('The word search was not answered in time');
@@ -924,6 +1171,7 @@ function extrasOf(handle) {
       addressStatus: columns.includes('address_status'),
       permitKey: columns.includes('permit_key'),
       flagReason: columns.includes('flag_reason'),
+      knownNames: tables.includes('known_names'),
       cellCounts: precisions.length > 0,
       precisions,
     };
@@ -1661,10 +1909,14 @@ function rawById(id) {
 
 // Geohash prefixes spread across US regions to pre-fault interior B-tree pages of places_geohash6 before swap.
 const WARMUP_CELLS = ['9q', '9v', '9z', 'c2', 'dn', 'dp', 'dr', 'f2'];
+// Common FTS5 tokens probed on swap/startup so cold index pages (especially in registries.sqlite) don't stall the
+// first word searches past WORDS_MS.
+const WARMUP_FTS_TOKENS = ['"llc"', '"inc"', '"uswa"', '"usca"', '"ustx"'];
 
 /**
- * Pre-warms OS page cache for `cell_counts` and top B-tree index pages before swapping in a newly downloaded file,
- * eliminating post-swap p99 latency spikes. Never throws so a swap is never blocked.
+ * Pre-warms OS page cache for `cell_counts` and top B-tree / FTS5 index pages before swapping in a newly downloaded
+ * file (both `catalog.sqlite` and `registries.sqlite`), eliminating post-swap p99 latency spikes. Never throws so a
+ * swap is never blocked.
  * @returns {{ ms: number, cells: number }}
  */
 function warmupHandle(handle) {
@@ -1676,9 +1928,16 @@ function warmupHandle(handle) {
       const row = handle.db.prepare('SELECT count(*) AS cells, coalesce(sum(n), 0) AS total FROM cell_counts').get();
       cells = Number(row?.cells) || 0;
     }
-    const probeCell = handle.db.prepare('SELECT pantopus_id FROM places WHERE geohash6 >= ? AND geohash6 < ? LIMIT 1');
-    for (const prefix of WARMUP_CELLS) probeCell.get(prefix, `${prefix}~`);
+    if (handle.part !== 'registries') {
+      const probeCell = handle.db.prepare('SELECT pantopus_id FROM places WHERE geohash6 >= ? AND geohash6 < ? LIMIT 1');
+      for (const prefix of WARMUP_CELLS) probeCell.get(prefix, `${prefix}~`);
+    }
     handle.db.prepare('SELECT pantopus_id FROM places ORDER BY pantopus_id LIMIT 1').get();
+    const probeFts = handle.db.prepare('SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT 1');
+    for (const token of WARMUP_FTS_TOKENS) probeFts.get(token);
+    if (handle.schema >= 2) {
+      handle.db.prepare('SELECT num FROM business_numbers ORDER BY num LIMIT 1').get();
+    }
   } catch (err) {
     logger.warn('business_catalog.warmup_failed', { error: err.message });
   }
@@ -1686,7 +1945,7 @@ function warmupHandle(handle) {
 }
 
 module.exports = {
-  status, missing, assertLoaded, search, byPhone, byNumber, byDomain, byId,
+  status, missing, assertLoaded, search, headquarters, AROUND_M, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
   foldedNames, rowsInCells, everyPlaceIn, textByRid, homeLikeIn, isChain, onMap, storefrontsAt,

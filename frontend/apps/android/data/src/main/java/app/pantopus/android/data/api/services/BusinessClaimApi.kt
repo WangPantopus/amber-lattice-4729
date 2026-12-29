@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagRespon
 import app.pantopus.android.data.api.models.businesses.BusinessFilePatchRequest
 import app.pantopus.android.data.api.models.businesses.BusinessFileResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFindResponse
+import app.pantopus.android.data.api.models.businesses.BusinessFromWebsiteRequest
 import app.pantopus.android.data.api.models.businesses.BusinessWebsiteCheck
 import app.pantopus.android.data.api.models.businesses.ClaimConfirmRequest
 import app.pantopus.android.data.api.models.businesses.ClaimDomainStartRequest
@@ -56,6 +57,15 @@ interface BusinessClaimApi {
     @GET("api/businesses/find")
     suspend fun findCandidate(
         @Query("candidate") candidate: String,
+    ): BusinessFindResponse
+
+    /**
+     * `POST /api/businesses/from-website`: a business on no list, from its own website. What is listed with that website
+     * comes first, the website's own result (`web:<address>`) last; a site that can't be read is refused with a sentence.
+     */
+    @POST("api/businesses/from-website")
+    suspend fun fromWebsite(
+        @Body body: BusinessFromWebsiteRequest,
     ): BusinessFindResponse
 
     /** `POST /api/businesses/enrich-preview`: the record, listing and website facts for a picked result. */

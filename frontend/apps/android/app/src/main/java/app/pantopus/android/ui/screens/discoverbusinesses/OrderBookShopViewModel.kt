@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.Normalizer
+import java.util.Locale
 import javax.inject.Inject
 
 /** "Order, book & shop" as it stands: what is asked, and what answers it. */
@@ -55,6 +57,10 @@ data class OrderBookShopState(
     /** What local businesses sell that fits the words (two letters or more). */
     val items: List<ItemSearchHitDto> = emptyList(),
     val hasMoreItems: Boolean = false,
+    /** Fewer than three things near there can still be had, and the words ask for a thing. */
+    val few: Boolean = false,
+    /** What businesses sell couldn't be read, which isn't the same as none. */
+    val itemsFailed: Boolean = false,
     val showsAllItems: Boolean = false,
     val addingItems: Boolean = false,
     /** The businesses on Pantopus. */
@@ -103,6 +109,15 @@ data class OrderBookShopState(
             }
         }
 
+    /** A few shops to try and "Watch for this" follow. Not for a business looked for by its name: the lists here answer that. */
+    val showsFewFound: Boolean
+        get() {
+            if (!few || intent != null || filtered) return false
+            val asked = plainName(searched)
+            val names = (businesses.map { it.name } + places.map { it.name }).map(::plainName)
+            return names.none { it == asked || (' ' in asked && it.startsWith(asked)) }
+        }
+
     /** The map opened where this page looks, for these [words]. */
     fun mapOpening(words: String) = BusinessMapOpening.Nearby(words, near, filters.openNow)
 
@@ -114,8 +129,8 @@ data class OrderBookShopState(
     /** Not a row of any kind. */
     val showsNothing: Boolean get() = !showsAny && places.isEmpty()
 
-    /** What is here isn't known: the businesses couldn't be read or, with nothing else to show, the nearby places. */
-    val unread: Boolean get() = failed || (placesFailed && showsNothing && !noneFit)
+    /** What is here isn't known: the businesses couldn't be read or, with nothing else to show, the items or the nearby places. */
+    val unread: Boolean get() = failed || ((placesFailed || itemsFailed) && showsNothing && !noneFit)
 }
 
 /** Why "Use my location" found nowhere, as the page says it. */
@@ -177,6 +192,16 @@ private val SHEET_PLACES =
 
 private val OrderBookShopState.miles: Double?
     get() = filters.radiusMiles.takeIf { it != DiscoverBusinessFilters.DEFAULT_RADIUS_MILES }
+
+/** The accents a letter was split from, and every apostrophe a keyboard can type. */
+private val NOT_COMPARED = Regex("[\\p{M}'’‘ʼ]")
+
+/**
+ * A name as it is compared: "Tany's" is "TANY’S". `TypedWords` can't tell a name's beginning: it matches a whole name
+ * (`isNameOf`), or its words in any order and in the middle of others (`foundIn`: "bread pan" is in "Panera Bread").
+ */
+private fun plainName(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(NOT_COMPARED, "").lowercase(Locale.ROOT)
 
 private fun OrderBookShopState.ask(): ShopAsk =
     ShopAsk(
@@ -416,6 +441,8 @@ class OrderBookShopViewModel
             val same = answered == ask
             val businesses = found.businesses
             val sold = (found.items as? NetworkResult.Success)?.data
+            // The server's no ("type at least 2 letters") is none; anything else is unread.
+            val itemsFailed = (found.items as? NetworkResult.Failure)?.let { it.error.code !in NO_ITEMS } == true
             val rest = { state: OrderBookShopState -> state.copy(loading = false, refreshing = false, refreshFailed = false) }
             when {
                 businesses is NetworkResult.Success -> {
@@ -429,6 +456,8 @@ class OrderBookShopViewModel
                             searched = ask.words,
                             items = sold?.items.orEmpty(),
                             hasMoreItems = sold?.hasMore == true,
+                            few = sold?.few == true && sold.namesBusiness != true,
+                            itemsFailed = itemsFailed,
                             showsAllItems = same && it.showsAllItems,
                             businesses = businesses.data.results,
                             hasMoreBusinesses = businesses.data.pagination.hasMore,
@@ -447,6 +476,8 @@ class OrderBookShopViewModel
                             searched = ask.words,
                             items = sold?.items.orEmpty(),
                             hasMoreItems = false,
+                            few = false,
+                            itemsFailed = itemsFailed,
                             showsAllItems = false,
                             businesses = emptyList(),
                             hasMoreBusinesses = false,
@@ -587,5 +618,6 @@ class OrderBookShopViewModel
             const val ASKED_FIX_MS = 8_000L
             const val NEAREST_FIRST = "distance"
             const val NO_PLACE = 400
+            val NO_ITEMS = setOf(400, 404)
         }
     }

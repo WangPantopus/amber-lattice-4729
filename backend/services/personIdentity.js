@@ -129,7 +129,9 @@ function rowFor(person) {
     : over || (usedUp(check) && !['started', 'try_again'].includes(check.state)) ? 'unavailable' : check.state === 'try_again' ? 'try_again' : 'not_verified';
   const [mark, line] = WORDS[state];
   const limit = state === 'unavailable' && available ? REFUSED.IDENTITY_CHECK_LIMIT[1] : line;
-  return { kind: 'identity', title: 'Your identity', state, mark, line: limit, button: ['not_verified', 'try_again'].includes(state) ? { label: state === 'try_again' ? 'Try again' : 'Verify my identity', action: 'verify_identity' } : null };
+  const button = state === 'no_match' ? { label: 'Edit my name', action: 'edit_name' }
+    : ['not_verified', 'try_again'].includes(state) ? { label: state === 'try_again' ? 'Try again' : 'Verify my identity', action: 'verify_identity' } : null;
+  return { kind: 'identity', title: 'Your identity', state, mark, line: limit, button };
 }
 const need = async (userId) => rowFor(await current(userId));
 

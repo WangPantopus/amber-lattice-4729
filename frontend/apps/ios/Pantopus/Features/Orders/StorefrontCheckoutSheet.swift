@@ -58,6 +58,10 @@ struct StorefrontCheckoutSheet: View {
     /// The pickup times, over the bag.
     @State var picksTime = false
     @State var typesGiftCode = false
+    /// A line whose options are chosen again, over the bag; its item is read first.
+    @State private var choosing: ChoosingAgain?
+    @State private var isReadingItem = false
+    @State private var cantChoose: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the bag in two columns on a wide sheet.
@@ -118,37 +122,44 @@ struct StorefrontCheckoutSheet: View {
         NavigationStack {
             Group {
                 if let bag = model.bag {
-                    ScrollView {
-                        // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
-                        // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
-                        WideColumns {
-                            VStack(alignment: .leading, spacing: Spacing.s4) {
-                                pickup()
-                                if model.takesSchedule { pickupTime(bag) }
-                                priceChanged
-                                lines(bag)
-                                reward(bag)
-                                coupon(bag)
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
+                            // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
+                            WideColumns {
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    pickup()
+                                    if model.takesSchedule { pickupTime(bag) }
+                                    priceChanged
+                                    lines(bag)
+                                    reward(bag)
+                                    coupon(bag)
+                                }
+                                .placeColumn(.leading, order: 0)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    payment
+                                    giftCard(bag)
+                                    if model.mode == .prepaid { tips }
+                                    messages
+                                    summary
+                                    punchCardLine
+                                }
+                                // In one column the gap is the stack's own; beside the other column it is left out.
+                                .padding(.top, Spacing.s4)
+                                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                             }
-                            .placeColumn(.leading, order: 0)
-                            VStack(alignment: .leading, spacing: Spacing.s4) {
-                                payment
-                                giftCard(bag)
-                                if model.mode == .prepaid { tips }
-                                messages
-                                summary
-                                punchCardLine
-                            }
-                            // In one column the gap is the stack's own; beside the other column it is left out.
-                            .padding(.top, Spacing.s4)
-                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                            .padding(Spacing.s4)
+                            .frame(maxWidth: isWide ? .infinity : 640)
+                            .frame(maxWidth: .infinity)
                         }
-                        .padding(Spacing.s4)
-                        .frame(maxWidth: isWide ? .infinity : 640)
-                        .frame(maxWidth: .infinity)
+                        .scrollDismissesKeyboard(.interactively)
+                        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                        // Nothing was ordered: why is said below the fold on a phone, under the button.
+                        .onChange(of: model.isPlacing) { was, isPlacing in
+                            guard was, !isPlacing, model.placed == nil else { return }
+                            withAnimation { reader.scrollTo(model.problem == nil ? Self.noticeId : Self.problemId, anchor: .center) }
+                        }
                     }
-                    .scrollDismissesKeyboard(.interactively)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
                 } else {
                     EmptyState(
                         icon: .shoppingBag,
@@ -193,7 +204,25 @@ struct StorefrontCheckoutSheet: View {
                 reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
             )
         }
+        .sheet(item: $choosing) { choosing in
+            StorefrontItemSheet(item: choosing.item, before: choosing.line) { model.change(choosing.line, to: $0) }
+        }
         .accessibilityIdentifier("checkout")
+    }
+
+    private func chooseAgain(_ line: StorefrontBagLine) {
+        guard !isReadingItem else { return }
+        isReadingItem = true
+        cantChoose = nil
+        Task {
+            do throws(StorefrontCheckoutModel.CantChoose) {
+                choosing = try await ChoosingAgain(line: line, item: model.readItem(of: line))
+            } catch {
+                cantChoose = error.words
+                AccessibilityNotification.Announcement(error.words).post()
+            }
+            isReadingItem = false
+        }
     }
 }
 
@@ -359,6 +388,28 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.error)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.line.notHere")
+                } else if model.problem?.asksAgain(line) == true {
+                    Text("Its options changed")
+                        .scaledFont(12.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                    Button { chooseAgain(line) } label: {
+                        Text(isReadingItem ? "One moment\u{2026}" : "Choose again")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReadingItem || model.isPlacing)
+                    .accessibilityLabel("Choose the options for \(line.name) again")
+                    .accessibilityIdentifier("checkout.line.chooseAgain")
+                    if let cantChoose {
+                        Text(cantChoose)
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.line.cantChoose")
+                    }
                 } else if let left {
                     Text(left > 0 ? "Only \(left) left" : "Sold out")
                         .scaledFont(12.5, weight: .semibold)
@@ -384,6 +435,16 @@ extension StorefrontCheckoutSheet {
         return model.preview?.items.first {
             $0.catalogItemId == line.itemId && $0.quantity == line.quantity && Set($0.modifiers.map(\.optionId)) == made
         }?.lineTotalText
+    }
+}
+
+/// A line of the bag with its item as it is sold now.
+private struct ChoosingAgain: Identifiable {
+    let line: StorefrontBagLine
+    let item: StorefrontItem
+
+    var id: String {
+        line.id
     }
 }
 

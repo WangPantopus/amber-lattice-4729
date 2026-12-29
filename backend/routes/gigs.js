@@ -687,6 +687,7 @@ const bidAmountSchema = gigAmountSchema.custom((value, helpers) => value > 0 ? v
 const readKey = Joi.string().hex().length(32).allow(null);
 // A new offer from an app that says nothing has none, and nothing but their own answer ever writes it.
 const readBy = (body) => ({ read_key: body?.read_key || null, read_at: new Date().toISOString() });
+// The offer’s created_at remains the start of the conversation check, even after another read.
 // A change of it, or a yes to a counter, from a page that didn't show the task leaves both as they are: what they had read is what they had read, and a task that changed since has another key.
 const readAgainBy = (body) => (body?.read_key ? readBy(body) : {});
 /** An offer's row for an answer: what its helper had read is between their app and the server. */

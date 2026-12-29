@@ -671,6 +671,25 @@ router.get('/suggest', verifyToken, suggestLimiter, async (req, res) => {
   }
 });
 
+/** `expanded_near` for a headquarters, whose town has its state. */
+function nearOf({ city, lat, lng }) {
+  const [town, state] = String(city || '').split(', ');
+  return { city: town || null, state: state || null, lat, lng };
+}
+
+/** The headquarters of a well-known company called this, and other places of its name; none when it is no such company. */
+async function wellKnown(user, words, limit) {
+  if (words.length < 2 || !await businessMapOn(user)) return [];
+  try {
+    const { ledByHeadquarters, listingsFor } = require('../services/businessMap/suggest');
+    if (!(await ledByHeadquarters([], { q: words, limit })).length) return [];
+    return await listingsFor({ q: words, limit });
+  } catch (err) {
+    logger.warn('business_map.search_known_failed', { error: err.message });
+    return [];
+  }
+}
+
 /**
  * GET /search
  *
@@ -718,6 +737,20 @@ router.get('/search', verifyToken, async (req, res) => {
       : null;
 
     const foundingOnly = req.query.founding_only === 'true';
+    const verifiedOnly = req.query.verified_only === 'true';
+    // Read when answering: a box changes the radius.
+    const filtersActive = () => ({
+      categories: categories || [],
+      radius_miles: radiusMiles,
+      open_now: openNow,
+      worked_nearby: workedNearby,
+      accepts_gigs: acceptsGigs,
+      new_on_pantopus: newOnly,
+      verified_only: verifiedOnly,
+      rating_min: ratingMin,
+      entity_type: entityTypes || [],
+      founding_only: foundingOnly,
+    });
 
     // Nearby counts in results follow neighbor-count's k-anonymity threshold for the category asked about OR any
     // sensitive category the business itself belongs to. The search has no home density for the area, so the default
@@ -768,6 +801,23 @@ router.get('/search', verifyToken, async (req, res) => {
     }
 
     if (centerLat == null || centerLon == null) {
+      // "google" can be answered without a place, "pizza" can't: then the apps ask where to look.
+      const known = page === 1 && !categories && !mapGroups && await wellKnown(req.user, queryWords, pageSize);
+      if (known?.length) {
+        return res.json({
+          results: [],
+          pagination: { page: 1, page_size: pageSize, total_count: 0, total_pages: 0, has_more: false },
+          sort,
+          sort_label: 'Best match',
+          filters_active: filtersActive(),
+          banner: null,
+          // Not "nearby": nobody knows near what.
+          ...(listingsOn ? {
+            expanded_search: true, expanded_near: nearOf(known[0]),
+            listings: known, listings_total: known.length, listings_page: 1, listings_has_more: false,
+          } : {}),
+        });
+      }
       return res.status(400).json({
         error: 'Location required. Provide lat/lon or set up your home address.',
       });
@@ -791,7 +841,6 @@ router.get('/search', verifyToken, async (req, res) => {
     let matchedItems = found.matchedItems;
 
     // 4. Apply JS-side filters
-    const verifiedOnly = req.query.verified_only === 'true';
     // The map's Verified chip: the same tick its markers carry (Pantopus verified the business).
     const verifiedChip = listingsOn && req.query.verified === 'true';
     const now = new Date();
@@ -855,6 +904,23 @@ router.get('/search', verifyToken, async (req, res) => {
       }
     } else {
       expanded = null;
+    }
+    // A well-known company is found wherever it is; in a box, the list is what the map shows.
+    if (listingsOn && !box && queryWords.length >= 2 && page === 1 && listingsPart.listings_page === 1
+      && !(mapGroups || categories || openNow || verifiedOnly || verifiedChip || req.query.on_pantopus === 'true')) {
+      const { ledByHeadquarters } = require('../services/businessMap/suggest');
+      const led = await ledByHeadquarters(listingsPart.listings, {
+        q: queryWords, center: { lat: centerLat, lng: centerLon }, businesses: results, limit: pageSize, now,
+      });
+      if (led !== listingsPart.listings) {
+        const { shown } = require('../services/businessMap/closest');
+        const added = led.length - listingsPart.listings.length;
+        // Nothing around here: "showing closest near Mountain View".
+        if (led[0].headquarters && (expanded || !(results.length || listingsPart.listings.length))) {
+          expanded = { near: nearOf(led[0]) };
+        }
+        listingsPart = { ...listingsPart, listings: led.map(shown), listings_total: listingsPart.listings_total + added };
+      }
     }
 
     // 5–6. Scores, the Trust Lens order and the reserved new-business slot (publicSearch.rankRows). The closest ones are
@@ -973,18 +1039,7 @@ router.get('/search', verifyToken, async (req, res) => {
       },
       sort,
       sort_label: sortLabel,
-      filters_active: {
-        categories: categories || [],
-        radius_miles: radiusMiles,
-        open_now: openNow,
-        worked_nearby: workedNearby,
-        accepts_gigs: acceptsGigs,
-        new_on_pantopus: newOnly,
-        verified_only: verifiedOnly,
-        rating_min: ratingMin,
-        entity_type: entityTypes || [],
-        founding_only: foundingOnly,
-      },
+      filters_active: filtersActive(),
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
       ...(expanded ? { expanded_search: true, expanded_near: expanded.near } : {}),
       ...listingsPart,

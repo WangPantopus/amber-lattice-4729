@@ -1444,7 +1444,7 @@ router.post('/coupon/order', async (req, res, next) => {
       .or([`user_id.eq.${req.user.id}`, ...(homeIds.length ? [`home_id.in.(${homeIds.join(',')})`] : [])].join(','))
       .order('created_at').limit(1);
     if (error) return res.status(503).json({ error: "We couldn't check this coupon. Please try again.", code: 'COUPON_UNAVAILABLE' });
-    const redemption = rows?.[0];
+    const redemption = await coupons.withOrderHold(rows?.[0]);
     if (!redemption) return res.status(404).json({ error: 'Clip this coupon first.', code: 'COUPON_NOT_CLIPPED' });
     if (redemption.status === 'redeemed') {
       return res.status(409).json({ error: 'This coupon has already been used.', code: 'ALREADY_REDEEMED', redeemed_at: redemption.redeemed_at });

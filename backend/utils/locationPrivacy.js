@@ -249,7 +249,7 @@ function resolveGigPrecision(gig, viewerId) {
   const gigStatus = gig.status || '';
   const assignedStatuses = ['assigned', 'active', 'in_progress', 'completed'];
   // (A booking that Pantopus made by itself opens the address a little later: services/taskAddress.js.)
-  if (isAssigned && assignedStatuses.includes(gigStatus) && !(Date.parse(gig.address_from) > Date.now())) {
+  if (isAssigned && assignedStatuses.includes(gigStatus) && !require('../services/taskAddress').isHeldBack(gig, viewerId)) {
     return { precision: 'exact_place', isOwner: false, locationUnlocked: true };
   }
 

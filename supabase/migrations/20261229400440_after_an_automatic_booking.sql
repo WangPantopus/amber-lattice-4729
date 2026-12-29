@@ -145,6 +145,9 @@ BEGIN
  booked := jsonb_path_query_first(a.events, '$[*] ? (@.did == "booked")');
  starts := lower(public.deal_gig_hours(g, b));
  IF starts IS NULL THEN RETURN false; END IF;
+ -- Nobody sees the automatic-booking warning for a manual booking while the feature is off.
+ IF a.id IS NULL AND NOT EXISTS (SELECT FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hire'
+   AND (enabled_globally OR enabled_for_internal_team OR cardinality(beta_user_ids) > 0)) THEN RETURN false; END IF;
  IF p_action = 'worker_release' THEN
   RETURN coalesce(p_actor_id = g.accepted_by AND starts < at + interval '1 day'
    AND NOT EXISTS (SELECT FROM public."GigChangeOrder" c WHERE c.gig_id = g.id AND c.requested_by = g.accepted_by AND c.created_at >= g.accepted_at)
