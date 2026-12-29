@@ -80,7 +80,7 @@ async function paymentsOf(rows) {
 async function summary(day, rows) {
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
   const payments = await paymentsOf(rows);
-  const out = { homes: homes.length, fee_pct: null, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
+  const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0 };
   for (const b of homes) {
     const paid = payments.get(String(b.id)) || [];
@@ -89,6 +89,8 @@ async function summary(day, rows) {
     // eslint-disable-next-line no-await-in-loop -- at most eight homes
     const share = taken ? { fee_cents: sum((payment) => payment.amount_total - payment.amount_to_payee), net_cents: sum((payment) => payment.amount_to_payee), fee_pct: Number(paid[0].fee_pct) }
       : await shareOf(day, b.price_cents, b.tax_cents); // eslint-disable-line no-await-in-loop
+    // The first home's. When another home pays another rate, `fee_mixed` says that one percent isn't true for all.
+    if (out.fee_pct !== null && out.fee_pct !== share.fee_pct) out.fee_mixed = true;
     out.fee_pct ??= share.fee_pct;
     out.customer_total_cents += b.price_cents;
     out.fee_cents += share.fee_cents;

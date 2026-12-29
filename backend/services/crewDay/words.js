@@ -117,7 +117,10 @@ function problemState(b, day, state, paused) {
   if (visit?.status === 'booked') return state('problem', 'info', `The crew comes back ${at(visit)}`, paused, 'crew');
   if (offer?.status === 'open') return offer.kind === 'finish' ? theirs('The crew offers to come back', `${at(offer)}.`) : theirs(offer.total_cents ? `The crew offers ${rules.formatReceipt(offer.total_cents)}` : 'The crew offers to take the whole price off', 'Accept it, decline it, or ask us for help.');
   if (late) return state('problem', 'warn', 'The crew sent its report late', 'It came after midnight, with no start time, so Pantopus is checking it. Nothing is charged unless you say it looks good.', 'you', b.problem_due_at, 'We\'ll answer by');
-  return state('problem', 'warn', 'Pantopus support has your report', paused, 'pantopus', b.problem_due_at, 'We\'ll answer by');
+  const { with_support_at: asked, appeals } = b.proposal?.case || {};
+  if (asked || appeals) return state('problem', 'warn', 'Pantopus support has your report', paused, 'pantopus', b.problem_due_at, 'We\'ll answer by');
+  if (!b.problem_note && !b.problem_photo_paths?.length) return state('problem', 'warn', 'You reported a problem', `${paused} Say what is wrong, so the crew can put it right.`, 'you', b.problem_due_at, 'Pantopus support steps in by');
+  return state('problem', 'warn', 'The crew has your report', `${paused} They can come back, offer a lower price or explain. You can ask us for help at any time.`, 'crew', b.problem_due_at, 'Pantopus support steps in by');
 }
 /** The same, for the crew. */
 function crewProblem(b, state, line) {
