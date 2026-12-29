@@ -492,7 +492,9 @@ async function readBusinessHosts(businessId, eventType, hostUserId) {
   }
   const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one') && onTeam.has(hostUserId);
   return (byHours) => {
-    const ids = !assigned.length && byHours && firstOwner ? [firstOwner] : assigned;
+    // Opening hours cover an unassigned service. They cannot replace a team
+    // whose selected workers have all left or lost their booking role.
+    const ids = !assignees.data?.length && byHours && firstOwner ? [firstOwner] : assigned;
     return [...new Set(hostFirst ? [hostUserId, ...ids] : ids)];
   };
 }
