@@ -77,7 +77,9 @@ export default function OrderTracker({ id }: { id: string }) {
     // Signed in, changes arrive over the socket; this is the safety net, and all a guest has.
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
-      if (!status || CLOSED.has(status)) return false;
+      if (!status) return false;
+      // A finished order changes no more. A guest's is still asked for now and then, as their check can be ended early.
+      if (CLOSED.has(status)) return guest?.proof ? 60_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
