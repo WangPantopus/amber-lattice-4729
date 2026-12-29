@@ -544,7 +544,7 @@ async function reserve(bookingId, who, body = {}) {
   let reserved;
   try {
     reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : null, consent_at: nowIso(),
-      consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
   } catch (err) {
     if (err.code !== 'DAY_FULL') throw err;
     if (walking) {
@@ -682,6 +682,7 @@ async function useCard(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
   if (![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now.");
   const card = await cards.chosen(booking, body);
+  if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
   const result = await money.useCard(booking, day, card);
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
   return result;

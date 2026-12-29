@@ -402,9 +402,9 @@ async function homeReserved(day, booking, committed) {
 async function homeJoined(day, booking) {
   await crew(day, { type: 'crew_day_new_booking', title: `A home joined your route: ${m(booking.price_cents)} held`, plain: 'A home joined your route', body: `${day.title}. Its card is held. It's your last stop, with its address.`, booking, key: `crew-day-joined:${booking.id}` });
 }
-async function walkUpJoined(day, booking) {
+async function walkUpJoined(day, booking, title) {
   const { arrives_text: arrives } = booking.proposal.walk_up;
-  await household(day, booking, { type: 'crew_day_booked', title: `You're next: ${m(booking.price_cents)} is held`, push: false, body: `${await crewName(day)} arrives ${arrives.replace('About', 'about')}. ${m(booking.price_cents)} is held, not charged. Cancel free any time before the work starts.`, rows: totalRows(booking), button: 'Open my visit', key: `crew-day-walk-up:${booking.id}` });
+  await household(day, booking, { type: 'crew_day_booked', title: `${title}: ${m(booking.price_cents)} is held`, push: false, body: `${await crewName(day)} arrives ${arrives.replace('About', 'about')}. ${m(booking.price_cents)} is held, not charged. Cancel free any time before the work starts.`, rows: totalRows(booking), button: 'Open my visit', key: `crew-day-walk-up:${booking.id}` });
 }
 async function walkUpOver(day, booking) {
   await household(day, booking, { type: 'crew_day_ended', title: 'There\'s no visit today', push: false, body: 'Your card wasn\'t held in time, so you\'re not on the crew\'s route. Nothing was charged, and any hold is let go.', button: 'See the details' });
