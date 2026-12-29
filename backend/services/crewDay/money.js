@@ -153,8 +153,8 @@ async function summary(day, rows, known = null) {
       out.awaiting_payout_cents += share.net_cents - gone;
     }
     // One that waits for its household's yes isn't charged yet either. That is all the crew reads of it.
-    if (b.status === 'done' || (b.status === 'payment_failed' && again.payOf(b))) out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
-    if ((b.status === 'payment_failed' && !again.payOf(b)) || b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
+    if (['done', 'payment_failed'].includes(b.status)) out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
+    if (b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
   }
   out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
   if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;
@@ -457,7 +457,9 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
 async function useCard(booking, day, card) {
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
   if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return { booking: await swapCard(booking, day, card), approve: null };
-  let current = await patch(booking.id, card, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status))));
+  // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
+  const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso() } }) } : {};
+  let current = await patch(booking.id, { ...card, ...yes }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status))));
   if (!current) throw busyNow();
   const needsCharge = current.status === 'payment_failed';
   const needsHold = rules.ON_ROUTE.includes(current.status) && current.hold_state === 'failed';
@@ -692,11 +694,16 @@ async function chargeLower(booking) {
 /** The household approves what is due, on the card it sees. Answers as useCard does. */
 async function payAgain(booking, day, said) {
   if (booking.status === 'paid') return { booking, approve: null };
-  if (!again.waits(booking)) throw new CrewDayError(409, 'NOTHING_TO_PAY', 'Nothing waits to be paid here. Refresh to see where it stands.');
+  if (!again.waits(booking) && !again.bankAsks(booking)) throw new CrewDayError(409, 'NOTHING_TO_PAY', 'Nothing waits to be paid here. Refresh to see where it stands.');
   if (booking.problem_status === 'open') throw new CrewDayError(409, 'PROBLEM_OPEN', 'Your report is still open, and nothing is charged until it is sorted.');
-  if (claimLive(booking.charge_claimed_at)) throw busyNow();
+  if (claimLive(booking.charge_claimed_at) || again.checking(booking)) throw busyNow();
   const yes = again.yesFrom(booking, said);
   if (!yes) throw new CrewDayError(422, 'VALIDATION', 'Check the amount and the card, then approve them.', { field: 'charge_ok' });
+  if (again.bankAsks(booking)) {
+    // Approved with the bank meanwhile, with the answer lost: found first. Otherwise the bank's own page opens again.
+    const now = await checkCard(booking.id);
+    return again.bankAsks(now) ? approval(now, day) : { booking: now, approve: null };
+  }
   const current = await patch(booking.id, { proposal: again.withPay(booking, { approved: yes }) }, (q) => unclaimed('charge_claimed_at')(q.eq('status', 'payment_failed').eq('updated_at', booking.updated_at)));
   if (!current) throw busyNow();
   return afterCharge(await charge(current, { reason: 'yes', quiet: true }), day);
@@ -706,19 +713,24 @@ async function payAgain(booking, day, said) {
 async function afterCharge(current, day) {
   if (current.status !== 'payment_failed') return { booking: current, approve: null };
   if (claimLive(current.hold_claimed_at) || claimLive(current.charge_claimed_at)) throw busyNow();
-  if (again.waits(current)) throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t reach your bank just now. We check what happened before your card is asked again. Try again in a few minutes.');
-  if (current.charge_failure !== 'authentication_required') throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(current)} was declined. Nothing was charged. Try another card.`);
+  // A yes that wasn't used up: the bank hasn't answered, and nobody says "declined" or "nothing was charged".
+  if (again.approved(current)) throw new CrewDayError(503, 'UNAVAILABLE', again.household(current, 'your crew', false).body);
+  if (!again.bankAsks(current)) throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(current)} was declined. ${again.nothing(current)} Try another card.`);
   return approval(current, day);
 }
 
 async function chargeFailed(day, booking, failure, { reason, quiet }) {
-  const failed = await patch(booking.id, { status: 'payment_failed', charge_failure: failure, charge_claimed_at: null, invoice_id: null,
+  let failed = await patch(booking.id, { status: 'payment_failed', charge_failure: failure, charge_claimed_at: null, invoice_id: null,
     hold_state: null, hold_expires_at: null }, (q) => q.in('status', ['done', 'payment_failed']));
-  // A yes is for one try. The crew learns nothing of a card that was asked again.
-  if (again.payOf(failed || {})?.approved) await patch(failed.id, { proposal: again.withPay(failed, { approved: null }) }, (q) => q.eq('updated_at', failed.updated_at));
-  if (failed && booking.status !== 'payment_failed') {
-    await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'charge_failed', data: { reason }, visibleTo: again.payOf(failed) ? 'household' : 'both' });
-    if (!quiet) await notices.chargeFailed(day, failed, again.payOf(failed) ? await holdsGone(failed.id).catch(() => false) : false).catch(() => {});
+  // The bank has answered, so the yes is used up.
+  for (let attempt = 0; failed && again.payOf(failed)?.approved && attempt < 5; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop -- the next try only when something else changed the visit in between
+    failed = await patch(failed.id, { proposal: again.withPay(failed, { approved: null }) }, (q) => q.eq('updated_at', failed.updated_at)) || await readBooking(failed.id);
+  }
+  // Somebody who is paying on the page reads it there; the clock's own try is told.
+  if (failed && (booking.status !== 'payment_failed' || reason === 'due')) {
+    await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'charge_failed', data: { reason }, visibleTo: 'household' });
+    if (!quiet) await notices.chargeFailed(day, failed, await holdsGone(failed.id).catch(() => false)).catch(() => {});
   }
   return failed || readBooking(booking.id);
 }

@@ -316,14 +316,10 @@ async function holdEnding(day, booking, endsAt) {
   await team('A Crew Day hold ends soon', day, { type: visit('problem_opened'), body: `The hold of ${rules.formatReceipt(booking.price_cents)} for an open case on ${day.title} ends ${by(endsAt, day)}. Answer before then, or the household has to approve the payment again.` });
 }
 async function chargeFailed(day, booking, gone = false) {
-  if (again.payOf(booking)) {
-    const { title, body } = again.household(booking, await crewName(day), gone);
-    await household(day, booking, { type: visit('charge_failed'), title, body, button: 'Pay with another card' });
-    await crew(day, { type: visit('charge_failed_crew'), title: again.CREW.title, body: `${day.title}: ${again.CREW.body.replace(/^W/, 'w')}`, booking, push: false });
-    return;
-  }
-  await household(day, booking, { type: visit('charge_failed'), title: 'Your card didn\'t go through', body: `The work is done and ${m(rules.dueCents(booking))} is due to ${await crewName(day)}. Use another card to pay.`, button: 'Pay with another card' });
-  await crew(day, { type: visit('charge_failed_crew'), title: 'A home\'s card was declined', body: `${day.title}: we asked the household for another card.`, booking, push: false });
+  const { title, body } = again.household(booking, await crewName(day), gone);
+  await household(day, booking, { type: visit('charge_failed'), title, body, button: again.bankAsks(booking) ? 'Review and pay' : 'Pay with another card' });
+  // The crew reads that the payment waits, never why.
+  await crew(day, { type: visit('charge_failed_crew'), title: again.CREW.title, body: `${day.title}: ${again.CREW.body.replace(/^W/, 'w')}`, booking, push: false });
 }
 async function refundStuck(day, booking, line) {
   await team('A Crew Day refund keeps failing', day, { type: visit('problem_opened'), body: `${line} Look at the payment, and tell the household when it will be there.` });

@@ -89,10 +89,11 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
     case 'done':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
+      if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
       return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} charged`);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
-      if (again.payOf(b)) { const said = again.household(b, crewName, b.holds_gone === true); return state('payment_failed', 'warn', said.title, said.body, 'you'); }
+      { const said = again.household(b, crewName, b.holds_gone === true); return state('payment_failed', again.checking(b) ? 'info' : 'warn', said.title, said.body, again.checking(b) ? null : 'you'); }
       return state('payment_failed', 'warn', 'Your card didn\'t go through', `The work is done and ${m(rules.dueCents(b))} is due. Use another card to pay ${crewName}.`, 'you');
     case 'paid':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The crew\'s payout is on hold.');
@@ -175,7 +176,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
     if (!b.started_at) out.push(leave);
   }
   if (b.status === 'done' && (b.problem_status !== 'open' || rules.lateReport(b))) out.push(act('looks_good', `Looks good, pay ${m(b.price_cents)}`, 'primary'));
-  if (b.status === 'payment_failed' && b.problem_status !== 'open') out.push(act('fix_card', again.waits(b) ? 'Review and pay' : 'Pay with another card', 'primary'));
+  if (b.status === 'payment_failed' && b.problem_status !== 'open' && !again.checking(b)) out.push(act('fix_card', again.waits(b) || again.bankAsks(b) ? 'Review and pay' : 'Pay with another card', 'primary'));
   if (['paid', 'refunded'].includes(b.status)) out.push(act('receipt', 'Open card receipt'));
   if (b.problem_status === 'open') out.push(act('add_to_report', 'Add a note or photo'));
   else if (reportable && !b.missed_at) out.push(act('report', 'Something\'s wrong', b.status === 'done' ? 'secondary' : 'quiet'));
@@ -217,9 +218,9 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
     case 'done':
       if (b.problem_status === 'open') return crewProblem(b, state, 'Payment is paused for this home only.', canEdit);
       if (!b.charge_due_at) return state('reported', 'In review', 'info', 'We\'re telling the household. Its 24 hours to look start then.');
+      if (!again.chargesItself(b)) return state('reported', 'In review', 'info', 'Payment comes after the household has looked.');
       return state('reported', 'In review', 'info', `Charged ${at(b.charge_due_at)}, or sooner if they confirm.`, b.charge_due_at);
-    case 'payment_failed': if (again.payOf(b)) return state('reported', again.CREW.title, 'info', again.CREW.body);
-      return state('reported', 'Card declined', 'warn', 'We asked the household for another card.');
+    case 'payment_failed': return state('reported', again.CREW.title, 'info', again.CREW.body);
     case 'paid': return b.problem_status === 'open' ? crewProblem(b, state, 'Your payout for this home is on hold.', canEdit)
       : state('reported', b.refunded_cents ? 'Partly refunded' : 'Paid', 'good', null);
     case 'refunded': return state('reported', 'Refunded', 'neutral', null);

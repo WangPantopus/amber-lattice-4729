@@ -27,6 +27,10 @@ const m = (cents) => rules.formatReceipt(cents);
  */
 const takesLess = () => false;
 
+// The bank approves this one only together with the household: their page opens it again, however often it was closed.
+const BANK = 'authentication_required';
+const CHECKING_MS = 60 * 60 * 1000;
+
 const payOf = (b) => b.proposal?.pay || null;
 const withPay = (b, fields) => ({ ...(b.proposal || {}), pay: { ...payOf(b), ...fields } });
 /** Waiting for the household to approve its payment. */
@@ -46,13 +50,19 @@ function endsAt(b) {
   if (b.hold_state !== 'placed' || !b.hold_expires_at) return null;
   return [b.hold_expires_at, ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => hold.expires_at)].filter(Boolean).sort((x, y) => Date.parse(x) - Date.parse(y))[0];
 }
-/** What is or was held for this visit, in cents; null when nothing ever was. */
-const heldCents = (b) => (b.hold_state === 'placed' ? b.price_cents : payOf(b)?.held_cents ?? null);
+/** Something is really held for this visit now. */
+const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now;
+/** What is or was held for what is still due, in cents; null when nothing ever was. */
+const heldCents = (b) => (b.hold_state === 'placed' ? rules.dueCents(b) : payOf(b)?.held_cents ?? null);
+
+/** The bank wants the household's approval, and hasn't had it. */
+const bankAsks = (b) => b.status === 'payment_failed' && b.charge_failure === BANK;
 
 /** Why the card would have to be asked anew to be paid `total`, or null when the hold that stands can be taken. */
 function asks(b, total = b.price_cents) {
   if (total === 0) return null;
   if (waits(b)) return b.charge_failure;
+  if (bankAsks(b)) return total === b.price_cents ? BANK : WHY.lower;
   // A card that was refused: another one pays what is due, and a new price is a new question.
   if (b.status === 'payment_failed') return total === b.price_cents ? null : WHY.lower;
   if (b.status !== 'done') return null;
@@ -67,11 +77,21 @@ function approved(b) {
   return Boolean(yes) && yes.total_cents === rules.dueCents(b) && yes.payment_method_id === b.payment_method_id;
 }
 
+/** A yes is on record and the bank's answer isn't: nobody can say yet whether money moved, and nobody pays a second time. */
+const checking = (b, now = Date.now()) => b.status === 'payment_failed' && approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS;
+
+/** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
+const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
+
 /** What is written with a new price, or with a yes, when the card has to be asked anew for it. Null when the hold that stands is taken. */
 function mark(b, total, { by, said = null }) {
   const why = asks(b, total);
   return why && { why, by, held_cents: heldCents(b), approved: yesFrom(b, said, total) };
 }
+
+/** Extra work that was charged from its own hold before the rest had to wait, in cents. */
+const apart = (b) => b.price_cents - rules.dueCents(b);
+const nothing = (b) => (apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
 
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
 
@@ -81,11 +101,13 @@ const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : tota
  */
 function words(b, total = b.price_cents, { accepting = false } = {}) {
   const why = asks(b, total);
-  if (!why || !b.payment_method_id) return null;
+  if (!why || !b.payment_method_id || checking(b)) return null;
   const due = dueFor(b, total);
   const button = `${accepting ? 'Accept and pay' : 'Pay'} ${m(due)}`;
-  const held = heldCents(b);
-  const then = why === WHY.ended ? ' Your bank ended the earlier hold, so nothing was charged.' : why === WHY.changed ? ' The total changed after you reserved.' : held ? ` The earlier hold of ${m(held)} is let go.` : '';
+  const was = heldCents(b);
+  // What a payment that waits says of its hold stands above the button already.
+  const then = why === WHY.ended ? ` Your bank ended the earlier hold, so ${apart(b) ? 'the rest wasn\'t' : 'nothing was'} charged.` : why === WHY.changed ? ' The total changed after you reserved.'
+    : why === BANK ? ' Your bank will ask you to approve it.' : was && !waits(b) && b.status !== 'payment_failed' ? ` The earlier hold of ${m(was)} is let go.` : '';
   return { total_cents: due, card_last4: b.card_last4, card_text: cards.label(b), button, text: `${button} with ${cards.label(b)}.${then}` };
 }
 
@@ -107,13 +129,22 @@ function household(b, crewName, gone) {
   const pay = payOf(b);
   const due = m(rules.dueCents(b));
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
-  if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. Nothing was charged.${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
+  if (checking(b)) return { title: 'We\'re checking your payment', body: `We couldn't reach your bank just now. We check what happened before your card is asked again, so please don't pay a second time. We'll tell you how it went.` };
+  if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
+  if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
   const how = b.card_last4 ? `Pay with ${cards.label(b)}, or use another card.` : 'Add a card to pay.';
-  if (b.charge_failure === WHY.ended) return { title: 'Approve your payment again', body: `The work is done and ${due} is due to ${crewName}. Your bank ended the hold on your card, so nothing was charged. ${how}` };
-  if (b.charge_failure === WHY.changed) return { title: 'Approve your payment', body: `The work is done and ${due} is due to ${crewName}. The total changed after you reserved, so nothing was charged yet. ${how}` };
-  return { title: 'Approve your payment again', body: `${pay?.by === 'household' ? `You accepted ${due}` : `Pantopus support lowered the price to ${due}`}. Nothing was charged.${hold} ${how}` };
+  if (b.charge_failure === WHY.ended) return { title: 'Approve your payment again', body: `The work is done and ${due} is due to ${crewName}. Your bank ended the hold on your card${apart(b) ? `. ${nothing(b)}` : ', so nothing was charged.'} ${how}` };
+  if (b.charge_failure === WHY.changed) return { title: 'Approve your payment', body: `The work is done and ${due} is due to ${crewName}. The total changed after you reserved${apart(b) ? `. ${nothing(b)}` : ', so nothing was charged yet.'} ${how}` };
+  return { title: 'Approve your payment again', body: `${pay?.by === 'household' ? `You accepted ${due}` : `Pantopus support lowered the price to ${due}`}. ${nothing(b)}${hold} ${how}` };
+}
+
+/** Where the money of a payment that waits stands, in one line. The crew reads no reason. */
+function line(b, side) {
+  if (side === 'crew') return `${CREW.title}.`;
+  const due = `${m(rules.dueCents(b))} is due.`;
+  return checking(b) ? 'We\'re checking the payment.' : waits(b) ? `${due} It waits for approval.` : bankAsks(b) ? `${due} The bank wants it approved.` : `${due} The card was refused.`;
 }
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, endsAt, heldCents, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
