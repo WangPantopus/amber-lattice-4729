@@ -417,11 +417,11 @@ function bookingDetails(eventType, req, inviteeUserId, host = null) {
 const JUST_USED_MS = 10 * 1000;
 
 /** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
-async function usedByThem(eventType, req, inviteeUserId, { wait = false } = {}) {
+async function usedByThem(eventType, req, inviteeUserId, { host, wait = false } = {}) {
   const startMs = Date.parse(req.body.start_at);
   if (!inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
   for (let tries = wait ? 6 : 1; ; tries -= 1) {
-    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId));
+    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId, host));
     if (made || tries <= 1) return made;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -518,7 +518,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
       const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt)
-        : await usedByThem(eventType, req, inviteeUserId, { wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
+        : await usedByThem(eventType, req, inviteeUserId, { host, wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
       if (made) return await answer(made);
       // The booking made by this use of the link was never paid for and is let go (they chose someone else, or took too
       // long): the link is good again, for any of its times.
@@ -549,7 +549,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     link = claimed?.[0] || null;
     if (!claimed || !claimed.length) {
       try {
-        const made = await usedByThem(eventType, req, inviteeUserId, { wait: true });
+        const made = await usedByThem(eventType, req, inviteeUserId, { host, wait: true });
         if (made) return await answer(made);
       } catch (err) {
         if (!err.statusCode) throw err;

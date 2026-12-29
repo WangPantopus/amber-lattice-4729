@@ -438,6 +438,13 @@ async function readBusinessHosts(businessId, eventType, hostUserId) {
   const onTeam = new Set((team.data || []).map((m) => m.user_id));
   const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
   const assigned = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id)).filter((id) => onTeam.has(id));
+  // A customer who picked a person can only move to that person's openings. Even by opening hours,
+  // never substitute the owner if that person is gone, no longer does the service or can only view.
+  if (eventType.requireSelectedHost) {
+    const eligible = eventType.assignment_mode === 'round_robin' && hostUserId && assigned.includes(hostUserId)
+      && (team.data || []).some((m) => m.user_id === hostUserId && m.role_base !== 'viewer');
+    if (!eligible) return () => [];
+  }
   const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one') && onTeam.has(hostUserId);
   return (byHours) => {
     const ids = !assigned.length && byHours && firstOwner ? [firstOwner] : assigned;
@@ -679,7 +686,9 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return [];
 
   const { memberIds, schedules, requiredMemberIds } = await resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId);
-  const activeMemberIds = memberIds.filter((id) => schedules[id]); // members without a schedule contribute nothing
+  // Keep the service's grid clock even when the selected member has a schedule in another time zone.
+  const scheduled = memberIds.filter((id) => schedules[id]);
+  const activeMemberIds = eventType.requireSelectedHost ? scheduled.filter((id) => id === hostUserId) : scheduled;
   if (!activeMemberIds.length) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
@@ -727,7 +736,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
 
   // Reference tz for the candidate grid: single-owner -> their schedule tz; multi -> first member's tz.
   // A business's opening hours set its grid, wherever its people keep their own schedules.
-  const firstSchedule = schedules[activeMemberIds[0]];
+  const firstSchedule = schedules[scheduled[0]];
   const refTz = firstSchedule?.openHours?.timezone || firstSchedule?.timezone || viewerTimezone || 'UTC';
 
   const slots = computeSlotsCore({

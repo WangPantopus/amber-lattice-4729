@@ -54,6 +54,16 @@ function buildPolicySnapshot(et) {
 /** True when a booking's guest may cancel it: as it was when they booked a business's, whatever the service says now. */
 const guestMayCancel = (booking, eventType) => (booking.policy_snapshot?.allow_invitee_cancel ?? eventType?.allow_invitee_cancel) !== false;
 
+// The guest sees the policy. Keep the person's identity in host_user_id alone.
+const selectedHostOnly = (booking) => booking.owner_type === 'business' && booking.policy_snapshot?.selected_host_only === true;
+
+// A customer can still name the person while paying. Don't move or reassign a pending booking across that change.
+function updateWithChoice(booking, changes) {
+  const query = supabaseAdmin.from('Booking').update(changes).eq('id', booking.id);
+  return booking.owner_type === 'business' && booking.status === 'pending' && booking.updated_at
+    ? query.eq('updated_at', booking.updated_at) : query;
+}
+
 async function getEventTypeById(id) {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
   return data || null;
@@ -72,7 +82,8 @@ async function getPageById(id) {
 function eventTypeFor(booking, eventType) {
   if (!eventType || booking.owner_type !== 'business') return eventType;
   const minutes = Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / MIN_MS);
-  return { ...eventType, default_duration: minutes, durations: [minutes] };
+  const service = selectedHostOnly(booking) ? { ...eventType, requireSelectedHost: true } : eventType;
+  return { ...service, default_duration: minutes, durations: [minutes] };
 }
 
 /**
@@ -129,6 +140,7 @@ async function eligibleHostIds(booking, eventType) {
  * @returns {Promise<string[]>}
  */
 async function reassignCandidates(booking, eventType) {
+  if (selectedHostOnly(booking)) return [];
   try {
     return [...await eligibleHostIds(booking, eventType)].filter((id) => id !== booking.host_user_id);
   } catch (err) {
@@ -452,16 +464,23 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   }
 
   const oc = ownerColumns(eventType.owner_type, eventType.owner_id);
+  if (chosenHost && (eventType.owner_type !== 'business' || eventType.assignment_mode !== 'round_robin')) {
+    throw new BookingError("That person isn't available for this service.", 422, 'HOST_NOT_OFFERED');
+  }
 
   // Fast pre-check against the engine (the DB constraint is the atomic source of truth).
   const avail = await availabilityService.isSlotAvailable({
     ownerType: eventType.owner_type,
     ownerId: eventType.owner_id,
-    eventType,
+    eventType: chosenHost ? { ...eventType, requireSelectedHost: true } : eventType,
+    ...(chosenHost ? { hostUserId: chosenHost.userId } : {}),
     startIso,
     endIso,
     viewerTimezone: invitee.timezone,
   });
+  if (chosenHost && (!avail.available || !avail.eligibleHosts.includes(chosenHost.userId))) {
+    throw new BookingError(`${chosenHost.name} isn't free at that time.`, 409, 'HOST_UNAVAILABLE');
+  }
   if (!avail.available) {
     throw new BookingError('That time is no longer available.', 409, 'SLOT_UNAVAILABLE');
   }
@@ -488,10 +507,6 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     hostUserId = avail.eligibleHosts[0] || ownerHostId || null;
     attendees = avail.eligibleHosts; // all required members
   } else if (mode === 'round_robin') {
-    // Someone the customer chose does it, or it isn't booked: never someone else without their asking.
-    if (chosenHost && !avail.eligibleHosts.includes(chosenHost.userId)) {
-      throw new BookingError(`${chosenHost.name} isn't free at that time.`, 409, 'HOST_UNAVAILABLE');
-    }
     const asked = chosenHost?.userId || requestedHostId;
     const eligible = asked && avail.eligibleHosts.includes(asked) ? [asked] : avail.eligibleHosts;
     hostUserId = await pickRoundRobinHost(eventType.id, eligible);
@@ -529,6 +544,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     location_detail: (whereOf(eventType) === 'customer' ? address : address || eventType.location_detail) || null,
     intake_answers: intakeAnswers || {},
     policy_snapshot: { ...buildPolicySnapshot(eventType),
+      ...(chosenHost ? { selected_host_only: true } : {}),
       // What the coupon took off: the prices above are already less it, so what is left to bill after a deposit is too.
       ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}),
       // The use of a single-use link this was booked with (linkIsFree).
@@ -914,7 +930,7 @@ async function finishPaying(booking, user, guestToken = null) {
  * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }; `emailToo` for a guest,
  *   whose booking and receipt are known by the email they typed
  */
-async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address, emailToo = false }) {
+async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address, chosenHost, emailToo = false }) {
   const minutes = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
   const endMs = Date.parse(booking.start_at) + minutes * MIN_MS;
@@ -925,21 +941,26 @@ async function withDetails(booking, eventType, { durationMin, invitee, intakeAns
     ...(emailToo && invitee.email ? { invitee_email: invitee.email } : {}),
   };
   const patch = Object.fromEntries(Object.entries(asked).filter(([field, value]) => !isDeepStrictEqual(value, booking[field])));
+  // First available may have assigned the very person the customer now chooses on the way back to payment.
+  const named = chosenHost && booking.owner_type === 'business' && chosenHost.userId === booking.host_user_id;
+  if (named && !selectedHostOnly(booking)) patch.policy_snapshot = { ...booking.policy_snapshot, selected_host_only: true };
   // Another email has limits of its own. This booking already has its place in the day.
   if (patch.invitee_email) await assertBookingLimits({ ...eventType, daily_cap: 0 }, Date.parse(booking.start_at), invitee);
-  if (moved) {
+  if (moved || patch.policy_snapshot) {
     const endIso = new Date(endMs).toISOString();
     const avail = await availabilityService.isSlotAvailable({
-      ownerType: booking.owner_type, ownerId: booking.owner_id, eventType, startIso: booking.start_at, endIso, hostUserId: booking.host_user_id,
+      ownerType: booking.owner_type, ownerId: booking.owner_id,
+      eventType: named || selectedHostOnly(booking) ? { ...eventType, requireSelectedHost: true } : eventType,
+      startIso: booking.start_at, endIso, hostUserId: booking.host_user_id,
       viewerTimezone: invitee.timezone, excludeBookingId: booking.id,
     });
     if (!avail.available) throw new BookingError('That time is no longer available.', 409, 'SLOT_UNAVAILABLE');
-    patch.end_at = endIso;
+    if (moved) patch.end_at = endIso;
   }
   if (!Object.keys(patch).length) return booking;
   if (emailToo && (patch.invitee_email || 'invitee_name' in patch)) await correctGuestPayment(booking.payment_id, invitee);
-  const { data, error } = await supabaseAdmin.from('Booking').update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', booking.id).eq('status', 'pending').select('*').maybeSingle();
+  const { data, error } = await updateWithChoice(booking, { ...patch, updated_at: new Date().toISOString() })
+    .eq('status', 'pending').select('*').maybeSingle();
   if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
   if (error) {
     logger.error('[bookingService] new details not saved', { bookingId: booking.id, errorCode: error.code });
@@ -1554,6 +1575,37 @@ function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
   return { ...policy, free_cancel_until: new Date(freeUntilMs).toISOString() };
 }
 
+// A proposed time asks the customer about the time alone. Check the person both when suggesting it and at acceptance.
+async function moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested) {
+  if (selectedHostOnly(booking) && (!booking.host_user_id || eventType?.assignment_mode !== 'round_robin'
+    || (requestedHostId && requestedHostId !== booking.host_user_id))) {
+    throw new BookingError('This booking must stay with the person chosen.', 409, 'SLOT_UNAVAILABLE');
+  }
+  const durationMs = Date.parse(booking.end_at) - Date.parse(booking.start_at);
+  const newStartMs = new Date(newStartIso).getTime();
+  if (!Number.isFinite(newStartMs)) throw new BookingError('Invalid start time.', 400, 'BAD_START');
+  const newEndIso = new Date(newStartMs + durationMs).toISOString();
+
+  // Availability pre-check excluding this booking's own host range (handled because the engine
+  // reads active bookings; the existing row at the old time won't block the new time unless they
+  // truly overlap, and the UPDATE atomically moves the guarded range).
+  const avail = await availabilityService.isSlotAvailable({
+    ownerType: booking.owner_type,
+    ownerId: booking.owner_id,
+    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
+    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
+    startIso: newStartIso,
+    endIso: newEndIso,
+    hostUserId: booking.host_user_id,
+    viewerTimezone: booking.invitee_timezone,
+    excludeBookingId: booking.id, // don't let the booking block its own new (possibly overlapping) time
+  });
+  if (selectedHostOnly(booking) && (!avail.available || !avail.eligibleHosts.includes(booking.host_user_id))) {
+    throw new BookingError('That time is not available with the person chosen.', 409, 'SLOT_UNAVAILABLE');
+  }
+  return { avail, newStartMs, newEndIso };
+}
+
 /**
  * Reschedule a booking to a new start (same duration). Re-checks availability; the exclusion
  * constraint guarantees atomicity (the booking's own row releases its old range on UPDATE).
@@ -1580,25 +1632,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
       throw new BookingError('It is too late to reschedule this booking.', 409, 'RESCHEDULE_CUTOFF_PASSED');
     }
   }
-  const durationMs = Date.parse(booking.end_at) - Date.parse(booking.start_at);
-  const newStartMs = new Date(newStartIso).getTime();
-  if (!Number.isFinite(newStartMs)) throw new BookingError('Invalid start time.', 400, 'BAD_START');
-  const newEndIso = new Date(newStartMs + durationMs).toISOString();
-
-  // Availability pre-check excluding this booking's own host range (handled because the engine
-  // reads active bookings; the existing row at the old time won't block the new time unless they
-  // truly overlap, and the UPDATE atomically moves the guarded range).
-  const avail = await availabilityService.isSlotAvailable({
-    ownerType: booking.owner_type,
-    ownerId: booking.owner_id,
-    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
-    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
-    startIso: newStartIso,
-    endIso: newEndIso,
-    hostUserId: booking.host_user_id,
-    viewerTimezone: booking.invitee_timezone,
-    excludeBookingId: booking.id, // don't let the booking block its own new (possibly overlapping) time
-  });
+  const { avail, newStartMs, newEndIso } = await moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested);
   // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
   // booking hosted by the business itself, or one whose host has left the team. One its people do together goes to one of
   // those who still do it, all of them free then.
@@ -1614,7 +1648,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
 
   let nextHost = booking.host_user_id;
   if (switchesHost) nextHost = avail.eligibleHosts.includes(requestedHostId) ? requestedHostId : avail.eligibleHosts[0];
-  if (mode === 'round_robin') {
+  if (mode === 'round_robin' && !selectedHostOnly(booking)) {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
   }
@@ -1628,22 +1662,19 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   const policySnapshot = policyAfterMove(booking, actorRole, newStartMs);
   const copy = switchesHost ? await releaseCohostCopy(bookingId, nextHost) : [];
 
-  const { data: updated, error } = await supabaseAdmin
-    .from('Booking')
-    .update({
-      start_at: newStartIso,
-      end_at: newEndIso,
-      previous_start_at: booking.start_at,
-      ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
-      host_user_id: nextHost,
-      // A new time somebody suggested before is not the question any more.
-      proposed_start_at: null, proposed_host_id: null, proposed_by: null,
-      // iTIP revision: strictly increasing, so calendar clients apply the update. The old
-      // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
-      ics_sequence: (booking.ics_sequence || 0) + 1,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', bookingId)
+  const { data: updated, error } = await updateWithChoice(booking, {
+    start_at: newStartIso,
+    end_at: newEndIso,
+    previous_start_at: booking.start_at,
+    ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
+    host_user_id: nextHost,
+    // A new time somebody suggested before is not the question any more.
+    proposed_start_at: null, proposed_host_id: null, proposed_by: null,
+    // iTIP revision: strictly increasing, so calendar clients apply the update. The old
+    // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
+    ics_sequence: (booking.ics_sequence || 0) + 1,
+    updated_at: new Date().toISOString(),
+  })
     .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
     .maybeSingle();
@@ -1747,6 +1778,9 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reassign');
   if (!newHostId) throw new BookingError('A new host is required.', 400, 'HOST_REQUIRED');
+  if (selectedHostOnly(ctx.booking) && newHostId !== ctx.booking.host_user_id) {
+    throw new BookingError('The customer chose this person only.', 409, 'HOST_NOT_ELIGIBLE');
+  }
   // The caller is authorized to manage this booking, but that says nothing about WHO they may
   // hand it to. Without this check any manageable booking could be assigned to an arbitrary
   // user id — someone outside the home/business entirely — putting a stranger's id on the
@@ -1758,10 +1792,7 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   // Someone who does it too can take it over once its host no longer can (they left the team, say).
   const hostGone = ctx.booking.owner_type === 'business' && !eligible.has(ctx.booking.host_user_id);
   const copy = hostGone ? await releaseCohostCopy(bookingId, newHostId) : [];
-  const { data: updated, error } = await supabaseAdmin
-    .from('Booking')
-    .update({ host_user_id: newHostId, updated_at: new Date().toISOString() })
-    .eq('id', bookingId)
+  const { data: updated, error } = await updateWithChoice(ctx.booking, { host_user_id: newHostId, updated_at: new Date().toISOString() })
     .in('status', ['pending', 'confirmed'])
     .select('*')
     .maybeSingle();
@@ -1810,12 +1841,12 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   await assertNoBlock(ctx.booking, ctx.booking.invitee_user_id, CANT_MOVE, actorUserId);
   if (keepsItsTime(ctx.booking, newStartIso, hostId)) return ctx.booking;
   if (!Number.isFinite(new Date(newStartIso).getTime())) throw new BookingError('Invalid start time.', 400, 'BAD_START');
-  const { data: updated } = await supabaseAdmin
-    .from('Booking')
-    .update({ proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString() })
-    .eq('id', bookingId)
-    .select('*')
-    .single();
+  if (selectedHostOnly(ctx.booking)) await moveAvailability(ctx.booking, ctx.eventType, newStartIso, hostId, true);
+  const { data: updated, error } = await updateWithChoice(ctx.booking, {
+    proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
+  }).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
+  if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
+  if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
   // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
   const nothing = await require('./newTime').nothingLine(updated, ctx.page);
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed',
