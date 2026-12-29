@@ -247,12 +247,26 @@ async function appealByCrew(bookingId, userId, body) {
   return appeal('crew', booking, day, userId, body);
 }
 
+// ── A report of the work that came late ───────────────────────
+
+/** What opens a case for it: its money waits, and support answers. One its household opened already goes on as it is. */
+function lateCase(booking, day) {
+  if (isOpen(booking)) return {};
+  return { problem_status: 'open', problem_kind: 'other', problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_due_at: problems.nextBusinessDayFivePm(day.timezone),
+    problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { late: true, original_total_cents: booking.price_cents } } };
+}
+
+/** Its household looked and says the late work is fine: the case is closed, and the charge goes on. */
+async function acceptLate(booking) {
+  return bookings.transition(booking, ['done'], { ...closed(booking, 'resolved'), household_confirmed_at: nowIso() }, unchanged(booking));
+}
+
 // ── A report made by mistake ───────────────────────────────────
 
 /** One press opened it and nobody has said or decided anything since: its household can take it back. */
 function mistaken(booking) {
   const { offer, return: visit, with_support_at: help, appeals, closed_by: by } = caseOf(booking);
-  return isOpen(booking) && !booking.problem_note && !booking.problem_photo_paths?.length && !offer && !visit && !help && !appeals && !by;
+  return isOpen(booking) && !caseOf(booking).late && !booking.problem_note && !booking.problem_photo_paths?.length && !offer && !visit && !help && !appeals && !by;
 }
 
 /** POST /visits/:id/problem-withdraw: "It was a mistake." The money goes on from where it stood; the time to look isn't shortened by the pause. */
@@ -290,6 +304,7 @@ function moneyText(booking, side) {
 
 const LINES = {
   problem_opened: (d) => `Reported: ${problems.KINDS[d.kind]}.${d.note ? ` ${d.note}` : ''}`,
+  report_late: (d, day) => `The crew's report came after midnight, with no start time.${d.captured_at ? ` Their phone says the photos are from ${rules.formatDeadline(d.captured_at, day.timezone)}.` : ''}`,
   problem_note: (d) => d.note,
   problem_explained: (d) => d.note,
   problem_offered: (d) => `${d.kind === 'finish' ? `Offered to come back ${visitText(d)}` : `Offered a total of ${rules.formatReceipt(d.total_cents)}`}. ${d.note}`,
@@ -314,7 +329,7 @@ async function view(booking, day, side, events, reader = {}) {
   const answerBy = booking.problem_due_at ? `Pantopus support answers by ${rules.formatDeadline(booking.problem_due_at, day.timezone)} if nothing is agreed.` : null;
   const showMoney = side !== 'crew' || reader.seesMoney;
   const signed = async (paths) => photos.signedUrls(paths || []);
-  const since = events.findLastIndex((e) => e.kind === 'problem_opened');
+  const since = events.findLastIndex((e) => ['problem_opened', 'report_late'].includes(e.kind));
   return {
     offer: offer ? {
       id: offer.id, kind: offer.kind, status: offer.status, note: offer.note, photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
@@ -325,7 +340,7 @@ async function view(booking, day, side, events, reader = {}) {
     return: visit ? { status: visit.status, visit_text: visitText(visit), note: visit.note || null, photos: await signed(visit.photo_paths) } : null,
     history: events.slice(Math.max(0, since)).filter((e) => LINES[e.kind] && (showMoney || !['refunded'].includes(e.kind))).map((e) => ({ at: e.created_at, at_text: rules.formatDeadline(e.created_at, day.timezone),
       who: e.actor_role === side ? 'you' : ['system', 'operator'].includes(e.actor_role) ? 'pantopus' : e.actor_role,
-      text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data) })),
+      text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day) })),
     can: {
       answer: side === 'household' && open && (offer?.status === 'open' || visit?.status === 'reported'),
       help: side === 'household' && open && !now.with_support_at,
@@ -340,4 +355,4 @@ async function view(booking, day, side, events, reader = {}) {
   };
 }
 
-module.exports = { propose, returned, answer, withdraw, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { propose, returned, answer, withdraw, lateCase, acceptLate, appealByHousehold, appealByCrew, view, caseOf };
