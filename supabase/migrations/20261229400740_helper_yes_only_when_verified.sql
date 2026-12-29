@@ -1,5 +1,5 @@
 -- Pantopus says yes to a job for a helper only when the poster and helper each have a verified home and identity (the founder, December 29, 2026; docs/product/deal-agent/21-hiring-hold-contract.md, section 3.1): the same question
--- as for a booking by itself (hiring_lacks, 20261229400214). Nothing else in send_bid_by_rule changes (20261229400440).
+-- as for a booking by itself (hiring_lacks, 20261229400700). Nothing else in send_bid_by_rule changes (20261229400730).
 --
 -- Backwards compatible: yes. The server before this one reads "not eligible" and goes on to the next job.
 BEGIN;
