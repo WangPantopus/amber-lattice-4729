@@ -39,6 +39,7 @@ const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
 const TAKEN = new Set([...invoicePayments.PAID_STATES, PAYMENT_STATES.REFUNDED_FULL, PAYMENT_STATES.DISPUTED]);
+const KEPT = new Set([PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.TRANSFER_SCHEDULED, PAYMENT_STATES.TRANSFER_PENDING, PAYMENT_STATES.TRANSFERRED]);
 const RELEASED_ORDER = ['declined', 'cancelled', 'expired'];
 const CHECKOUT_COUPON_MINUTES = 30;
 const AUTO_REFUND_ATTEMPTS = 3;
@@ -124,6 +125,12 @@ async function holdCoupon(payment, minutes = CHECKOUT_COUPON_MINUTES) {
   if (!couponOf(payment)) return { ok: true };
   const kept = await coupons().reserve({ redemptionId: couponOf(payment), paymentIntentId: payment.stripe_payment_intent_id, holdMinutes: minutes });
   if (kept.ok) return { ok: true };
+  if (kept.error === 'redeemed') {
+    // Used up by this very payment (two taps on Accept at once, or a repeat): it is this order's, and nobody else has it.
+    const row = await coupons().readRedemption(couponOf(payment)).catch(() => undefined);
+    if (row === undefined) return { ok: false, reason: 'unavailable' };
+    if (row?.payment_id === payment.id) return { ok: true };
+  }
   return { ok: false, reason: { redeemed: 'already_redeemed', in_use: 'in_use', expired: 'expired', unavailable: 'unavailable' }[kept.error] || 'not_applicable' };
 }
 
@@ -164,6 +171,8 @@ async function capture(order, { stillPlaced }) {
 }
 
 const wasTaken = (status) => TAKEN.has(status);
+/** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
+const isKept = (status) => KEPT.has(status);
 
 /**
  * What follows the charge of an accepted order, each step safe to repeat: the card fee's share, the coupon used up,
@@ -222,10 +231,17 @@ function uuidFrom(key) {
  *   - captured: refunded in full, once (a fixed request id per attempt, up to three, then a person is told).
  * Answers 'released', 'refunded', 'pending' or 'none'. Never throws.
  */
-async function settleClosed(order) {
+const settleClosed = async (order) => (await settleEnded(order)).card;
+
+/** The same, answering both halves: { card: as settleClosed, restBack: whether its reward and gift card money are all back }. Never throws. */
+async function settleEnded(order) {
   // Its reward, its gift card's hold (or the tender itself, once taken) and the stamp it earned go back first,
   // whether or not a card was ever asked for anything (Phase C1; never throws, and safe to repeat).
-  await tender().settleClosed(order);
+  const restBack = await tender().settleClosed(order);
+  return { card: await settleCard(order), restBack };
+}
+
+async function settleCard(order) {
   try {
     if (!order.payment_id || !RELEASED_ORDER.includes(order.status)) return 'none';
     let payment = await readPayment(order.payment_id);
@@ -432,6 +448,6 @@ async function releasable(payment, nowMs = Date.now()) {
 }
 
 module.exports = {
-  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, afterCaptured,
-  settleClosed, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isKept, afterCaptured,
+  settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };

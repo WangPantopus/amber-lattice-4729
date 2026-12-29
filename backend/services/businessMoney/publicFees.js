@@ -18,7 +18,8 @@ const SALES = [
   { key: 'invoices', label: 'Invoices', sold_types: ['invoice'] },
   { key: 'orders', label: 'Orders for pickup paid by card', sold_types: ['catalog_order'] },
   { key: 'pay_links', label: 'Payment links and the counter QR', sold_types: ['pay_link'], own_only: true },
-  { key: 'bookings', label: 'Paid bookings and session packages', sold_types: ['booking', 'package'] },
+  { key: 'bookings', label: 'Paid bookings', sold_types: ['booking'] },
+  { key: 'packages', label: 'Session packages', sold_types: ['package'] },
   { key: 'plan_spots', label: 'Paid plan spots', sold_types: ['plan_spot'] },
   { key: 'plan_checks', label: 'Checks paid at a plan', sold_types: ['plan_bill'] },
 ];
@@ -53,7 +54,7 @@ function publicFees() {
     };
   });
   const by = Object.fromEntries(sales.map((sale) => [sale.key, sale]));
-  const { invoices, orders, pay_links: links, bookings } = by;
+  const { invoices, orders, pay_links: links, bookings, packages, plan_spots: spots } = by;
   return {
     currency: 'USD',
     card_fee: CARD_FEE,
@@ -66,8 +67,8 @@ function publicFees() {
     founding: { places: FOUNDING_PLACES, months: 12, own_customer_pct: 0, pantopus_customer_pct: FOUNDING_FEE_CAP_PCT },
     payout: { hours_after: 48, text: 'Paid out 48 hours after the payment; a booking or a plan, 48 hours after it ends.' },
     summary: {
-      own_customers: `Your own customers: ${invoices.own_customer.standard_pct}% on invoices, ${orders.own_customer.standard_pct}% on pickup orders, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
-        + `${bookings.own_customer.standard_pct}% on paid bookings, packages and plan spots, plus card processing (${CARD_FEE.text}).`,
+      own_customers: `For your own customers, you pay ${invoices.own_customer.standard_pct}% on invoices, ${orders.own_customer.standard_pct}% on pickup orders paid by card, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
+        + `${bookings.own_customer.standard_pct}% on paid bookings, ${packages.own_customer.standard_pct}% on session packages and ${spots.own_customer.standard_pct}% on plan spots, plus card processing (${CARD_FEE.text}).`,
       founding: `The first ${FOUNDING_PLACES} founding businesses pay 0% on their own customers for their first year, plus card processing.`,
       pantopus_customers: `A new customer Pantopus brings you: up to ${invoices.pantopus_customer.standard_pct}%, or ${invoices.pantopus_customer.founding_pct}% for founding businesses, card processing included.`,
       tips: 'Tips: 0% to Pantopus.',
