@@ -118,7 +118,7 @@ function faultsOf({ identities, attempt, payment, watch, gig, offers, others, pa
     || !Array.isArray(commitments) || commitments.some(other => {
       const from = ms(other?.start);
       const to = ms(other?.end);
-      return !other?.id || !['task', 'slot'].includes(other.kind) || !(to > from) || (from < end && to > start);
+      return !other?.id || !['task', 'slot', 'payment'].includes(other.kind) || !(to > from) || (from < end && to > start);
     })) found.push('NOT_FREE');
   const days = 30 * 24 * HOUR;
   if (lates.some((second) => second < sent && second > sent - days + CLOCKS && lates.some((first) => first < second && first > second - days)) || helperRests) found.push('RESTING');
