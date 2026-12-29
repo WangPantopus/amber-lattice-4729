@@ -34,7 +34,7 @@ const URGENT_MINUTES = 15;
 const REASONS = {
   hurt: { crew: 'Someone is hurt', home: 'Work stopped for safety.', urgent: true, early: true, kind: 'other' },
   unsafe: { crew: 'Not safe to work', home: 'Work stopped for safety.', urgent: true, early: true, kind: 'other' },
-  we_broke: { crew: 'We broke something', home: 'Something was damaged, and the crew reported it.', urgent: true, early: false, kind: 'damage' },
+  we_broke: { crew: 'We broke something', home: 'Something was damaged, and the crew reported it.', urgent: true, early: true, kind: 'damage' },
   wrong_home: { crew: 'Wrong home', home: 'The crew was at the wrong home.', urgent: true, early: true, kind: 'other' },
   time: { crew: 'Out of time', home: 'The crew ran out of time.', urgent: false, early: false, kind: 'other' },
   weather: { crew: 'Weather', home: 'The weather stopped the work.', urgent: false, early: false, kind: 'other' },
@@ -47,6 +47,9 @@ const { stopped } = rules;
 const quiet = (booking) => !booking.started_at && !booking.problem_note && (stopOf(booking)?.reason === 'wrong_home' || booking.proposal?.case?.incident === 'wrong_home');
 /** Danger, damage or a wrong home that support hasn't answered: before everything else in its queue. */
 const urgent = (booking) => booking.problem_status === 'open' && !stopOf(booking)?.cleared_at && Boolean(REASONS[stopOf(booking)?.reason || booking.proposal?.case?.incident]?.urgent);
+/** Stopped for danger, damage or a wrong home, and support hasn't answered: no going on, no return and no price until then. */
+const uncleared = (booking) => stopped(booking) && REASONS[stopOf(booking).reason].urgent && !stopOf(booking).cleared_at;
+const NOT_CLEARED = 'Pantopus support has to answer first. They were told when you stopped.';
 const withStop = (booking, fields) => ({ ...(booking.proposal || {}), stop: { ...stopOf(booking), ...fields } });
 
 function pictures(booking, paths) {
@@ -130,8 +133,8 @@ async function resume(bookingId, userId) {
       if (booking.proposal?.case?.stopped) throw refuse('PRICE_PROPOSED', 'A price for what was done is with the household. The work can\'t go on as it was.');
       return { booking, day: theirDay };
     }
+    if (uncleared(booking)) throw refuse('NOT_CLEARED', 'Pantopus support has to say that work may go on. They were told when you stopped.');
     const was = stopOf(booking);
-    if (REASONS[was.reason].urgent && !was.cleared_at) throw refuse('NOT_CLEARED', 'Pantopus support has to say that work may go on. They were told when you stopped.');
     const { stop: _stop, case: theirCase, ...proposal } = booking.proposal;
     // Words of the household keep the case open.
     const keeps = Boolean(booking.problem_note);
@@ -171,12 +174,12 @@ async function asReported(booking, userId) {
     access_note: null, cant_get_in_at: null }, asRead(booking));
 }
 
-/** Support says that work may go on. */
+/** Support says that work may go on. Its few minutes to answer are over with that: what follows has until the next business day. */
 async function clear(booking, day, operatorId, note) {
   const { reason, cleared_at: already } = stopOf(booking) || {};
   if (!stopped(booking) || !REASONS[reason].urgent) throw refuse('NOT_STOPPED', 'This visit doesn\'t wait for a clearance.');
   if (already) return booking;
-  const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }) }, asRead(booking));
+  const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }), problem_due_at: require('./problems').nextBusinessDayFivePm(day.timezone) }, asRead(booking));
   await store.addEvent({ day, booking: cleared, actorUserId: operatorId, actorRole: 'operator', kind: 'stop_cleared', data: { note }, visibleTo: 'crew' });
   await notices.stopCleared(day, cleared, note).catch(() => {});
   return cleared;
@@ -186,22 +189,32 @@ async function clear(booking, day, operatorId, note) {
 
 const at = (iso, day) => rules.formatDeadline(iso, day.timezone);
 const holdText = (booking, day) => (booking.hold_state === 'placed' && booking.hold_expires_at ? `The card hold lasts until ${at(booking.hold_expires_at, day)}. After that the card is asked again.` : null);
+// Who was told, for the worker who stopped, and for whoever sets prices, who is that manager.
 const TOLD = {
-  hurt: 'Pantopus support was told at once, and it alone reads what you wrote. Your manager sees the reason you picked. The household knows only that work stopped for safety.',
-  quiet: 'Pantopus support and your manager were told. This household wasn\'t: its own visit is still to come.',
-  urgent: 'Pantopus support and your manager were told at once. The household knows that work stopped and that nothing is charged.',
-  usual: 'Your manager was told. The household knows that work stopped and that nothing is charged.',
+  worker: {
+    hurt: 'Pantopus support was told at once, and it alone reads what you wrote. Your manager sees the reason you picked. The household knows only that work stopped for safety.',
+    quiet: 'Pantopus support and your manager were told. This household wasn\'t: its own visit is still to come.',
+    urgent: 'Pantopus support and your manager were told at once. The household knows that work stopped and that nothing is charged.',
+    usual: 'Your manager was told. The household knows that work stopped and that nothing is charged.',
+  },
+  manager: {
+    hurt: 'Pantopus support was told at once, and it alone reads what the crew wrote. The household knows only that work stopped for safety.',
+    quiet: 'Pantopus support was told. This household wasn\'t: its own visit is still to come.',
+    urgent: 'Pantopus support was told at once. The household knows that work stopped and that nothing is charged.',
+    usual: 'The household knows that work stopped and that nothing is charged.',
+  },
 };
 
 /** The stop as its crew reads it, or as support does (`operator`: the private note too). Null without one. */
-async function crewView(booking, day, { operator = false, works = true } = {}) {
+async function crewView(booking, day, { operator = false, works = true, canEdit = false } = {}) {
   const was = stopOf(booking);
   if (!was || (!stopped(booking) && !booking.proposal?.case?.stopped)) return null;
   const { crew: text, urgent } = REASONS[was.reason];
   const said = was.report;
+  const told = TOLD[canEdit || operator ? 'manager' : 'worker'];
   return {
     reason: was.reason, reason_text: text, at: was.at, at_text: at(was.at, day), urgent, cleared: Boolean(was.cleared_at),
-    told_text: was.reason === 'hurt' ? TOLD.hurt : quiet(booking) ? TOLD.quiet : urgent ? TOLD.urgent : TOLD.usual, hold_text: holdText(booking, day),
+    told_text: was.reason === 'hurt' ? told.hurt : quiet(booking) ? told.quiet : urgent ? told.urgent : told.usual, hold_text: holdText(booking, day),
     note: operator || (works && was.reason !== 'hurt') ? was.note : null, photos: works || operator ? await photos.signedUrls(was.photo_paths || []) : [],
     report: said && (works || operator) ? { done: said.done, note: said.note, photos: await photos.signedUrls(said.photo_paths || []), at_text: at(said.at, day) } : null,
   };
@@ -218,4 +231,4 @@ async function damageView(booking) {
   return damage ? { note: damage.note, photos: await photos.signedUrls(damage.photo_paths || []) } : null;
 }
 
-module.exports = { REASONS, urgent, quiet, stop, report, resume, existingDamage, asReported, clear, crewView, householdView, damageView };
+module.exports = { REASONS, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, crewView, householdView, damageView };
