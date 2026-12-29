@@ -58,7 +58,7 @@ async function householdBooking(bookingId, who) {
   const booking = await loadBooking(bookingId);
   const mine = booking && booking.status !== 'unverified' && ((who.userId && String(booking.household_user_id) === String(who.userId))
     || (who.token && guests.opens(booking, who.token)));
-  if (!mine) throw bookingNotFound();
+  if (!mine) throw (who.token && booking?.status !== 'unverified' && guests.closed(booking, who.token)) || bookingNotFound();
   return { booking, day: await store.getDay(booking.crew_day_id) };
 }
 

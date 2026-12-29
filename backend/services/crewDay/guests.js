@@ -63,12 +63,29 @@ function opens(booking, token) {
   return Boolean(m && booking && idIn(token) === booking.id && keys().some((key) => same(m[2], sign(key, linkText(booking)))));
 }
 
+/** What a link that no longer opens its visit says to whoever really had it, or null: then nothing is said at all. */
+function closed(booking, token) {
+  const m = TOKEN.exec(String(token || ''));
+  if (!m || !booking || idIn(token) !== booking.id) return null;
+  for (let version = booking.link_version; version >= 1; version -= 1) {
+    const was = { ...booking, link_version: version };
+    if (keys().some((key) => same(m[2], sign(key, linkText(was))))) {
+      return booking.household_user_id ? new CrewDayError(410, 'LINK_IN_ACCOUNT', 'This visit is in an account now. Sign in to open it.', { title: 'This visit is in an account now' })
+        : new CrewDayError(410, 'LINK_OFF', 'This link no longer works. Ask for a new one.', { title: 'This link no longer works' });
+    }
+  }
+  return null;
+}
+
+function emailFrom(body = {}, words = 'Enter an email address, like you@example.com.') {
+  const email = String(body.email || '').trim().toLowerCase();
+  if (email.length > 320 || !EMAIL.test(email)) throw new CrewDayError(422, 'VALIDATION', words, { field: 'email' });
+  return email;
+}
+
 /** A new name and email address as a guest typed them. */
 function contactFrom(body = {}) {
-  const email = String(body.email || '').trim().toLowerCase();
-  if (email.length > 320 || !EMAIL.test(email)) {
-    throw new CrewDayError(422, 'VALIDATION', 'Enter the email address the crew can answer you at.', { field: 'email' });
-  }
+  const email = emailFrom(body, 'Enter the email address the crew can answer you at.');
   // eslint-disable-next-line no-control-regex
   const name = String(body.name || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) throw new CrewDayError(422, 'VALIDATION', 'Enter your name.', { field: 'name' });
@@ -85,7 +102,8 @@ async function checkStarts(email) {
   }
 }
 
-const hashCode = (booking, code) => crypto.createHmac('sha256', keys()[0]).update(`pantopus:crew-day-code:v1:${booking.id}:${code}`).digest('hex');
+/** `email`: a code that proves another address is worth nothing for any other. */
+const hashCode = (booking, code, email = null) => crypto.createHmac('sha256', keys()[0]).update(`pantopus:crew-day-code:v1:${booking.id}:${code}${email ? `:${email}` : ''}`).digest('hex');
 
 /** Emails a fresh code for a request that hasn't been proven. Throws when it can't go out. */
 async function sendCode(booking, day) {
@@ -172,4 +190,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenFor, pagePath, idIn, opens, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES };
+module.exports = { tokenFor, pagePath, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
