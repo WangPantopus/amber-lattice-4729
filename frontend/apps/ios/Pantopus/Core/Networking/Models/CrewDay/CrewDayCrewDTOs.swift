@@ -284,37 +284,6 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     }
 }
 
-/// Projected, collected and paid out: three different things, never shown as one.
-struct CrewDayMoneyDTO: Decodable, Hashable {
-    @Kept var homes: Int
-    @Kept var feePct: Double
-    @Kept var customerTotalCents: Int
-    @Kept var feeCents: Int
-    @Kept var projectedNetCents: Int
-    @Kept var collectedCents: Int
-    @Kept var awaitingPayoutCents: Int
-    @Kept var paidOutCents: Int
-    @Kept var inReviewCents: Int
-    @Kept var pausedCents: Int
-    @Kept var refundedCents: Int
-    @Kept var cardProblemCents: Int
-
-    private enum CodingKeys: String, CodingKey {
-        case homes
-        case feePct = "fee_pct"
-        case customerTotalCents = "customer_total_cents"
-        case feeCents = "fee_cents"
-        case projectedNetCents = "projected_net_cents"
-        case collectedCents = "collected_cents"
-        case awaitingPayoutCents = "awaiting_payout_cents"
-        case paidOutCents = "paid_out_cents"
-        case inReviewCents = "in_review_cents"
-        case pausedCents = "paused_cents"
-        case refundedCents = "refunded_cents"
-        case cardProblemCents = "card_problem_cents"
-    }
-}
-
 /// `GET /:id/crew`: one day for its crew.
 struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     struct Group: Decodable, Hashable, Identifiable {

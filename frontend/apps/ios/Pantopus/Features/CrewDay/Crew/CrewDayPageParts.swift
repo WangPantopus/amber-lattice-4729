@@ -312,7 +312,8 @@ struct CrewDayMoneyCard: View {
             CrewDayRows(rows: [
                 .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
                 .init(
-                    label: money.feePct > 0 ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
+                    // One percent isn't true for homes that pay different rates.
+                    label: money.feePct > 0 && !money.feeMixed ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
                     value: CrewDayMoney.text(-money.feeCents)
                 )
             ])
