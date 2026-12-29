@@ -133,7 +133,7 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
         onStuck={home?.actions.some((a) => a.key === 'cant_get_in') ? () => { setProblem(''); setText(OUTSIDE); setStep('cant_get_in'); } : null} />}
     </BottomSheet>
   );
-  if (!home) return <><div key="home" className="py-10 text-center text-sm text-app-text-secondary" role="status">{problem || 'Opening this home…'}{problem && <button type="button" className={`${secondaryButton} mx-auto mt-3 !w-auto`} onClick={() => { setProblem(''); load(); }}>Try again</button>}</div>{stopSheet}</>;
+  if (!home) return <><div key="home" className="py-10 text-center text-sm text-app-text-secondary" role="status">{(step !== 'stop' && problem) || 'Opening this home…'}{step !== 'stop' && problem && <button type="button" className={`${secondaryButton} mx-auto mt-3 !w-auto`} onClick={() => { setProblem(''); load(); }}>Try again</button>}</div>{stopSheet}</>;
 
   const close = () => { if (step) drafts.current.set(step, { text, cents, minutes, photos, when }); setProblem(''); setStep(null); };
   const open = (next: Step) => {
@@ -158,13 +158,13 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
     resume: () => void confirmStore.open({ title: 'Go on with the work here?', description: 'The household hears that work goes on, and the price is as agreed again.', confirmLabel: 'Go on', variant: 'primary' }).then((yes) => { if (yes) void run('resume', () => crewDays.resumeWork(home.id), 'Work goes on here.'); }),
     withdraw_extra: () => void confirmStore.open({ title: 'Take back the extra work?', description: 'The household sees that you took it back. You can ask again later.', confirmLabel: 'Take it back' }).then((yes) => { if (yes) void run('withdraw_extra', () => crewDays.withdrawExtra(home.id)); }),
   };
-  const actions = home.actions.filter((a) => doing[a.key]);
-  // One next step is large; what else can be done waits below, under what it is for.
-  const STEPS = ['on_the_way', 'start', 'done', 'access_restored', 'stop_report'];
   // Support cleared an urgent stop: going on is the next step, before anything about what was done.
   const cleared = Boolean(home.stop?.urgent && home.stop.cleared);
+  const actions = home.actions.filter((a) => doing[a.key]).map((a) => (cleared && ['resume', 'stop_report'].includes(a.key) ? { ...a, style: a.key === 'resume' ? 'primary' as const : 'secondary' as const } : a));
+  // One next step is large; what else can be done waits below, under what it is for.
+  const STEPS = ['on_the_way', 'start', 'done', 'access_restored', 'stop_report'];
   if (cleared) STEPS.push('resume');
-  const next = actions.map((a) => (cleared && ['resume', 'stop_report'].includes(a.key) ? { ...a, style: a.key === 'resume' ? 'primary' as const : 'secondary' as const } : a)).filter((a) => a.style === 'primary' || STEPS.includes(a.key)).sort((a, b) => Number(b.style === 'primary') - Number(a.style === 'primary'));
+  const next = actions.filter((a) => a.style === 'primary' || STEPS.includes(a.key)).sort((a, b) => Number(b.style === 'primary') - Number(a.style === 'primary'));
   const stuck = actions.find((a) => a.key === 'cant_get_in' && a.style === 'secondary');
   const halt = actions.find((a) => a.key === 'stop');
   const [eased, changes] = [actions.filter((a) => a.style === 'secondary' && a !== stuck && !next.includes(a)), actions.filter((a) => a.style === 'quiet' && a !== halt && !next.includes(a))];
