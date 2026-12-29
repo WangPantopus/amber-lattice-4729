@@ -56,6 +56,11 @@ END $$;
 CREATE FUNCTION public.lock_hiring_people(p_poster uuid, p_helper uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 BEGIN
+ -- Wait behind any booking being written for this host, including a class
+ -- or co-host reservation. Check the calendar in a fresh statement afterwards.
+ IF p_helper IS NOT NULL THEN
+  PERFORM pg_advisory_xact_lock(hashtextextended('booking-host:' || p_helper::text, 0));
+ END IF;
  PERFORM 1 FROM public."FeatureFlag" WHERE flag_name = 'address.enforce_verification_expiry' FOR SHARE;
  PERFORM 1 FROM public."User" WHERE id IN (p_poster, p_helper) ORDER BY id FOR SHARE;
  PERFORM 1 FROM public."HomeOccupancy" WHERE user_id IN (p_poster, p_helper) ORDER BY id FOR SHARE;

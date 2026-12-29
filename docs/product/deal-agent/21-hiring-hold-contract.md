@@ -167,6 +167,7 @@ In this order. **Wait** keeps the permission, unless it would be too late by the
 | No other automatic hold is open | `AgentAttempt` | Ask `ONE_OPEN` |
 | The card is the one they allowed | `itemHold.isStill` | Ask `CARD_CHANGED` |
 
+- Check the helper's other assignments, unresolved payments (including cancellation in progress), held hours and hosted bookings with both buffers before reserving and again before booking. A private block counts too. Touching ends are fine. Missing hours and recurring blocks without proven occurrences require a manual decision. Keep only the free/busy result for private blocks and client bookings. The original hours of other tasks, outstanding payments and slot promises stay in the server's record for later comparison.
 - **`NOT_SURE` tells the poster nothing about the helper:** "I couldn’t book Alex by myself." Not that they have other work, left another task or can't be paid.
 - **A helper without a payout setup is booked like everybody else** (the founder, December 27, 2026, for every paid task). What they earn waits in their wallet until they have added their bank account. The hold and the charge don't need it. The page and the poster say nothing about it.
 - What the database can't ask (age, licence, verified home, words) the server asks right before the first step and again before the second (section 6).

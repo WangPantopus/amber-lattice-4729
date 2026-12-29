@@ -66,15 +66,40 @@ $$;
 -- descriptions or other people's account details belong in this calendar.
 CREATE FUNCTION public.helper_commitments(p_helper uuid, p_gig_id uuid, p_at timestamptz)
 RETURNS TABLE(kind text, id uuid, during tstzrange) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT 'task', x.id, public.deal_gig_hours(x, y)
- FROM public."Gig" x LEFT JOIN LATERAL (
-  SELECT * FROM public."GigBid" WHERE gig_id = x.id AND user_id = p_helper AND status = 'accepted' ORDER BY id LIMIT 1
- ) y ON true
- WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id <> p_gig_id
+ -- An unresolved payment counts through cancellation. A missing or mismatched
+ -- offer cannot establish availability. Never borrow the one-hour display default.
+ WITH work AS (
+  SELECT 'task'::text AS kind, x.id, x AS gig, y AS bid
+  FROM public."Gig" x LEFT JOIN public."GigBid" y
+   ON y.gig_id = x.id AND y.user_id = p_helper AND y.status IN ('accepted', 'assigned')
+  WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id <> p_gig_id
+  UNION ALL
+  SELECT 'payment', a.id, x, y FROM public."GigPaymentAcceptance" a
+  LEFT JOIN public."Gig" x ON x.id = a.gig_id AND x.status = 'open'
+  LEFT JOIN public."GigBid" y ON y.id = a.bid_id AND y.gig_id = a.gig_id AND y.user_id = p_helper AND y.status = 'pending_payment'
+  WHERE a.payee_id = p_helper AND a.gig_id <> p_gig_id AND a.state IN ('initializing', 'pending', 'canceling')
+ )
+ SELECT w.kind, w.id, CASE
+  WHEN (w.gig).id IS NULL OR (w.kind = 'payment' AND (w.bid).id IS NULL) THEN NULL
+  WHEN (w.bid).starts_at IS NOT NULL OR (w.bid).ends_at IS NOT NULL THEN
+   CASE WHEN (w.bid).ends_at > (w.bid).starts_at THEN tstzrange((w.bid).starts_at, (w.bid).ends_at, '[)') END
+  WHEN (w.gig).estimated_duration > 0 AND (w.gig).estimated_duration <= 240 AND (w.gig).time_window_end IS NULL
+   AND ((w.gig).scheduled_start IS NULL OR (w.gig).time_window_start IS NULL OR (w.gig).scheduled_start = (w.gig).time_window_start)
+   THEN public.deal_gig_hours(w.gig, w.bid) END
+ FROM work w
  UNION ALL
  SELECT 'slot', c.id, c.during FROM public."DealClaim" c
  WHERE c.claimant_id = p_helper AND c.kind = 'slot' AND c.state <> 'released'
   AND NOT (c.subject_kind = 'gig' AND c.subject_id = p_gig_id) AND (c.expires_at IS NULL OR c.expires_at > p_at)
+ UNION ALL
+ -- Include class seats and co-hosts too. The stored guards already include both buffers.
+ SELECT 'booking', b.id, CASE WHEN b.guard_end > b.guard_start THEN tstzrange(b.guard_start, b.guard_end, '[)') END
+ FROM public."Booking" b WHERE b.host_user_id = p_helper AND b.status IN ('pending', 'confirmed')
+ UNION ALL
+ -- An anchor alone cannot prove that a recurring private block misses the job.
+ -- Leave that decision to the helper until P07 can attest the expanded occurrences.
+ SELECT 'block', b.id, CASE WHEN b.recurrence_rule IS NULL THEN tstzrange(b.start_at, b.end_at, '[)') END
+ FROM public."AvailabilityBlock" b WHERE b.user_id = p_helper
 $$;
 REVOKE ALL ON FUNCTION public.helper_commitments(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 
@@ -82,10 +107,13 @@ REVOKE ALL ON FUNCTION public.helper_commitments(uuid, uuid, timestamptz) FROM P
 -- stays for the poster to resolve by hand.
 CREATE FUNCTION public.helper_calendar(p_helper uuid, p_gig_id uuid, p_hours tstzrange, p_at timestamptz)
 RETURNS TABLE(free boolean, commitments jsonb) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT coalesce(bool_and(coalesce(isfinite(lower(c.during)) AND isfinite(upper(c.during))
+ -- A positive decision records work commitments and the free/busy
+ -- result only. Do not copy private blocks or client bookings into an attempt.
+ SELECT coalesce(isfinite(lower(p_hours)) AND isfinite(upper(p_hours)) AND lower(p_hours) < upper(p_hours), false)
+  AND coalesce(bool_and(coalesce(isfinite(lower(c.during)) AND isfinite(upper(c.during))
    AND lower(c.during) < upper(c.during) AND NOT (c.during && p_hours), false)), true),
   coalesce(jsonb_agg(jsonb_build_object('kind', c.kind, 'id', c.id, 'start', lower(c.during), 'end', upper(c.during))
-   ORDER BY c.kind, c.id), '[]'::jsonb)
+   ORDER BY c.kind, c.id) FILTER (WHERE c.kind IN ('task', 'slot', 'payment')), '[]'::jsonb)
  FROM public.helper_commitments(p_helper, p_gig_id, p_at) c
 $$;
 REVOKE ALL ON FUNCTION public.helper_calendar(uuid, uuid, tstzrange, timestamptz) FROM PUBLIC, anon, authenticated;
