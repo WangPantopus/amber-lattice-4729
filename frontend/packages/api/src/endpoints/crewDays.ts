@@ -398,7 +398,7 @@ export interface AdminCrewDayVisit {
   case?: CrewDayCase | null;
 }
 export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null };
-export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number; /** By when its homes should hear from us, while it is open. */ next_update?: { due_at: string; text: string; late: boolean } | null }
+export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number; /** By when its homes should hear from us; null while nothing is ours to do (for later, or offers are with the homes). */ next_update?: { due_at: string; text: string; late: boolean } | null }
 /** One street that wants a crew, for Pantopus alone. Its homes are letters: never a name, an address or an id. */
 export interface AdminCrewDayMatch {
   id: string; title: string; service_label: string; area_text: string; months_text: string; status: string; note: string | null; created_at: string; state: { tone: Tone; title: string; body: string };
@@ -406,8 +406,9 @@ export interface AdminCrewDayMatch {
   /** By when the homes should hear from us again: a deadline for staff, nothing is sent by itself. */ next_update: { due_at: string; text: string; last_text: string | null; late: boolean } | null;
   /** Who could be asked, in the server's order. */ crews: { id: string; name: string; reason_text: string; distance_text: string | null; suggested: boolean; can_offer: boolean; offer_text: string | null }[];
   asked: { id: string; name: string; state: 'waiting' | 'offered' | 'started' | 'passed'; text: string }[];
-  can: { /** How many more may be asked now. */ ask: number; ask_text?: string | null; tell_homes: boolean };
-  /** The sentence every home hears without a note of staff's own, and what an asked crew receives. */ tell_text?: string | null; ask_preview?: string | null;
+  can: { /** How many more may be asked now. */ ask: number; tell_homes: boolean }; /** Why nobody can be asked now. */ ask_text: string | null;
+  /** What every home hears without a note of staff's own (the title stays with one), and what an asked crew receives. */ tell_title?: string | null; tell_text?: string | null; ask_preview?: string | null;
+  /** The place and work of a day that answers this request, or why none can be set up now. */ set_up?: (Pick<CrewDayForm, 'service' | 'street_label' | 'city' | 'state' | 'center'> & { months: string[] }) | null; set_up_text?: string | null;
 }
 export type AdminCrewDayTab = 'waiting' | 'problems' | 'open' | 'requests' | 'done';
 export interface AdminCrewDayList {
@@ -425,7 +426,7 @@ export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${i
 export const adminReview = (dayId: string, approve: boolean, note: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/review`, { approve, note });
 export const adminCancel = (dayId: string, reason: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/cancel`, { reason });
 export const adminPilot = (dayId: string, data: Record<string, number | string>) => patch<{ pilot: Record<string, number | string> }>(`${admin}/${id(dayId)}/pilot`, data);
-export const adminPrepare = (data: CrewDayForm & { crew: string }) => post<{ id: string }>(admin, data);
+export const adminPrepare = (data: CrewDayForm & { crew: string; /** The street that asked: its work and place win over the form's. */ request_id?: string }) => post<{ id: string }>(admin, data);
 export const adminProblem = (visitId: string, data: { action: 'note' | 'clear' | 'release' | 'refund' | 'resolve'; amount_cents?: number; note: string }) => post<{ visit: AdminCrewDayVisit }>(`${admin}/visits/${id(visitId)}/problem`, data);
 export const adminMatch = (requestId: string) => get<{ request: AdminCrewDayMatch }>(`${admin}/requests/${id(requestId)}`);
 export const adminAskCrews = (requestId: string, crewIds: string[]) => post<{ request: AdminCrewDayMatch }>(`${admin}/requests/${id(requestId)}`, { action: 'ask_crews', crew_ids: crewIds });

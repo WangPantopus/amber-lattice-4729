@@ -13,6 +13,9 @@ type Request = crewDays.AdminCrewDayMatch;
 const TONE: Record<Request['asked'][number]['state'], crewDays.Tone> = { waiting: 'info', offered: 'good', started: 'good', passed: 'neutral' };
 const WORD: Record<Request['asked'][number]['state'], string> = { waiting: 'No answer yet', offered: 'Sent an offer', started: 'Sets up a day', passed: 'Passed' };
 
+/** "about 0.5 mi" as a sentence of its own. */
+const away = (distance: string) => `${distance[0].toUpperCase()}${distance.slice(1)} away.`;
+
 /**
  * One street that wants a crew, for Pantopus: what its homes said, without who or where they are, which crews could be
  * asked, who heard already, and by when the homes hear from us. The order of the crews is the server's.
@@ -86,30 +89,32 @@ export default function AdminRequest({ requestId }: { requestId: string }) {
         <div className="space-y-5">
           <section className="space-y-3" aria-labelledby="crew-day-match">
             <h2 id="crew-day-match" className="text-base font-bold leading-6 text-app-text">{open ? `Crews to ask, ${can.ask} at most` : 'Crews to ask'}</h2>
-            {can.ask === 0 && can.ask_text && <p className="text-sm leading-5 text-app-text-strong">{can.ask_text}</p>}
-            {crews.length === 0 && <p className="text-sm leading-5 text-app-text-secondary">No other crew to ask.</p>}
+            {can.ask === 0 && request.ask_text && <p className="text-sm leading-5 text-app-text-strong">{request.ask_text}</p>}
+            {crews.length === 0 && !request.ask_text && <p className="text-sm leading-5 text-app-text-secondary">No other crew to ask.</p>}
             {open && full && crews.length > ticked.length && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Untick one to pick another.</p>}
             {crews.map((crew) => {
-              const detail = <>{crew.reason_text}{crew.distance_text ? ` ${crew.distance_text}` : ''}{!crew.can_offer && crew.offer_text && <span className="mt-0.5 block font-medium text-app-text-strong">{crew.offer_text}</span>}</>;
+              const detail = <>{crew.reason_text}{crew.distance_text ? ` ${away(crew.distance_text)}` : ''}{!crew.can_offer && crew.offer_text && <span className="mt-0.5 block font-medium text-app-text-strong">{crew.offer_text}</span>}</>;
               return open ? <Choice key={crew.id} type="checkbox" checked={ticked.includes(crew.id)} disabled={Boolean(busy)} onChange={() => { setProblem(''); setTicked((now) => (now.includes(crew.id) ? now.filter((one) => one !== crew.id) : now.length < can.ask ? [...now, crew.id] : now)); }} title={crew.name} detail={detail} />
                 : <div key={crew.id} className="rounded-xl border border-app-border p-3"><p className="text-[0.9375rem] font-medium leading-6 text-app-text">{crew.name}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{detail}</p></div>;
             })}
           </section>
+          {open && request.ask_preview && <Card title="What a crew reads"><p className="break-words text-sm leading-5 text-app-text-strong">“{request.ask_preview}”</p><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Each crew reads its own distance. A crew that had three such notices today finds this one only in its Crew Days.</p></Card>}
           <ul className="space-y-2.5"><Fact icon={Ban}>Never tell a crew what another one charges.</Fact><Fact icon={Scale}>Order by fit, distance and reviews. Nobody pays to be first.</Fact></ul>
-          <div className={`${footBar} ${besidePlus} space-y-2.5`}>
+          {(open || can.tell_homes || (problem && !telling)) && <div className={`${footBar} ${besidePlus} space-y-2.5`}>
             {!telling && <Problem>{problem}</Problem>}
-            {open && ticked.length > 0 && <p className="text-sm leading-5 text-app-text"><strong className="font-semibold">Asks now:</strong> {crews.filter((crew) => ticked.includes(crew.id)).map((crew) => crew.name).join(', ')}{request.ask_preview ? <span className="block text-[0.8125rem] text-app-text-secondary">They read: “{request.ask_preview}”</span> : null}</p>}
+            {open && ticked.length > 0 && <p className="text-sm leading-5 text-app-text"><strong className="font-semibold">Asks now:</strong> {crews.filter((crew) => ticked.includes(crew.id)).map((crew) => crew.name).join(', ')}</p>}
             {open && <button type="button" className={primaryButton} disabled={Boolean(busy) || ticked.length === 0} onClick={() => void act('ask', () => crewDays.adminAskCrews(requestId, ticked), ticked.length === 1 ? 'Asked one crew.' : `Asked ${ticked.length} crews.`)}><Busy on={busy === 'ask'}>{ticked.length === 0 ? 'Pick a crew to ask' : ticked.length === 1 ? 'Ask this crew' : `Ask these ${ticked.length} crews`}</Busy></button>}
             {can.tell_homes && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setTelling(true); }}>Tell homes: no crew yet</button>}
-          </div>
-          <Link href="/app/admin/crew-days/prepare" className={`${quietButton} w-full`}>Set up a day for a crew</Link>
-          <p className="!mt-0 text-center text-[0.8125rem] leading-5 text-app-text-secondary">A day set up there doesn&apos;t answer this request by itself.</p>
+          </div>}
+          {request.set_up === undefined ? <div><Link href="/app/admin/crew-days/prepare" className={`${quietButton} w-full`}>Set up a day for a crew</Link><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">A day set up there doesn&apos;t answer this request by itself.</p></div>
+            : request.set_up ? <div><Link href={`/app/admin/crew-days/prepare?request=${encodeURIComponent(request.id)}`} className={`${quietButton} w-full`}>Set up a day for a crew</Link><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">It answers this request once the crew says yes.</p></div>
+              : request.set_up_text && request.set_up_text !== request.ask_text ? <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">No day can be set up now. {request.set_up_text}</p> : null}
         </div>
       </div>
       <BottomSheet open={telling} onClose={() => setTelling(false)} title="Tell every home?">
         <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Every home on this request gets this message. The request stays open, and crews can still answer.</p>
-          {request.tell_text && !note.trim() && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">“{request.tell_text}”</p>}
-          <Field label={request.tell_text ? 'Your own words (optional)' : 'What they read'} hint={request.tell_text ? 'Sent in place of the sentence above.' : 'No names, streets or prices.'}>{(p) => <TextArea {...p} rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+          {request.tell_text && !note.trim() && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">{request.tell_title && <strong className="block font-semibold">{request.tell_title}</strong>}{request.tell_text}</p>}
+          <Field label={request.tell_text ? 'Your own words (optional)' : 'What they read'} hint={request.tell_text ? request.tell_title ? `Sent under “${request.tell_title}”, in place of our words.` : 'Sent in place of the sentence above.' : 'No names, streets or prices.'}>{(p) => <TextArea {...p} rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
           <button type="button" className={primaryButton} disabled={Boolean(busy) || (!request.tell_text && !note.trim())} onClick={() => void act('tell', () => crewDays.adminTellHomes(requestId, note.trim()), 'Every home was told.')}><Busy on={busy === 'tell'}>Tell the homes</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setTelling(false)}>Not now</button></div>
