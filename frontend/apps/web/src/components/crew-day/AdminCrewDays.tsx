@@ -16,7 +16,7 @@ type Tab = crewDays.AdminCrewDayTab | 'queue';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
-export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit) => void }) {
+export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
   const [note, setNote] = useState('');
   const [cents, setCents] = useState<number | null>(null);
   // What stands in the amount's box, read or not: only an empty one means all of it.
@@ -37,7 +37,12 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left } : {}) })).visit);
       setNote('');
       toast.success('Done. Both sides were told.');
-    } catch (error) { setProblem(apiError(error).message); }
+    } catch (error) {
+      setProblem(apiError(error).message);
+      // Refused: somebody else may have moved this money meanwhile. The case is read again and shows what is so now; a new
+      // sum is only ever sent after a new question about it.
+      if (apiError(error).status) onChange(null);
+    }
     setBusy('');
   };
   return (
