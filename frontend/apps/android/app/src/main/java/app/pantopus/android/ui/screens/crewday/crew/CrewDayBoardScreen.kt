@@ -381,8 +381,20 @@ private fun NoHomes(
 }
 
 /** A percent only where it is true for every home of the day; the amount is the server's own. */
-private fun CrewDayMoneyDto.feeLabel(): String =
-    feePct?.takeIf { !feeMixed && it > 0 }?.let { "Pantopus fee (${percent(it)} before tax)" } ?: "Pantopus fee"
+private fun CrewDayMoneyDto.feeRows(): List<CrewDayRowText> {
+    val rate = feePct?.takeIf { !feeMixed && it > 0 }?.let { " (${percent(it)} before tax)" }.orEmpty()
+    val commission = commissionCents
+    val card = cardFeeCents
+    if (commission != null && card != null) {
+        return listOfNotNull(
+            CrewDayRowText("Pantopus fee$rate", crewDollars(-commission)),
+            CrewDayRowText("Card fees", crewDollars(-card)).takeIf { card > 0 },
+        )
+    }
+    // Added up by the server. Only from homes that Pantopus brought is all of it Pantopus's, which pays for the card there.
+    val ours = feeCents == 0 || (rates.isNotEmpty() && rates.all { it.basis == "pantopus" })
+    return listOf(CrewDayRowText(if (ours) "Pantopus fee$rate" else "Pantopus fee and card fees", crewDollars(-feeCents)))
+}
 
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @Composable
@@ -429,13 +441,12 @@ private fun Money(
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(
-            listOf(
-                CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText(money.feeLabel(), crewDollars(-money.feeCents)),
-            ),
+            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows(),
             ink = ink,
             quiet = ink,
         )
+        // Each rate in the server's words: who pays the card's fee goes with it.
+        money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(

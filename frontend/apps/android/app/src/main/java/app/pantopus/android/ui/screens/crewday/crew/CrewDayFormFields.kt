@@ -414,8 +414,9 @@ private fun Prices(
 ) {
     CrewDayCard(title = "Prices") {
         CrewDayQuiet(
-            "Totals homes pay, tax included. Pantopus keeps ${percent(ui.list.feePct)} of the price before tax, card processing " +
-                "included. The price stays the same if someone cancels.",
+            "Totals homes pay, tax included. For a customer new to you, Pantopus keeps ${percent(ui.list.feePct)} of the price " +
+                "before tax, card processing included. One who paid you before has another rate. The price stays the same if " +
+                "someone cancels.",
         )
         if (ui.can("tax_rate_bp")) {
             CrewDayField(
@@ -481,7 +482,12 @@ private fun PriceRow(
                 label = "Total, tax included",
                 typed = line.typed,
                 onTyped = { onLine(line.copy(typed = it)) },
-                hint = if (cents != null && rate != null) "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))}." else null,
+                hint =
+                    if (cents != null && rate != null) {
+                        "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))} from a customer new to you."
+                    } else {
+                        null
+                    },
                 testTag = "crewDay.editor.$kind.$at.price",
             )
         }
