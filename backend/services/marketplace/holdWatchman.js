@@ -163,7 +163,7 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   // For the same permission, or for the same search while the one before was open or had been bought. (Let go before this one was sent: they may have allowed it anew.)
   const free = (one) => Math.min(...['let_go', 'given_back'].map((name) => ms(did(one, name)?.at)).filter(Number.isFinite), Infinity);
   if (others.some((one) => one.watch_id === attempt.watch_id || (one.rule && one.rule === permission.rule_id && ms(did(one, 'held').at) <= sent && free(one) > sent + CLOCKS))
-      || all.some((one) => one.id !== payment.id && itemPayment(one) && one.metadata.agent_attempt_id === attempt.id)) found.push('TWICE');
+      || (attempt.payment_id && payment.id !== attempt.payment_id)) found.push('TWICE');
   // Open at the same moment as this one was sent: held before it, and not let go or charged yet.
   const over = (one) => Math.min(...['let_go', 'charged', 'given_back'].map((name) => ms(did(one, name)?.at)).filter(Number.isFinite), Infinity);
   if (others.some((one) => one.user_id === attempt.user_id && ms(did(one, 'held').at) <= sent && over(one) > sent + CLOCKS)) found.push('TWO_OPEN');
@@ -223,26 +223,37 @@ const itemTerms = (meta) => meta?.type === 'listing_offer_checkout' && !meta.gig
 const itemPayment = (payment) => payment?.payment_type === 'gig_payment' && payment.gig_id === null
   && payment.booking_id === null && payment.sold_type === null && payment.sold_id === null && itemTerms(payment.metadata);
 
-function matchesAttempt(attempt, meta, payer, payee) {
+// Product identity and permission are different checks. A card held against
+// the wrong buyer or seller is precisely what the watchdog must investigate.
+function sameItem(attempt, meta) {
   return attempt?.provider_kind === 'pantopus_native' && attempt.spend_category === 'shopping'
-    && attempt.user_id === payer && attempt.terms_snapshot?.seller_id === payee
     && attempt.provider_ref === meta.offer_id && attempt.terms_snapshot?.offer_id === meta.offer_id
     && attempt.terms_snapshot?.listing_id === meta.listing_id;
 }
 
-function ownsPayment(payment, attempt) {
-  return itemPayment(payment) && attempt?.id === numberOf(payment) && attempt?.payment_id === payment.id
-    && matchesAttempt(attempt, payment.metadata, payment.payer_id, payment.payee_id);
+// A missing reverse link may be an extra payment, not a missing permission.
+// Never associate its stop event with the purchase the ledger actually chose.
+async function itemLink(payment) {
+  if (!itemPayment(payment)) return null;
+  const links = await rows(supabaseAdmin.from('AgentAttempt').select('*').eq('payment_id', payment.id).limit(2), 'Holds');
+  if (links.length > 1) return null;
+  if (links.length) {
+    const [attempt] = links;
+    if (!numberOf(payment)) payment.lost = attempt.id;
+    if (attempt.id !== numberOf(payment) || !sameItem(attempt, payment.metadata)) return null;
+    return { attempt, fault: null };
+  }
+  if (!payment.metadata.agent_attempt_id) return null;
+  const [attempt] = await rows(supabaseAdmin.from('AgentAttempt').select('*').eq('id', numberOf(payment)), 'Hold');
+  if (!attempt) return { attempt: null, fault: 'NO_PERMISSION' };
+  if (!sameItem(attempt, payment.metadata) || attempt.payment_id === payment.id) return null;
+  if (!attempt.payment_id && attempt.dispatch_state === 'claiming') return null;
+  return { attempt, fault: attempt.payment_id ? 'TWICE' : 'LOST' };
 }
 
-// An absent payment tag can be recovered from the ledger. Its reverse link
-// is indexed but not unique, so never pick the first of two attempts.
-async function linkedAttempt(payment) {
-  const links = await rows(supabaseAdmin.from('AgentAttempt').select('*').eq('payment_id', payment.id).limit(2), 'Holds');
-  if (links.length !== 1) return null;
-  const [attempt] = links;
-  if (!numberOf(payment)) payment.lost = attempt.id;
-  return ownsPayment(payment, attempt) ? attempt : null;
+function sameLink(a, b) {
+  return a && b && a.fault === b.fault && a.attempt?.id === b.attempt?.id
+    && a.attempt?.payment_id === b.attempt?.payment_id;
 }
 
 async function unresolved(payment) {
@@ -261,13 +272,33 @@ async function unrecordedItem(intent) {
   const meta = intent?.metadata;
   if (!itemTerms(meta) || !meta.agent_attempt_id || !intent.id || intent.status !== 'requires_capture'
       || intent.capture_method !== 'manual' || !meta.payer_id || !meta.payee_id || meta.closes === 'true') return null;
-  const [attempt] = await rows(holds('id, user_id, provider_kind, spend_category, provider_ref, payment_id, dispatch_state, reserved_cents, terms_snapshot')
+  if (!intent.customer || intent.currency !== 'usd') return null;
+  const [attempt] = await rows(supabaseAdmin.from('AgentAttempt')
+    .select('id, user_id, provider_kind, spend_category, provider_ref, payment_id, dispatch_state, reserved_cents, terms_snapshot')
     .eq('id', meta.agent_attempt_id), 'Hold');
-  if (!matchesAttempt(attempt, meta, meta.payer_id, meta.payee_id) || attempt.payment_id
-      || attempt.reserved_cents !== intent.amount || intent.currency !== 'usd'
-      || !intent.customer || attempt.terms_snapshot.card?.customer_id !== intent.customer) return null;
+  if (!attempt) {
+    // A missing purchase cannot vouch for a provider account. Require both the
+    // saved card and this exact sale locally, even for an off-session intent.
+    if (meta.off_session !== 'true' || !intent.payment_method) return null;
+    const [cards, offers] = await Promise.all([
+      rows(supabaseAdmin.from('PaymentMethod').select('id').eq('user_id', meta.payer_id)
+        .eq('stripe_customer_id', intent.customer).eq('stripe_payment_method_id', intent.payment_method).limit(1), 'Card'),
+      rows(supabaseAdmin.from('ListingOffer').select('id').eq('id', meta.offer_id).eq('listing_id', meta.listing_id)
+        .eq('buyer_id', meta.payer_id).eq('seller_id', meta.payee_id).limit(1), 'Offer'),
+    ]);
+    if (!cards.length || !offers.length) return null;
+  } else if (!sameItem(attempt, meta) || attempt.user_id !== meta.payer_id || attempt.terms_snapshot.seller_id !== meta.payee_id
+      || attempt.reserved_cents !== intent.amount || attempt.terms_snapshot.card?.customer_id !== intent.customer) return null;
+  if (attempt?.payment_id) {
+    // A second intent for an already recorded purchase. Never mark its
+    // original payment or attempt stopped when reconciling the extra hold.
+    const original = await readPayment(attempt.payment_id);
+    if (!itemPayment(original) || original.metadata.agent_attempt_id !== attempt.id
+        || original.stripe_payment_intent_id === intent.id || !sameItem(attempt, original.metadata)) return null;
+  }
   const known = await rows(supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).limit(1), 'Payment');
-  return known.length ? null : attempt;
+  if (known.length) return null;
+  return attempt || { missing: true };
 }
 /**
  * `again`: before anything is stopped for it. Then the payment is read once more, last of all: whoever canceled in the ordinary way while this was looking had its attempt closed in the same step, and
@@ -276,8 +307,9 @@ async function unrecordedItem(intent) {
 async function judge(given, { limits, now, buyers, sellers }, { again = false } = {}) {
   let payment = given;
   const kept = (known, id, read) => { if (!known.has(id)) known.set(id, read(id, now)); return known.get(id); };
-  const attempt = await linkedAttempt(payment);
-  if (!attempt) return { payment: null, faults: [] };
+  const link = await itemLink(payment);
+  if (!link) return { payment: null, faults: [] };
+  const { attempt, fault } = link;
   const [automatic, sellerLates, [payer], [watch], [offer], [prefs], [mandate], blocks, all] = await Promise.all([
     kept(buyers, payment.payer_id, holdsOf), kept(sellers, payment.payee_id, lateOfSeller), rows(supabaseAdmin.from('User').select('id, role, updated_at').eq('id', payment.payer_id), 'Buyer'),
     attempt ? rows(supabaseAdmin.from('AgentWatch').select('id, user_id, permission, status, created_at, updated_at').eq('id', attempt.watch_id), 'Permission') : [], rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata?.offer_id || attempt?.provider_ref), 'Offer'),
@@ -290,21 +322,27 @@ async function judge(given, { limits, now, buyers, sellers }, { again = false } 
     const fresh = await readPayment(payment.id);
     if (!fresh || !itemPayment(fresh) || fresh.stripe_payment_intent_id !== payment.stripe_payment_intent_id
         || fresh.metadata.agent_attempt_id !== given.metadata.agent_attempt_id
-        || (await linkedAttempt(fresh))?.id !== attempt.id || !ownsPayment(fresh, attempt)) return { payment: null, faults: [] };
+        || fresh.metadata.listing_id !== payment.metadata.listing_id || fresh.metadata.offer_id !== payment.metadata.offer_id
+        || fresh.payer_id !== payment.payer_id || fresh.payee_id !== payment.payee_id
+        || !sameLink(link, await itemLink(fresh))) return { payment: null, faults: [] };
     payment = fresh;
   }
-  return { payment, attempt, watch, offer, faults: faultsOf({ payment, payer, attempt, watch, offer, limits, all, automatic, pausedAt: prefs?.autopilot_paused_at, mandate, blocks, lates: latesIn(automatic, 'buyer'), sellerLates, now }) };
+  if (fault) return { payment, link, attempt: null, offer: null, faults: [fault] };
+  const partiesMatch = offer?.buyer_id === payment.payer_id && offer?.seller_id === payment.payee_id;
+  return { payment, link, attempt, watch, offer: partiesMatch ? offer : null, faults: faultsOf({ payment, payer, attempt, watch, offer, limits, all, automatic, pausedAt: prefs?.autopilot_paused_at, mandate, blocks, lates: latesIn(automatic, 'buyer'), sellerLates, now }) };
 }
 
 /** Lets one go that is only held, by asking Stripe itself. Our record follows from Stripe's answer; one that was lost is asked for once more, as it may have been done. */
-async function release(payment) {
+async function release(payment, link) {
   let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
   assertIntentBinding(payment, intent);
   const current = await readPayment(payment.id);
   if (!itemPayment(current) || current.stripe_payment_intent_id !== intent.id
       || !itemTerms(intent.metadata) || intent.metadata.agent_attempt_id !== numberOf(payment)
+      || current.metadata.listing_id !== payment.metadata.listing_id || current.metadata.offer_id !== payment.metadata.offer_id
       || current.metadata.listing_id !== intent.metadata.listing_id || current.metadata.offer_id !== intent.metadata.offer_id
-      || !['authorized', 'canceled'].includes(current.payment_status) || (await linkedAttempt(current))?.id !== numberOf(payment)) {
+      || !['authorized', 'canceled'].includes(current.payment_status) || !sameLink(link, await itemLink(current))
+      || numberOf(current) !== numberOf(payment)) {
     throw new Error('Item hold needs reconciliation');
   }
   assertIntentBinding(current, intent);
@@ -361,23 +399,24 @@ async function finishWith(telling, payment, seen) {
   }
 }
 /** It stops for everybody, and this one is let go or looked at. The switch comes first. */
-async function stop(payment, { offer, faults }) {
+async function stop(payment, { offer, faults, link }) {
   await turnOff(payment.id, faults.join(', '));
   logger.error('marketplace.automatic_hold_not_allowed', { paymentId: payment.id, faults });
   const telling = tellFounder(payment, payment.metadata?.offer_id || offer?.id || null, faults.map((key) => FAULTS[key]).join('. '));
-  return finishWith(telling, payment, { offer, why: faults.join(', ') });
+  return finishWith(telling, payment, { offer, link, why: faults.join(', ') });
 }
 /** What becomes of the purchase that it stopped for. As long as somebody else has the sale's rows it is tried again, here for a while and then every two minutes (`settleStops`). */
-async function finishStop(payment, { offer, why, again = false }) {
-  const done = await insist('mark_item_hold_stopped', { p_attempt_id: numberOf(payment), p_payment_id: payment.id, p_why: why }, 3);
+async function finishStop(payment, { offer, link, why, again = false }) {
+  if (!sameLink(link, await itemLink(payment))) return unresolved(payment);
+  const done = await insist('mark_item_hold_stopped', { p_attempt_id: link.fault ? null : numberOf(payment), p_payment_id: payment.id, p_why: why }, 3);
   // Decided under the sale's own lock, at this moment: the buyer's yes in the same second is either before it, or waits (mark_item_hold_stopped).
   const goes = done.go;
   // Neither to let go nor for a person: it ended in that very moment, by its buyer or its seller.
   const gone = ['canceled', 'failed', 'refunded_full'].includes(payment.payment_status) || (!goes && !done.person);
   let failure = null;
-  if (goes) await release(payment).catch((err) => { failure = err; });
+  if (goes) await release(payment, link).catch((err) => { failure = err; });
   // (Again: whoever was told already isn't told twice, by the key of each notice.)
-  if (offer && (done.first || again)) {
+  if (!link.fault && offer && offer.buyer_id === payment.payer_id && offer.seller_id === payment.payee_id && (done.first || again)) {
     const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id), 'Listing');
     const money = `$${(payment.amount_total / 100).toFixed(2).replace('.00', '')}`;
     const charged = CHARGED.has(payment.payment_status);
@@ -411,9 +450,10 @@ async function check(given, shared) {
   // Letting it go didn't work then. Once the handover has begun it is a person's.
   if (payment.payment_status === 'authorized' && !seen.offer?.ending) {
     // Gone at Stripe since, and our record doesn't know it: then nobody has to decide anything about it.
-    if ((await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id)).status === 'canceled') { await release(payment); return 'known'; }
+    if ((await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id)).status === 'canceled') { await release(payment, seen.link); return 'known'; }
+    if (!sameLink(seen.link, await itemLink(payment))) return unresolved(payment);
     const done = await insist('mark_item_hold_stopped', { p_attempt_id: seen.attempt?.id || null, p_payment_id: payment.id, p_why: null }, 3);
-    if (done.go) await release(payment);
+    if (done.go) await release(payment, seen.link);
   }
   return 'known';
 }
@@ -428,10 +468,11 @@ async function settleStops() {
     try {
       const payment = await readPayment(id);
       if (!payment) { await insist('hold_stop_settled', { p_payment_id: id }, 3); continue; }
-      if (!itemPayment(payment) || !await linkedAttempt(payment)) { await unresolved(payment); continue; }
+      const link = await itemLink(payment);
+      if (!link) { await unresolved(payment); continue; }
       const [offer] = payment.metadata?.offer_id ? await rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer') : [];
       // The email may have failed when it stopped: it isn't said to have gone out before it has.
-      await finishWith(told ? true : tellFounder(payment, offer?.id || null, why.split(', ').map((key) => FAULTS[key] || key).join('. ')), payment, { offer, why, again: true });
+      await finishWith(told ? true : tellFounder(payment, offer?.id || null, why.split(', ').map((key) => FAULTS[key] || key).join('. ')), payment, { offer, link, why, again: true });
       done += 1;
     } catch (err) { logger.error('marketplace.stop_not_finished', { paymentId: id, error: err.message }); }
   }
@@ -546,13 +587,26 @@ async function watch(now = Date.now()) {
   }
   for (const intent of await unrecorded(shared)) {
     try {
-      if (!await unrecordedItem(intent)) continue;
+      const latest = await stripe.paymentIntents.retrieve(intent.id);
+      if (latest.status !== 'requires_capture') continue;
+      const attempt = await unrecordedItem(latest);
+      if (!attempt || latest.id !== intent.id) {
+        await unresolved({ id: intent.id });
+        continue;
+      }
+      if (attempt.dispatch_state === 'claiming' && latest.created * 1000 > now - 24 * HOUR) continue;
       await turnOff(null, 'NOT_RECORDED');
       done.stopped += 1;
-      await insist('mark_item_hold_stopped', { p_attempt_id: intent.metadata.agent_attempt_id, p_payment_id: null, p_why: 'NOT_RECORDED' }, 3).catch((err) => logger.error('marketplace.stop_not_finished', { error: err.message }));
-      const failure = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` }).then(() => null, (err) => err);
-      await tellFounder(null, intent.metadata.offer_id, FAULTS.NOT_RECORDED);
-      await tellUnrecorded(intent, failure);
+      if (!attempt.missing && !attempt.payment_id) await insist('mark_item_hold_stopped', { p_attempt_id: attempt.id, p_payment_id: null, p_why: 'NOT_RECORDED' }, 3).catch((err) => logger.error('marketplace.stop_not_finished', { error: err.message }));
+      const still = await unrecordedItem(latest);
+      if (!still || still.id !== attempt.id || still.payment_id !== attempt.payment_id || still.dispatch_state !== attempt.dispatch_state) {
+        await unresolved({ id: intent.id });
+        continue;
+      }
+      const failure = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` })
+        .then((result) => result.id === intent.id && result.status === 'canceled' ? null : new Error('Hold release unconfirmed'), (err) => err);
+      await tellFounder(null, latest.metadata.offer_id, FAULTS.NOT_RECORDED);
+      await tellUnrecorded(latest, failure);
       if (failure) throw failure;
     } catch (err) { logger.error('marketplace.unknown_hold_not_let_go', { error: err.message }); }
   }
