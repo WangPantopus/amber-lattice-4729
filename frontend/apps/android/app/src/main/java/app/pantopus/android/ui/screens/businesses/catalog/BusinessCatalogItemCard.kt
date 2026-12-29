@@ -77,6 +77,7 @@ internal fun BusinessCatalogItemCard(
     onCopy: (() -> Unit)?,
     onStatus: ((BusinessCatalogStatus) -> Unit)?,
     onDelete: (() -> Unit)?,
+    onLink: (() -> Unit)? = null,
     storefront: CatalogStorefrontActions? = null,
     /** Where the business sells: says which of them have the item. */
     places: List<StorefrontPlace> = emptyList(),
@@ -122,8 +123,8 @@ internal fun BusinessCatalogItemCard(
                     )
                 }
             }
-            if (onCopy != null || onStatus != null || onDelete != null) {
-                MoreMenu(row, canMoveUp, canMoveDown, onMove, onCopy, onStatus, onDelete)
+            if (onLink != null || onCopy != null || onStatus != null || onDelete != null) {
+                MoreMenu(row, canMoveUp, canMoveDown, onMove, onCopy, onStatus, onDelete, onLink)
             }
         }
         if (storefront != null && (row.orderable == true || row.syncedBy != null)) CatalogItemStock(row, storefront)
@@ -241,6 +242,7 @@ private fun MoreMenu(
     onCopy: (() -> Unit)?,
     onStatus: ((BusinessCatalogStatus) -> Unit)?,
     onDelete: (() -> Unit)?,
+    onLink: (() -> Unit)?,
 ) {
     var isOpen by remember { mutableStateOf(false) }
 
@@ -274,6 +276,7 @@ private fun MoreMenu(
             )
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            onLink?.let { line("Link and code", action = it) }
             onCopy?.let { line("Copy into a new item", action = it) }
             onStatus?.let { set ->
                 if (row.status == BusinessCatalogStatus.Draft) {
