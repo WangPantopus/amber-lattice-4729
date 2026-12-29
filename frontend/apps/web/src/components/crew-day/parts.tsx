@@ -16,7 +16,7 @@ export function dollars(cents: number): string {
 }
 
 export const primaryButton = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-center text-[0.9375rem] font-semibold leading-tight text-white hover:bg-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50';
-export const crewButton = primaryButton.replaceAll('primary-600', 'app-business-solid').replace('hover:bg-primary-700', 'hover:opacity-90').replace('outline-primary-500', 'outline-app-business');
+export const crewButton = primaryButton.replaceAll('primary-600', 'app-business-solid').replace('hover:bg-primary-700', 'hover:brightness-90').replace('outline-primary-500', 'outline-app-business');
 export const secondaryButton = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2.5 text-center text-[0.9375rem] font-semibold leading-tight text-app-text hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50';
 export const quietButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-app-text-secondary hover:bg-app-hover hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50';
 
@@ -159,8 +159,8 @@ export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; str
     <dl className="divide-y divide-app-border-subtle">
       {rows.map((row, i) => (
         <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm leading-5">
-          <dt className={`break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
-          <dd className={`break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
+          <dt className={`max-w-[45%] flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
+          <dd className={`min-w-0 break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
         </div>
       ))}
     </dl>

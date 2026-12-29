@@ -49,6 +49,7 @@ function StreetCard({ businessId, request, ready, onPass }: { businessId: string
         {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
         {ready && request.can_offer && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
         {ready && !live && <Link href={setUp} className={`${request.can_offer ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
+        {ready && request.can_offer && !live && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">Homes compare offers first. A day you set up opens straight away.</p>}
         {!live && <button type="button" className={`${request.can_offer ? quietButton : secondaryButton} !w-auto`} onClick={onPass}>{request.any_crew ? 'Not for us' : <>Can&apos;t make it</>}</button>}
       </div>
     </Card>

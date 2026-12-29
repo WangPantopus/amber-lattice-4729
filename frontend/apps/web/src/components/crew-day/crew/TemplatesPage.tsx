@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -14,11 +15,22 @@ import { Lines, Pills, PriceRow, REACH, blankForm, keeps } from './DayForm';
 type Input = crewDays.CrewDayTemplateInput;
 const inputOf = (from: Input): Input => ({ price_options: from.price_options, add_ons: from.add_ons, included: from.included, excluded: from.excluded, outside_only: from.outside_only, prep_note: from.prep_note ?? '', tax_rate_bp: from.tax_rate_bp ?? 0, capacity: from.capacity, radius_m: from.radius_m, minutes_per_home: from.minutes_per_home ?? null });
 
+// Typed and not saved yet, for this tab only: leaving and coming back loses nothing.
+const draftKey = (businessId: string, service: string) => `pantopus.crew-day-template.${businessId}.${service}`;
+const readDraft = (key: string): { form: Input; tax: string } | null => { try { return JSON.parse(window.sessionStorage.getItem(key) || 'null'); } catch { return null; } };
+
 /** What a crew keeps for one kind of work. Nothing about a street, a date or a home belongs here. */
 function TemplateForm({ businessId, service, list, onDone }: { businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void }) {
   const kept = list.templates?.find((one) => one.service === service.key);
-  const [form, setForm] = useState<Input>(() => inputOf(kept ?? blankForm(service.key, service.included)));
-  const [tax, setTax] = useState(form.tax_rate_bp ? String(form.tax_rate_bp / 100) : '');
+  const key = draftKey(businessId, service.key);
+  const [draft] = useState(() => readDraft(key));
+  const [form, setForm] = useState<Input>(() => draft?.form ?? inputOf(kept ?? blankForm(service.key, service.included)));
+  const [tax, setTax] = useState(draft?.tax ?? (form.tax_rate_bp ? String(form.tax_rate_bp / 100) : ''));
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!touched.current) { touched.current = true; return; }
+    try { window.sessionStorage.setItem(key, JSON.stringify({ form, tax })); } catch { /* It still works on this page. */ }
+  }, [key, form, tax]);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Input>) => { setProblem(''); setForm((now) => ({ ...now, ...change })); };
@@ -35,6 +47,7 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
     const lines = (values: string[]) => values.map((v) => v.trim()).filter(Boolean);
     try {
       await crewDays.saveTemplate(businessId, service.key, { ...form, tax_rate_bp: rate, included: lines(form.included), excluded: lines(form.excluded) });
+      try { window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ }
       toast.success('Template saved');
       onDone();
     } catch (error) { setProblem(apiError(error).message); setBusy(false); }
@@ -73,12 +86,17 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
 export default function TemplatesPage({ businessId }: { businessId: string }) {
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
   const [problem, setProblem] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
+  const router = useRouter();
+  const editing = useSearchParams().get('work');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const came = useRef(editing);
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
   useEffect(load, [load]);
-  const show = (key: string | null) => { setEditing(key); window.scrollTo({ top: 0 }); };
+  const home = `/app/businesses/${businessId}/crew-days/templates`;
+  const show = (key: string | null) => router.push(key ? `${home}?work=${key}` : home);
+  useEffect(() => { if (came.current === editing) return; came.current = editing; window.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, [editing]);
   const service = list?.services.find((one) => one.key === editing);
   const templates = list?.templates ?? [];
   const name = (key: string) => list?.services.find((one) => one.key === key)?.label ?? key;
@@ -88,7 +106,7 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
   return (
     <div className={`mx-auto px-4 py-4 ${service ? `max-w-5xl ${besideRound}` : 'max-w-2xl'}`}>
       {back}
-      <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{service ? service.label : 'Templates'}</h1>
+      <h1 ref={heading} tabIndex={-1} className="outline-none mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{service ? service.label : 'Templates'}</h1>
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{service ? 'New days and offers for this work start from here. Days that are already open don\'t change.' : 'Your prices and what\'s included, kept for each kind of work. New days and offers start from them.'}</p>
       {!list && (problem ? <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={load}>Try again</button></div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
       {list && !list.can_edit && <p className="text-sm leading-5 text-app-text-secondary">Only owners and editors keep templates.</p>}

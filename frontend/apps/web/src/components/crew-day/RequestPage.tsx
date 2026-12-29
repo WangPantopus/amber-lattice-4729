@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import HomeFit, { fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
-import { Busy, Card, Choice, Fact, Problem, StateCard, Steps, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Page = crewDays.CrewDayRequestPage;
 type Offered = crewDays.CrewDayOffered;
@@ -56,6 +56,11 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const [picked, setPicked] = useState<Offered | null>(null);
   const [fit, setFit] = useState<crewDays.CrewDayFit>({});
   const [months, setMonths] = useState<string[]>([]);
+  const standing = useRef<HTMLDivElement>(null);
+  // The day a crew opened for this request, to say who comes and when before anyone leaves for its page.
+  const [opened, setOpened] = useState<crewDays.CrewDayInvitation | null>(null);
+  const code = page && !isNearby(page.request) ? page.request.offer?.code ?? null : null;
+  useEffect(() => { setOpened(null); if (code) crewDays.invitation(code).then(setOpened).catch(() => {}); }, [code]);
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null;
   const read = useCallback(() => {
@@ -76,6 +81,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     try {
       setPage(await step());
       setSheet(null);
+      // What was pressed may be gone: the keyboard goes on from where things stand now.
+      if (key === 'choose' || key.startsWith('change')) setTimeout(() => standing.current?.focus(), 350);
       if (done) toast.success(done);
     } catch (error) {
       setProblem(apiError(error).message);
@@ -132,8 +139,9 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer ? '' : 'Interested, not booked.'}</p>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          <StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={request.status_text} body={request.answer_note} deadline={can.renew ? request.ends_text : null} />
+          <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={request.status_text} body={request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
           <Problem>{problem}</Problem>
+          {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
           {request.offer && <Link href={`/crew-day/${request.offer.code}`} className={primaryButton}>Check my price</Link>}
           {(can.ask_others || can.still_right || can.renew) && (
             <div className="space-y-2.5">
@@ -145,9 +153,9 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           {offers.length > 0 && (
             <section className="space-y-3" aria-labelledby="crew-day-offers">
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
-              {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s. The other offers stay until they end.</p>}
+              {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
-              <Offers offers={offers} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
+              <Offers offers={offers} waiting={Boolean(checking)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}
                 onAskAgain={(offer) => void run(`again${offer.id}`, () => crewDays.askOfferAgain(offer.id), 'Asked. A fresh offer would show here.')} />
@@ -173,6 +181,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
         {picked && (
           <div className="space-y-4 pb-4">
             <StateCard tone="info" title="Nothing is booked yet" body={`${picked.crew?.name ?? 'The crew'} checks its calendar and says yes or no, usually within a few daytime hours. If it's a yes, the day opens and each home checks its own price and books for itself. No card is used now.`} />
+            <When>{picked.date_text}, {picked.window_text}</When>
             <OfferTerms offer={picked} />
             <Problem>{problem}</Problem>
             <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('choose', () => crewDays.chooseOffer(picked.id), `Asked. ${picked.crew?.name ?? 'The crew'} checks its calendar now.`)}><Busy on={busy === 'choose'}>Ask them to confirm</Busy></button>
@@ -190,7 +199,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       </BottomSheet>
       <BottomSheet open={sheet === 'leave'} onClose={() => setSheet(null)} title={can.leave ? 'Leave this request?' : 'Take back your request?'}>
         <div className="space-y-4 pb-4">
-          <p className="text-sm leading-5 text-app-text-secondary">{can.leave ? 'You stop hearing about it. Nothing was booked, and nobody is told.' : 'Nothing was booked or charged. If neighbors joined, it goes on as theirs, without your note.'}</p>
+          <p className="text-sm leading-5 text-app-text-secondary">{can.leave ? 'You stop hearing about it. Nothing was booked, and nobody is told.' : request.offer ? "This ends your request only. A visit you reserved stays as it is." : 'Nothing was booked or charged. If neighbors joined, it goes on as theirs, without your note.'}</p>
           <Problem>{problem}</Problem>
           <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void (can.leave ? leave(() => crewDays.leaveRequest(id), 'You left the request.') : leave(() => crewDays.withdrawRequest(id), 'Taken back.'))}><Busy on={busy === 'leave'}>{can.leave ? 'Leave it' : 'Take it back'}</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>Keep it</button>

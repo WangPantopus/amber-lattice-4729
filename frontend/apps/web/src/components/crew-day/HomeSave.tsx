@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { House } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
@@ -13,19 +13,21 @@ export default function HomeSave({ bookingId }: { bookingId: string }) {
   const [price, setPrice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const body = useRef<HTMLDivElement>(null);
+  const follow = () => setTimeout(() => body.current?.focus(), 0);
   // A server from before this has nothing to save to: the card stays away.
   useEffect(() => { crewDays.homeSave(bookingId).then(setNow).catch(() => {}); }, [bookingId]);
   if (!now || (!now.can_save && !now.saved && !now.why)) return null;
   const save = async () => {
     setBusy(true);
     setProblem('');
-    try { setNow(await crewDays.saveToHome(bookingId, price)); setOpen(false); } catch (error) { setProblem(apiError(error).message); }
+    try { setNow(await crewDays.saveToHome(bookingId, price)); setOpen(false); follow(); } catch (error) { setProblem(apiError(error).message); }
     setBusy(false);
   };
   return (
     <Card title={<span className="flex items-center gap-2"><House className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />Save to my home</span>}>
-      {now.saved ? <p role="status" className="text-sm leading-5 text-app-text-strong">Saved in your home&apos;s record.</p> : !now.can_save ? <p className="text-sm leading-5 text-app-text-secondary">{now.why}</p> : !open ? (
-        <><p className="mb-3 text-sm leading-5 text-app-text-secondary">Off until you say so. You see who can read it first.</p><button type="button" className={secondaryButton} onClick={() => setOpen(true)}>See what would be saved</button></>
+      <div ref={body} tabIndex={-1} className="outline-none">{now.saved ? <p role="status" className="text-sm leading-5 text-app-text-strong">Saved in your home&apos;s record.</p> : !now.can_save ? <p className="text-sm leading-5 text-app-text-secondary">{now.why}</p> : !open ? (
+        <><p className="mb-3 text-sm leading-5 text-app-text-secondary">Off until you say so. You see who can read it first.</p><button type="button" className={secondaryButton} onClick={() => { setOpen(true); follow(); }}>See what would be saved</button></>
       ) : (
         <div className="space-y-3">
           {now.entry && <Rows rows={[{ label: 'Work', value: now.entry.title }, { label: 'Date', value: now.entry.date_text }, ...(now.entry.scope ? [{ label: 'What was done', value: now.entry.scope }] : []), ...(now.entry.crew ? [{ label: 'Crew', value: now.entry.crew }] : [])]} />}
@@ -35,7 +37,7 @@ export default function HomeSave({ bookingId }: { bookingId: string }) {
           <Problem>{problem}</Problem>
           <button type="button" className={secondaryButton} disabled={busy} onClick={() => void save()}><Busy on={busy}>Save to my home</Busy></button>
         </div>
-      )}
+      )}</div>
     </Card>
   );
 }

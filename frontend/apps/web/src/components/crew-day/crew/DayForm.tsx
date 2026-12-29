@@ -5,8 +5,9 @@ import { ChevronDown, Clock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
+import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
-import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
+import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
 type Form = crewDays.CrewDayForm;
 type Price = crewDays.CrewDayPriceInput;
@@ -29,7 +30,7 @@ export const withTemplate = (form: Form, templates: crewDays.CrewDayTemplate[] =
   if (!kept) return form;
   const fresh = (list: Price[]) => list.map((o) => ({ ...o, id: undefined }));
   return { ...form, included: kept.included, excluded: kept.excluded, outside_only: kept.outside_only ?? form.outside_only, prep_note: kept.prep_note ?? '', tax_rate_bp: kept.tax_rate_bp ?? 0, capacity: kept.capacity ?? form.capacity,
-    radius_m: kept.radius_m ?? form.radius_m, minutes_per_home: kept.minutes_per_home ?? null, price_options: kept.price_options.length ? fresh(kept.price_options) : form.price_options, add_ons: fresh(kept.add_ons) };
+    radius_m: kept.radius_m ?? form.radius_m, price_options: kept.price_options.length ? fresh(kept.price_options) : form.price_options, add_ons: fresh(kept.add_ons) };
 };
 
 const pricesOf = ({ price_options, add_ons, included, excluded, tax_rate_bp, prep_note, outside_only }: Form) => ({ price_options, add_ons, included, excluded, tax_rate_bp, prep_note, outside_only });
@@ -175,6 +176,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const can = (field: string) => !editable || editable.includes(field);
   const set = (change: Partial<Form>) => { setProblem(''); setEarliest(null); setTemplated(''); setForm((now) => ({ ...now, ...change })); };
   const { service_date: date } = form;
+  // How long one home takes this crew: as its template says, or a fair start.
+  const usualMinutes = list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? 45;
   const touched = useRef(false);
   useEffect(() => {
     if (!keepAs) return;
@@ -188,10 +191,10 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     crewDays.crewJobs(businessId, date).then((r) => {
       if (!live) return;
       setJobs(r.jobs);
-      setForm((now) => (now.busy.length ? now : { ...now, busy: r.jobs.map(({ start: from, end }) => ({ start: from, end })), minutes_per_home: now.minutes_per_home ?? 45 }));
+      setForm((now) => (now.busy.length ? now : { ...now, busy: r.jobs.map(({ start: from, end }) => ({ start: from, end })), minutes_per_home: now.minutes_per_home ?? usualMinutes }));
     }).catch(() => { if (live) setJobs([]); });
     return () => { live = false; };
-  }, [businessId, date, useTime, pantopus]);
+  }, [businessId, date, useTime, pantopus, usualMinutes]);
 
   // What fits, to say as they type; the server has the last word.
   const fits = useMemo(() => {
@@ -390,7 +393,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     setTemplated('saving');
     const { price_options, add_ons, included, excluded, outside_only, prep_note, capacity: homes, radius_m, minutes_per_home } = form;
     try {
-      await crewDays.saveTemplate(businessId, form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? null });
+      await crewDays.saveTemplate(businessId, form.service, { price_options, add_ons, included: included.map((v) => v.trim()).filter(Boolean), excluded: excluded.map((v) => v.trim()).filter(Boolean), outside_only, prep_note, tax_rate_bp: rate, capacity: homes, radius_m, minutes_per_home: minutes_per_home ?? list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null });
       setTemplated('saved');
     } catch (error) { setProblem(apiError(error).message); setTemplated(''); }
   };
@@ -405,7 +408,12 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const foot = (label: string, extra: ReactNode = null) => (
     <div className={`${footBar} ${besidePlus} space-y-2.5`}>
       <Problem>{problem}</Problem>
-      {earliest && <button type="button" className={secondaryButton} onClick={() => { set({ service_date: earliest, busy: [], rain_date: null }); goTo('work'); }}>Use {short(earliest)}</button>}
+      {earliest && <button type="button" className={secondaryButton} onClick={() => {
+        // Hours or a rain date set for the other day have to be looked at again; otherwise only the date changes.
+        const again = useTime || Boolean(form.rain_date);
+        set({ service_date: earliest, busy: [], rain_date: null });
+        if (again) goTo('work');
+      }}>Use {short(earliest)}</button>}
       <button type="submit" className={crewButton} disabled={busy !== null}><Busy on={busy === 'open'}>{label}</Busy></button>
       {extra}
     </div>
@@ -445,7 +453,11 @@ export default function DayForm({ businessId, start: given, list, editable = nul
       {step === 'preview' && (
         <div className={columns}>
           <Card title="What homes will see">
-            <OfferPreview picture offer={{ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rateOk ? rate : 0, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: form.min_homes ?? null }} feePct={null} />
+            {offering ? <div className="space-y-3"><When>{form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}` : 'No date yet'}</When>
+              <OfferTerms offer={{ price_options: form.price_options.filter((o) => o.label.trim()).map((o, i) => ({ ...o, id: String(i) })), add_ons: form.add_ons.filter((o) => o.label.trim()).map((o, i) => ({ ...o, id: String(i) })), needs_text: form.commitment === 'guaranteed' ? 'Comes for one home' : `Goes ahead with ${form.min_homes} homes`, included: form.included.filter((v) => v.trim()), excluded: form.excluded.filter((v) => v.trim()), outside_only: form.outside_only, prep_note: form.prep_note || null,
+                rain_date: form.rain_date ? { date: form.rain_date.date, window_start: form.rain_date.window_start ?? form.window_start, window_end: form.rain_date.window_end ?? form.window_end, date_text: short(form.rain_date.date), window_text: `${clock(form.rain_date.window_start ?? form.window_start)} to ${clock(form.rain_date.window_end ?? form.window_end)}` } : null }} />
+              {note.trim() && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{note.trim()}”</p>}</div>
+            : <OfferPreview picture offer={{ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rateOk ? rate : 0, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: form.min_homes ?? null }} feePct={null} />}
           </Card>
           <div className={side}>
             {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body="Publish your page, set up payouts and have Pantopus check your documents first." />}

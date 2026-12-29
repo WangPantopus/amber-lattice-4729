@@ -10,7 +10,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { OfferTerms } from '../Offers';
-import { Busy, Card, Choice, Field, Problem, StateCard, TextArea, When, besidePlus, besideRound, crewButton, footBar, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Choice, Field, Problem, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, footBar, quietButton, secondaryButton } from '../parts';
 import DayStrip from './DayStrip';
 
 const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'good', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
@@ -38,7 +38,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const { offer } = now;
   const deciding = offer.can.confirm;
   return (
-    <div className={`mx-auto max-w-5xl px-4 pt-4 ${deciding ? 'lg:pb-8' : 'pb-4'} ${besideRound}`}>
+    <div className={`mx-auto max-w-5xl px-4 pt-4 ${deciding ? `lg:pb-8 ${aboveFoot}` : 'pb-4'} ${besideRound}`}>
       {back}
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{deciding ? 'Check your calendar' : 'Your offer'}</h1>
       <div className="mb-5"><When>{offer.date_text}, {offer.window_text}</When></div>
