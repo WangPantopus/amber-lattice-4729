@@ -1665,45 +1665,66 @@ async function sweepExpired({ limit = 50 } = {}) {
   return ended;
 }
 
-/** An ended order whose card hold was let go, or whose money all went back, while its coupon is still held or used by it. */
-function couponStillOut({ payment, coupon, payment_id: paymentId }) {
-  if (payment?.payment_status === 'canceled') return coupon?.status === 'reserved' && coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id;
-  if (payment?.payment_status !== 'refunded_full' || !coupon) return false;
-  return coupon.status === 'reserved' ? coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id
-    : coupon.status === 'redeemed' && coupon.payment_id === paymentId;
-}
-
 /**
  * Card orders that ended in the last day whose payment is still neither let go nor returned (a Stripe call that
- * failed, a capture that crossed the end): settled now. One whose card is settled but whose coupon isn't back yet gets
- * its coupon seen to again, with no card asked. Answers how many cards were looked at and coupons came back.
+ * failed, a capture that crossed the end): settled now. Answers how many were looked at.
  */
 async function sweepUnsettled({ limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder')
-    .select('*, payment:payment_id(payment_status, stripe_payment_intent_id), coupon:coupon_redemption_id(status, reserved_payment_intent_id, payment_id)')
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id(payment_status)')
     .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('payment_id', 'is', null)
     .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(200);
   if (error) throw new Error(error.message);
   const open = (data || []).filter((o) => o.payment && !['canceled', 'refunded_full'].includes(o.payment.payment_status)).slice(0, limit);
-  for (const { payment: _payment, coupon: _coupon, ...order } of open) await payments.settleClosed(order);
-  // Its card is settled, but the coupon it took is still out (that step failed): the coupon alone is seen to again.
-  let coupons = 0;
-  for (const order of (data || []).filter(couponStillOut).slice(0, limit)) {
-    try {
-      const back = await require('../coupons/offerRedemptions').recoverOrderCoupon({
-        orderId: order.id, paymentId: order.payment_id, redemptionId: order.coupon_redemption_id,
-      });
-      if (back) coupons += 1;
-    } catch (err) {
-      logger.warn('businessOrders.coupon_sweep_failed', { orderId: order.id, error: err.message });
-    }
-  }
+  for (const { payment: _payment, ...order } of open) await payments.settleClosed(order);
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
   await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
-  return open.length + coupons;
+  return open.length;
+}
+
+/** Whether an ended order's own payment still holds its coupon, or used it, though that payment came to nothing. */
+function couponStillOut({ payment, coupon, payment_id: paymentId }) {
+  if (coupon.status === 'reserved') return Boolean(payment.stripe_payment_intent_id) && coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id;
+  return payment.payment_status === 'refunded_full' && coupon.status === 'redeemed' && coupon.payment_id === paymentId;
+}
+
+/**
+ * The coupon of an ended card order whose hold was let go, or whose money all went back, however long ago: when only the coupon's own
+ * step failed, it is seen to again (offerRedemptions.recoverOrderCoupon asks no card company). Some can never come back, as when the
+ * offer has run out, so no run may stop at those: the ids are cut into as many equal parts as it takes to read about `size` at a time,
+ * and each minute takes the next part whole. Every order gets its turn, whatever was restarted in between. Answers how many came back.
+ */
+async function sweepCoupons({ size = 200, now = Date.now() } = {}) {
+  const ended = (columns, options) => supabaseAdmin.from('BusinessOrder').select(columns, options)
+    .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('coupon_redemption_id', 'is', null)
+    .in('payment.payment_status', ['canceled', 'refunded_full']).is('payment.dispute_id', null).in('coupon.status', ['reserved', 'redeemed']);
+  const columns = 'id, payment_id, coupon_redemption_id, payment:payment_id!inner(payment_status, stripe_payment_intent_id, dispute_id), '
+    + 'coupon:coupon_redemption_id!inner(status, reserved_payment_intent_id, payment_id)';
+  const { count, error: countError } = await ended(columns, { count: 'exact', head: true });
+  if (countError) throw new Error(countError.message);
+  if (!count) return 0;
+  // Ids are random, so equal parts hold about as many each; a page of the database (1,000) leaves room for the uneven ones.
+  // The number of parts only doubles or halves, so it seldom changes; an order whose turn that moves has it in the next round.
+  const parts = 2 ** Math.max(0, Math.ceil(Math.log2(count / size)));
+  const part = Math.floor(now / 60000) % parts;
+  const edge = (n) => `${Math.floor((n / parts) * 2 ** 32).toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
+  let asked = ended(columns).gte('coupon_redemption_id', edge(part));
+  if (part + 1 < parts) asked = asked.lt('coupon_redemption_id', edge(part + 1));
+  const { data, error } = await asked.order('coupon_redemption_id').limit(1000);
+  if (error) throw new Error(error.message);
+  let back = 0;
+  for (const order of (data || []).filter(couponStillOut)) {
+    try {
+      if (await require('../coupons/offerRedemptions').recoverOrderCoupon({
+        orderId: order.id, paymentId: order.payment_id, redemptionId: order.coupon_redemption_id,
+      })) back += 1;
+    } catch (err) {
+      logger.warn('businessOrders.coupon_sweep_failed', { orderId: order.id, error: err.message });
+    }
+  }
+  return back;
 }
 
 /**
@@ -1736,6 +1757,6 @@ async function sweepStale({ limit = 50 } = {}) {
 module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,
 };
