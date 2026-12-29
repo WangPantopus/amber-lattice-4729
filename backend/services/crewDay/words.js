@@ -26,6 +26,7 @@ const ENDED_WORDS = {
   new_dates_declined: 'The new dates didn\'t work, so your visit was cancelled.',
   no_new_date: 'No new date was picked in time, so your visit was cancelled.',
   quote_expired: 'The price wasn\'t accepted in time, so your request closed.',
+  walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
   no_spot: 'Booking closed before a spot opened.',
   card_not_fixed: 'Your card wasn\'t updated in time, so your spot was released.',
@@ -69,6 +70,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       return state('new_dates', 'warn', why, `${b.proposal?.note ? `${b.proposal.note} ` : ''}Pick a date at the same ${m(b.price_cents)}, or cancel free. Without an answer your spot is released and you pay nothing.`, 'you', b.proposal?.deadline_at, 'Pick a date by');
     }
     case 'booked':
+      if (rules.asking(b)) return state('walk_up_asking', 'info', ...require('./walkUp').askingWords(b), b.hold_state === 'failed' ? 'you' : null);
       if (stopSeen(b)) return stopState(b, crewName, state);
       if (rules.skipped(b)) return state('skipped', 'warn', `${crewName} will try again today`, 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', 'you');
       if (awaitingReport(b, day)) return reportState(crewName, state);
@@ -169,6 +171,8 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   }
   if (b.status === 'price_offered') out.push(...(taking ? [...(reserving ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary')] : []), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
   if (b.status === 'new_dates') out.push(act('pick_date', 'Pick a date', 'primary'), act('cancel_dates', 'None of these, cancel free', 'quiet'));
+  // At the truck, while its card is asked: nothing of a visit, for there is none.
+  if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
     if (b.hold_state === 'failed') out.push(act('fix_card', 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state === 'failed' ? [] : [act('fix_card', 'Use another card', 'quiet')]));

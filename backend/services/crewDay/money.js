@@ -883,7 +883,8 @@ async function runHolds({ now = new Date() } = {}) {
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
     .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()), 'holds_due');
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
-  const due = rows.filter((booking) => {
+  // A home at the truck is asked where it stands, and looked after by ./walkUp.js: never by this run.
+  const due = rows.filter((booking) => !rules.asking(booking)).filter((booking) => {
     const day = days.get(String(booking.crew_day_id));
     return day?.confirmed_at && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
       && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.HOLD_WITHIN_HOURS;
@@ -901,6 +902,33 @@ async function runHolds({ now = new Date() } = {}) {
 }
 
 /** Whether a home still points at this hold. */
+/**
+ * Whether the bank has said what became of every card this visit asked before, but for the hold it has now. What isn't needed is
+ * let go on the way. False while the bank doesn't answer for one of them: until then nobody knows whether a hold exists.
+ */
+async function allKnown(booking) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, created_at').eq('crew_day_booking_id', booking.id).neq('status', 'paid').order('created_at').limit(100);
+  if (error) throw store.unavailable('holds_known', error);
+  for (const invoice of (data || []).filter((one) => !invoicesOf(booking).includes(one.id))) {
+    /* eslint-disable no-await-in-loop -- a few */
+    if (!invoice.payment_id && invoice.status === 'void') continue; // eslint-disable-line no-continue
+    try {
+      if (!invoice.payment_id) await releaseUnrecorded(invoice, booking);
+      await closeInvoice(invoice.id);
+      if (invoice.payment_id) {
+        await rail().undoPayment(invoice.payment_id, 'void');
+        // A bank that doesn't answer is only written to the log there.
+        if (!OVER.includes((await rail().readPayment(invoice.payment_id))?.payment_status)) return false;
+      }
+    } catch (err) {
+      logger.warn('crewDay.hold_unknown', { bookingId: booking.id, error: err.message });
+      return false;
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return true;
+}
+const OVER = ['canceled', 'authorization_failed', 'refunded_full'];
 const stands = (payment, booking) => Boolean(booking) && invoicesOf(booking).includes(payment.metadata.invoice_id) && !rules.ENDED.includes(booking.status);
 
 /** Holds no home points at any more (a release that failed, a run that stopped halfway): let go, the oldest first. */
@@ -974,5 +1002,5 @@ async function runCharges({ now = new Date() } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { allKnown, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };

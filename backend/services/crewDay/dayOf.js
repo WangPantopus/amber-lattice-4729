@@ -38,7 +38,7 @@ async function order(dayId, userId, body = {}) {
   await days.requireRoute(day, userId);
   const ids = Array.isArray(body.booking_ids) ? [...new Set(body.booking_ids.map(String))] : [];
   if (!ids.length || ids.length > rules.CAPACITY.max) throw invalid('Send the homes in their new order.', 'booking_ids');
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ids.includes(b.id));
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ids.includes(b.id) && !rules.asking(b));
   if (homes.length !== ids.length || new Set(homes.map((b) => b.service_date)).size !== 1) throw invalid('The order has to list homes on one date of this Crew Day.', 'booking_ids');
   for (const [position, id] of ids.entries()) {
     // eslint-disable-next-line no-await-in-loop -- at most eight homes
