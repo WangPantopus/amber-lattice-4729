@@ -52,6 +52,15 @@ async function requestId(refundId, paymentId) {
 
 const paymentsNow = async (booking) => (await money.paymentsOf([booking])).get(String(booking.id)) || [];
 
+/** A refund of this visit's payments that is still going without a decision written down here: one an older server began. */
+async function begun(booking) {
+  const payments = await paymentsNow(booking);
+  if (!payments.length) return false;
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').in('payment_id', payments.map((p) => p.id)).in('status', ['pending', 'requires_action']).limit(1);
+  if (error) throw store.unavailable('refund_requests', error);
+  return data.length > 0;
+}
+
 /** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
 async function push(booking) {
   const { id, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
@@ -136,4 +145,4 @@ function text(booking, side) {
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }
 
-module.exports = { decided, pending, refundOf, goOn, run, text };
+module.exports = { decided, pending, begun, refundOf, goOn, run, text };

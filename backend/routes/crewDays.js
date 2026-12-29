@@ -28,6 +28,7 @@ const extras = require('../services/crewDay/extras');
 const interest = require('../services/crewDay/interest');
 const offers = require('../services/crewDay/offers');
 const homeSave = require('../services/crewDay/homeSave');
+const stops = require('../services/crewDay/stops');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
 
@@ -209,8 +210,15 @@ router.post('/homes/:id/extra-note', verifyToken, home('extra_note', (id, userId
 router.delete('/homes/:id/extra', verifyToken, home('extra_withdraw', (id, userId) => extras.withdraw(id, userId)));
 router.post('/homes/:id/propose-dates', verifyToken, home('propose_dates', (id, userId, body) => changes.proposeForHome(id, userId, body)));
 router.post('/homes/:id/on-the-way', verifyToken, home('on_the_way', (id, userId, body) => dayOf.onTheWay(id, userId, body)));
+router.post('/homes/:id/here', verifyToken, home('here', (id, userId) => dayOf.here(id, userId)));
+router.post('/homes/:id/skip', verifyToken, home('skip', (id, userId) => dayOf.skip(id, userId)));
+router.post('/homes/:id/access-restored', verifyToken, home('access_restored', (id, userId) => dayOf.accessRestored(id, userId)));
 router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf.startWork(id, userId)));
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
+router.post('/homes/:id/stop', verifyToken, home('stop', (id, userId, body) => stops.stop(id, userId, body)));
+router.post('/homes/:id/stop-report', verifyToken, home('stop_report', (id, userId, body) => stops.report(id, userId, body)));
+router.post('/homes/:id/resume', verifyToken, home('resume', (id, userId) => stops.resume(id, userId)));
+router.post('/homes/:id/existing-damage', verifyToken, home('existing_damage', (id, userId, body) => stops.existingDamage(id, userId, body)));
 router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => dayOf.markDone(id, userId, body)));
 router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
 router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
