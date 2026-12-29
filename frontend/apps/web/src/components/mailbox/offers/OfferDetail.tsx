@@ -14,6 +14,7 @@ import { apiError, formatCents } from '@/components/money/money';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import type { MapsPlace } from '@/lib/mapsApps';
 import { mailboxKeys } from '@/lib/mailbox-queries';
+import { useMe } from '@/lib/me';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
 import CouponTicket, { BusinessMark, RatingText } from './CouponTicket';
 import { milesText } from './LocalOffersShelf';
@@ -98,15 +99,55 @@ function whereSpent(offer: Offer) {
 }
 
 /**
+ * The offer on screen, as the newest answer about it says. Answers can come back in another order than they were asked in: one that
+ * was asked before what is shown, or before a change of ours went through, says how it was, and is left out.
+ */
+function useNewestOffer(deliveryId: string) {
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const asked = useRef(0);
+  const shown = useRef(0);
+  /** Call it when asking; what it returns takes the answer, and gives it back when it is shown (null: something newer is). */
+  const asking = useCallback(() => {
+    const turn = ++asked.current;
+    return (fresh: Offer): Offer | null => {
+      if (turn < shown.current) return null;
+      shown.current = turn;
+      setOffer(fresh);
+      return fresh;
+    };
+  }, []);
+  /** A change went through: whatever was asked before now is from before it. */
+  const changed = useCallback((change?: (was: Offer) => Offer) => {
+    shown.current = ++asked.current;
+    if (change) setOffer((was) => (was ? change(was) : was));
+  }, []);
+  const readAgain = useCallback(() => {
+    const take = asking();
+    return mailCoupons.getOffer(deliveryId).then((answer) => take(answer.offer));
+  }, [asking, deliveryId]);
+  const opened = useCallback((fresh: Offer) => { asking()(fresh); }, [asking]);
+  return { offer, asking, changed, readAgain, opened };
+}
+
+/** One offer, for one person: another offer, or another account signed in meanwhile, starts a page of its own. */
+export default function OfferDetail(props: { deliveryId: string; drawer: string }) {
+  const viewer = useMe().data?.id ?? null;
+  const [seen, setSeen] = useState({ viewer, turn: 0 });
+  // Who it is becomes known a moment after the page opens: that isn't another person.
+  if (viewer && viewer !== seen.viewer) setSeen({ viewer, turn: seen.viewer ? seen.turn + 1 : seen.turn });
+  return <OpenedOffer key={`${props.deliveryId}:${seen.turn}`} {...props} />;
+}
+
+/**
  * An opened Local Offer (Wave E, design A17.5): the perforated coupon, its timed read, "Order with N% off" into the
  * business's Pantopus checkout with the coupon attached, the rotating in-store QR with its typed code, Save to
  * Vault, and the household's controls. Outside Tier E3 nothing on this screen mentions earning.
  */
-export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string; drawer: string }) {
+function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const read = useOfferRead(deliveryId, setOffer);
+  const { offer, asking, changed, readAgain, opened: showOpened } = useNewestOffer(deliveryId);
+  const read = useOfferRead(deliveryId, showOpened);
   const { homes } = useMailAddressee();
 
   const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'share' | 'say' | 'stop' | 'release' | null>(null);
@@ -145,10 +186,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     if (!watching) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => { /* next round */ });
+      readAgain().catch(() => { /* next round */ });
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [watching, deliveryId]);
+  }, [watching, readAgain]);
 
   useEffect(() => {
     if (!redeemed) return;
@@ -187,11 +228,11 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
       // No new code, and it may still come: asked again shortly, while the one on screen says it has run out once it has.
       if (!['ALREADY_REDEEMED', 'OFFER_EXPIRED', 'OFFER_NOT_FOUND', 'COUPON_ONLINE_ONLY'].includes(problem.code || '')) renewQrIn(15_000, () => { void loadQr(); });
       if (problem.code === 'ALREADY_REDEEMED' || problem.code === 'COUPON_IN_USE') {
-        mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => {});
+        readAgain().catch(() => {});
       }
       return false;
     }
-  }, [deliveryId, renewQrIn]);
+  }, [deliveryId, readAgain, renewQrIn]);
   // The code on screen runs out a minute after it is due to be renewed: past that, it is never shown as live. Counted
   // from when it came, as this device's clock may be wrong, and looked at again when the page comes back.
   const [qrOver, setQrOver] = useState(false);
@@ -281,10 +322,12 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const tapped = (what: mailCoupons.OfferTap) => { mailCoupons.offerTapped(deliveryId, what).catch(() => {}); };
 
   const clip = async (saveToVault: boolean) => {
+    const take = asking();
     const answer = await mailCoupons.clipOffer(deliveryId, saveToVault ? { save_to_vault: true } : {});
-    setOffer(answer.offer);
+    const taken = take(answer.offer);
+    if (taken) changed();
     refreshLists();
-    return answer;
+    return { ...answer, taken };
   };
 
   const order = async () => {
@@ -292,11 +335,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     tapped('order');
     try {
       // As it is this moment: someone at home may just have started a checkout with it, or used it. This page then says so.
-      const now = redemption ? (await mailCoupons.getOffer(deliveryId)).offer : (await clip(false)).offer;
-      setOffer(now);
-      const mine = now.redemption;
+      const now = (redemption ? await readAgain() : (await clip(false)).taken) ?? await readAgain();
+      const mine = now?.redemption;
       // They went elsewhere, or to another offer, while it was looked at: nothing opens over that.
-      if (!mine || mine.status !== 'clipped' || now.status === 'expired' || here.current !== deliveryId) return;
+      if (!now || !mine || mine.status !== 'clipped' || now.status === 'redeemed' || now.status === 'expired' || here.current !== deliveryId) return;
       // Where it is spent, as the business has it now.
       const to = whereSpent(now);
       const query = `coupon=${encodeURIComponent(mine.id)}&offer=${encodeURIComponent(deliveryId)}`;
@@ -324,7 +366,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     setQrOpen(true);
     if (ok) {
       // Asking for the QR clips the coupon for the home.
-      mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => {});
+      readAgain().catch(() => {});
       refreshLists();
     }
   };
@@ -349,10 +391,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     setBusy('release');
     try {
       const answer = await mailCoupons.releaseOffer(deliveryId, version);
-      setOffer((was) => (was ? { ...was, redemption: answer.redemption } : was));
+      changed((was) => ({ ...was, redemption: answer.redemption }));
     } catch (error) {
       toast.error(apiError(error).message);
-      mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => { /* The next round reads it. */ });
+      readAgain().catch(() => { /* The next round reads it. */ });
     } finally {
       setBusy(null);
     }
@@ -376,7 +418,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
       const answer = await mailCoupons.sayAboutOffer(deliveryId, what);
       toast.success(answer.text);
       if (answer.removed) { refreshLists(); router.replace(`/app/mailbox/${drawer}`); return; }
-      setOffer((was) => (was ? { ...was, feedback: answer.feedback } : was));
+      changed((was) => ({ ...was, feedback: answer.feedback }));
       setBusy(null);
     } catch (error) {
       toast.error(apiError(error).message);

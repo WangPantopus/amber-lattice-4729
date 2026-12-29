@@ -390,6 +390,11 @@ public struct LocalOfferRedemptionDTO: Decodable, Sendable, Hashable {
     public var isHeld: Bool {
         status == "reserved"
     }
+
+    /// The home has it to use: nobody holds it, and it wasn't used and didn't run out.
+    public var isReady: Bool {
+        status == "clipped"
+    }
 }
 
 /// An offer as the resident's screen draws it.

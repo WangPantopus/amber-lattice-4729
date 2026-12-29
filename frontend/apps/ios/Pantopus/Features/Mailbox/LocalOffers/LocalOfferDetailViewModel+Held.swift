@@ -15,6 +15,14 @@ extension LocalOfferDetailViewModel {
         stopQRLoop()
     }
 
+    /// The server said no to this coupon (used, held, ended or taken back since), rather than nothing at all.
+    static func isRefusal(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .notFound, .clientError(status: 409, message: _), .clientError(status: 410, message: _): true
+        default: false
+        }
+    }
+
     /// The code to show, never one of a coupon that is held.
     var shownQR: OfferQRResponse? {
         offer?.redemption?.isHeld == true ? nil : qr
@@ -25,14 +33,15 @@ extension LocalOfferDetailViewModel {
     func couponToOrderWith() async -> LocalOfferRedemptionDTO? {
         if offer?.redemption == nil {
             let clipped = await clip(saveToVault: false)
-            return clipped?.isHeld == true ? nil : clipped
+            return clipped?.isReady == true && offer?.isRedeemed != true ? clipped : nil
         }
         do {
             let now: LocalOfferResponse = try await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
             show(now.offer)
-            guard let redemption = now.offer.redemption, !redemption.isHeld, !now.offer.isRedeemed else { return nil }
+            guard let redemption = now.offer.redemption, redemption.isReady, !now.offer.isRedeemed else { return nil }
             return redemption
         } catch {
+            if Self.isRefusal(error) { hideHeldCode() }
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't check this coupon. Try again."), kind: .error)
             return nil
         }
@@ -59,9 +68,11 @@ extension LocalOfferDetailViewModel {
     }
 
     /// The booking flow closed, swiped away too: the coupon stops riding along, and the offer is read again (a paid booking
-    /// used it up). A hold that is found then may be another checkout's, so it is only shown, with the way to cancel it.
+    /// used it up): a code from before goes first, as it may be no use any more. A hold that is found then may be another checkout's, so it
+    /// is only shown, with the way to cancel it.
     func bookingClosed() {
         bookingCoupon = nil
+        hideHeldCode()
         Task { await reread() }
     }
 

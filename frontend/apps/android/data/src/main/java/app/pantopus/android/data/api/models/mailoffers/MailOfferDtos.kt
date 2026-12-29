@@ -185,6 +185,9 @@ data class OfferRedemptionDto(
 ) {
     /** A checkout, or an order that waits for its answer, has it: it can't be ordered with or shown meanwhile. */
     val isHeld: Boolean get() = status == "reserved"
+
+    /** The home has it to use: nobody holds it, and it wasn't used and didn't run out. */
+    val isReady: Boolean get() = status == "clipped"
 }
 
 @JsonClass(generateAdapter = true)

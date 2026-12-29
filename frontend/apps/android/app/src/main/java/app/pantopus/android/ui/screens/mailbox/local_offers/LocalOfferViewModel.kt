@@ -357,13 +357,13 @@ class LocalOfferViewModel
                 if (clipped is NetworkResult.Failure) refuse(clipped.error, NOT_READY)
                 val made = (clipped as? NetworkResult.Success)?.data ?: return null
                 updateContent { it.with(made.offer) }
-                return made.redemption.takeUnless { it.isHeld }
+                return made.redemption.takeIf { it.isReady && !made.offer.isRedeemed }
             }
             val read = offers.offer(deliveryId)
             if (read is NetworkResult.Failure) refuse(read.error, NOT_READY)
             val now = (read as? NetworkResult.Success)?.data ?: return null
             updateContent { it.with(now) }
-            return now.redemption?.takeUnless { it.isHeld || now.isRedeemed }
+            return now.redemption?.takeIf { it.isReady && !now.isRedeemed }
         }
 
         /**

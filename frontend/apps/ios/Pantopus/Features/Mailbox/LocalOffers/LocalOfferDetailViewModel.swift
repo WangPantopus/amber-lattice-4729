@@ -170,8 +170,7 @@ final class LocalOfferDetailViewModel {
         state = .loaded(fresh)
         if fresh.redemption?.isHeld == true { hideHeldCode() }
         if fresh.isRedeemed, before?.isRedeemed == false {
-            showsQR = false
-            stopQRLoop()
+            hideHeldCode()
             NotificationCenter.default.post(name: .localOffersChanged, object: nil)
         }
     }
@@ -289,6 +288,7 @@ final class LocalOfferDetailViewModel {
             NotificationCenter.default.post(name: .localOffersChanged, object: nil)
             return clipped.redemption
         } catch {
+            if Self.isRefusal(error) { hideHeldCode() }
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't save this coupon."), kind: .error)
             await reread()
             return nil
@@ -398,6 +398,8 @@ extension LocalOfferDetailViewModel {
             if offer?.redemption == nil { await reread() }
             return qr != nil
         } catch {
+            // A code from before must not come back with the next tap.
+            hideHeldCode()
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't load the QR. Try again."), kind: .error)
             await reread()
             return false
@@ -435,12 +437,11 @@ extension LocalOfferDetailViewModel {
         } catch {
             // Used, held by a checkout, ended or taken back since: its sentence, and no code. Any other failure is asked
             // again.
-            switch error as? APIError {
-            case .notFound, .clientError(status: 409, message: _), .clientError(status: 410, message: _): break
-            default: return
-            }
-            toast = ToastMessage(text: Self.sentence(for: error, fallback: "This coupon can't be shown right now."), kind: .neutral)
+            guard Self.isRefusal(error) else { return }
+            // Without stopping the loop, which this runs in: the read below still has to go out. It ends by itself.
             showsQR = false
+            self.qr = nil
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "This coupon can't be shown right now."), kind: .neutral)
             await reread()
         }
     }
