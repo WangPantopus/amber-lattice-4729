@@ -82,8 +82,9 @@ async function list(tab) {
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
+      const next = await require('./matching').nextUpdates(asked.filter((r) => r.status === 'requested'), stories);
       const [told, passed, started] = ['told', 'passed', 'started'].map((key) => (r) => stories.get(String(r.id))[key].size);
-      return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at }));
+      return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
   return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), summary: await pilot() };
@@ -147,7 +148,9 @@ async function prepare(operatorId, body = {}) {
   const ready = await store.readiness(crew.id);
   if (!ready.documents_verified) throw new CrewDayError(409, 'CREW_NOT_VERIFIED', "Verify this crew's documents before setting up a day for it.");
   if (!ready.ready) throw new CrewDayError(409, 'BUSINESS_NOT_READY', 'This crew still has to publish its page and set up payouts.', { missing: ready.missing });
-  return require('./days').create(operatorId, { ...body, business_id: crew.id }, { operatorId });
+  // For a street that asked: what the work is and where come from its request, and the day answers it once the crew opens it.
+  const place = body.request_id ? await require('./matching').forDay(body.request_id, String(crew.id), body) : {};
+  return require('./days').create(operatorId, { ...body, ...place, business_id: crew.id }, { operatorId });
 }
 
 module.exports = { list, detail, whole, households, notePilot, prepare };

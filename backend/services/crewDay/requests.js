@@ -188,7 +188,7 @@ async function storiesOf(ids) {
   for (const { started } of stories.values()) {
     for (const [crew, id] of started) {
       const day = days.get(id);
-      if (!day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone))) started.delete(crew);
+      if (!day || day.status === 'cancelled' || (rules.NOT_OPENED.includes(day.status) && day.service_date < rules.todayIn(day.timezone))) started.delete(crew);
     }
   }
   return stories;
@@ -412,10 +412,10 @@ async function streetOfRequest(request, businessUserId) {
 }
 
 /** The crew started a day for a request. The household hears once it opens. */
-async function link(request, day) {
+async function link(request, day, { byUserId = null } = {}) {
   if (!request.business_user_id) {
     for (const one of await streetOfRequest(request, day.business_user_id)) {
-      await store.addEvent({ day: one, actorRole: 'crew', kind: 'request_started', data: { business_user_id: day.business_user_id, crew_day_id: day.id }, visibleTo: 'operator' }); // eslint-disable-line no-await-in-loop
+      await store.addEvent({ day: one, actorUserId: byUserId, actorRole: byUserId ? 'operator' : 'crew', kind: 'request_started', data: { business_user_id: day.business_user_id, crew_day_id: day.id }, visibleTo: 'operator' }); // eslint-disable-line no-await-in-loop
     }
     return;
   }
@@ -508,7 +508,7 @@ async function withdraw(requestId, userId) {
   if (request.status === 'requested') {
     const days = await store.daysById(started).catch(() => new Map());
     // eslint-disable-next-line no-await-in-loop -- a crew or two
-    for (const day of days.values()) if (['draft', 'pending_review'].includes(day.status)) await notices.requestWithdrawn(request, day).catch(() => {});
+    for (const day of days.values()) if (['draft', 'pending_review', 'awaiting_crew'].includes(day.status)) await notices.requestWithdrawn(request, day).catch(() => {});
   }
   return { withdrawn: true };
 }
@@ -677,4 +677,4 @@ async function joinedBy(userId) {
   return [...(await store.daysById(data.map((row) => row.request_id))).values()].filter((r) => ['requested', 'offer_ready'].includes(r.status) && String(r.created_by) !== String(userId));
 }
 
-module.exports = { activeFrom, roomFor, sendTo, CREWS_AT_ONCE, change, page, pages, joinedBy, secondHome, active, create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link, answerFrom, decline, withdraw, runWaiting, keepLooking };
+module.exports = { openFor, activeFrom, roomFor, sendTo, CREWS_AT_ONCE, change, page, pages, joinedBy, secondHome, active, create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link, answerFrom, decline, withdraw, runWaiting, keepLooking };

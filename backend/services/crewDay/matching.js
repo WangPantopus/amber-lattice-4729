@@ -71,6 +71,40 @@ async function reasonsOf(request, found) {
   });
 }
 
+/** When the homes of these requests last heard from us: request id → when. */
+async function heardOf(requests_) {
+  const heard = new Map();
+  const pages = await Promise.all(crews.chunks(requests_.map((r) => String(r.id)), 50).map((ids) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, created_at').in('crew_day_id', ids).in('kind', HEARD).order('created_at', { ascending: false }).limit(1000)));
+  for (const { error } of pages) if (error) throw store.unavailable('request_heard', error);
+  for (const { crew_day_id: id, created_at: at } of pages.flatMap((one) => one.data)) if (!heard.has(String(id))) heard.set(String(id), at);
+  return new Map(requests_.map((r) => [String(r.id), heard.get(String(r.id)) || r.created_at]));
+}
+
+/** By when its homes should hear from us again. Null once it ended, while it is for a later month, and while offers are with them: then it is their turn. */
+function nextUpdate(request, live, heardAt) {
+  if (request.status !== 'requested' || live.length || !requests.active(request)) return null;
+  const at = (iso) => rules.formatDeadline(iso, request.timezone);
+  const due = DateTime.fromISO(heardAt).plus({ hours: UPDATE_HOURS }).toUTC().toISO();
+  return { due_at: due, text: `Next update by ${at(due)}`, last_text: `They last heard from us ${at(heardAt)}.`, late: Date.parse(due) <= Date.now() };
+}
+/** The same for a list of open requests: request id → next update. */
+async function nextUpdates(open) {
+  const [heard, offersBy] = await Promise.all([heardOf(open), offers.rowsOf(open.map((r) => r.id))]);
+  return new Map(open.map((r) => [String(r.id), nextUpdate(r, offersBy.get(String(r.id)).filter(offers.isLive), heard.get(String(r.id)))]));
+}
+
+/** What its homes read when staff tells them where it stands: { title, body }, true of this request now. Null when there is nothing to tell. */
+function tellWords(request, { story, live }) {
+  if (request.status !== 'requested' || live.length || !requests.active(request)) return null;
+  const street = request.street_label;
+  if (request.fulfilled_by || story.started.size) return { title: `A day for ${street} is being set up`, body: 'It isn\'t open yet and nothing is booked. We\'ll tell you as soon as it is.' };
+  if (request.business_user_id) return { title: `No answer yet for ${street}`, body: 'The crew you asked hasn\'t answered yet. Nothing is booked. After 48 hours you can ask other local crews too.' };
+  const title = `No crew yet for ${street}`;
+  if (!story.told.size) return { title, body: 'No crew near you does this on Pantopus yet. We\'re looking for one. Nothing is booked, and we\'ll tell you as soon as one offers a day.' };
+  if ([...story.told].every((id) => story.passed.has(id))) return { title, body: 'The crews we asked can\'t come this time. We\'re still looking. Nothing is booked, and we\'ll tell you as soon as one offers a day.' };
+  return { title, body: 'We\'re still asking local crews. Nothing is booked, and we\'ll tell you as soon as one offers a day.' };
+}
+
 async function load(requestId) {
   const request = await store.getDay(requestId, { kind: 'request' });
   if (!request) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that request.");
@@ -80,13 +114,11 @@ async function load(requestId) {
 /** Everything the page and its two actions go by, read now. */
 async function read(request) {
   const id = String(request.id);
-  const [stories, offersBy, rows, keys, heard] = await Promise.all([requests.storiesOf([request.id]), offers.rowsOf([request.id]), interest.rowsOf([request.id]), interest.keysOf([request]),
-    supabaseAdmin.from('CrewDayEvent').select('kind, created_at').eq('crew_day_id', request.id).in('kind', HEARD).order('created_at', { ascending: false }).limit(1).maybeSingle()]);
-  if (heard.error) throw store.unavailable('request_heard', heard.error);
+  const [stories, offersBy, rows, keys, heard] = await Promise.all([requests.storiesOf([request.id]), offers.rowsOf([request.id]), interest.rowsOf([request.id]), interest.keysOf([request]), heardOf([request])]);
   const story = stories.get(id);
   const found = request.business_user_id ? [] : await crews.forRequest(request, { limit: SHOWN + new Set([...story.told, ...story.passed, ...story.offered, ...story.started.keys()]).size });
   const fresh = found.filter((crew) => !story.told.has(crew.id) && !story.passed.has(crew.id) && !story.offered.has(crew.id) && !story.started.has(crew.id)).slice(0, SHOWN);
-  return { story, live: offersBy.get(id).filter(offers.isLive), offered: new Set(offersBy.get(id).map((o) => String(o.business_user_id))), rows: rows.get(id), homes: homesOf(request, rows.get(id), keys.get(id)), heardAt: heard.data?.created_at || request.created_at, fresh };
+  return { story, live: offersBy.get(id).filter(offers.isLive), offered: new Set(offersBy.get(id).map((o) => String(o.business_user_id))), rows: rows.get(id), homes: homesOf(request, rows.get(id), keys.get(id)), heardAt: heard.get(id), fresh };
 }
 
 /** How many more crews may be asked now, and why none when it is 0. */
@@ -119,24 +151,29 @@ function stateOf(request, { story, live, homes, fresh }, askText) {
 async function page(requestId) {
   const request = await load(requestId);
   const now = await read(request);
-  const { story, homes, fresh, offered, heardAt } = now;
+  const { story, live, homes, fresh, offered, heardAt } = now;
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
   const [ask, askText] = mayAsk(request, now);
   const askedIds = [...story.told].sort((a, b) => String(story.toldAt.get(b)).localeCompare(String(story.toldAt.get(a))));
   const [reasons, facts] = await Promise.all([reasonsOf(request, fresh), store.crewFacts([...askedIds, ...offered])]);
   const open = request.status === 'requested';
-  const due = DateTime.fromISO(heardAt).plus({ hours: UPDATE_HOURS }).toUTC().toISO();
+  const words = tellWords(request, now);
+  const [setUp, setUpText] = maySetUp(request, now);
+  const near = fresh.length ? notices.requestNearWords(request, crews.distanceText(fresh[0].meters), homes.length) : null;
   return {
     id: request.id, title: request.title, service_label: (rules.SERVICES[request.service] || rules.SERVICES.other).label, area_text: [request.city, request.state].filter(Boolean).join(', '),
     months_text: cap(interest.monthsText(request.request_months)), status: request.status, note: rules.withoutContact(request.request_note) || null, created_at: request.created_at,
     state: stateOf(request, now, askText), homes_text: homesText(homes), homes: homes.map(({ stories: _stories, ...home }) => home),
-    next_update: open ? { due_at: due, text: `Next update by ${at(due)}`, last_text: `They last heard from us ${at(heardAt)}.`, late: Date.parse(due) <= Date.now() } : null,
+    next_update: nextUpdate(request, live, heardAt),
+    // What goes out, to read before pressing. The distance is the first crew's; each reads its own.
+    tell_title: words?.title || null, tell_text: words?.body || null, ask_preview: near ? `${near.title}. ${near.body}` : null,
+    set_up: setUp ? { ...offers.dayFrom(request), months: request.request_months || [] } : null, set_up_text: setUpText,
     crews: open && !request.business_user_id ? reasons.map((crew, i) => ({ ...crew, suggested: i < ask })) : [],
     asked: askedIds.map((id) => {
       const state = story.passed.has(id) ? 'passed' : story.started.has(id) ? 'started' : offered.has(id) ? 'offered' : 'waiting';
       return { id, name: facts.get(id)?.name || 'A crew', state, text: `Asked ${at(story.toldAt.get(id))}. ${{ passed: 'Can\'t this time.', started: 'Sets up a day.', offered: 'Sent an offer.', waiting: 'No answer yet.' }[state]}` };
     }),
-    can: { ask, tell_homes: open && Date.now() - Date.parse(await lastTold(request.id) || 0) > TELL_AGAIN_HOURS * 60 * 60 * 1000 }, ask_text: askText,
+    can: { ask, tell_homes: Boolean(words) && Date.now() - Date.parse(await lastTold(request.id) || 0) > TELL_AGAIN_HOURS * 60 * 60 * 1000 }, ask_text: askText,
   };
 }
 
@@ -179,11 +216,40 @@ async function tellHomes(requestId, operatorId, body = {}) {
   if (request.status !== 'requested') throw refuse('NOT_OPEN', 'This request isn\'t open any more.');
   const last = await lastTold(request.id);
   if (last && Date.now() - Date.parse(last) < TELL_AGAIN_HOURS * 60 * 60 * 1000) throw refuse('TOLD_RECENTLY', `The homes heard this ${rules.formatDeadline(last, request.timezone)}. Tell them again later.`);
-  const rows = (await interest.rowsOf([request.id])).get(String(request.id));
   const mine = await take(request);
+  const now = await read(mine);
+  const words = tellWords(mine, now);
+  if (!words) throw refuse('NOT_OPEN', now.live.length ? 'Offers are with the homes. It is their turn.' : 'It is for later. The homes know from when crews are asked.');
   await store.addEvent({ day: mine, actorUserId: operatorId, actorRole: 'operator', kind: 'request_told_homes', data: note ? { note } : {}, visibleTo: 'operator' });
-  await notices.noCrewYet(mine, [...new Set(rows.map((row) => String(row.user_id)))].filter((id) => id !== String(mine.created_by)), note).catch(() => {});
+  await notices.noCrewYet(mine, [...new Set(now.rows.map((row) => String(row.user_id)))].filter((id) => id !== String(mine.created_by)), { ...words, body: note || words.body }).catch(() => {});
   return page(requestId);
 }
 
-module.exports = { page, askCrews, tellHomes };
+/** Whether staff may set up a day that answers it, and why not. */
+function maySetUp(request, { story, live }) {
+  if (request.status !== 'requested') return [false, 'This request isn\'t open any more.'];
+  if (request.fulfilled_by || story.started.size) return [false, 'A day for it is being set up already.'];
+  if (live.length) return [false, 'Offers are with the homes. They choose first.'];
+  if (!requests.active(request)) return [false, `It is for later. Crews are asked from ${rules.formatDay(requests.activeFrom(request.request_months, request.timezone))}.`];
+  return [true, null];
+}
+
+/**
+ * Staff sets up a day for a crew that answers this request (admin.prepare): what the work is and where, as the request has it.
+ * The homes get their invitation once the crew approves the day and it opens, as for a day the crew made itself.
+ */
+async function forDay(requestId, crewId, { service_date: date } = {}) {
+  const request = await load(requestId);
+  const now = await read(request);
+  const [may, why] = maySetUp(request, now);
+  if (!may) throw refuse('NOT_OPEN', why);
+  if (request.business_user_id && String(request.business_user_id) !== crewId) throw invalid('The home asked another crew by name.', 'crew');
+  if (!request.business_user_id && !(await requests.openFor(crewId)).some((one) => String(one.request.id) === String(request.id))) {
+    throw invalid(now.story.passed.has(crewId) ? 'This crew said that it can\'t come.' : 'This crew can\'t answer that request: it is too far away, or doesn\'t list this work.', 'crew');
+  }
+  if (date && !interest.wants(request.request_months, date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
+  await take(request);
+  return offers.dayFrom(request);
+}
+
+module.exports = { page, askCrews, tellHomes, nextUpdates, forDay };

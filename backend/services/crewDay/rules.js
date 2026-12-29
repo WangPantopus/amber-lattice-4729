@@ -52,6 +52,8 @@ const SERVICE_KEYS = Object.keys(SERVICES);
 const COMMITTED = ['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'];
 const ASKING = ['price_pending', 'price_offered'];
 const ENDED = ['cancelled', 'declined', 'refunded'];
+// A day in one of these never opened: once its date is over it holds no request any more.
+const NOT_OPENED = ['draft', 'declined', 'awaiting_crew', 'pending_review'];
 // Everything still going on, asked or committed.
 const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
 // Before the crew has started the work: what a household can still leave free.
@@ -297,6 +299,7 @@ module.exports = {
   COMMITTED,
   ASKING,
   ENDED,
+  NOT_OPENED,
   LIVE,
   LEAVABLE,
   ON_ROUTE,
