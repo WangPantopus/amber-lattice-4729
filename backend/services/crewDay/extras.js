@@ -158,8 +158,6 @@ async function propose(bookingId, userId, body = {}) {
     : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents));
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: { ...said, photos: paths.length, id: extra.id, amount_cents: amount, total_cents: extra.total_cents, expires_at: extra.expires_at }, visibleTo: 'both' });
   await notices.extraProposed(day, updated).catch(() => {});
-  soon(extra.remind_at, () => remind(updated.id));
-  soon(extra.expires_at, () => expire(updated.id));
   return updated;
 }
 
@@ -310,12 +308,6 @@ async function remind(bookingId) {
 async function expire(bookingId) {
   const booking = await money.readBooking(bookingId);
   return Boolean(booking && await lapse(booking, await store.getDay(booking.crew_day_id)));
-}
-
-/** This server's own timer, so a reminder is on time; `run` does what a restart lost. */
-function soon(iso, fn) {
-  if (!iso) return;
-  setTimeout(() => fn().catch((err) => logger.warn('crewDay.extra_timer', { error: err.message })), Math.max(0, Date.parse(iso) - Date.now()) + 200).unref();
 }
 
 const PAGE = 200;
