@@ -95,8 +95,13 @@ enum CrewDayEndpoints {
     }
 
     /// "Count me in", for one home. It books, holds and charges nothing.
-    static func join(request id: String, homeId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: ["home_id": homeId])
+    static func join(request id: String, homeId: String, fit: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: CrewDayInterestBody(homeId: homeId, fit: fit))
+    }
+
+    /// `GET /questions`: what a home is asked for each kind of work. An older server has no such page.
+    static func questions() -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/questions")
     }
 
     /// Out again: for one home, or for all of theirs.

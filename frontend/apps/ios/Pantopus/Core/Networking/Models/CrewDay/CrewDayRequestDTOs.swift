@@ -9,14 +9,6 @@
 
 import Foundation
 
-/// What helps a crew tell which visits go together. Nil is "Not sure".
-struct CrewDayFit: Codable, Hashable {
-    var stories: Int?
-    var guards: Bool?
-    /// `any`, `weekday` or `weekend`.
-    var days: String?
-}
-
 /// A day this person asked for, or joined.
 struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     struct Opened: Decodable, Hashable {
@@ -179,6 +171,7 @@ struct CrewDayNearbyRequestDTO: Decodable, Hashable, Identifiable {
     }
 
     @Kept var id: String
+    @Kept var service: String
     @Kept var serviceLabel: String
     @Kept var areaText: String
     @Kept var title: String
@@ -188,7 +181,7 @@ struct CrewDayNearbyRequestDTO: Decodable, Hashable, Identifiable {
     @KeptList var myHomes: [Home]
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, line, joined
+        case id, service, title, line, joined
         case serviceLabel = "service_label"
         case areaText = "area_text"
         case joinedText = "joined_text"
@@ -238,6 +231,17 @@ struct CrewDayAskBody: Encodable {
     private enum CodingKeys: String, CodingKey {
         case service, months, note, neighbors, fit
         case businessId = "business_id"
+        case homeId = "home_id"
+    }
+}
+
+/// "Count me in", for one home, with what it says about itself.
+struct CrewDayInterestBody: Encodable, Hashable {
+    let homeId: String
+    let fit: CrewDayFit
+
+    private enum CodingKeys: String, CodingKey {
+        case fit
         case homeId = "home_id"
     }
 }

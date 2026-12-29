@@ -193,6 +193,7 @@ struct CrewDaysTabView: View {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                 CrewDayWords(text: "\(Self.months(street.months)). \(street.detail ?? "")", isQuiet: true)
+                if let fit = street.fitText, !fit.isEmpty { CrewDayWords(text: fit, isQuiet: true) }
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
