@@ -15,6 +15,8 @@
 import SwiftUI
 
 public struct BusinessMoneyView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var hidden
     @State private var viewModel: BusinessMoneyViewModel
     @State private var sendModel: BusinessSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
@@ -47,7 +49,22 @@ public struct BusinessMoneyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessMoney.screen")
-            .task { await viewModel.load() }
+            .task(id: !hidden && scenePhase == .active && viewModel.currentAccount) {
+                if !hidden, scenePhase == .active, viewModel.currentAccount {
+                    await viewModel.load()
+                } else if hidden || scenePhase == .background || !viewModel.currentAccount {
+                    viewModel.clearAccess()
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { viewModel.clearAccess() }
+            }
+            .onChange(of: viewModel.state) { _, state in
+                if state != .loaded {
+                    paymentTarget = nil
+                    voidTarget = nil
+                }
+            }
             // Its own task: the iOS 18 SDK cancels a refresh task when the hub redraws (PR 4536), which would drop
             // the statement, invoice and payment reads half way.
             .refreshable { await Task { await viewModel.refresh() }.value }
