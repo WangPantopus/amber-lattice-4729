@@ -26,33 +26,41 @@ struct ShopArea: Equatable {
         self.init(point: UserCoordinate(latitude: latitude, longitude: longitude, accuracyMeters: 0), name: name)
     }
 
-    /// Asks nobody for anything: the phone's location only while it is shared already.
+    /// The server says it, for web too: the area they chose, else a saved address. This phone's own location comes after
+    /// those, and before a place "Use my location" found more than a day ago. Asks nobody for anything: the phone's
+    /// location only while it is shared already.
     @MainActor
     static func find(api: APIClient = .shared) async -> ShopArea? {
-        if let chosen = await chosen(api: api) {
-            return ShopArea(
-                latitude: chosen.latitude,
-                longitude: chosen.longitude,
-                name: chosen.type == "gps" ? here : tidy(chosen.label)
-            )
-        }
-        if let saved = try? await HomesStoreReads.savedPlaces().value.savedPlaces.first {
-            return ShopArea(latitude: saved.latitude, longitude: saved.longitude, name: tidy(saved.label))
+        let known = await known(api: api)
+        if let known, !isOldFix(known) {
+            return ShopArea(known, name: known.type == "gps" ? here : tidy(known.label))
         }
         if let seen = lastKnownPlace() { return ShopArea(point: seen) }
+        if let known { return ShopArea(known, name: "your last location") }
         return TodayAreaStore.shared.area.map { ShopArea(latitude: $0.latitude, longitude: $0.longitude, name: here) }
     }
 
-    /// Unread, the one this phone read last.
+    private init(_ place: ViewingLocationDTO, name: String) {
+        self.init(latitude: place.latitude, longitude: place.longitude, name: name)
+    }
+
+    /// Unread, the area this phone read last.
     @MainActor
-    private static func chosen(api: APIClient) async -> ViewingLocationDTO? {
-        let endpoint = ViewingLocationEndpoints.current()
+    private static func known(api: APIClient) async -> ViewingLocationDTO? {
         do {
-            let answer: ViewingLocationPayload = try await api.request(endpoint)
+            let answer: SetViewingLocationResponse = try await api.request(ViewingLocationEndpoints.resolve())
             return answer.viewingLocation
         } catch {
-            return ScreenStore.store(for: api).peek(endpoint, as: ViewingLocationPayload.self)?.value.viewingLocation
+            return ScreenStore.store(for: api).peek(ViewingLocationEndpoints.current(), as: ViewingLocationPayload.self)?.value
+                .viewingLocation
         }
+    }
+
+    /// Where the device was, not a place they chose: good for a day, as on the server.
+    private static func isOldFix(_ place: ViewingLocationDTO) -> Bool {
+        guard place.type == "gps", place.isPinned != true else { return false }
+        guard let read = StorefrontTime.date(place.updatedAt) else { return true }
+        return Date().timeIntervalSince(read) > 24 * 60 * 60
     }
 
     /// Where the phone last was, while its location is shared; never asks.
