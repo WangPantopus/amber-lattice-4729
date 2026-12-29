@@ -172,7 +172,13 @@ internal fun ShopAreaSheet(
     var opened by remember { mutableStateOf(false) }
     SideEffect { picker.onChange = onChanged }
     LaunchedEffect(Unit) { picker.openSwitcher() }
-    LaunchedEffect(open) { if (open) opened = true else if (opened) onClose() }
+    LaunchedEffect(open) {
+        if (open) {
+            opened = true
+        } else if (opened) {
+            onClose()
+        }
+    }
     val context = LocalContext.current
     val question =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
