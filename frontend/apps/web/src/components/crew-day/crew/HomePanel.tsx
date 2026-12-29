@@ -87,7 +87,7 @@ const MINUTES = [10, 15, 30, 45, 60];
 const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZone: zone });
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
-export default function HomePanel({ homeId, first = null, known = null, manager, onChanged, onReported, onClose }: { homeId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
+export default function HomePanel({ homeId, first = null, known = null, pilot = null, manager, onChanged, onReported, onClose }: { homeId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** What the first paid days keep to. */ pilot?: crewDays.CrewDayPilot | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
   const [home, setHome] = useState<Home | null>(null);
   const [step, setStep] = useState<Step>(null);
   const [busy, setBusy] = useState('');
@@ -170,7 +170,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   };
   // Support cleared an urgent stop: going on is the next step, before anything about what was done.
   const cleared = Boolean(home.stop?.urgent && home.stop.cleared);
-  const actions = home.actions.filter((a) => doing[a.key]).map((a) => (cleared && ['resume', 'stop_report'].includes(a.key) ? { ...a, style: a.key === 'resume' ? 'primary' as const : 'secondary' as const } : a));
+  const actions = home.actions.filter((a) => doing[a.key] && !(pilot?.on && !pilot.extras && a.key === 'extra')).map((a) => (cleared && ['resume', 'stop_report'].includes(a.key) ? { ...a, style: a.key === 'resume' ? 'primary' as const : 'secondary' as const } : a));
   // One next step is large; what else can be done waits below, under what it is for.
   const STEPS = ['on_the_way', 'start', 'done', 'access_restored', 'stop_report'];
   if (cleared) STEPS.push('resume');
@@ -221,7 +221,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
       {home.extra_last && !home.extra && !home.extra_waiting && visiting && <ExtraEnded last={home.extra_last} />}
       {home.extra_note && (
         <Card title={home.extra_note.by_name ? `What ${home.extra_note.by_name} found` : 'Extra work found'}><div className="space-y-3"><p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.extra_note.description}{home.extra_note.minutes ? `, about ${home.extra_note.minutes} minutes` : ''}</p><Photos photos={home.extra_note.photos ?? []} label="Photo of the extra work" />
-          <p className="text-sm leading-5 text-app-text-secondary">{actions.some((a) => a.key === 'extra') ? 'Only your team sees this. Set a price, and the household decides.' : 'Your manager sets a price and asks the household.'}</p></div></Card>
+          <p className="text-sm leading-5 text-app-text-secondary">{pilot?.on && !pilot.extras ? "Only your team sees this. Paid extra work isn't open yet: finish what was agreed, or offer another visit." : actions.some((a) => a.key === 'extra') ? 'Only your team sees this. Set a price, and the household decides.' : 'Your manager sets a price and asks the household.'}</p></div></Card>
       )}
       {home.problem && (
         <>
@@ -265,7 +265,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
       <button type="button" className={`${quietButton} w-full lg:hidden`} onClick={onClose}>Close</button>
 
       <BottomSheet open={step !== null && step !== 'stop'} onClose={close} title={step ? titles[step] : undefined} tall={['stop_report', 'damage', 'done', 'new_time', 'extra', 'extra_note', 'finish', 'lower_price'].includes(step ?? '')} overTable>
-        {step === 'new_time' ? <DatesForm min={1} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
+        {step === 'new_time' ? <DatesForm min={1} hint={pilot?.on ? `For now, visits are ${pilot.days_text}, ${pilot.hours_text}.` : null} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
           <div className="space-y-4 pb-4">
             {step === 'quote' && <><Field label="Total, tax included">{(p) => <DollarInput {...p} autoFocus cents={cents} parse={parseDollars} onCents={setCents} />}</Field>{words('What it includes', 'They approve exactly this price and scope. It stands even if you change it later in a message.')}{submit(cents ? `Send quote for ${dollars(cents)}` : 'Send quote', 'quote', () => crewDays.quoteHome(home.id, cents ?? 0, text.trim()), !cents ? 'Enter the total.' : !text.trim() && 'Say what the price includes.', 'Private quote sent.')}</>}
             {step === 'agree_date' && dateAsk && <AgreeToDay ask={dateAsk} typed={agreeing.current} onEdit={() => setProblem('')} busy={busy === 'agree_date'} problem={problem} onAgree={(to) => void run('agree_date', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, ...to }))} />}
