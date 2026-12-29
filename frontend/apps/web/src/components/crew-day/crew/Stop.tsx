@@ -57,6 +57,8 @@ export function StopForm({ home, typed, busy, problem, onSend, onDamage, onStuck
 /** What was done before the stop, for whoever sets a price. The worker names no amount. */
 export function StopReportForm({ home, typed, busy, problem, onSend }: FormProps & { typed: StopTyped }) {
   const before = home.stop?.report;
+  // What the visit includes and every extra they took; two of one name are one line to tick.
+  const lines = [...new Set([...home.included, ...(home.extras ?? []).filter((one) => one.state !== 'released').map((one) => one.label)])];
   const [done, setDone] = useState<string[]>(typed.done ?? before?.done ?? []);
   const [note, setNote] = useState(typed.far ?? before?.note ?? '');
   const [photos, setPhotos] = useState<PickedPhoto[]>(typed.photos ?? before?.photos ?? []);
@@ -70,7 +72,7 @@ export function StopReportForm({ home, typed, busy, problem, onSend }: FormProps
   return (
     <div ref={box} tabIndex={-1} className="space-y-4 outline-none">
       <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">What is done?</legend>
-        {home.included.map((line) => <Choice key={line} crew type="checkbox" checked={done.includes(line)} onChange={() => { setMissing(''); setDone(done.includes(line) ? done.filter((one) => one !== line) : [...done, line]); }} title={line} />)}</fieldset>
+        {lines.map((line) => <Choice key={line} crew type="checkbox" checked={done.includes(line)} onChange={() => { setMissing(''); setDone(done.includes(line) ? done.filter((one) => one !== line) : [...done, line]); }} title={line} />)}</fieldset>
       <Field label="How far did you get? (optional)" hint="The household reads this and sees the photos. Write nothing about anyone who is hurt.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} placeholder="Front gutters are clear. The back isn't started." onChange={(e) => { setMissing(''); setNote(e.target.value); }} />}</Field>
       <Field label="Photos, only if it's safe">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={(next) => { setMissing(''); setPhotos(next); }} send={(file) => crewDays.uploadWorkPhoto(home.id, file, 'answer')} />}</Field>
       <p className="text-sm leading-5 text-app-text-secondary">You don&apos;t set a price here. A manager does, and the household decides.</p>

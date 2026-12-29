@@ -32,10 +32,14 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** A report that arrived. [another]: someone else on the route had reported this home already, and theirs stands. */
+/**
+ * A report that arrived. The server takes a home's report once: [another], someone else on the route had reported this
+ * home already; [earlier], this phone's own first try had arrived, and what was changed after it hasn't.
+ */
 data class CrewDaySentReport(
     val home: CrewDayHomeDto,
     val another: Boolean = false,
+    val earlier: Boolean = false,
 )
 
 /**
@@ -307,15 +311,22 @@ class CrewDayReports
             }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
+            mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct()) }
             return when (val done = repository.reportDone(now.homeId, paths, now.summary)) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
-                    val another = stored.isNotEmpty() && stored.none { it in paths }
-                    _sent.update { it + (now.homeId to CrewDaySentReport(done.data, another)) }
+                    val same = stored.toSet() == paths.toSet() && (done.data.summary ?: now.summary) == now.summary
+                    val mine = stored.isEmpty() || stored.any { it in now.posted + paths }
+                    val earlier = mine && stored.isNotEmpty() && !same
+                    _sent.update { it + (now.homeId to CrewDaySentReport(done.data, another = !mine, earlier = earlier)) }
                     drop(now.homeId)
                     Delivery.DONE
                 }
-                is NetworkResult.Failure -> failed(now.homeId, done.error)
+                is NetworkResult.Failure -> {
+                    // A plain no: this try didn't arrive. Without an answer it may have.
+                    if (done.error.code in REFUSALS) mark(now.homeId) { it.copy(posted = now.posted) }
+                    failed(now.homeId, done.error)
+                }
             }
         }
 
@@ -323,11 +334,13 @@ class CrewDayReports
             homeId: String,
             photoId: String,
             path: String,
+        ) = mark(homeId) { now -> now.copy(photos = now.photos.map { if (it.id == photoId) it.copy(path = path) else it }) }
+
+        private suspend fun mark(
+            homeId: String,
+            change: (CrewDayReport) -> CrewDayReport,
         ) {
-            all.update { reports ->
-                val now = reports[homeId] ?: return@update reports
-                reports + (homeId to now.copy(photos = now.photos.map { if (it.id == photoId) it.copy(path = path) else it }))
-            }
+            all.update { reports -> reports[homeId]?.let { reports + (homeId to change(it)) } ?: reports }
             keep(homeId)
         }
 
@@ -346,11 +359,7 @@ class CrewDayReports
             why: String,
             closed: Boolean = false,
         ): Delivery {
-            all.update { reports ->
-                val now = reports[homeId] ?: return@update reports
-                reports + (homeId to now.copy(stage = CrewDayReport.REFUSED, problem = why, closed = closed))
-            }
-            keep(homeId)
+            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, closed = closed) }
             return Delivery.DONE
         }
 
@@ -385,6 +394,7 @@ class CrewDayReports
         private companion object {
             const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
             const val SERVER_FAULT = 500
+            val REFUSALS = 400 until SERVER_FAULT
 
             /** Signed out for now, timed out, asked too often. */
             val WAIT = setOf(401, 408, 429)
