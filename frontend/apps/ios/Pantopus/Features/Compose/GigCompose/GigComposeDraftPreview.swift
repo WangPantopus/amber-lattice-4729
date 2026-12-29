@@ -32,8 +32,8 @@ struct GigComposeDraftPreview: View {
                 .accessibilityElement(children: .combine)
             Text(
                 isPosted
-                    ? "The card helpers see on the Gigs feed."
-                    : "The card helpers see on the Gigs feed. It updates as you write."
+                    ? "Check My Tasks for the latest status."
+                    : "This preview updates as you write."
             )
             .font(.system(size: 12))
             .foregroundStyle(Theme.Color.appTextSecondary)
