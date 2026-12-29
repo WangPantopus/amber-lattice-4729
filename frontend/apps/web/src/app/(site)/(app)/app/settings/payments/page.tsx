@@ -570,7 +570,9 @@ function TransactionHistory() {
   }, []);
 
   // Another person's history is read anew, and a read that is still on its way when the page goes counts for nobody.
+  // The rows of the one before go first: a read that fails leaves what was there, and that must be nobody else's.
   useEffect(() => {
+    setTransactions([]);
     loadHistory();
     return () => { latest.current += 1; };
   }, [loadHistory, me]);

@@ -124,6 +124,22 @@ router.post('/:listingId/offers', verifyToken, validate(createOfferSchema, { hid
   }
 });
 
+/** These offers, and every older one of the listing that was accepted at some time, newest first. `buyerId`: only this person's. */
+async function withAgreed(newest, listingId, buyerId) {
+  const all = new Map(newest.map((offer) => [offer.id, offer]));
+  for (let last = null, more = true; more;) {
+    let query = supabaseAdmin.from('ListingOffer').select('*').eq('listing_id', listingId).or('status.in.(accepted,completed),ending.not.is.null').order('id').limit(500);
+    if (buyerId) query = query.eq('buyer_id', buyerId);
+    if (last) query = query.gt('id', last);
+    const { data, error } = await query;
+    if (error) return { error };
+    for (const offer of data) if (!all.has(offer.id)) all.set(offer.id, offer);
+    more = data.length === 500;
+    last = data[data.length - 1]?.id;
+  }
+  return { offers: [...all.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) };
+}
+
 /**
  * GET /api/listings/:listingId/offers
  * Get offers for a listing.
@@ -168,10 +184,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
       query = query.eq('buyer_id', userId);
     }
 
-    const { data: offers, error: fetchErr } = await query;
+    const { data: newest, error: fetchErr } = await query;
+    // One answer of the database holds a thousand. Behind that many newer ones, whatever was agreed on is still read, all of it: its two people have a page for it.
+    const { offers, error: olderErr } = fetchErr || newest.length < 1000 ? { offers: newest } : await withAgreed(newest, listingId, isSeller ? null : userId);
 
-    if (fetchErr) {
-      logger.error('Failed to fetch listing offers', { error: fetchErr.message, listingId });
+    if (fetchErr || olderErr) {
+      logger.error('Failed to fetch listing offers', { error: (fetchErr || olderErr).message, listingId });
       return res.status(500).json({ error: 'Failed to fetch offers' });
     }
 
