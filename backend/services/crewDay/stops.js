@@ -60,6 +60,19 @@ const uncleared = (booking) => stopped(booking) && REASONS[stopOf(booking).reaso
 const NOT_CLEARED = 'Pantopus support has to answer first. They were told when you stopped.';
 const withStop = (booking, fields) => ({ ...(booking.proposal || {}), stop: { ...stopOf(booking), ...fields } });
 
+/**
+ * What a phone may offer at this home on its day, said ahead to whoever is on the route, so that it works without signal in the
+ * morning: from midnight where the visit is, each reason that can stop it and that a report can be sent. It says nothing of
+ * where the home is or how to get in, and allows nothing: every press is checked when it arrives.
+ */
+function onDay(booking, day) {
+  if (!ON_ROUTE.includes(booking.status) || !day.confirmed_at || booking.missed_at || booking.hold_state === 'failed' || stopped(booking)) return null;
+  const from = DateTime.fromISO(booking.service_date, { zone: day.timezone }).startOf('day');
+  if (booking.service_date < rules.todayIn(day.timezone)) return null;
+  return { from: from.toUTC().toISO(), until: from.plus({ days: 1 }).toUTC().toISO(), report: true,
+    stop: Object.entries(REASONS).map(([key, reason]) => ({ key, text: reason.crew, urgent: reason.urgent, before_start: reason.early })) };
+}
+
 function pictures(booking, paths) {
   const valid = photos.validPaths(booking, 'answer', paths ?? [], { min: 0, max: 8 });
   if (!valid) throw invalid('Add up to eight photos.', 'photo_paths');
@@ -374,4 +387,4 @@ async function damageView(booking) {
   return damage ? { note: damage.note, photos: await photos.signedUrls(damage.photo_paths || []) } : null;
 }
 
-module.exports = { REASONS, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, lateOpen, lateViews, answerLate, crewView, householdView, damageView };
+module.exports = { REASONS, onDay, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, lateOpen, lateViews, answerLate, crewView, householdView, damageView };

@@ -88,6 +88,18 @@ async function eventsFor(dayId, audience, { bookingId = null, limit = 200 } = {}
 }
 
 /**
+ * Whom a worker on the route calls when something goes wrong: the phone number on the business's own page, as { text, number }.
+ * There is no number kept for a crew alone. One the owner took off the page is empty here too. Null without one, and when it
+ * can't be read: the route never waits for it.
+ */
+async function managerPhone(businessUserId) {
+  const { data, error } = await supabaseAdmin.from('BusinessProfile').select('public_phone').eq('business_user_id', businessUserId).maybeSingle();
+  if (error) logger.warn('crewDay.manager_phone_unread', { error: error.message });
+  const number = require('../fastCheck/phoneProvider').normalizeUsNumber(data?.public_phone);
+  return number ? { text: require('../businessClaim/proofs').displayPhone(number), number } : null;
+}
+
+/**
  * What a household, the crew and the operator see about a crew's business: name and page, the "Insured and
  * registered" mark (documents verified by Pantopus), reviews, and the operator's facts (published, payouts on).
  */
@@ -240,4 +252,5 @@ module.exports = {
   readiness,
   daysById,
   inParts,
+  managerPhone,
 };

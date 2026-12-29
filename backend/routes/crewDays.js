@@ -26,6 +26,8 @@ const cases = require('../services/crewDay/cases');
 const changes = require('../services/crewDay/changes');
 const extras = require('../services/crewDay/extras');
 const interest = require('../services/crewDay/interest');
+const rules = require('../services/crewDay/rules');
+const scopes = require('../services/crewDay/scopes');
 const offers = require('../services/crewDay/offers');
 const homeSave = require('../services/crewDay/homeSave');
 const stops = require('../services/crewDay/stops');
@@ -106,6 +108,7 @@ router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
 router.post('/visits/:id/card', visit('card', (id, who, body) => bookings.useCard(id, who, body)));
+router.post('/visits/:id/pay', visit('pay', (id, who, body) => bookings.payAgain(id, who, body)));
 // After the household approved a hold with its bank: what Stripe says now.
 router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { await own(id, who); return money.checkCard(id); }));
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
@@ -113,9 +116,9 @@ router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.acc
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
 router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
 router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => extras.answer(id, who, body)));
-router.post('/visits/:id/looks-good', visit('looks_good', async (id, who) => {
+router.post('/visits/:id/looks-good', visit('looks_good', async (id, who, body) => {
   const { booking, day } = await own(id, who);
-  return money.confirm(booking, day, who);
+  return money.confirm(booking, day, who, body);
 }));
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
 router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
@@ -150,6 +153,8 @@ router.post('/requests', verifyToken, askLimiter, answer('request', async (req) 
 
 const requestPage = async (id, userId) => ({ ...await requests.page(id, userId), paid_routes: await paidRoutes.view('household') });
 const about = (where, fn) => answer(`request_${where}`, async (req) => { await fn(req.params.id, req.user.id, req.body || {}); return requestPage(req.params.id, req.user.id); });
+// What a home is asked for each kind of work. The same for everybody.
+router.get('/questions', verifyToken, answer('questions', async () => ({ services: rules.SERVICE_KEYS.map((service) => ({ service, questions: scopes.questions(service) })) })));
 router.get('/nearby-requests', verifyToken, answer('nearby_requests', async (req) => ({ requests: await interest.nearby(req.user.id) })));
 router.get('/requests/:id', verifyToken, about('read', async () => {}));
 router.post('/requests/:id/change', verifyToken, about('change', (id, userId, body) => requests.change(id, userId, body)));

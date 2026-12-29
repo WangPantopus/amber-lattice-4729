@@ -16,6 +16,7 @@ const rules = require('./rules');
 const store = require('./store');
 const crews = require('./crews');
 const interest = require('./interest');
+const scopes = require('./scopes');
 const notices = require('./notices');
 const requests = require('./requests');
 const offers = require('./offers');
@@ -36,6 +37,10 @@ const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.flo
 const DAYS = { any: 'Any day', weekday: 'Weekdays', weekend: 'Weekends' };
 
 /** The homes behind a request, each address once, in the order they joined. */
+// What tells the homes of a request apart first: the stories, or for work on the ground how much of it there is.
+const MAIN = { pressure_washing: 'size', leaf_cleanup: 'volume' };
+const mainOf = (request, fit) => (MAIN[request.service] ? scopes.words(request.service, MAIN[request.service], fit[MAIN[request.service]]) : interest.asks(request.service, 'stories') && interest.STORIES[fit.stories]) || null;
+
 function homesOf(request, rows, key) {
   const seen = new Set([key]);
   const list = [{ fit: request.pilot?.fit || {}, months: request.request_months }];
@@ -44,14 +49,15 @@ function homesOf(request, rows, key) {
     seen.add(row.address_key);
     list.push({ fit: row.fit || {}, months: row.months });
   }
-  return list.map(({ fit, months }, i) => ({ label: letter(i), size_text: cap(interest.STORIES[fit.stories]) || 'Not sure', stories: fit.stories || null,
-    guards_text: fit.guards === true ? 'Gutter guards' : fit.guards === false ? 'No gutter guards' : null, days_text: DAYS[fit.days || 'any'], months_text: cap(interest.monthsText(months)) }));
+  return list.map(({ fit, months }, i) => ({ label: letter(i), size_text: cap(mainOf(request, fit)) || 'Not sure', main: mainOf(request, fit),
+    guards_text: !interest.asks(request.service, 'guards') ? null : fit.guards === true ? 'Gutter guards' : fit.guards === false ? 'No gutter guards' : null, details: scopes.together(request.service, [fit], ['stories', 'guards', MAIN[request.service]]).map(cap), days_text: DAYS[fit.days || 'any'], months_text: cap(interest.monthsText(months)) }));
 }
-function homesText(homes) {
-  const sizes = [1, 2, 3].map((n) => [homes.filter((home) => home.stories === n).length, interest.STORIES[n]]).filter(([n]) => n);
-  const unsure = homes.length - sizes.reduce((sum, [n]) => sum + n, 0);
-  const parts = [...sizes.map(([n, size]) => `${n} with ${size}`), ...(unsure ? [`${unsure} not sure`] : [])];
-  return `${count(homes.length, 'home')}: ${parts.join(', ')}`;
+function homesText(request, homes) {
+  const key = MAIN[request.service];
+  const sizes = key ? scopes.questions(request.service).find((one) => one.key === key).options.map(({ value }) => scopes.words(request.service, key, value)) : Object.values(interest.STORIES);
+  const counted = sizes.map((size) => [homes.filter((home) => home.main === size).length, size]).filter(([n]) => n);
+  const unsure = homes.length - counted.reduce((sum, [n]) => sum + n, 0);
+  return `${count(homes.length, 'home')}: ${[...counted.map(([n, size]) => `${n} with ${size}`), ...(unsure ? [`${unsure} not sure`] : [])].join(', ')}`;
 }
 
 /** Why each of these crews could be asked, in facts. */
@@ -163,7 +169,7 @@ async function page(requestId) {
   return {
     id: request.id, title: request.title, service_label: (rules.SERVICES[request.service] || rules.SERVICES.other).label, area_text: [request.city, request.state].filter(Boolean).join(', '),
     months_text: cap(interest.monthsText(request.request_months)), status: request.status, note: rules.withoutContact(request.request_note) || null, created_at: request.created_at,
-    state: stateOf(request, now, askText), homes_text: homesText(homes), homes: homes.map(({ stories: _stories, ...home }) => home),
+    state: stateOf(request, now, askText), homes_text: homesText(request, homes), homes: homes.map(({ main: _main, ...home }) => home),
     next_update: nextUpdate(request, live, heardAt),
     // What goes out, to read before pressing. The distance is the first crew's; each reads its own.
     tell_title: words?.title || null, tell_text: words?.body || null, ask_preview: near ? `${near.title}. ${near.body}` : null,
