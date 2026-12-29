@@ -275,9 +275,15 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
 /** Whether the crew said how its work is taxed: a rate inside its prices, or its own word that there is none. Pantopus never decides it. */
 const taxSaid = (day) => day.tax_rate_bp > 0 || day.pilot?.not_taxed === true;
 const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed. You report and pay it.';
-/** Before homes can see it. Apps made before the choice show these words too, so they name the place that has it. */
-function mustSayTax(day) {
-  if (!taxSaid(day)) throw invalid(`${TAX_NEEDED} If this app doesn't have that choice, use pantopus.com.`, 'tax_rate_bp');
+// What to do in an app made before the choice: it shows these words as they are.
+const ELSEWHERE = {
+  day: 'save the day as a draft here, then open it on pantopus.com, in your business under Crew Days',
+  draft: 'open this day on pantopus.com, in your business under Crew Days',
+  offer: 'send the offer from pantopus.com, in your business under Crew Days',
+};
+/** Before homes can see it. */
+function mustSayTax(day, what) {
+  if (!taxSaid(day)) throw invalid(`${TAX_NEEDED} If this app doesn't have that choice, ${ELSEWHERE[what]}.`, 'tax_rate_bp');
 }
 /** The same in words, for the crew. */
 function taxText(day) {
@@ -387,7 +393,7 @@ async function open(day, userId, { reviewed = false } = {}) {
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
   parseForm({}, day); // still ahead, with booking open long enough
-  if (!reviewed) mustSayTax(day);
+  if (!reviewed) mustSayTax(day, 'draft');
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
@@ -430,7 +436,7 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
   }
   // While paid routes are closed the day stays the draft it is.
   const opens = Boolean(body.open) && !operatorId && (await paidRoutes.view('crew')).open;
-  if (opens) mustSayTax(form);
+  if (opens) mustSayTax(form, 'day');
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
