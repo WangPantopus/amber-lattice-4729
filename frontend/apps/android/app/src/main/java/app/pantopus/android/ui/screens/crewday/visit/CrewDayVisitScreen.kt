@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -212,6 +213,17 @@ fun CrewDayVisitScreen(
                         PriceCard(page)
                         Included(page)
                         PricePhotos(page, viewModel)
+                        if (page.canShareAddress) {
+                            CrewDayChoice(
+                                page.addressShared,
+                                { viewModel.shareAddress(!page.addressShared) },
+                                "Let the crew see my address to work out the price",
+                                detail = "It ends once you book or close the request.",
+                                multiple = true,
+                                enabled = busy == null,
+                                modifier = Modifier.testTag("crewDay.shareAddress"),
+                            )
+                        }
                         crew()
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)

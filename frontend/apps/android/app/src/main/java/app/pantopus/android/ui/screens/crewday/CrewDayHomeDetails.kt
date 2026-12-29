@@ -63,6 +63,8 @@ data class CrewDayHomeDraft(
     val note: String = "",
     /** The address the visit already has: it stays unless the person changes it, and then isn't sent again. */
     val savedAddress: String? = null,
+    /** The crew may read the address while it works out a price; off until the person says so. */
+    val shares: Boolean = false,
 ) {
     fun json(): String =
         JSONObject()
@@ -73,6 +75,7 @@ data class CrewDayHomeDraft(
             .put("extras", JSONArray(addOnIds))
             .put("note", note)
             .put("saved", savedAddress)
+            .put("shares", shares)
             .also { json ->
                 address?.let {
                     json.put("line", it.line).put("city", it.city).put("state", it.state).put("zip", it.zip)
@@ -107,6 +110,7 @@ data class CrewDayHomeDraft(
                     addOnIds = List(extras?.length() ?: 0) { extras?.getString(it).orEmpty() },
                     note = json.optString("note"),
                     savedAddress = words("saved"),
+                    shares = json.optBoolean("shares"),
                 )
             }.getOrNull()
     }
@@ -148,6 +152,9 @@ class CrewDayHomeDetails(
     private var code: String = ""
     private var firstOption: String? = null
     private var asking: Job? = null
+
+    /** The crew has to work out this price itself. */
+    private val looks: Boolean get() = _ui.value.answer?.let { it.inArea && it.priceCents == null } == true
 
     /** The day these details are for; [draft] starts them over (a visit's details as they are). */
     fun begin(
@@ -193,6 +200,7 @@ class CrewDayHomeDetails(
             optionId = draft.optionId,
             addOnIds = draft.addOnIds,
             note = draft.note.trim().ifEmpty { null },
+            shareAddress = draft.shares.takeIf { looks },
         )
     }
 
@@ -294,6 +302,17 @@ fun CrewDayHomeDetailsForm(
                 }
             }
         }
+        if (ui.answer?.let { it.inArea && it.priceCents == null } == true) {
+            CrewDayChoice(
+                checked = draft.shares,
+                onPick = { form.change { it.copy(shares = !it.shares) } },
+                title = "Let the crew see my address to work out the price",
+                detail = "Off, they see only the street and city. It ends once you book or close the request.",
+                multiple = true,
+                enabled = enabled,
+                modifier = Modifier.testTag("crewDay.details.share"),
+            )
+        }
         CrewDayField(
             label = "Note for the crew (optional)",
             value = draft.note,
@@ -347,7 +366,7 @@ private fun WhichHome(
                 }
             },
             placeholder = "House number and street",
-            hint = if (unpicked) PICK_ADDRESS else "Only the crew and Pantopus see it.",
+            hint = if (unpicked) PICK_ADDRESS else "Neighbors never see it. The crew does once you book, or if you let it.",
             error = PICK_ADDRESS.takeIf { ui.pointed == CrewDayMissing.Address },
             max = 200,
             enabled = enabled,

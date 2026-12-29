@@ -161,6 +161,7 @@ fun CrewDayOfferView(
             if (day.outsideOnly) CrewDayQuiet("Outside only. You don't need to be home.")
         }
         CrewDayCard(title = "Paying, canceling and privacy") {
+            day.rainDate?.let { CrewDayNamed("Rain date", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.") }
             CrewDayNamed(
                 "Paying",
                 "Your card is held 24 to 48 hours before the visit, or right away if you book later. It's charged after the work, " +

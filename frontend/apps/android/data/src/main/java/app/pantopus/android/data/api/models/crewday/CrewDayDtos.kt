@@ -93,6 +93,17 @@ data class CrewDayViewerDto(
     @Json(name = "booking_id") val bookingId: String? = null,
 )
 
+/** The backup date a crew names when it opens a day. Nothing is held for it, and each home still chooses. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRainDateDto(
+    val date: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    val text: String? = null,
+)
+
 /** The offer, the same for everyone: an invitation, the day of a visit, and a day near the person's home. */
 @JsonClass(generateAdapter = true)
 data class CrewDayOfferDto(
@@ -123,6 +134,7 @@ data class CrewDayOfferDto(
     val viewer: CrewDayViewerDto? = null,
     @Json(name = "can_share") val canShare: Boolean = false,
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
+    @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -397,6 +409,9 @@ data class CrewDayVisitDto(
     val visit: CrewDayVisitTimeDto = CrewDayVisitTimeDto(),
     val address: CrewDayAddressDto? = null,
     val request: CrewDayAskedDto? = null,
+    /** While a price is worked out: whether the crew may read the address, and whether that can be chosen now. */
+    @Json(name = "address_shared") val addressShared: Boolean = false,
+    @Json(name = "can_share_address") val canShareAddress: Boolean = false,
     val quote: CrewDayTermsDto? = null,
     val agreement: CrewDayTermsDto? = null,
     val extra: CrewDayExtraDto? = null,
@@ -554,6 +569,12 @@ data class CrewDayDetailsBody(
     @Json(name = "option_id") val optionId: String? = null,
     @Json(name = "add_on_ids") val addOnIds: List<String>? = null,
     val note: String? = null,
+    @Json(name = "share_address") val shareAddress: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayShareAddressBody(
+    val on: Boolean,
 )
 
 @JsonClass(generateAdapter = true)

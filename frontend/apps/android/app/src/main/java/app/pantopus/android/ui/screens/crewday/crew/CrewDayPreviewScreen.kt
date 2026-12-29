@@ -104,6 +104,7 @@ fun CrewDayPreviewScreen(
             ) {
                 CrewDayProblem(problem)
                 CrewDayPaused(day.paidRoutes)
+                day.rainCheck?.text?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
                 if (problem == null) CrewDayQuiet("Nobody sees it until you open it.", Modifier.fillMaxWidth(), TextAlign.Center)
                 CrewDayButton(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",
@@ -171,5 +172,6 @@ private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
         priceOptions = options,
         crew = crew,
         card = card,
+        rainDate = rainDate,
     )
 }

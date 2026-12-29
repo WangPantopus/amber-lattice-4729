@@ -31,6 +31,7 @@ import app.pantopus.android.ui.components.rememberAddressSuggestions
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -81,6 +82,47 @@ private fun WorkAndTime(
     }
     if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
     if (ui.can("capacity")) HowManyHomes(ui, viewModel)
+    if (ui.can("rain_date")) RainDate(ui, viewModel)
+}
+
+private const val RAIN_DAYS = 14L
+
+/** A backup date, said on the invitation. It holds nothing, and the crew's calendar is checked again before it is offered. */
+@Composable
+private fun RainDate(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    val visit = runCatching { LocalDate.parse(form.serviceDate) }.getOrNull()
+    val on = form.rainDate.isNotEmpty()
+    CrewDayCard(title = "Rain date") {
+        CrewDayChoice(
+            on,
+            {
+                val next = if (on) "" else visit?.plusDays(1)?.toString().orEmpty()
+                viewModel.change { it.copy(rainDate = next, rainStart = it.windowStart, rainEnd = it.windowEnd) }
+            },
+            "Offer a rain date",
+            detail = if (visit == null) "Pick the date of the visit first." else "Each home chooses it, or cancels free.",
+            multiple = true,
+            enabled = visit != null,
+        )
+        if (on && visit != null) {
+            CrewDayDateField(
+                "Backup date",
+                form.rainDate,
+                { date -> viewModel.change { it.copy(rainDate = date) } },
+                Modifier.testTag("crewDay.editor.rainDate"),
+                earliest = visit.plusDays(1),
+                hint = "Within $RAIN_DAYS days of the visit.",
+            )
+            CrewDayHours(form.rainStart.ifEmpty { form.windowStart }, form.rainEnd.ifEmpty { form.windowEnd }) { start, end ->
+                viewModel.change { it.copy(rainStart = start, rainEnd = end) }
+            }
+            CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
+        }
+    }
 }
 
 @Composable
@@ -152,7 +194,10 @@ private fun WhereAndWhen(
             "Date",
             form.serviceDate,
             // Another date starts over with its own jobs and its own deadlines.
-            { date -> viewModel.change { it.copy(serviceDate = date, busy = emptyList(), decideBy = null, bookingClosesAt = null) } },
+            {
+                    date ->
+                viewModel.change { it.copy(serviceDate = date, busy = emptyList(), decideBy = null, bookingClosesAt = null, rainDate = "") }
+            },
             Modifier.testTag("crewDay.editor.date"),
         )
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->

@@ -122,7 +122,8 @@ private fun ReserveSheet(
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             if (day.excluded.isNotEmpty()) CrewDayNamed("Extra", day.excluded.sentences())
             day.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }
-            quote.cancelText?.let { CrewDayNamed("Cancelling", it) }
+            quote.cancelText?.let { CrewDayNamed("Canceling", it) }
+            day.rainDate?.let { CrewDayNamed("Rain", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.") }
             quote.ifShortText?.let { CrewDayNamed("If it falls short", it) }
         }
         quote.consentText?.let { consent ->

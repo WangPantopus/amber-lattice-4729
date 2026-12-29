@@ -69,6 +69,13 @@ data class CrewDayListDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
+/** Whether the crew's calendar is free on the rain date, read now. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRainCheckDto(
+    val free: Boolean = false,
+    val text: String? = null,
+)
+
 /** The crew's other work that day, as hours. */
 @JsonClass(generateAdapter = true)
 data class CrewDayBusyDto(
@@ -254,6 +261,8 @@ data class CrewDayDetailDto(
     val groups: List<CrewDayGroupDto> = emptyList(),
     val routes: List<CrewDayRouteDto> = emptyList(),
     val rain: CrewDayDatesDto? = null,
+    @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
+    @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
