@@ -32,6 +32,11 @@ enum CrewDayStopEndpoints {
         step(id, "access-restored")
     }
 
+    /// `POST /homes/:id/stop`. The same press may be sent again, with the same time: it is never taken twice.
+    static func stop(home id: String, _ body: CrewDayStopBody) -> Endpoint {
+        Endpoint(method: .post, path: home(id, "stop"), body: body)
+    }
+
     /// `POST /homes/:id/existing-damage`.
     static func existingDamage(home id: String, note: String, photoPaths: [String]) -> Endpoint {
         Endpoint(method: .post, path: home(id, "existing-damage"), body: Damage(note: note, photoPaths: photoPaths))
