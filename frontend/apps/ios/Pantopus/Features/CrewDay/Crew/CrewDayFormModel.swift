@@ -63,6 +63,8 @@ final class CrewDayFormModel {
         var isDiscoverable = false
         var replyHours = 24
         var tax = ""
+        /// Ticked by the crew alone. A rate and this word never stand together.
+        var isNotTaxed = false
         var included: [Line] = []
         var excluded = [Line(text: "Repairs need separate approval")]
         var isOutside = true
@@ -220,6 +222,8 @@ final class CrewDayFormModel {
         draft.isDiscoverable = day.discoverable
         draft.replyHours = form.replyHours
         draft.tax = form.taxRateBp > 0 ? (Double(form.taxRateBp) / 100).formatted(.number.grouping(.never)) : ""
+        // A day saved without a word about the tax starts without one again.
+        draft.isNotTaxed = form.taxRateBp == 0 && form.notTaxed == true
         draft.included = day.offer.included.map(Line.init(text:))
         draft.excluded = day.offer.excluded.map(Line.init(text:))
         draft.isOutside = day.offer.outsideOnly
@@ -265,17 +269,26 @@ final class CrewDayFormModel {
     }
 
     /// What is missing before it can be sent; nil once nothing is.
-    private func missing() -> String? {
+    /// `goesOut`: homes will read it. A draft can wait with its tax, and a day that is open stays as it is.
+    private func missing(goesOut: Bool) -> String? {
         if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
-        let hasPrice = draft.prices
-            .contains { !$0.label.trimmingCharacters(in: .whitespaces).isEmpty && ($0.needsLook || $0.priceCents != nil) }
-        return hasPrice ? nil : "Set at least one price."
+        if !hasPrice { return "Set at least one price." }
+        return goesOut && !isTaxSaid ? "Say how much sales tax is inside your prices, or that this work isn't taxed." : nil
+    }
+
+    private var hasPrice: Bool {
+        draft.prices.contains { !$0.label.trimmingCharacters(in: .whitespaces).isEmpty && ($0.needsLook || $0.priceCents != nil) }
+    }
+
+    /// The last step makes something homes can read: an offer always, a day unless it waits as a draft for now.
+    private var goesOut: Bool {
+        editing == nil && (offered != nil || list?.paidRoutes?.closedText == nil)
     }
 
     /// To the next step, once nothing is missing in this one.
     func next() {
-        problem = step == .work ? missingWork() : missing()
+        problem = step == .work ? missingWork() : missing(goesOut: goesOut)
         guard problem == nil else {
             asked += 1
             return
@@ -286,7 +299,7 @@ final class CrewDayFormModel {
     /// Makes the day, or changes the saved one; answers its id.
     func send(opens: Bool) async -> String? {
         guard busy == nil else { return nil }
-        problem = missing()
+        problem = missing(goesOut: opens && goesOut)
         guard problem == nil else {
             // A draft saved from the first step can miss a price: the page goes to where that is.
             if editing == nil, missingWork() == nil { step = .prices }
@@ -375,7 +388,7 @@ extension CrewDayFormModel {
         if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
-        return taxRateBp == nil ? "crewDay.form.tax" : "crewDay.form.prices"
+        return taxRateBp == nil || hasPrice ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
     /// The offer as homes will read it.
@@ -412,6 +425,8 @@ extension CrewDayFormModel {
     func pick(service: String) {
         guard let list, service != draft.service else { return }
         usualSaid = nil
+        // It was said about the other work.
+        draft.isNotTaxed = false
         // Untouched terms belong to the kind of work they came with: another kind starts from its own, or from none.
         if let given, given == terms {
             let blank = Draft()

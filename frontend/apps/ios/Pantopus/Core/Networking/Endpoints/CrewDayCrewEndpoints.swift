@@ -49,8 +49,9 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /:id/open` and `/confirm`. Routes `backend/routes/crewDays.js:143` and `:144`.
-    static func open(day id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/open", body: [String: String]())
+    /// `notTaxed`: the crew's word about its work, where it wasn't given before.
+    static func open(day id: String, notTaxed: Bool = false) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/open", body: notTaxed ? ["not_taxed": true] : [:])
     }
 
     static func confirm(day id: String) -> Endpoint {

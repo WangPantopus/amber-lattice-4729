@@ -364,6 +364,10 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         @KeptList var busy: [CrewDayBusy]
         @Kept var replyHours: Int
         @Kept var taxRateBp: Int
+        /// The crew said that this work isn't taxed; nil from a server that doesn't ask.
+        @KeptPart var notTaxed: Bool?
+        /// What stands about the tax, or that it is still to be said.
+        @KeptPart var taxText: String?
 
         private enum CodingKeys: String, CodingKey {
             case center, commitment, busy
@@ -376,6 +380,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
             case minutesPerHome = "minutes_per_home"
             case replyHours = "reply_hours"
             case taxRateBp = "tax_rate_bp"
+            case notTaxed = "not_taxed"
+            case taxText = "tax_text"
         }
     }
 
