@@ -524,13 +524,14 @@ export interface AdminCrewDayCounted {
   key: string; kind: 'visit' | 'extra' | 'link' | 'dispatch'; booking_id?: string | null; day_id?: string | null; cents: number; risk_cents: number; why: string; until?: string | null; waits_for_bank?: boolean; claimed_at?: string | null;
 }
 /** What staff wrote after a stop. It opens nothing by itself. */
-export interface AdminCrewDayReviewNote { cause: string; remedy: string; decision: string; next_review: string; at: string; by: string | null; loss_cents?: number; outstanding_cents?: number }
+export interface AdminCrewDayReviewNote { cause: string; remedy: string; decision: string; next_review: string; at: string; by: string | null; /** What it was written about: these disputes, and the loss up to then. */ disputes?: string[]; loss_cents?: number; outstanding_cents?: number }
 export interface AdminCrewDayExposure {
   // From `set` to `review_fields`: left out by an older server.
   set?: string | null; /** What the server's setting names; `set` is what the checked money covers. */ named_set?: string | null;
   /** `cents`: what counts today, 0 without a check that is young enough. */ funding?: { cents: number; said_cents: number | null; verified_on: string | null; good_until: string | null; good: boolean };
   room_cents?: number; counted?: AdminCrewDayCounted[]; losses?: { payment_id: string; booking_id?: string | null; day_id?: string | null; dispute?: string | null; cents: number }[];
-  stops?: { key: 'dispute' | 'loss'; text: string }[]; review?: AdminCrewDayReviewNote | null; /** A review is written, and the founder's own date is still missing. */ review_waits_for_founder?: boolean;
+  /** What each charge counts beyond itself; left out by a server that doesn't say. */ extra_cents?: number;
+  stops?: { key: 'dispute' | 'loss'; text: string; disputes?: string[]; loss_cents?: number }[]; review?: AdminCrewDayReviewNote | null; /** A review is written, and the founder's own date is still missing. */ review_waits_for_founder?: boolean;
   /** What a review has to answer, by field, in the order it is asked. */ review_fields?: Record<string, string>;
   limits: { reserve_cents: number | null; max_outstanding_cents: number | null; contingency_cents: number | null; max_loss_cents: number | null } | null;
   outstanding_cents: number; loss_cents: number; state: 'open' | 'closed' | 'paused'; reasons: string[]; next_review: string | null;
