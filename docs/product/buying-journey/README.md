@@ -4,11 +4,17 @@ The founder approved this look on December 28, 2026, and asked for the whole jou
 the shop owner's delivery settings. **Build the screens from these drawings**, on the web, iOS and Android. Nothing here is built
 yet beyond what "Today's code" lists.
 
+**For pickup, the founder chose other drawings the same day.** The bag, paying, the order and what can go wrong with it, and the
+shop's pickup orders and handover come from [`pickup/`](pickup/README.md). Its table "Which drawing decides" settles every overlap, and
+its rules win over any drawing, here too. This folder still decides the shop page, the item, delivery, shipping, the shop's delivery
+settings and [`pricing.md`](pricing.md). It stays one bag and one order page.
+
 | What you need | Where |
 |---|---|
 | A picture of every screen | [`screens/`](screens) |
 | The same screens as working pages, with exact sizes, colors and words | [`pages/index.html`](pages/index.html). Open it in a browser from a checkout; no server needed |
 | What everything costs, with worked examples | [`pricing.md`](pricing.md) |
+| Pickup: the bag, paying, the order, and the shop's side | [`pickup/`](pickup/README.md) |
 
 A picture and its page share a name: `screens/bag-iphone.png` is `pages/bag-iphone.html`. In the pages, colors and sizes are
 written on each element. Use the app's own tokens for them (`Theme`, `Spacing`, `Radii`, the `app-*` classes), never the raw
@@ -24,7 +30,7 @@ The shop, people, addresses, prices and pickup code are made up.
 
 ## Every size
 
-Each cell is the name of a picture and a page.
+Each cell is the name of a picture and a page. For a pickup, use [`pickup/`](pickup/README.md) instead of the Bag, Pay and Order columns.
 
 | | Shop | Item | Bag | Pay | Order | Shop owner |
 |---|---|---|---|---|---|---|
@@ -79,7 +85,8 @@ One list for the web, iOS and Android. Check each of them against it.
 - [ ] A size or item that is sold out says so, and what can still be had stays for sale.
 
 **Bag**
-- [ ] Pickup, delivery and shipping each show the full total for this bag.
+- [ ] Pickup, delivery and shipping each show the full total for this bag, when the shop has more than one of them. With pickup only,
+      the bag shows where and when, and nothing to choose between.
 - [ ] A way that isn't possible says why, and gives at least one way on.
 - [ ] The best coupon or reward is already on, one per order, and can be changed.
 - [ ] Note, gift card and coupon code stay closed until someone opens them.
@@ -88,7 +95,7 @@ One list for the web, iOS and Android. Check each of them against it.
 
 **Pay**
 - [ ] Skipped with a saved card. Without one it asks only for what is missing, and repeats the order in one line.
-- [ ] Works without an account: a name, an email, and an address only for delivery or shipping.
+- [ ] Works without an account: a name, an email, and an address only for delivery or shipping. No six digits before the first payment.
 - [ ] A refused card, a slow bank and a closed tab never end in a second charge.
 
 **Order**
@@ -122,9 +129,11 @@ Change these; don't build beside them.
 
 ## New, not only restyled
 
-- **The pickup code.** Today people show their order number at the counter. The code needs the shop's side too: where staff type it.
+- **The pickup code.** Today people show their order number at the counter. The code needs the shop's side too: where staff
+  type it, drawn in [`pickup/`](pickup/README.md).
 - **Delivery and shipping orders**, the shop's settings for them, and a regular price beside a special ([pricing.md](pricing.md)).
-- **The six digits** that open an order without an account. Today the link alone opens it.
+- **The six digits** that open an order without an account. Today the link alone opens it. Links already sent
+  must keep opening, behind the same check.
 - **A guest's coupon.** Coupons need an account today, and the bag says so. The drawings keep that.
 
 ## Not settled
@@ -132,5 +141,5 @@ Change these; don't build beside them.
 - Card payment on iOS and Android opens Stripe's own sheet today. The Pay drawings show what it must ask and say; keeping
   Stripe's sheet is fine where it does the same.
 - The drawings use illustrations, because there were no real photos to draw with. Look at each page again with real ones.
-- Dark mode is drawn for the bag only. The staff side of the pickup code, a delivery run and packing a shipment aren't drawn.
+- Dark mode is drawn for the bag only. A delivery run and packing a shipment aren't drawn.
 - Three rules in [pricing.md](pricing.md), "Still open".
