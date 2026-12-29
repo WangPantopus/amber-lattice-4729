@@ -17,7 +17,7 @@ export interface GuestPurchase {
   receiptToken?: string;
   /** What the server made of it, once it answered. */
   orderId?: string;
-  /** What was in the bag it was sent with: one that is another by now isn't emptied for it. */
+  /** A mark of the bag it was sent with: one that is another by now isn't emptied for it. */
   contents?: string;
 }
 

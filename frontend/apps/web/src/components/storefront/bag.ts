@@ -191,8 +191,20 @@ export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
 
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
 
-/** The things in it and how many of each, however they are ordered. */
-export const contentsOf = (bag: Bag): string => bag.lines.map((line) => `${line.quantity}x${line.key}`).sort().join('|');
+/**
+ * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where and when
+ * it is picked up, and its offer. Nothing can be read back from it (a line can hold a note).
+ */
+export function contentsOf(bag: Bag): string {
+  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId]);
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+    b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+  }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
 
 /** "Order again": the same things back in the bag. What isn't sold any more is said there. */
 export function reorder(order: BuyerOrder): void {

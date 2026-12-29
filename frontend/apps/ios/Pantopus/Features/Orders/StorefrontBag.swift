@@ -109,9 +109,11 @@ struct StorefrontBag: Codable, Hashable {
         (coupon, self.setAside) = (setAside, nil)
     }
 
-    /// The things in it and how many of each, however they are ordered.
+    /// What would be ordered with it: the things in it and how many of each, however they are ordered, where and when it is picked
+    /// up, and its coupon.
     var contents: String {
-        lines.map { "\($0.quantity)x\($0.id)" }.sorted().joined(separator: "|")
+        let things = lines.map { "\($0.quantity)x\($0.id)" }.sorted()
+        return (things + [locationId ?? "", pickup?.startAt ?? "", coupon?.deliveryId ?? coupon?.code ?? ""]).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -142,7 +144,7 @@ final class StorefrontBags {
     static let shared = StorefrontBags()
 
     private var bags: [String: StorefrontBag] = [:]
-    @ObservationIgnored private var account: String?
+    @ObservationIgnored private(set) var account: String?
     @ObservationIgnored private let defaults: UserDefaults
     /// A bag nobody has touched for this long is gone: its prices and stock say nothing any more.
     private static let keptFor: TimeInterval = 14 * 24 * 60 * 60
@@ -327,8 +329,21 @@ final class StorefrontBags {
         }
     }
 
-    func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {
+    func setAttempt(_ attempt: StorefrontBag.Attempt, businessId: String) {
         edit(businessId) { $0.attempt = attempt }
+    }
+
+    /// The server's answer to a request: the order it made. Only that request is told, of the person who sent it.
+    func made(_ orderId: String, by requestId: String, businessId: String, account asked: String?) {
+        guard asked == account, bags[businessId]?.attempt?.requestId == requestId else { return }
+        edit(businessId) { $0.attempt?.orderId = orderId }
+    }
+
+    /// That order, or a request nothing was made of, is off file. Another one begun meanwhile stays.
+    func drop(order orderId: String? = nil, request requestId: String? = nil, businessId: String, account asked: String?) {
+        guard asked == account, let attempt = bags[businessId]?.attempt else { return }
+        guard orderId.map({ $0 == attempt.orderId }) ?? (requestId == attempt.requestId) else { return }
+        edit(businessId) { $0.attempt = nil }
     }
 
     /// The order was placed, or the person emptied it.
