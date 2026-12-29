@@ -123,7 +123,7 @@ internal fun BusinessCatalogItemCard(
                     )
                 }
             }
-            if (onLink != null || onCopy != null || onStatus != null || onDelete != null) {
+            if (listOfNotNull(onLink, onCopy, onStatus, onDelete).isNotEmpty()) {
                 MoreMenu(row, canMoveUp, canMoveDown, onMove, onCopy, onStatus, onDelete, onLink)
             }
         }
