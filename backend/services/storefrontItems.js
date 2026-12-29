@@ -29,6 +29,26 @@ function searchText(q) {
   return text.length >= MIN_Q && text.length <= MAX_Q ? text : null;
 }
 
+// "under $40", "up to 40 dollars", "$40 or less". Without a word for money it is no price: "shoes under 12 months".
+const AMOUNT = '((?:\\d{1,3}(?:,\\d{3})+|\\d{1,6})(?:\\.\\d{1,2})?)';
+const SUM = `(?:\\$ ?${AMOUNT}|${AMOUNT} ?(?:dollars?|bucks))(?![\\d.,]*\\d)`;
+const LESS_THAN = new RegExp(`\\b(?:for )?(?:under|below|less than|cheaper than) ${SUM}`, 'i');
+const AT_MOST = [new RegExp(`\\b(?:for )?(?:up to|at most|no more than|max(?:imum)?) ${SUM}`, 'i'), new RegExp(`(?:\\bfor )?${SUM} (?:or less|or under|or below|max(?:imum)?|at most|tops)\\b`, 'i')];
+
+/**
+ * A price limit typed with the words: { words, mostCents }. "Under $40" is $39.99 at most, "up to $40" is $40.00.
+ * mostCents is null without one, and where nothing but the limit was typed.
+ */
+function priceLimit(text) {
+  const typed = String(text || '');
+  if (!/\d/.test(typed)) return { words: typed, mostCents: null };
+  const less = LESS_THAN.exec(typed);
+  const found = less || AT_MOST.map((says) => says.exec(typed)).find(Boolean);
+  const words = found ? typed.replace(found[0], ' ').replace(/\s+/g, ' ').trim() : typed;
+  if (!found || words.length < MIN_Q) return { words: typed, mostCents: null };
+  return { words, mostCents: Math.round(Number((found[1] || found[2]).replace(/,/g, '')) * 100) - (less ? 1 : 0) };
+}
+
 // What somebody says is wrong at home, or who they'd call for it, and the jobs that put it right as a business lists
 // them: "plumber" and "dripping faucet" find "Leaky faucet, $120".
 const JOBS = [
@@ -38,11 +58,12 @@ const JOBS = [
   [/\b(maids?|housekeep\w*|house ?clean\w*|cleaning lady)\b/, ['house cleaning', 'cleaning', 'housekeeping']],
 ];
 
-/** The words an item search looks for: what was typed, or a job that puts the same thing right. */
+/** The words an item search looks for: what was typed, without a price limit, or a job that puts the same thing right. */
 function lookFor(text) {
-  const said = String(text || '').toLowerCase();
-  const jobs = JOBS.filter(([says]) => says.test(said)).flatMap(([, words]) => words);
-  return jobs.length ? [text, ...jobs].join(' or ') : text;
+  const { words } = priceLimit(text);
+  const said = words.toLowerCase();
+  const jobs = JOBS.filter(([says]) => says.test(said)).flatMap(([, also]) => also);
+  return jobs.length ? [words, ...jobs].join(' or ') : words;
 }
 
 /** The kinds asked for ("product,menu_item"), unknown ones dropped; null for no filter. */
@@ -53,7 +74,7 @@ function parseKinds(value) {
 
 /** How well an item's own words carry the search: 3 its name has every word, 2 some, 1 a tag does, 0 the description. */
 function textRank(item, text) {
-  const words = text.toLowerCase().split(' ').filter(Boolean);
+  const words = priceLimit(text).words.toLowerCase().split(' ').filter(Boolean);
   const name = String(item.name || '').toLowerCase();
   // "loaves" finds "loaf" in the index; here a word counts by its first letters.
   const stem = (word) => (word.length > 4 ? word.slice(0, word.length - 2) : word);
@@ -66,15 +87,18 @@ function textRank(item, text) {
 
 /**
  * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
- * `itemIds`: only these items, all of them that match. Throws when the catalog can't be read.
+ * `itemIds`: only these items, all of them that match. A price limit in the text is kept: an item without a price can't be
+ * said to fit it. Throws when the catalog can't be read.
  */
 async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null } = {}) {
   if (!businessIds.length) return [];
+  const { mostCents } = priceLimit(text);
   return readByIds(itemIds || businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
       .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active')
       .textSearch('search_tsv', lookFor(text), { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
+    if (mostCents != null) query = query.lte('price_cents', mostCents);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
     if (orderableOnly) query = query.eq('is_orderable', true);
     // The same for what is sold out, by the rule the storefront itself uses (businessCommerce/storefront.js inStock):
@@ -162,4 +186,4 @@ async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   return new Map([...byBusiness].map(([businessId, list]) => [businessId, list.map((item) => card(item, { ordering, bookable }))]));
 }
 
-module.exports = { MIN_Q, MAX_Q, KINDS, searchText, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };
+module.exports = { MIN_Q, MAX_Q, KINDS, searchText, priceLimit, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };
