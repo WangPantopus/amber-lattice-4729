@@ -750,9 +750,14 @@ async function teamCalendar(rows, businessId, userId) {
   const descriptions = await describeBookings(going.map((b) => ({ ...b, policy_snapshot: null })), { viewer: 'business' });
   if (!(await activeStaff())) return calendar;
   const stops = new Map(going.map((b) => [b.id, b]));
+  const now = Date.now();
   return calendar.map((row) => {
     const stop = stops.get(row.id);
-    return stop ? { ...row, location_mode: stop.location_mode, ...descriptions.get(row.id) } : row;
+    if (!stop) return row;
+    const { service_name, where_text } = descriptions.get(row.id) || {};
+    // A visit may still be marked confirmed after it ends. Only the service name is needed then.
+    if (!(Date.parse(stop.end_at) > now)) return { ...row, service_name };
+    return { ...row, service_name, location_mode: stop.location_mode, where_text };
   });
 }
 
