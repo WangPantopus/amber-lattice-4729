@@ -148,9 +148,9 @@ async function answer(bookingId, who, body = {}) {
   return acceptLower(day, booking, who, offer);
 }
 
-async function heard(day, booking, who, kind, offer, title, body) {
+async function heard(day, booking, who, kind, offer, title, body, plain = null) {
   await store.addEvent({ day, booking, actorUserId: who.userId, actorRole: 'household', kind, data: { offer_id: offer.id, kind: offer.kind, ...(offer.total_cents === undefined ? {} : { total_cents: offer.total_cents }) }, visibleTo: 'both' });
-  await notices.caseForCrew(day, booking, title, body).catch(() => {});
+  await notices.caseForCrew(day, booking, title, body, plain).catch(() => {});
   return booking;
 }
 
@@ -183,7 +183,7 @@ const closed = (booking, resolution, offer = null) => ({ problem_status: 'resolv
 /** The payer accepted a lower price: less is charged, or the difference is given back. Tax, fee and the crew's share follow the new total. */
 async function acceptLower(day, booking, who, offer) {
   const resolution = offer.total_cents === 0 ? 'refunded' : offer.back_cents > 0 ? 'partial_refund' : 'resolved';
-  const told = (after) => heard(day, after, who, 'problem_agreed', offer, `The household accepted ${rules.formatReceipt(offer.total_cents)}`, 'The report is closed.');
+  const told = (after) => heard(day, after, who, 'problem_agreed', offer, `The household accepted ${rules.formatReceipt(offer.total_cents)}`, 'The report is closed.', 'The household accepted your offer');
   if (booking.status === 'paid') {
     // Taken first, so two taps give back once; put back as it was when the refund doesn't go through.
     const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: { ...offer, status: 'accepted', answered_at: nowIso() } }) }, (q) => sameOffer(offer)(q).eq('refunded_cents', booking.refunded_cents));

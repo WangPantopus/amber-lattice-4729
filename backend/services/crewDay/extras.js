@@ -83,15 +83,21 @@ const LAST = {
   household: { approved: (x) => `You approved ${x} more.`, declined: () => 'You kept the original work.', withdrawn: () => 'The crew took it back. Your original agreement stands.', expired: () => 'The time to answer passed, so nothing was added. Your original agreement stands.' },
   crew: { approved: (x) => `They approved ${x} more.`, declined: () => 'They kept the original work.', withdrawn: () => 'You took it back.', expired: () => 'They didn\'t answer in time, so nothing was added. Go on with the original work.' },
 };
-/** What became of the latest proposal, until the next one. */
-function last(booking, side) {
+/** An open proposal for someone on the route who may not see amounts: what is being decided, and until when. */
+async function waiting(booking, day) {
+  const now = await open(booking, day, { withPhotos: false });
+  return now && { id: now.id, description: now.description, minutes: now.minutes, expires_at: now.expires_at, expires_text: now.expires_text, server_now: now.server_now };
+}
+
+/** What became of the latest proposal, until the next one. `seesMoney` false: without its amount. */
+function last(booking, side, { seesMoney = true } = {}) {
   const { extra } = booking;
   if (!extra?.id) return null;
   const lapsed = extra.status === 'open' && Date.parse(rules.extraExpiresAt(extra)) <= Date.now();
   const status = lapsed ? 'expired' : extra.status;
   if (!ENDS.includes(status)) return null;
-  return { id: extra.id, status, description: extra.description, amount_cents: extra.amount_cents, minutes: extra.minutes ?? null, ended_at: lapsed ? rules.extraExpiresAt(extra) : extra.answered_at || null,
-    text: `${extra.description}: ${LAST[side][status](m(extra.amount_cents))}` };
+  return { id: extra.id, status, description: extra.description, amount_cents: seesMoney ? extra.amount_cents : null, minutes: extra.minutes ?? null, ended_at: lapsed ? rules.extraExpiresAt(extra) : extra.answered_at || null,
+    text: `${extra.description}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
 }
 
 /** What a worker told whoever sets prices. The crew's alone. */
@@ -277,4 +283,4 @@ async function run() {
   return result;
 }
 
-module.exports = { open, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+module.exports = { open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

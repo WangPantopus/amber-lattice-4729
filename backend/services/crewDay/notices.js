@@ -102,7 +102,21 @@ async function crewPeople(day) {
   return [...ids];
 }
 
-async function crew(day, { type, title, body = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
+/**
+ * Tells the crew. `plain`: the title for the people on the route who may not see amounts, when `title` has one.
+ */
+async function crew(day, { plain = null, ...notice }) {
+  if (!plain) return tellCrew(day, notice);
+  const people = notice.to || await crewPeople(day);
+  // When the team can't be read, everyone gets the words without the amount.
+  const see = new Set((await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit', 'finance.view']).catch(() => [])).map(String));
+  const [withMoney, without] = [people.filter((id) => see.has(id)), people.filter((id) => !see.has(id))];
+  if (withMoney.length) await tellCrew(day, { ...notice, to: withMoney });
+  if (without.length) await tellCrew(day, { ...notice, title: plain, to: without });
+  return undefined;
+}
+
+async function tellCrew(day, { type, title, body = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
   const people = to || await crewPeople(day);
   const where = link || (booking ? links.crewHome(day, booking) : links.crewDay(day));
   const told = await notify(people, { type, title, body, link: where, push, key, metadata: { crew_day_id: day.id, business_id: day.business_user_id, ...(booking ? { booking_id: booking.id } : {}) } });
@@ -236,8 +250,8 @@ async function householdMessage(day, booking, text) {
 async function caseAnswered(day, booking, title, body) {
   await household(day, booking, { type: visit('problem_update'), title, body, button: 'See your report' });
 }
-async function caseForCrew(day, booking, title, body) {
-  await crew(day, { type: visit('problem'), title, body, booking, mail: true, button: 'See the report' });
+async function caseForCrew(day, booking, title, body, plain = null) {
+  await crew(day, { type: visit('problem'), title, plain, body, booking, mail: true, button: 'See the report' });
 }
 async function caseNeedsSupport(day, booking, subject) {
   await team(subject, day, { type: visit('problem_opened'), body: `${day.title}. Payment waits for that home alone. Answer by ${by(booking.problem_due_at, day)}.` });
@@ -252,7 +266,7 @@ async function quoteNeeded(day, booking) {
   await crew(day, { type: visit('price_needed'), title: 'A home needs your price', body: `${require('./bookings').detailsLabel(booking)}. Answer by ${by(booking.reply_due_at, day)}.`, booking, mail: true, button: 'Send a private quote' });
 }
 async function homeReserved(day, booking, committed) {
-  await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : `${committed} of ${day.min_homes} homes committed`}.`, booking });
+  await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, plain: 'A home reserved', body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : `${committed} of ${day.min_homes} homes committed`}.`, booking });
 }
 async function homeLeft(day, booking, wasReserved) {
   await crew(day, { type: visit('booking_cancelled'), title: wasReserved ? 'A home cancelled' : 'A home withdrew its request', body: `${day.title}.${wasReserved ? ' Every other price stays the same.' : ''}`, booking, push: wasReserved });
@@ -265,7 +279,7 @@ async function homeReleasedForCard(day, booking) {
 }
 async function extraAnswered(day, booking) {
   const yes = booking.extra.status === 'approved';
-  await crew(day, { type: visit('extra_answered'), title: yes ? `Extra work approved: new total ${m(booking.price_cents)}` : 'The household kept the original work', body: booking.extra.description, booking });
+  await crew(day, { type: visit('extra_answered'), title: yes ? `Extra work approved: new total ${m(booking.price_cents)}` : 'The household kept the original work', plain: yes ? 'Extra work approved' : null, body: booking.extra.description, booking });
 }
 async function dateAnswered(day, booking) {
   await crew(day, { type: visit('dates_answered'), title: booking.status === 'booked' ? `A home picked ${rules.formatDay(booking.service_date)}` : 'A home can\'t make the new dates', body: day.title, booking, push: false });
