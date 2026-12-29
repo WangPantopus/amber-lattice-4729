@@ -144,6 +144,7 @@ struct CrewDayFormView: View {
         }
         CrewDayPanel(title: "Only you see this") {
             CrewDayKeeps(offer: model.preview)
+            if let tax = model.taxWords { CrewDayWords(text: tax) }
             CrewDayWords(text: "Your other jobs and who books are never on the invitation either.")
             CrewDayQuietLine(
                 icon: .info,
