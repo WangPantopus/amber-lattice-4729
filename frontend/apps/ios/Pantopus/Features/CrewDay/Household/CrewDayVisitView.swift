@@ -158,7 +158,7 @@ struct CrewDayVisitView: View {
         } else if let last = visit.extraLast, visit.agreement != nil {
             CrewDayExtraLast(last: last).crewDaySection(.leading, 2)
         }
-        if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 2) }
+        if let problem = visit.problem { theCase(problem, visit: visit, order: 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
             CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
@@ -178,8 +178,9 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         state(visit).id(Self.top).crewDaySection(.leading, 0)
-        if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 1) }
-        if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 2) }
+        // What waits for an answer comes before what they have seen already.
+        if let problem = visit.problem { theCase(problem, visit: visit, order: 1) }
+        if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         CrewDayAgreedPanel(visit: visit).crewDaySection(.trailing, 4)
         CrewDayQuietLine(icon: .lock, text: "Only you, \(crewName(visit)) and Pantopus support see these photos.")
@@ -211,8 +212,8 @@ struct CrewDayVisitView: View {
         .id(Self.top)
         .crewDaySection(.leading, 0)
         CrewDayQuietLine(icon: .lock, text: "Private to you. Other people in your home can't see it.").crewDaySection(.leading, 1)
-        if visit.problem != nil { state(visit).crewDaySection(.leading, 2) }
-        if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 3) }
+        if visit.problem != nil, !["paid", "refunded"].contains(visit.state.key) { state(visit).crewDaySection(.leading, 2) }
+        if let problem = visit.problem { theCase(problem, visit: visit, order: 3) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 4) }
         if visit.status == "paid" { remind(visit).crewDaySection(.leading, 5) }
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.trailing, 6) }
@@ -225,6 +226,18 @@ struct CrewDayVisitView: View {
             .crewDaySection(.trailing, 7)
         }
         messages(visit).crewDaySection(.trailing, 8)
+    }
+
+    /// A report, what the crew offers about it, the household's answer and what happened so far.
+    @ViewBuilder
+    private func theCase(_ problem: CrewDayProblemDTO, visit: CrewDayVisitDTO, order: Int) -> some View {
+        if let offer = problem.offer, offer.status != "replaced" {
+            let isPaid = ["paid", "refunded"].contains(visit.status)
+            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: true, isPaid: isPaid).crewDaySection(.leading, order)
+        }
+        if problem.can != nil { CrewDayCaseAnswer(problem: problem, model: model).crewDaySection(.leading, order) }
+        CrewDayReportPanel(problem: problem).crewDaySection(.leading, order)
+        CrewDayCaseHistory(problem: problem).crewDaySection(.leading, order)
     }
 
     private func crewName(_ visit: CrewDayVisitDTO) -> String {

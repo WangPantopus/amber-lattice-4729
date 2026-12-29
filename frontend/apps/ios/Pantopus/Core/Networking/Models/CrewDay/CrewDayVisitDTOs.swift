@@ -102,22 +102,6 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @KeptList var photos: [CrewDayPhotoDTO]
     }
 
-    struct Problem: Decodable, Hashable {
-        @Kept var status: String
-        @Kept var kind: String
-        @Kept var kindLabel: String
-        @KeptPart var note: String?
-        @KeptList var photos: [CrewDayPhotoDTO]
-        /// What came of it; none while it is open.
-        @KeptPart var outcomeText: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case status, kind, note, photos
-            case kindLabel = "kind_label"
-            case outcomeText = "outcome_text"
-        }
-    }
-
     struct ProblemKind: Decodable, Hashable, Identifiable {
         @Kept var key: String
         @Kept var label: String
@@ -166,7 +150,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var proposal: CrewDayDatesDTO?
     @KeptPart var access: Access?
     @KeptPart var work: Work?
-    @KeptPart var problem: Problem?
+    @KeptPart var problem: CrewDayProblemDTO?
     @KeptList var problemKinds: [ProblemKind]
     @KeptPart var receipt: Receipt?
     @KeptList var receipts: [Receipt]

@@ -89,7 +89,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
 
     /// The payment's own words, while a problem's stand over the page.
     private var isProblem: Bool {
-        visit.state.key == "problem"
+        !["paid", "refunded"].contains(visit.state.key)
     }
 
     var body: some View {
@@ -118,7 +118,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
 
 /// What the household reported, and what came of it.
 struct CrewDayReportPanel: View {
-    let problem: CrewDayVisitDTO.Problem
+    let problem: CrewDayProblemDTO
 
     var body: some View {
         CrewDayPanel(title: "Your report", identifier: "crewDay.report") {

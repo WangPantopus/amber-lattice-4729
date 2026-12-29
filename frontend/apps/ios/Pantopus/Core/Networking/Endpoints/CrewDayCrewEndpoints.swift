@@ -132,6 +132,31 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .delete, path: "\(home(id))/extra")
     }
 
+    /// `POST /homes/:id/problem-answer`: what the crew offers about a report.
+    static func answerProblem(home id: String, _ body: CrewDayProblemAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/problem-answer", body: body)
+    }
+
+    /// `POST /homes/:id/problem-done`: the return visit is finished.
+    static func problemDone(home id: String, note: String, photoPaths: [String]) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/problem-done", body: Returned(note: note, photoPaths: photoPaths))
+    }
+
+    private struct Returned: Encodable {
+        let note: String
+        let photoPaths: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case note
+            case photoPaths = "photo_paths"
+        }
+    }
+
+    /// `POST /homes/:id/problem-appeal`: support's decision looked at again, once.
+    static func appeal(home id: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/problem-appeal", body: ["note": note])
+    }
+
     /// `POST /homes/:id/propose-dates`. Route `backend/routes/crewDays.js:166`.
     static func offerTime(home id: String, _ body: CrewDayDatesBody) -> Endpoint {
         Endpoint(method: .post, path: "\(home(id))/propose-dates", body: body, timeout: 45)

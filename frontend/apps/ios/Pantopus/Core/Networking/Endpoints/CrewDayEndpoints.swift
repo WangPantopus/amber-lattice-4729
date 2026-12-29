@@ -152,6 +152,39 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/problem", body: Problem(kind: kind, note: note, photoPaths: photoPaths))
     }
 
+    /// The same with nothing said yet: it opens the case, and so pauses the charge, at once. What is wrong follows.
+    static func pause(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem", body: [String: String]())
+    }
+
+    /// `POST /visits/:id/problem-answer`: yes or no to the crew's offer, for exactly the total it saw, or a hand from support.
+    static func answerOffer(visit id: String, offer: CrewDayProblemDTO.Offer?, answer: String) -> Endpoint {
+        let total = answer == "accept" && offer?.kind == "lower_price" ? offer?.totalCents : nil
+        return Endpoint(
+            method: .post,
+            path: "\(visit(id))/problem-answer",
+            body: OfferAnswer(offerId: offer?.id, answer: answer, totalCents: total),
+            timeout: 45
+        )
+    }
+
+    private struct OfferAnswer: Encodable {
+        let offerId: String?
+        let answer: String
+        let totalCents: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case answer
+            case offerId = "offer_id"
+            case totalCents = "total_cents"
+        }
+    }
+
+    /// `POST /visits/:id/problem-appeal`: support's decision looked at again, once.
+    static func appeal(visit id: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem-appeal", body: ["note": note])
+    }
+
     /// `PUT /visits/:id/photos`: the photos for its price. Route `backend/routes/crewDays.js:106`.
     static func photos(visit id: String, paths: [String]) -> Endpoint {
         Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])

@@ -29,6 +29,8 @@ final class CrewDayHomeModel {
         case problem
         /// Extra work, with its price for the household or without one for a manager.
         case extra(prices: Bool)
+        /// The crew's answer to a report.
+        case answer(CrewDayCaseStep)
 
         var id: Self {
             self
@@ -92,6 +94,11 @@ final class CrewDayHomeModel {
     func open(_ next: Step) {
         problem = nil
         sheet = .step(next)
+    }
+
+    func open(_ next: CrewDayCaseStep) {
+        problem = nil
+        sheet = .answer(next)
     }
 
     func openExtra(prices: Bool) {

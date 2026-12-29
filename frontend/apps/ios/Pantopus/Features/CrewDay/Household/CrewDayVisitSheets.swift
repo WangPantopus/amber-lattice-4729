@@ -29,6 +29,10 @@ struct CrewDayVisitSheet: View {
         case .dates:
             if let proposal = visit.proposal { CrewDayPickDateSheet(visit: visit, proposal: proposal, model: model) }
         case .report: CrewDayReportSheet(visit: visit, model: model)
+        case .appeal:
+            CrewDayAppealSheet(isBusy: model.busy != nil, problem: model.problem, onClose: model.close) { note in
+                await model.run("appeal", CrewDayEndpoints.appeal(visit: visit.id, note: note), done: "Sent. Support looks at it again.")
+            }
         case .leave: CrewDayLeaveSheet(visit: visit, model: model, leaves: CrewDayEndpoints.leave(visit: visit.id))
         case .dropDates:
             if let proposal = visit.proposal {
@@ -281,12 +285,19 @@ private struct CrewDayReportSheet: View {
     init(visit: CrewDayVisitDTO, model: CrewDayVisitModel) {
         self.visit = visit
         self.model = model
-        _kind = State(initialValue: visit.problem?.status == "open" ? visit.problem?.kind ?? "" : "")
+        // A case one press opened has no kind of its own yet.
+        _kind = State(initialValue: visit.problem.map { $0.status == "open" && !$0.needsWords ? $0.kind : "" } ?? "")
         _tray = State(initialValue: CrewDayPhotoTray(place: .report(visitId: visit.id), most: 4))
     }
 
+    /// The case has its words already: this adds to it.
     private var adds: Bool {
-        visit.problem?.status == "open"
+        visit.problem?.status == "open" && !isPaused
+    }
+
+    /// One press opened the case and paused the charge: what is wrong is still to say.
+    private var isPaused: Bool {
+        visit.problem?.needsWords == true
     }
 
     private var words: String {
@@ -297,6 +308,7 @@ private struct CrewDayReportSheet: View {
         CrewDaySheet(
             title: adds ? "Add to your report" : "What's wrong?",
             line: visit.status == "paid" ? "Pantopus support takes it from here."
+                : isPaused ? "The charge is paused. Tell us what's wrong, so the crew and support can put it right."
                 : "The charge waits while Pantopus support looks into it. Only your home is paused.",
             holdsWork: !words.isEmpty || !tray.photos.isEmpty,
             isBusy: model.busy != nil,
@@ -321,7 +333,7 @@ private struct CrewDayReportSheet: View {
             CrewDayPhotoPicker(tray: tray)
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(
-                title: adds ? "Add to my report" : visit.status == "paid" ? "Send my report" : "Report and pause the charge",
+                title: adds ? "Add to my report" : visit.status == "paid" || isPaused ? "Send my report" : "Report and pause the charge",
                 isLoading: model.busy == "report",
                 isEnabled: !words.isEmpty && !kind.isEmpty && !tray.isBusy
             ) {

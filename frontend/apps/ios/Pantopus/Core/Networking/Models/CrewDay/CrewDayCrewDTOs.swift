@@ -145,16 +145,6 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         @KeptPart var line: String?
     }
 
-    struct Problem: Decodable, Hashable {
-        @Kept var kindLabel: String
-        @KeptPart var note: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case note
-            case kindLabel = "kind_label"
-        }
-    }
-
     @Kept var id: String
     @Kept var label: String
     let state: State
@@ -168,7 +158,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var address: CrewDayAddressDTO?
     @KeptPart var accessNote: String?
     @Kept var hasAccessNote: Bool
-    @KeptPart var problem: Problem?
+    @KeptPart var problem: CrewDayProblemDTO?
     /// When its address, and how to get in, open for this reader; nil once open, or when they won't.
     @KeptPart var addressOpensText: String?
     @KeptPart var accessOpensText: String?

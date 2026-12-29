@@ -13,7 +13,7 @@ import Observation
 @MainActor
 final class CrewDayVisitModel {
     enum Sheet: String, Identifiable {
-        case reserve, card, details, access, dates, report, leave, dropDates, calendar
+        case reserve, card, details, access, dates, report, leave, dropDates, calendar, appeal
 
         var id: String {
             rawValue
@@ -107,8 +107,21 @@ final class CrewDayVisitModel {
 
     /// What the page showed isn't so any more: it reads again under the reason.
     private static let changed: Set<String> = [
-        "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED"
+        "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED",
+        "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED", "ALREADY_APPEALED"
     ]
+
+    /// One press pauses the charge; what is wrong is asked after. A server that wants the words first still gets them first.
+    func pauseAndReport() async {
+        guard visit?.status == "done", visit?.problem?.status != "open" else { return open(.report) }
+        await run("report", CrewDayEndpoints.pause(visit: id))
+        open(.report)
+    }
+
+    /// The household's answer to what the crew offers: `accept`, `decline` or `help`.
+    func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String) async {
+        await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer))
+    }
 
     /// Approves the extra with another card, for the extra alone: the first hold stays as it is.
     func approveExtraWithAnotherCard() async {
@@ -191,13 +204,15 @@ final class CrewDayVisitModel {
     func step(for key: String) -> (@MainActor () -> Void)? {
         let sheets: [String: Sheet] = [
             "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
-            "pick_date": .dates, "report": .report, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
+            "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
         if let sheet = sheets[key] { return { self.open(sheet) } }
         guard let visit else { return nil }
         switch key {
         case "gate_ready":
             return step(key, CrewDayEndpoints.gateReady(visit: id), done: "We told the crew.")
+        case "report":
+            return { Task { await self.pauseAndReport() } }
         case "looks_good":
             return step(key, CrewDayEndpoints.looksGood(visit: id))
         case "approve_extra", "decline_extra":

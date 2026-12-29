@@ -67,6 +67,7 @@ struct CrewDayHomeView: View {
     @ViewBuilder
     private func over(_ sheet: CrewDayHomeModel.Sheet, _ page: CrewDayHomePageDTO) -> some View {
         switch sheet {
+        case let .answer(step): CrewDayCaseSheet(step: step, page: page, model: model)
         case let .extra(prices): CrewDayExtraSheet(page: page, prices: prices, model: model)
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
         case .finish:
@@ -114,15 +115,7 @@ struct CrewDayHomeView: View {
             }
             .crewDaySection(.leading, 3)
         }
-        if let problem = home.problem {
-            CrewDayPanel(title: "What they reported") {
-                Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-                if let note = problem.note { CrewDayWords(text: note) }
-                CrewDayPhotoGrid(photos: page.problemPhotos, label: "Photo from the report")
-                CrewDayWords(text: "Pantopus support has this. Message the household if you can put it right.", isQuiet: true)
-            }
-            .crewDaySection(.leading, 4)
-        }
+        if let problem = home.problem { theCase(problem, page) }
         if !page.photos.isEmpty {
             CrewDayPanel(title: "Your report", identifier: "crewDay.home.report") {
                 CrewDayPhotoGrid(photos: page.photos, label: "Photo of the finished work", leads: true)
@@ -143,6 +136,31 @@ struct CrewDayHomeView: View {
         }
         .id(Self.thread)
         .crewDaySection(.trailing, 8)
+    }
+
+    /// What the household reported, the crew's answer and what happened so far.
+    @ViewBuilder
+    private func theCase(_ problem: CrewDayProblemDTO, _ page: CrewDayHomePageDTO) -> some View {
+        CrewDayPanel(title: "What they reported", identifier: "crewDay.case.report") {
+            Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+            if let note = problem.note, !note.isEmpty {
+                CrewDayWords(text: note)
+            } else {
+                CrewDayWords(text: "They paused the payment and haven't said yet what's wrong.", isQuiet: true)
+            }
+            CrewDayPhotoGrid(photos: page.problemPhotos, label: "Photo from the report")
+            if let outcome = problem.outcomeText, !outcome.isEmpty { CrewDayWords(text: outcome) }
+            ForEach(CrewDayCaseStep.offered(problem.can), id: \.self) { step in
+                CrewDayIconButton(title: step.title, icon: step.icon) { model.open(step) }
+                    .accessibilityIdentifier("crewDay.case.\(step.rawValue)")
+            }
+            CrewDayWords(text: "Only this home's payment waits. Pantopus support sees both sides.", isQuiet: true)
+        }
+        .crewDaySection(.leading, 4)
+        if let offer = problem.offer, offer.status != "replaced" {
+            CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false).crewDaySection(.leading, 4)
+        }
+        CrewDayCaseHistory(problem: problem).crewDaySection(.leading, 4)
     }
 
     /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
