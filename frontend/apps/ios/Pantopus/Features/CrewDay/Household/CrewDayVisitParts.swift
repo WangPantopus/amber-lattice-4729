@@ -10,16 +10,9 @@ import SwiftUI
 
 /// A price as it is shown everywhere: its lines, then the total.
 enum CrewDayPriceRows {
-    /// One line that makes the whole total stands before tax, with the tax under it. Several lines each hold their own tax,
-    /// so the total says how much of it is tax.
+    /// Every line holds its own tax, as the crew's list does, so a price reads the same wherever it stands; the total says how
+    /// much of it is tax.
     static func rows(lines: [(label: String, cents: Int?)], total: Int, tax: Int) -> [CrewDayRows.Row] {
-        if lines.count == 1, tax > 0, lines[0].cents == total {
-            return [
-                .init(label: lines[0].label, value: CrewDayMoney.text(total - tax)),
-                .init(label: "Sales tax", value: CrewDayMoney.text(tax)),
-                .init(label: "Total", value: CrewDayMoney.text(total), isStrong: true)
-            ]
-        }
         let under = tax > 0 ? "Includes \(CrewDayMoney.text(tax)) sales tax" : nil
         return lines.map { .init(label: $0.label, value: $0.cents.map(CrewDayMoney.text) ?? "") }
             + [.init(label: "Total", value: CrewDayMoney.text(total), isStrong: true, under: under)]

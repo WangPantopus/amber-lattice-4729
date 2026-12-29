@@ -102,17 +102,25 @@ struct CrewDayVisitView: View {
     private func dock(_ actions: [CrewDayActionDTO]) -> some View {
         CrewDayDock {
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-            ForEach(actions) { action in
-                if let perform = model.step(for: action.key) {
-                    if action.key == "report" {
-                        CrewDayIconButton(title: action.label, icon: .alertCircle, perform: perform)
-                            .disabled(model.busy != nil)
-                            .accessibilityIdentifier("crewDay.action.report")
-                    } else {
-                        CrewDayActionButton(action: action, busy: model.busy, perform: perform)
-                    }
+            // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
+            let layout = WideLayout.isBigScreen
+                ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
+            layout {
+                ForEach(WideLayout.isBigScreen ? actions.reversed() : actions) { action in
+                    if let perform = model.step(for: action.key) { docked(action, perform) }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func docked(_ action: CrewDayActionDTO, _ perform: @escaping @MainActor () -> Void) -> some View {
+        if action.key == "report" {
+            CrewDayIconButton(title: action.label, icon: .alertCircle, perform: perform)
+                .disabled(model.busy != nil)
+                .accessibilityIdentifier("crewDay.action.report")
+        } else {
+            CrewDayActionButton(action: action, busy: model.busy, perform: perform)
         }
     }
 
@@ -301,18 +309,20 @@ struct CrewDayVisitView: View {
             return model.step(for: key)
         }
     }
+}
 
-    // MARK: The parts of a visit to come
+// MARK: - The parts of a visit to come
 
+private extension CrewDayVisitView {
     /// Before reserving, the price; after it, the agreement and its card.
-    private func price(_ visit: CrewDayVisitDTO) -> some View {
+    func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
             if let scope = visit.quote?.scope ?? visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         }
     }
 
-    private func included(_ visit: CrewDayVisitDTO) -> some View {
+    func included(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: "What's included") {
             CrewDayChecks(items: visit.day.included)
             if !visit.day.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".") }
@@ -320,7 +330,7 @@ struct CrewDayVisitView: View {
         }
     }
 
-    private func pricePhotos(_ tray: CrewDayPhotoTray) -> some View {
+    func pricePhotos(_ tray: CrewDayPhotoTray) -> some View {
         CrewDayPanel(title: "Photos for your price", identifier: "crewDay.pricePhotos") {
             CrewDayWords(text: "Optional. They help the crew price your home. Only the crew and Pantopus see them.", isQuiet: true)
             CrewDayPhotoPicker(tray: tray) {
@@ -330,7 +340,7 @@ struct CrewDayVisitView: View {
     }
 
     /// The calendar and the invitation.
-    private func keeping(_ visit: CrewDayVisitDTO) -> some View {
+    func keeping(_ visit: CrewDayVisitDTO) -> some View {
         let shares = visit.day.canShare && visit.day.card == nil
         return VStack(spacing: Spacing.s2) {
             CrewDayBeside(alignment: .center) {
@@ -345,7 +355,7 @@ struct CrewDayVisitView: View {
         }
     }
 
-    private func remind(_ visit: CrewDayVisitDTO) -> some View {
+    func remind(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayChoice(
             title: "Remind me next season",
             detail: "We ask first. Nothing is ever booked for you.",

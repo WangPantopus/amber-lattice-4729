@@ -54,6 +54,7 @@ private struct CrewDayReserveSheet: View {
     @State private var agrees = false
     /// Reserve was pressed before the tick: what is missing is said, never hidden behind a button that can't be pressed.
     @State private var pressed = false
+    private static let consent = "crewDay.consent"
 
     var body: some View {
         CrewDaySheet(title: "Review and reserve", isBusy: model.card.isWorking, detents: [.large], onClose: model.close) {
@@ -68,9 +69,17 @@ private struct CrewDayReserveSheet: View {
                 CrewDayLabelled(label: "Cancelling:", text: quote.cancelText)
                 if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
             }
-            CrewDayChoice(title: quote.consentText, isBox: true, isSentence: true, isOn: agrees) { agrees.toggle() }
+            CrewDayQuietLine(icon: .creditCard, text: "You add your card in the next step. It's saved for this visit only.")
+            CrewDayChoice(
+                title: quote.consentText,
+                isBox: true,
+                isSentence: true,
+                isMissing: pressed && !agrees,
+                isOn: agrees
+            ) { agrees.toggle() }
                 .disabled(model.card.isWorking)
-                .accessibilityIdentifier("crewDay.consent")
+                .id(Self.consent)
+                .accessibilityIdentifier(Self.consent)
         } dock: {
             CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
             if let paying = quote.payText, !paying.isEmpty {
@@ -81,11 +90,10 @@ private struct CrewDayReserveSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
             }
-            PrimaryButton(title: "Reserve for \(CrewDayMoney.text(quote.totalCents))", isLoading: model.card.isWorking) {
+            CrewDayReserveButton(total: quote.totalCents, isWorking: model.card.isWorking, consent: agrees ? nil : Self.consent) {
                 pressed = true
                 if agrees { await model.reserve(quote) }
             }
-            .accessibilityIdentifier("crewDay.reserve")
         }
     }
 
@@ -94,6 +102,24 @@ private struct CrewDayReserveSheet: View {
         if let address = visit.address { rows.append(.init(label: "Home", value: address.short)) }
         rows.append(.init(label: "Arrives", value: visit.visit.text))
         return rows + CrewDayPriceRows.rows(items: quote.items, total: quote.totalCents, tax: quote.taxCents)
+    }
+}
+
+/// Reserves, or without the tick shows the whole consent: nobody agrees to words they can't see.
+private struct CrewDayReserveButton: View {
+    let total: Int
+    let isWorking: Bool
+    /// The consent's place while it isn't given.
+    let consent: String?
+    let perform: @MainActor () async -> Void
+    @Environment(\.crewDayShowAtTop) private var showAtTop
+
+    var body: some View {
+        PrimaryButton(title: "Reserve for \(CrewDayMoney.text(total))", isLoading: isWorking) {
+            await perform()
+            if let consent { showAtTop(consent) }
+        }
+        .accessibilityIdentifier("crewDay.reserve")
     }
 }
 
