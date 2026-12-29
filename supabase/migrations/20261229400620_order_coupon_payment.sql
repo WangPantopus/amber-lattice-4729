@@ -18,7 +18,7 @@ RETURNS boolean LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $
     WHERE p.stripe_payment_intent_id = p_intent
       AND o.coupon_redemption_id = p_redemption_id AND o.payment_mode = 'prepaid'
       AND (p.dispute_id IS NOT NULL OR (
-        coalesce(p.payment_status::text, '') NOT IN ('canceled', 'refunded_full', 'authorization_failed')
+        coalesce(p.payment_status::text, '') NOT IN ('canceled', 'refunded_full')
         AND (o.status IS DISTINCT FROM 'pending_payment'
           OR coalesce(p.payment_status::text, '') NOT IN ('none', 'setup_pending', 'ready_to_authorize'))
       ))
@@ -36,6 +36,7 @@ DECLARE
   v_offer_expires timestamptz;
   v_deadline timestamptz;
   v_bound boolean;
+  v_order record;
   v_now timestamptz := clock_timestamp();
   v_until timestamptz := clock_timestamp() + make_interval(mins => LEAST(GREATEST(coalesce(p_hold_minutes, 10), 1), 60));
 BEGIN
@@ -51,23 +52,45 @@ BEGIN
   IF r.status = 'redeemed' THEN
     RETURN jsonb_build_object('success', false, 'error', 'ALREADY_REDEEMED', 'redeemed_at', r.redeemed_at);
   END IF;
+  -- A delayed order callback must not succeed after cancellation, refund,
+  -- replacement or loss of the original claim. Check the proposed intent even
+  -- when the existing row is already clipped again. Bookings and invoices keep
+  -- their own payment checks.
+  SELECT o.id, o.status, o.accept_deadline_at, o.scheduled_for_at, o.prep_minutes,
+         p.payment_status, p.dispute_id INTO v_order
+  FROM public."Payment" p
+  LEFT JOIN public."BusinessOrder" o ON o.id = p.sold_id AND o.payment_id = p.id
+    AND o.coupon_redemption_id = r.id AND o.business_user_id = p.payee_id
+    AND o.business_user_id = r.merchant_id AND o.customer_user_id = p.payer_id
+    AND o.payment_mode = 'prepaid' AND p.sold_type = 'catalog_order'
+    AND p.metadata->>'type' = 'catalog_order' AND p.metadata->>'order_id' = o.id::text
+    AND p.metadata->>'business_user_id' = o.business_user_id::text
+    AND p.metadata->>'offer_redemption_id' = r.id::text
+  WHERE p.stripe_payment_intent_id = p_payment_intent_id
+    AND (p.sold_type = 'catalog_order' OR p.metadata->>'type' = 'catalog_order');
+  IF FOUND THEN
+    IF v_order.id IS NULL OR v_order.dispute_id IS NOT NULL
+       OR v_order.status NOT IN ('pending_payment', 'placed')
+       OR coalesce(v_order.payment_status::text, '') NOT IN ('authorize_pending', 'authorized', 'capture_pending')
+       OR (v_order.status = 'placed' AND (r.status <> 'reserved'
+           OR r.reserved_payment_intent_id IS DISTINCT FROM p_payment_intent_id)) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'NOT_REDEEMABLE');
+    END IF;
+    IF v_order.status = 'placed' AND v_order.payment_status = 'authorized'
+       AND v_order.accept_deadline_at > clock_timestamp()
+       AND v_order.accept_deadline_at <= v_order.scheduled_for_at - make_interval(mins => coalesce(v_order.prep_minutes, 0))
+       AND v_order.accept_deadline_at <= clock_timestamp() + interval '5 days' THEN
+      v_deadline := v_order.accept_deadline_at + interval '10 minutes';
+    END IF;
+  END IF;
+
   v_bound := r.status = 'reserved' AND public.order_holds_offer(r.id, r.reserved_payment_intent_id);
   IF r.status = 'reserved' AND (r.reserved_until > v_now OR v_bound) THEN
     IF p_payment_intent_id IS NOT NULL AND r.reserved_payment_intent_id = p_payment_intent_id THEN
-      IF v_bound THEN
-        SELECT o.accept_deadline_at INTO v_deadline
-        FROM public."Payment" p JOIN public."BusinessOrder" o ON o.payment_id = p.id
-        WHERE p.stripe_payment_intent_id = p_payment_intent_id AND o.coupon_redemption_id = r.id
-          AND o.payment_mode = 'prepaid' AND o.status = 'placed'
-          AND o.accept_deadline_at > clock_timestamp()
-          AND o.accept_deadline_at <= o.scheduled_for_at - make_interval(mins => coalesce(o.prep_minutes, 0))
-          AND o.accept_deadline_at <= clock_timestamp() + interval '5 days'
-          AND p.payment_status = 'authorized' AND p.dispute_id IS NULL;
-        IF v_deadline + interval '10 minutes' > r.reserved_until THEN
-          UPDATE public."OfferRedemption" SET reserved_until = v_deadline + interval '10 minutes'
-          WHERE id = r.id RETURNING * INTO r;
-          RETURN jsonb_build_object('success', true, 'changed', true, 'redemption', to_jsonb(r));
-        END IF;
+      IF v_bound AND v_deadline > r.reserved_until THEN
+        UPDATE public."OfferRedemption" SET reserved_until = v_deadline
+        WHERE id = r.id RETURNING * INTO r;
+        RETURN jsonb_build_object('success', true, 'changed', true, 'redemption', to_jsonb(r));
       END IF;
       RETURN jsonb_build_object('success', true, 'changed', false, 'redemption', to_jsonb(r));
     END IF;
