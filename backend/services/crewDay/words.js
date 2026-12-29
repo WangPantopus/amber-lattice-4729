@@ -143,8 +143,8 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
 /** The crew set this price itself, for this home (not from its list). */
 const isOwnQuote = (b) => (b.line_items || []).some((item) => item.kind === 'quote');
 
-/** A home on the crew's list: its group, its chip and one line. */
-function crewHome(b, day, { needsReply = false } = {}) {
+/** A home on the crew's list: its group, its chip and one line. `money` false: whoever reads it may not see amounts. */
+function crewHome(b, day, { needsReply = false, money = true } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line, deadline_at: deadline });
   const asked = needsReply ? 'Wrote to you' : null;
@@ -152,19 +152,19 @@ function crewHome(b, day, { needsReply = false } = {}) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
     case 'waitlisted': return state('waitlist', 'Waitlist', 'neutral', 'Gets a price if a spot opens.');
     case 'price_pending': return state('needs_reply', 'Needs a quote', 'warn', b.reply_late_at ? 'Your time to answer has passed.' : `Answer by ${at(b.reply_due_at)}`, b.reply_due_at);
-    case 'price_offered': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : isOwnQuote(b) ? 'Quote sent' : 'Has its price', needsReply ? 'warn' : 'info', `${m(b.price_cents)}, good until ${at(b.quote_expires_at)}`, b.quote_expires_at);
+    case 'price_offered': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : isOwnQuote(b) ? 'Quote sent' : 'Has its price', needsReply ? 'warn' : 'info', `${money ? `${m(b.price_cents)}, good` : 'Good'} until ${at(b.quote_expires_at)}`, b.quote_expires_at);
     case 'new_dates': return state('waiting', 'Picking a date', 'warn', `Answers by ${at(b.proposal?.deadline_at)}`, b.proposal?.deadline_at);
     case 'booked':
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
-      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}, ${m(b.extra.amount_cents)}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
+      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.cant_get_in_at) return state('ready', 'Can\'t get in', 'warn', 'We asked the household.');
       if (needsReply) return state('needs_reply', 'Question', 'warn', asked);
       if (!day.confirmed_at) return state('reserved', 'Reserved', 'info');
       return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', 'Card hold is placed 24 to 48 hours before.');
     case 'on_the_way':
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', 'Off the route until it is fixed.', b.hold_fix_by);
-      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}, ${m(b.extra.amount_cents)}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
+      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.started_at) return state('ready', 'Working', 'good', null);
       if (b.cant_get_in_at) return state('ready', 'Can\'t get in', 'warn', 'We asked the household.');
       return state('ready', b.gate_ready_at ? 'Gate is ready' : 'On the way', 'good', `Told ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}`);
@@ -259,16 +259,16 @@ function crewDay(day, rows) {
     left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
 }
 
-/** One line of the private thread, for things that aren't messages. Null: not shown in the conversation. */
-function threadLine(event, day, side) {
+/** One line of the private thread, for things that aren't messages. Null: not shown in the conversation. `money` false: no amounts. */
+function threadLine(event, day, side, { money = true } = {}) {
   const you = side === 'household';
   const d = event.data || {};
   const the = you ? 'The crew' : 'You';
   const them = you ? 'You' : 'The household';
   switch (event.kind) {
     case 'quote_requested': return `${them} asked for a price.`;
-    case 'quote_accepted': return `${them} accepted ${m(d.total_cents)} and reserved.`;
-    case 'extra_approved': return `${them} approved the extra work. New total ${m(d.total_cents)}.`;
+    case 'quote_accepted': return `${them} accepted ${money ? m(d.total_cents) : 'the price'} and reserved.`;
+    case 'extra_approved': return `${them} approved the extra work.${money ? ` New total ${m(d.total_cents)}.` : ''}`;
     case 'extra_declined': return `${them} kept the original agreement.`;
     case 'extra_expired': return d.why === 'no_time' ? 'There wasn\'t enough time left for the extra work. The original agreement stands.' : 'The time to answer passed. The original agreement stands.';
     case 'extra_withdrawn': return `${the} took back the extra work.`;
@@ -281,8 +281,8 @@ function threadLine(event, day, side) {
     case 'on_the_way': return `${the} ${you ? 'is' : 'are'} on the way, expected ${rules.formatInstantWindow(d.eta_start, d.eta_end, day.timezone)}.`;
     case 'work_reported': return `${the} reported the work done.`;
     case 'household_confirmed': return `${them} said it looks good.`;
-    case 'charged': return `${m(d.amount_cents)} was charged.`;
-    case 'refunded': return `${m(d.amount_cents)} was refunded.`;
+    case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
+    case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;
     case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
     case 'problem_note': return `${them} added: ${d.note}`;
     case 'operator_note': return `Pantopus support: ${d.note}`;

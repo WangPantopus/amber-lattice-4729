@@ -130,18 +130,21 @@ async function countOpening(code) {
 // ── One household's own page ───────────────────────────────────
 
 const eventsOf = (booking, day, side) => store.eventsFor(day.id, side, { bookingId: booking.id, limit: 300 });
-function threadOf(events, booking, day, side) {
+/** `money` false: someone on the route who may not see amounts reads what happened without them. */
+function threadOf(events, booking, day, side, { money: showMoney = true } = {}) {
   const last = events.filter((e) => e.kind === 'quote_sent').pop();
   return events.map((e) => {
     const base = { id: e.id, at: e.created_at, from: e.actor_role === side ? 'you' : e.actor_role === 'system' ? 'pantopus' : e.actor_role === 'operator' ? 'pantopus' : e.actor_role };
     if (e.kind === 'message') return { ...base, kind: 'message', text: e.data.text };
+    if (!showMoney && e.kind === 'quote_sent') return { ...base, from: e.data.listed ? 'pantopus' : base.from, kind: 'update', text: e.data.listed ? 'The household got its listed price.' : 'A price was sent.' };
+    if (!showMoney && e.kind === 'extra_proposed') return { ...base, kind: 'update', text: `Extra work proposed: ${e.data.description}` };
     if (e.kind === 'quote_sent') {
       const accepted = events.find((x) => x.kind === 'quote_accepted' && x.data.quote_no === e.data.quote_no);
       return { ...base, from: e.data.listed ? 'pantopus' : base.from, kind: 'quote', text: e.data.scope, quote: { no: e.data.quote_no, total_cents: e.data.total_cents, tax_cents: e.data.tax_cents, listed: Boolean(e.data.listed),
         accepted_at: accepted?.created_at || null, current: e === last && booking.quote_no === e.data.quote_no && booking.status === 'price_offered' } };
     }
     if (e.kind === 'extra_proposed') return { ...base, kind: 'extra', text: e.data.description, extra: { id: e.data.id, amount_cents: e.data.amount_cents, total_cents: e.data.total_cents, open: booking.extra?.id === e.data.id && rules.extraOpen(booking) } };
-    const line = words.threadLine(e, day, side);
+    const line = words.threadLine(e, day, side, { money: showMoney });
     return line ? { ...base, kind: 'update', text: line } : null;
   }).filter(Boolean);
 }
@@ -330,17 +333,21 @@ async function forBusiness(businessUserId, userId = null) {
 
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 
+/** A price written into the words of a scope, for someone who may not see it. */
+const withoutAmounts = (text) => (text ? text.replace(/(\s+(for|at|of|is))?\s*\$\s?\d[\d,]*(\.\d{1,2})?/gi, '').replace(/\s{2,}/g, ' ').trim() || null : text);
+
 async function crewHome(booking, index, day, reader, { withPhotos = false } = {}) {
+  const { seesMoney } = reader;
   const needsReply = messages.needsReply(booking) && !rules.ENDED.includes(booking.status);
   const today = rules.todayIn(day.timezone);
   const works = reader.canEdit || reader.onRoute;
   return {
-    id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply }),
+    id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply, money: seesMoney }),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
-    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: booking.price_cents, scope: booking.quote_scope,
+    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, scope: seesMoney ? booking.quote_scope : withoutAmounts(booking.quote_scope), sees_money: seesMoney,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     ...access.view(booking, day, reader), gate_ready: Boolean(booking.gate_ready_at),
-    extra: await extras.open(booking, day, { withPhotos }), extra_last: extras.last(booking, 'crew'), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
+    extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
     problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.KINDS[booking.problem_kind], note: works ? booking.problem_note : null } : null,
   };
@@ -437,7 +444,7 @@ async function crewHomePage(bookingId, userId) {
   const share = booking.price_cents && reader.canEdit && !rules.ENDED.includes(booking.status) ? await money.shareOf(day, booking.price_cents, booking.tax_cents) : null;
   const page = await crewHome(booking, index, day, reader, { withPhotos: true });
   return { ...page, ...(page.problem ? { problem: { ...page.problem, ...await cases.view(booking, day, 'crew', events, reader) } } : {}), day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },
-    thread: threadOf(events, booking, day, 'crew'), request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: share?.net_cents ?? null, included: day.included || [], can_message: booking.status !== 'unverified' };
+    thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: share?.net_cents ?? null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
 
 module.exports = { offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome };
