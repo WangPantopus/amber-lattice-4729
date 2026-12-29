@@ -414,9 +414,11 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
       }
     }
   }
-  if (!canViewPrivateWork || !['assigned', 'in_progress'].includes(gig.status)
-    || safe.urgent_details?.current_fulfillment_status !== 'on_the_way') {
-    if (safe.urgent_details) delete safe.urgent_details.helper_eta_minutes;
+  const estimate = canViewPrivateWork && currentTripEstimate(gig, safe.urgent_details);
+  if (estimate) safe.urgent_details.helper_eta_minutes = estimate.minutes;
+  else if (safe.urgent_details) delete safe.urgent_details.helper_eta_minutes;
+  // Manual minutes have no location observation. Do not manufacture one.
+  if (!estimate || !estimate.located) {
     delete safe.helper_eta_minutes;
     delete safe.helper_location_updated_at;
   }
@@ -8421,6 +8423,22 @@ function priorAssignment(gig, details) {
   return accepted == null || changed < accepted;
 }
 
+// Manual estimates belong to the explicit departure. A later location
+// observation supersedes them on every private reader, including old clients.
+function currentTripEstimate(gig, details) {
+  if (!gig.accepted_by || !['assigned', 'in_progress'].includes(gig.status)
+    || details?.current_fulfillment_status !== 'on_the_way' || priorAssignment(gig, details)) return null;
+  const { timestampMicros } = require('../services/chatReadState');
+  const departure = timestampMicros(details.fulfillment_status_updated_at);
+  if (departure == null) return null;
+  const sample = timestampMicros(gig.helper_location_updated_at);
+  const located = sample != null && sample >= departure;
+  const age = BigInt(Date.now()) * 1000n - (located ? sample : departure);
+  const minutes = located ? gig.helper_eta_minutes : details.helper_eta_minutes;
+  return age >= 0n && age < 300_000_000n && Number.isSafeInteger(minutes) && minutes >= 0
+    ? { minutes, located } : null;
+}
+
 function canAdvanceFulfillment(previous, status) {
   if (previous === status) return true;
   if (previous === 'dropped_off') return false;
@@ -8495,15 +8513,15 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
       return res.status(409).json({ error: 'This task is at a different step. Refresh before updating status.' });
     }
 
+    // Retrying a departure without a new estimate must not renew the old one.
+    const departing = status === 'on_the_way';
+    const resetTracking = !departing || previous !== status || helper_eta_minutes !== undefined;
     const updatedUrgent = {
       ...existingUrgent,
       current_fulfillment_status: status,
-      fulfillment_status_updated_at: new Date().toISOString(),
+      ...(resetTracking ? { fulfillment_status_updated_at: new Date().toISOString() } : {}),
     };
 
-    // An old position or arrival estimate cannot describe the next leg.
-    const departing = status === 'on_the_way';
-    const resetTracking = !departing || previous !== status;
     if (reassigned) delete updatedUrgent.shareLocationDuringTask;
     if (resetTracking) {
       delete updatedUrgent.helper_eta_minutes;
@@ -8524,7 +8542,6 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
     }
 
     const nowIso = new Date().toISOString();
-    const eta = departing ? updatedUrgent.helper_eta_minutes ?? null : null;
     const updateData = {
       ...(resetTracking ? {
         helper_eta_minutes: null,
@@ -8544,7 +8561,7 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
     update = gig.urgent_details == null ? update.is('urgent_details', null)
       : update.eq('urgent_details', JSON.stringify(gig.urgent_details));
     const { data: updatedGig, error: updateError } = await update
-      .select('id, user_id, accepted_by, status, is_urgent, urgent_details, updated_at')
+      .select('id, user_id, accepted_by, status, is_urgent, urgent_details, updated_at, accepted_at, helper_eta_minutes, helper_location_updated_at')
       .maybeSingle();
     if (updateError) {
       logger.error('Urgent status update error', { error: updateError.message, gigId, userId });
@@ -8557,6 +8574,8 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
       return res.status(503).json({ error: 'Unable to confirm the fulfillment update' });
     }
 
+    const shown = redactGigTracking(updatedGig, true);
+    const eta = shown.urgent_details?.helper_eta_minutes ?? null;
     // Emit Socket.IO event to both poster and worker
     const io = req.app.get('io');
     if (io) {
@@ -8596,10 +8615,9 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
     }
 
     logger.info('Urgent status updated', { gigId, userId, status, role: isWorker ? 'worker' : 'poster' });
-    return res.json({ gig: redactGigTracking({
-      id: updatedGig.id, status: updatedGig.status, is_urgent: updatedGig.is_urgent,
-      urgent_details: updatedGig.urgent_details,
-    }, true), fulfillment_status: status });
+    return res.json({ gig: {
+      id: shown.id, status: shown.status, is_urgent: shown.is_urgent, urgent_details: shown.urgent_details,
+    }, fulfillment_status: status });
   } catch (err) {
     logger.error('Urgent status error', { error: err.message });
     return res.status(500).json({ error: 'Failed to update urgent status' });
@@ -8619,7 +8637,7 @@ router.get('/:gigId/active-status', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigError } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, accepted_at, status, is_urgent, starts_asap, urgent_details')
+      .select('id, user_id, accepted_by, accepted_at, status, is_urgent, starts_asap, urgent_details, helper_eta_minutes, helper_location_updated_at')
       .eq('id', gigId)
       .single();
 
@@ -8645,7 +8663,7 @@ router.get('/:gigId/active-status', verifyToken, async (req, res) => {
       gig_status: gig.status,
       fulfillment_status: current ? urgentDetails.current_fulfillment_status || null : null,
       fulfillment_status_updated_at: current ? urgentDetails.fulfillment_status_updated_at || null : null,
-      helper_eta_minutes: traveling ? urgentDetails.helper_eta_minutes ?? null : null,
+      helper_eta_minutes: currentTripEstimate(gig, urgentDetails)?.minutes ?? null,
       helper_location: null,
     };
 
