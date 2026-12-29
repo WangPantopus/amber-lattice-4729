@@ -746,9 +746,20 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
         || payment.payment_type !== 'gig_payment' || !['invoice', 'pay_link', 'booking'].includes(payment.sold_type)
         || meta.invoice_id !== redemption.business_invoice_id || meta.invoice_id !== payment.sold_id
         || !redemption.merchant_id || meta.business_user_id !== redemption.merchant_id
-        || payment.payee_id !== redemption.merchant_id || meta.offer_redemption_id !== redemption.id) throw changed();
+        || meta.offer_redemption_id !== redemption.id) throw changed();
+    const invoices = require('../businessMoney/invoicePayments');
+    const invoice = await invoices.readInvoice(meta.invoice_id);
+    if (!invoice || invoice.business_user_id !== redemption.merchant_id
+        || invoice.payment_id !== payment.id || invoice.stripe_payment_intent_id !== intentId
+        || (invoice.recipient_user_id && invoice.recipient_user_id !== user.id)
+        || (invoice.checkout_payer_id && invoice.checkout_payer_id !== user.id)) throw changed();
+    // A named invoice issued before business payouts may still use the primary
+    // owner's wallet. Resolve that exception from the invoice, never the client.
+    if (payment.payee_id !== redemption.merchant_id
+        && (invoice.way_in || invoice.pay_link_token || invoice.recipient_user_id !== user.id
+          || !payment.payee_id || await invoices.payeeFor(invoice) !== payment.payee_id)) throw changed();
     if (!payment.dispute_id && ['authorize_pending', 'authorization_failed', 'authorized'].includes(payment.payment_status)) {
-      await require('../businessMoney/invoicePayments').undoPayment(payment.id, 'coupon_released');
+      await invoices.undoPayment(payment.id, 'coupon_released');
     }
   }
   redemption = await readRedemption(redemption.id);
