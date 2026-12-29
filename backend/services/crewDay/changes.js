@@ -17,6 +17,7 @@ const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const notices = require('./notices');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const bookings = () => require('./bookings');
@@ -105,7 +106,7 @@ const proposalOf = (day, dates, body, reason) => ({ id: crypto.randomUUID(), rea
   note: bookings().text(body.note, 300), sent_at: nowIso() });
 
 /**
- * POST /:id/propose-dates { dates (2–3, or the day's own rain date alone), deadline_at?, note? }: rain. The rain date was never
+ * POST /:id/propose-dates { dates (the day's own rain date, alone, while the pilot's limits hold), deadline_at?, note? }: rain. The rain date was never
  * held, so the crew's calendar is read again before it is offered alone. The visit is off for every
  * reserved home until it picks a date.
  */
@@ -116,13 +117,16 @@ async function proposeDates(dayId, userId, body = {}) {
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', "This day hasn't been confirmed yet. Confirm it first, or cancel it.");
   const rain = day.pilot?.rain_date;
   const alone = Boolean(rain) && Array.isArray(body.dates) && body.dates.length === 1 && body.dates[0]?.date === rain.date;
-  if (alone) {
-    const [clash] = await days().rainClashes(day);
-    if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. Pick another time.`);
-  }
-  const asked = alone ? { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] } : body;
-  const proposal = proposalOf(day, parseDates(day, asked, alone ? 1 : 2), body, 'rain');
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
+  // In the pilot a day moves for rain to its own rain date and to no other, and each home says yes to it by itself.
+  if (!alone) throw new CrewDayError(409, 'PILOT_HOURS', rain ? `In the pilot, rain moves a day to its rain date alone, ${rules.formatDay(rain.date)}.` : 'In the pilot, rain moves a day only to a rain date it had from the start, and this one has none. You can offer each home another day, or cancel. Nobody pays.');
+  const [clash] = await days().rainClashes(day);
+  if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. Pick another time.`);
+  const asked = { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] };
+  const dates = parseDates(day, asked, 1);
+  pilot.mustFit(dates[0], { rain: true, field: 'dates.0.date' });
+  const proposal = proposalOf(day, dates, body, 'rain');
+  // A home that has another date by now, by its own wish or because it took the rain date, isn't in this rain.
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.service_date === day.service_date && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // Nobody new joins the day that is off.
   const updated = await days().update(day, { proposed_dates: { ...proposal, homes: homes.length }, booking_closes_at: DateTime.min(DateTime.fromISO(day.booking_closes_at), DateTime.now()).toUTC().toISO() });
@@ -136,7 +140,11 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const { booking, day } = await bookings().crewBooking(bookingId, userId);
   if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) || booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', "This home's visit can't be moved now.");
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
-  const moved = await offerHome(day, booking, proposalOf(day, parseDates(day, body, 1), body, reason));
+  const dates = parseDates(day, body, 1);
+  // Other hours on the Friday it already said yes to are still that yes's day.
+  const rainDay = booking.service_date === day.pilot?.rain_date?.date ? booking.service_date : null;
+  dates.forEach((to, i) => pilot.mustFit(to, { rain: to.date === rainDay, field: `dates.${i}.date` }));
+  const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
   if (!moved) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   return moved;
 }
@@ -158,6 +166,8 @@ async function answerDate(bookingId, who, body = {}) {
   }
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
+  pilot.mustFit(pick, { rain: pick.date === day.pilot?.rain_date?.date, field: 'choice' });
+  await require('./paidRoutes').mustNotBeStopped();
   const updated = await bookings().transition(booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });

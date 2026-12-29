@@ -1,120 +1,181 @@
 'use strict';
 
 /**
- * Whether Crew Days may take NEW paid commitments, and how much money is at risk (docs/product/crew-day/README.md).
+ * The one door to a NEW paid commitment on a Crew Day (docs/product/crew-day/README.md). What the rules are stands in
+ * ./commitment.js; this reads the records they are used on, and lets one more in or doesn't.
  *
- * Closed until every value below is configured, and only the founder configures them, after confirming the funding, what
- * the processor really holds Pantopus liable for, and who runs the days. Nothing here, in an app or in a flag's default opens it.
- * Closed or paused: nobody opens a day, reserves or adds extra work. Asking, questions, prices and quotes work, and every
- * home that reserved carries on: its hold, its visit, its charge and its refund. A street's payment link takes no new
- * payment either, also one that was out before (businessMoney/crewDayLinks.js); what was paid on it stays.
+ * Closed or stopped: nobody opens a day, reserves, joins at the truck or adds extra work. Asking, questions, prices and quotes
+ * work, and every home that reserved carries on: its hold, its visit, its charge and its refund.
  *
- *   CREW_DAY_PAID_ROUTES=on            the founder's yes
- *   CREW_DAY_RESERVE_CENTS             the money set aside for Crew Days
- *   CREW_DAY_CONTINGENCY_CENTS         the part of it that is never counted on
- *   CREW_DAY_MAX_OUTSTANDING_CENTS     the most that may be outstanding, over every day together
- *   CREW_DAY_MAX_LOSS_CENTS            this much unrecovered loss pauses everything new until the founder looks
- *   CREW_DAY_NEXT_REVIEW               optional: the date of the next review, shown to staff
- *
- * Outstanding: the total of every home that reserved and isn't settled. A paid one counts until its household's fourteen days
- * to report a problem are over, or its bank dispute is. The two older ways count too: a day asked for through a request
- * (dispatch/crewDays.js) and a street's payment link (businessMoney/crewDayLinks.js). Loss: what went back to payers after the crew had been paid and
- * hasn't come back from the crew, with the bank's fee for a lost dispute. A record that can't be read counts as closed.
+ *  - THE LOCK IS STILL TO COME: one step in the database that counts and claims at once, shared with the payment code. Until it is
+ *    there nothing here is promised for two servers that take the last room at the same moment, and paid days stay closed.
+ *    Meanwhile each writes its claim on its own row first and only then adds everything up, other claims included (`take`). When
+ *    both are refused, each takes its claim back, waits a moment by chance and tries again.
+ *  - A claim counts until it became a commitment, its own attempt took it back, or somebody found out what became of it
+ *    (./claims.js). Time alone never gives room back, and a server that wakes up late can't commit on an old one.
+ *  - The two older ways, a day asked for through a request (dispatch/crewDays.js) and a street's payment link
+ *    (businessMoney/crewDayLinks.js), take nothing new at all. What is on them counts.
+ *  - A record that can't be read counts as closed.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const clock = require('./clock');
 const rules = require('./rules');
 const store = require('./store');
+const commitment = require('./commitment');
 
 const { CrewDayError } = rules;
-const LIMITS = { reserve_cents: 'CREW_DAY_RESERVE_CENTS', max_outstanding_cents: 'CREW_DAY_MAX_OUTSTANDING_CENTS', contingency_cents: 'CREW_DAY_CONTINGENCY_CENTS', max_loss_cents: 'CREW_DAY_MAX_LOSS_CENTS' };
-const SUPPORT_DAYS = 14;
-const DISPUTE_FEE_CENTS = 1500;
-// A household whose card is being taken right now counts for this long.
-const CLAIM_MS = 2 * 60 * 1000;
-const PAGE = 1000;
+const TRIES = 4;
+// Of what counts, on staff's page; how many there are is said beside it.
+const SHOWN = 200;
+const REVIEWED = 'exposure_review';
 // A day asked for through a request: booked and not settled, then settled.
 const ASKED_OPEN = ['scheduled', 'changed', 'in_motion', 'reported_done', 'needs_attention'];
 const ASKED_SETTLED = ['confirmed', 'recorded'];
+const DECIDED = ['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented'];
 const TEXT = {
   household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.' },
   crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.' },
 };
+const money = () => require('./money');
 
-function configured() {
-  const limits = Object.fromEntries(Object.entries(LIMITS).map(([key, name]) => [key, /^\d{1,9}$/.test(String(process.env[name] || '').trim()) ? Number(process.env[name]) : null]));
-  const missing = Object.keys(LIMITS).filter((key) => limits[key] === null);
-  return { limits, missing, on: String(process.env.CREW_DAY_PAID_ROUTES || '').trim() === 'on' };
-}
-/** The most that may be outstanding: never more than the reserve without its contingency. */
-const ceiling = (limits) => Math.max(0, Math.min(limits.max_outstanding_cents, limits.reserve_cents - limits.contingency_cents));
+// ── What counts ────────────────────────────────────────────────
 
-async function rows(query, where) {
-  const { data, error } = await query.limit(PAGE);
-  if (error) throw store.unavailable(where, error);
-  // More than one page is far beyond any limit here, and a sum over part of it would be too low.
-  if (data.length === PAGE) throw store.unavailable(where, new Error('too many to add up'));
-  return data;
+const isDisputed = (p) => p.payment_status === 'disputed' || (Boolean(p.dispute_id) && !DECIDED.includes(p.dispute_status));
+/** Something on it is still open: a report, a refund on its way, or the time to appeal. */
+function openCase(booking) {
+  const { mayAppeal } = require('./cases');
+  return booking.problem_status === 'open' || require('./giveBack').pending(booking) || mayAppeal(booking, 'household') || mayAppeal(booking, 'crew');
 }
 
-async function outstanding(exceptId = null) {
-  const now = Date.now();
-  const since = new Date(now - SUPPORT_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const waiting = rules.COMMITTED.filter((status) => status !== 'paid').join(',');
-  const [homes, disputed, links, asked] = await Promise.all([
-    rows(supabaseAdmin.from('CrewDayBooking').select('id, price_cents, refunded_cents').or(`status.in.(${waiting}),and(status.eq.paid,paid_at.gte.${since}),and(status.eq.paid,problem_status.eq.open),`
-      + `and(status.eq.price_offered,consent_at.gte.${new Date(now - CLAIM_MS).toISOString()})`), 'exposure_homes'),
-    rows(supabaseAdmin.from('Payment').select('amount_total, metadata').eq('payment_status', 'disputed').not('metadata->>crew_day_booking_id', 'is', null), 'exposure_disputes'),
-    rows(supabaseAdmin.from('Payment').select('amount_total, refunded_amount').not('metadata->>crew_day_link_id', 'is', null).or(`captured_at.gte.${since},payment_status.eq.disputed`), 'exposure_links'),
-    rows(supabaseAdmin.from('Dispatch').select('price_cents').eq('route_mode', 'crew_day').gt('price_cents', 0).or(`status.in.(${ASKED_OPEN.join(',')}),and(status.in.(${ASKED_SETTLED.join(',')}),updated_at.gte.${since})`), 'exposure_dispatch'),
+/** Every charge that was taken, of visits and of links, as the rules want it. */
+async function taken() {
+  const payments = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata')
+    .not('captured_at', 'is', null).or('metadata->>crew_day_booking_id.not.is.null,metadata->>crew_day_link_id.not.is.null'), 'exposure_payments');
+  const [homes, recoveries] = await Promise.all([
+    store.inParts([...new Set(payments.map((p) => p.metadata.crew_day_booking_id).filter(Boolean))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, service_date, window_end, problem_status, problem_resolved_at, proposal, day:crew_day_id(timezone)').in('id', some)),
+    store.inParts(payments.filter((p) => p.refunded_amount > 0 || p.dispute_id).map((p) => p.id), 100, (some) => supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, target_amount, recovered_amount, debt_amount').in('payment_id', some)),
   ]);
-  const counted = new Set(homes.map((b) => b.id));
-  return homes.filter((b) => b.id !== exceptId).reduce((sum, b) => sum + b.price_cents - (b.refunded_cents || 0), 0)
-    + disputed.reduce((sum, p) => sum + DISPUTE_FEE_CENTS + (counted.has(p.metadata.crew_day_booking_id) ? 0 : p.amount_total), 0)
-    + links.reduce((sum, p) => sum + p.amount_total - (p.refunded_amount || 0), 0) + asked.reduce((sum, d) => sum + d.price_cents, 0);
+  for (const read of [homes, recoveries]) if (read.error) throw store.unavailable('exposure_homes', read.error);
+  const homeOf = new Map(homes.data.map((b) => [String(b.id), b]));
+  const recoveryOf = new Map(recoveries.data.map((r) => [String(r.payment_id), r]));
+  return payments.map((p) => {
+    const home = homeOf.get(String(p.metadata.crew_day_booking_id)) || null;
+    const recovery = recoveryOf.get(String(p.id)) || null;
+    const disputed = isDisputed(p);
+    const back = p.refunded_amount || 0;
+    const sent = p.payment_status === 'transferred' || Boolean(p.transfer_completed_at);
+    // What the crew has of it and hasn't given back, or will get.
+    const crew = sent ? Math.max(0, p.amount_to_payee - (recovery?.recovered_amount || 0)) : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p, recovery).net;
+    return { key: `payment:${p.id}`, kind: home ? 'visit' : 'link', payment_id: p.id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
+      service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
+      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0 };
+  });
 }
 
-async function losses() {
-  const payments = await rows(supabaseAdmin.from('Payment').select('id, refunded_amount, amount_to_payee, transfer_completed_at, dispute_status, metadata')
-    .not('metadata->>crew_day_booking_id', 'is', null).or('refunded_amount.gt.0,dispute_status.eq.lost'), 'exposure_losses');
-  const ids = payments.map((p) => p.id);
-  // In parts: a long list of ids doesn't fit into one request, and an answer that can't be read closes everything.
-  const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
-  const recoveries = (await Promise.all(parts.map((some) => rows(supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, debt_amount').in('payment_id', some), 'exposure_recoveries')))).flat();
-  const debtOf = new Map(recoveries.map((r) => [r.payment_id, r.debt_amount]));
-  return payments.reduce((sum, p) => sum + (p.dispute_status === 'lost' ? DISPUTE_FEE_CENTS + (Number(p.metadata.dispute_excess_cents) || 0) : 0)
-    + (debtOf.get(p.id) ?? (p.transfer_completed_at ? Math.min(p.refunded_amount || 0, p.amount_to_payee) : 0)), 0);
+/** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
+async function promised() {
+  const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
+  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra')
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null`), 'exposure_promised');
+  return homes.flatMap((b) => {
+    const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, ...more });
+    const committed = waiting.includes(b.status);
+    const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
+    const adding = b.extra?.claim;
+    const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
+    return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
+      : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })] : []),
+    ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
+    ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
+  });
 }
 
-/** Where paid routes stand: { state, reasons, limits, outstanding_cents, loss_cents }. `reasons` are for staff alone. */
-async function standing({ exceptId = null } = {}) {
-  const { limits, missing, on } = configured();
-  const [outstandingCents, lossCents] = await Promise.all([outstanding(exceptId), losses()]);
-  const closed = [...(on ? [] : ['The founder hasn\'t opened paid routes.']), ...(missing.length ? [`Not configured: ${missing.join(', ')}.`] : [])];
-  const paused = closed.length ? [] : [
-    ...(lossCents >= limits.max_loss_cents ? [`Unrecovered loss reached ${rules.formatReceipt(limits.max_loss_cents)}. The founder reviews before anything new.`] : []),
-    ...(outstandingCents >= ceiling(limits) ? [`Outstanding reached ${rules.formatReceipt(ceiling(limits))}.`] : [])];
-  return { state: closed.length ? 'closed' : paused.length ? 'paused' : 'open', reasons: [...closed, ...paused], limits, outstanding_cents: outstandingCents, loss_cents: lossCents };
+/** Days asked for through a request, by their dispatch: booked, or settled within the same time. */
+async function asked(config, now) {
+  const since = new Date(now - config.count_days * 24 * 60 * 60 * 1000).toISOString();
+  const rows = await clock.everyRow(() => supabaseAdmin.from('Dispatch').select('id, price_cents, status').eq('route_mode', 'crew_day').gt('price_cents', 0)
+    .or(`status.in.(${ASKED_OPEN.join(',')}),and(status.in.(${ASKED_SETTLED.join(',')}),updated_at.gte.${since})`), 'exposure_dispatch');
+  return rows.map((d) => ({ key: `dispatch:${d.id}`, kind: 'dispatch', cents: d.price_cents, why: ASKED_OPEN.includes(d.status) ? 'Asked for through a request' : 'Asked for through a request, settled' }));
 }
 
-/** GET /api/admin/street-days/exposure */
-const exposure = async () => ({ ...await standing(), next_review: /^\d{4}-\d{2}-\d{2}$/.test(process.env.CREW_DAY_NEXT_REVIEW || '') ? process.env.CREW_DAY_NEXT_REVIEW : null });
+async function reviews() {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data, actor_user_id, created_at').eq('kind', REVIEWED).order('created_at', { ascending: false }).limit(200);
+  if (error) throw store.unavailable('exposure_reviews', error);
+  return (data || []).filter((e) => !commitment.missingIn(e.data).length).map((e) => ({ ...e.data, at: e.created_at, by: e.actor_user_id }));
+}
 
-const refusal = (state, reader) => new CrewDayError(409, 'PAID_ROUTES_PAUSED', TEXT[reader][state]);
+/** Everything as it is this moment. Throws when any of it can't be read. */
+async function standing(now = Date.now()) {
+  const config = commitment.configured(process.env, now);
+  // In this order: a home paid between the two reads is then in both, and never in neither.
+  const waiting = await promised();
+  const [charges, others, seen] = await Promise.all([taken(), asked(config, now), reviews()]);
+  const counted = [...waiting, ...others, ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
+    .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
+    .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
+  const losses = charges.map((charge) => ({ payment_id: charge.payment_id, booking_id: charge.booking_id, day_id: charge.day_id, dispute: charge.dispute, cents: charge.disputed ? 0 : commitment.lossOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) })).filter((one) => one.cents > 0);
+  const lossCents = losses.reduce((sum, one) => sum + one.cents, 0);
+  const found = { disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen };
+  const stopped = commitment.stops(found, config, now);
+  const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
+  const closed = !config.on || config.missing.length > 0;
+  return { config, counted, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
+    state: closed ? 'closed' : stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
+    reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text),
+      ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
+}
 
-/** Refuses a new paid commitment of `cents` while routes are closed or paused, or when it would pass the limit. */
-async function mustBeOpen(reader, { cents = 0, exceptId = null } = {}) {
-  const now = await standing({ exceptId });
-  if (now.state !== 'open') throw refusal(now.state, reader);
-  if (now.outstanding_cents + cents > ceiling(now.limits)) throw refusal('paused', reader);
+// ── Letting one more in ────────────────────────────────────────
+
+const refusal = (state, reader) => new CrewDayError(409, 'PAID_ROUTES_PAUSED', TEXT[reader][state === 'closed' ? 'closed' : 'paused']);
+const roomFor = (now, key, cents, charges) => now.counted.filter((one) => one.key !== key).reduce((sum, one) => sum + one.risk_cents, 0) + cents + charges * now.config.extra_cents <= now.ceiling_cents;
+
+/** Refuses while nothing new is taken, or when `cents` would find no room. For a step that commits nothing yet: it claims nothing. */
+async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0 } = {}) {
+  const now = await standing();
+  if (now.state !== 'open' || !roomFor(now, null, cents, charges)) throw refusal(now.state, reader);
+}
+
+/**
+ * Room for one commitment of `cents`, or a refusal. `key` names it as `promised` does. `claim()` writes the claim on its own row and
+ * answers its mark, `letGo(mark)` takes that one back. Answers the mark: what commits writes only where it still stands (./claims.js).
+ */
+async function take({ key, cents, charges = 1, reader = 'household', claim, letGo }) {
+  for (let left = TRIES; ; left -= 1) {
+    /* eslint-disable no-await-in-loop -- one try after the other */
+    const mark = await claim();
+    let now;
+    try {
+      now = await standing();
+    } catch (err) {
+      await letGo(mark);
+      throw err;
+    }
+    if (now.state !== 'closed' && !now.stopped.length && roomFor(now, key, cents, charges)) return mark;
+    await letGo(mark);
+    // Somebody else is being asked this very moment: one of the two may go, or give its room back.
+    const rival = now.counted.some((one) => one.claim && one.key !== key);
+    if (now.state === 'closed' || now.stopped.length || !rival || left <= 1) throw refusal(now.state, reader);
+    await new Promise((resolve) => { setTimeout(resolve, 100 + Math.floor(Math.random() * 500)); });
+    /* eslint-enable no-await-in-loop */
+  }
+}
+/** The two older ways take nothing new, whatever else is open. */
+const olderWay = (reader = 'household') => refusal('paused', reader);
+
+/** While a dispute or a loss waits for its review, a visit isn't moved to a new date either: it stays as it is. */
+async function mustNotBeStopped(reader = 'household') {
+  const now = await standing();
+  if (now.config.on && now.stopped.length) throw refusal('paused', reader);
 }
 
 let kept = null;
-/** What a page says: { open, text }. A few seconds old at most; what decides is asked afresh (`mustBeOpen`). */
+/** What a page says: { open, text }. A few seconds old at most; what decides is asked afresh. */
 async function view(reader) {
   if (!kept || Date.now() - kept.at > 10 * 1000) {
-    const { on, missing } = configured();
+    const { on, missing } = commitment.configured();
     kept = { at: Date.now(), state: !on || missing.length ? Promise.resolve('closed') : standing().then((now) => now.state).catch((err) => {
       logger.warn('crewDay.exposure_unread', { error: err.message });
       return 'paused';
@@ -124,4 +185,39 @@ async function view(reader) {
   return { open: state === 'open', text: state === 'open' ? null : TEXT[reader][state] };
 }
 
-module.exports = { mustBeOpen, view, exposure };
+// ── Staff ──────────────────────────────────────────────────────
+
+/** GET /api/admin/street-days/exposure */
+async function exposure() {
+  const now = await standing();
+  const { config } = now;
+  const newest = now.reviews[0] || null;
+  // Whether the founder's date, set now, would open it: a stop from after the newest review needs a review of its own first.
+  const covers = Boolean(now.stopped.length && newest) && !commitment.stops(now.found, { ...config, reopened_at: Date.now() }).length;
+  // What somebody has to see comes first, however small it is: a bank that hasn't answered, then disputes, then other claims.
+  const first = (one) => (one.claim?.waits_for_bank ? 3 : one.disputed ? 2 : one.claim ? 1 : 0);
+  const shown = now.counted.sort((a, b) => first(b) - first(a) || b.risk_cents - a.risk_cents).slice(0, SHOWN)
+    .map(({ claim, ...one }) => ({ ...one, disputed: one.disputed === true, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null }));
+  return { state: now.state, reasons: now.reasons, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
+    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, extra_cents: config.extra_cents, counted: shown, counted_total: now.counted.length, losses: now.losses,
+    stops: now.stopped, review: newest, review_covers_stops: covers, review_waits_for_founder: covers, review_fields: commitment.REVIEW, next_review: newest?.next_review || null,
+    limits: config.limits && { reserve_cents: config.limits.funded_cents, max_outstanding_cents: now.ceiling_cents, contingency_cents: config.limits.protected_cents, max_loss_cents: config.max_loss_cents } };
+}
+
+/** POST /exposure/review { cause, remedy, decision, next_review }: whole or not at all. It opens nothing by itself. */
+async function review(userId, body = {}) {
+  const said = Object.fromEntries(Object.keys(commitment.REVIEW).map((key) => [key, String(body[key] || '').trim().slice(0, 2000)]));
+  const [missing] = commitment.missingIn(said);
+  if (missing) throw new CrewDayError(422, 'VALIDATION', commitment.REVIEW[missing], { field: missing });
+  if (said.next_review <= rules.todayIn(commitment.RULES.zone)) throw new CrewDayError(422, 'VALIDATION', 'Pick a day after today for the next review.', { field: 'next_review' });
+  const now = await standing();
+  const first = [...now.losses, ...now.counted].find((one) => one.day_id)?.day_id || (await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').order('created_at', { ascending: false }).limit(1).maybeSingle()).data?.id;
+  if (!first) throw new CrewDayError(409, 'NOTHING_TO_REVIEW', 'There is no Crew Day to review yet.');
+  const all = [...new Set((await taken()).map((charge) => charge.dispute).filter(Boolean))];
+  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: first, actor_user_id: userId, actor_role: 'operator', kind: REVIEWED, visible_to: 'operator',
+    data: { ...said, disputes: all, loss_cents: now.loss_cents, outstanding_cents: now.outstanding_cents, funding: now.config.funding } });
+  if (error) throw store.unavailable(REVIEWED, error);
+  return exposure();
+}
+
+module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, view, exposure, review };

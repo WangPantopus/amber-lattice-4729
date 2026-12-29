@@ -179,7 +179,7 @@ private fun CardSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
-    val total = visit.agreement?.let { crewDollars(it.totalCents) }.orEmpty()
+    val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
     CrewDaySheet(
@@ -285,6 +285,7 @@ private fun DatesSheet(
                 CrewDayChoice(picked == date.date, { picked = date.date }, date.dateText, detail = date.windowText)
             }
         }
+        proposal.cardText?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayProblem(problem)
         CrewDayButton(
             "Book this date",
