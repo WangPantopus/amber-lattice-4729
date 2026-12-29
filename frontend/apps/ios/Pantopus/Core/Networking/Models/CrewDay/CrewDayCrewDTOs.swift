@@ -284,37 +284,6 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     }
 }
 
-/// Projected, collected and paid out: three different things, never shown as one.
-struct CrewDayMoneyDTO: Decodable, Hashable {
-    @Kept var homes: Int
-    @Kept var feePct: Double
-    @Kept var customerTotalCents: Int
-    @Kept var feeCents: Int
-    @Kept var projectedNetCents: Int
-    @Kept var collectedCents: Int
-    @Kept var awaitingPayoutCents: Int
-    @Kept var paidOutCents: Int
-    @Kept var inReviewCents: Int
-    @Kept var pausedCents: Int
-    @Kept var refundedCents: Int
-    @Kept var cardProblemCents: Int
-
-    private enum CodingKeys: String, CodingKey {
-        case homes
-        case feePct = "fee_pct"
-        case customerTotalCents = "customer_total_cents"
-        case feeCents = "fee_cents"
-        case projectedNetCents = "projected_net_cents"
-        case collectedCents = "collected_cents"
-        case awaitingPayoutCents = "awaiting_payout_cents"
-        case paidOutCents = "paid_out_cents"
-        case inReviewCents = "in_review_cents"
-        case pausedCents = "paused_cents"
-        case refundedCents = "refunded_cents"
-        case cardProblemCents = "card_problem_cents"
-    }
-}
-
 /// `GET /:id/crew`: one day for its crew.
 struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     struct Group: Decodable, Hashable, Identifiable {
@@ -395,6 +364,10 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         @KeptList var busy: [CrewDayBusy]
         @Kept var replyHours: Int
         @Kept var taxRateBp: Int
+        /// The crew said that this work isn't taxed; nil from a server that doesn't ask.
+        @KeptPart var notTaxed: Bool?
+        /// What stands about the tax, or that it is still to be said.
+        @KeptPart var taxText: String?
 
         private enum CodingKeys: String, CodingKey {
             case center, commitment, busy
@@ -407,6 +380,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
             case minutesPerHome = "minutes_per_home"
             case replyHours = "reply_hours"
             case taxRateBp = "tax_rate_bp"
+            case notTaxed = "not_taxed"
+            case taxText = "tax_text"
         }
     }
 
