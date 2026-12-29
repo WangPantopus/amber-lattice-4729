@@ -305,6 +305,18 @@ data class CrewDayVisitTimeDto(
     val off: Boolean = false,
 )
 
+/** Damage from before the crew touched anything. */
+@JsonClass(generateAdapter = true)
+data class CrewDayDamageDto(
+    val note: String = "",
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayVisitStopDto(
+    @Json(name = "hold_text") val holdText: String? = null,
+)
+
 /** What the household asked to have done. */
 @JsonClass(generateAdapter = true)
 data class CrewDayAskedDto(
@@ -472,6 +484,9 @@ data class CrewDayVisitDto(
     val proposal: CrewDayDatesDto? = null,
     val access: CrewDayAccessDto? = null,
     val steps: List<CrewDayStepDto>? = null,
+    /** The crew stopped before finishing: until when the card hold lasts. Why stands in [state]. */
+    val stop: CrewDayVisitStopDto? = null,
+    @Json(name = "existing_damage") val existingDamage: CrewDayDamageDto? = null,
     @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
     val work: CrewDayWorkDto? = null,
     val problem: CrewDayProblemDto? = null,

@@ -101,6 +101,11 @@ class CrewDayBoardViewModel
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
 
+        fun simple(
+            homeId: String,
+            key: String,
+        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
+
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(
             home: CrewDayHomeDto,

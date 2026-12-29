@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
@@ -45,6 +46,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
@@ -564,6 +567,34 @@ interface CrewDayCrewApi {
     @POST("api/crew-days/homes/{id}/start")
     suspend fun startWork(
         @Path("id") homeId: String,
+    ): CrewDayHomeResponse
+
+    /** `here`, `skip`, `access-restored` or `resume`: steps without words. Routes backend/routes/crewDays.js, `/homes/:id/…` */
+    @POST("api/crew-days/homes/{id}/{step}")
+    suspend fun homeStep(
+        @Path("id") homeId: String,
+        @Path("step") step: String,
+    ): CrewDayHomeResponse
+
+    /** The work stops here. Route backend/routes/crewDays.js, `stop` */
+    @POST("api/crew-days/homes/{id}/stop")
+    suspend fun stopWork(
+        @Path("id") homeId: String,
+        @Body body: CrewDayStopBody,
+    ): CrewDayHomeResponse
+
+    /** What was done before it stopped. Route backend/routes/crewDays.js, `stop-report` */
+    @POST("api/crew-days/homes/{id}/stop-report")
+    suspend fun reportStopped(
+        @Path("id") homeId: String,
+        @Body body: CrewDayStopReportBody,
+    ): CrewDayHomeResponse
+
+    /** Route backend/routes/crewDays.js, `existing-damage` */
+    @POST("api/crew-days/homes/{id}/existing-damage")
+    suspend fun noteDamage(
+        @Path("id") homeId: String,
+        @Body body: CrewDayDamageBody,
     ): CrewDayHomeResponse
 
     /** Route backend/routes/crewDays.js:169 */

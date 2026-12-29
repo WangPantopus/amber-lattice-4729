@@ -94,7 +94,7 @@ internal fun HomeCase(
             }
             if (can.lowerPrice) {
                 CrewDayButton(
-                    "Offer a lower price",
+                    if (home.stop != null) "Offer a price for what was done" else "Offer a lower price",
                     { onStep(LOWER) },
                     Modifier.testTag("crewDay.case.lower"),
                     CrewDayButtonStyle.Secondary,
@@ -209,14 +209,17 @@ private fun LowerSheet(
     val now = home.paysNowCents ?: home.priceCents ?: 0
     // Nothing at all is a real offer here.
     val total = if (typed.trim().removePrefix("$") in ZERO) 0 else crewCents(typed)
-    val fits = total != null && total <= now
+    // Stopped work is never charged in full.
+    val part = home.stop != null
+    val fits = total != null && if (part) total < now else total <= now
+    val most = if (part) "It has to be less than ${crewDollars(now)}." else "It can't be more than ${crewDollars(now)}."
     CrewDaySheet(
-        "Offer a lower price",
+        if (part) "Offer a price for what was done" else "Offer a lower price",
         onClose,
         "crewDay.case.lowerSheet",
         subhead = "They pay this instead, tax included, once they say yes. It can be anything down to $0.",
         foot = {
-            CrewDayProblem(problem ?: "It can't be more than ${crewDollars(now)}.".takeIf { total != null && !fits })
+            CrewDayProblem(problem ?: most.takeIf { total != null && !fits })
             CrewDayButton(
                 if (total != null && fits) "Offer ${crewDollars(total)}" else "Send this offer",
                 { viewModel.answerProblem(LOWER, CrewDayProblemAnswerBody(LOWER_PRICE, note.trim(), totalCents = total)) },

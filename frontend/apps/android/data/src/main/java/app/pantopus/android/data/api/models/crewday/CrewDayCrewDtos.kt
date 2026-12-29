@@ -195,6 +195,29 @@ data class CrewDayHomeDayDto(
     @Json(name = "window_end") val windowEnd: String = "14:00",
 )
 
+/** What was done before the work stopped, as its crew sent it. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopReportDto(
+    val done: List<String> = emptyList(),
+    val note: String? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "at_text") val atText: String? = null,
+)
+
+/** Work that stopped, as its crew reads it. [urgent] and not [cleared]: nobody goes on until Pantopus support says so. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopDto(
+    val reason: String = "",
+    @Json(name = "reason_text") val reasonText: String = "",
+    @Json(name = "at_text") val atText: String = "",
+    val urgent: Boolean = false,
+    val cleared: Boolean = false,
+    @Json(name = "told_text") val toldText: String? = null,
+    @Json(name = "hold_text") val holdText: String? = null,
+    val note: String? = null,
+    val report: CrewDayStopReportDto? = null,
+)
+
 /** One piece of extra work a home approved. Two can have the same words. */
 @JsonClass(generateAdapter = true)
 data class CrewDayApprovedExtraDto(
@@ -247,6 +270,11 @@ data class CrewDayHomeDto(
     @Json(name = "report_late") val reportLate: Boolean = false,
     /** Extra work the household approved, in that order; null from an older server. */
     val extras: List<CrewDayApprovedExtraDto>? = null,
+    /** The work stopped here before it was finished; null otherwise. */
+    val stop: CrewDayStopDto? = null,
+    @Json(name = "existing_damage") val existingDamage: CrewDayDamageDto? = null,
+    /** "About 20 minutes short for the homes left today". It blocks nothing. */
+    @Json(name = "time_text") val timeText: String? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
@@ -294,6 +322,8 @@ data class CrewDayMoneyDto(
     @Json(name = "paused_cents") val pausedCents: Int = 0,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
     @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
+    /** Homes whose work stopped: in no sum until a price is agreed. */
+    @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
 )
 
 /** What the crew may do about the whole day now. */
@@ -454,6 +484,27 @@ data class CrewDayProblemAnswerBody(
 data class CrewDayProblemDoneBody(
     val note: String,
     @Json(name = "photo_paths") val photoPaths: List<String>,
+)
+
+/** A stop is taken with its reason alone. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopBody(
+    val reason: String,
+    val note: String? = null,
+)
+
+/** [done]: lines the visit includes, word for word. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopReportBody(
+    val done: List<String>,
+    val note: String? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayDamageBody(
+    val note: String,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)

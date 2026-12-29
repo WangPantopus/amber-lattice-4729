@@ -55,7 +55,10 @@ data class CrewDayStopPlace(
 )
 
 /** The steps of the day itself, one after the other. */
-internal val DAY_STEPS = setOf("on_the_way", "start", "done")
+internal val DAY_STEPS = setOf("on_the_way", "start", "done", "access_restored")
+
+internal const val HERE = "here"
+internal const val SKIP = "skip"
 
 /** The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only. */
 internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
@@ -78,6 +81,7 @@ internal fun stopSteps(
         when (key) {
             "on_the_way" -> viewModel.onTheWay(home.id, minutes)
             "start" -> viewModel.startWork(home.id)
+            in SIMPLE_STEPS -> viewModel.simple(home.id, key)
             CrewDayHomeViewModel.DONE ->
                 scope.launch {
                     viewModel.beginReport(home, day)
@@ -132,7 +136,17 @@ internal fun StopCard(
             busy = busy == step.key,
             enabled = busy == null || busy == step.key,
         )
-        StopTools(home, onBlocked = { onStep(BLOCKED, minutes) })
+        if (home.has(HERE)) {
+            CrewDayButton(
+                "We're here",
+                { onStep(HERE, minutes) },
+                Modifier.testTag("crewDay.nextStop.here"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == HERE,
+                enabled = busy == null || busy == HERE,
+            )
+        }
+        StopTools(home) { onStep(it, minutes) }
         onOpen?.let {
             CrewDayButton("Open this home", it, Modifier.testTag("crewDay.nextStop.open"), CrewDayButtonStyle.Quiet)
         }
@@ -148,11 +162,11 @@ internal fun ReportBy(home: CrewDayHomeDto) {
     if (home.reportLate) CrewDayCaution(text, icon = PantopusIcon.Clock) else CrewDayIconLine(PantopusIcon.Clock, text, style = smallBold)
 }
 
-/** The way there, and what to do when it can't be done now: beside each other, each only when there is one. */
+/** The way there, what to do when it can't be done now, and under them, on every step of the day, how to stop. */
 @Composable
 internal fun StopTools(
     home: CrewDayHomeDto,
-    onBlocked: () -> Unit,
+    onStep: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val address = home.address
@@ -175,7 +189,7 @@ internal fun StopTools(
             { modifier ->
                 CrewDayButton(
                     "Can't get in",
-                    onBlocked,
+                    { onStep(BLOCKED) },
                     modifier.testTag("crewDay.step.$BLOCKED"),
                     CrewDayButtonStyle.Secondary,
                     PantopusIcon.Lock,
@@ -186,6 +200,15 @@ internal fun StopTools(
         directions != null && blocked != null -> CrewDayPair(directions, blocked)
         directions != null -> directions(Modifier)
         blocked != null -> blocked(Modifier)
+    }
+    home.actions.firstOrNull { it.key == STOP }?.let { stop ->
+        CrewDayButton(
+            stop.label,
+            { onStep(STOP) },
+            Modifier.testTag("crewDay.step.$STOP"),
+            CrewDayButtonStyle.Stop,
+            PantopusIcon.TriangleAlert,
+        )
     }
 }
 

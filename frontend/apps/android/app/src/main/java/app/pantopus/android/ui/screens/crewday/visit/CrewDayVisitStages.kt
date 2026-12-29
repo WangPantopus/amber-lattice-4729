@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
@@ -60,6 +61,7 @@ internal fun FinishedWork(
     CrewDayProblem(problem)
     report()
     Steps(visit, visit.pageSteps(), busy, onStep)
+    CrewDayDamageNoted(visit.existingDamage)
     Work(visit, "What ${visit.crewName} sent")
     visit.agreement?.let { terms ->
         CrewDayCard(title = "What you agreed", modifier = Modifier.testTag("crewDay.price")) {

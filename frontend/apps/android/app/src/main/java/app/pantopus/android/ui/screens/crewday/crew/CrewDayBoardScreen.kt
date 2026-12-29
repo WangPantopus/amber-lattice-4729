@@ -405,10 +405,17 @@ private fun Money(
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
             Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
-                "${homes(money.homes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
                 color = ink,
             )
+            if (money.stoppedHomes > 0) {
+                Text(
+                    "Without ${homes(money.stoppedHomes)} where work stopped, until a price is agreed.",
+                    style = PantopusTextStyle.small,
+                    color = ink,
+                )
+            }
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(

@@ -2,12 +2,15 @@ package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
@@ -28,6 +31,7 @@ import javax.inject.Inject
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class CrewDayHomeViewModel
     @Inject
     constructor(
@@ -139,6 +143,19 @@ class CrewDayHomeViewModel
 
         fun startWork() = step("start") { repository.startWork(id) }
 
+        /** `here`, `skip`, `access-restored` or `resume`: a tap and nothing to write. */
+        fun simple(key: String) = step(key, SIMPLE_STEPS[key]) { repository.homeStep(id, key.replace('_', '-')) }
+
+        fun stopWork(body: CrewDayStopBody) = step(STOP) { repository.stopWork(id, body) }
+
+        fun reportStopped(body: CrewDayStopReportBody) =
+            step(STOP_REPORT, "Sent to your manager.") { repository.reportStopped(id, body).also(::answered) }
+
+        fun noteDamage(note: String) =
+            step(DAMAGE, "Noted. Go on if it's safe.") {
+                repository.noteDamage(id, CrewDayDamageBody(note.trim(), answerPhotos.paths)).also(::answered)
+            }
+
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
@@ -154,6 +171,15 @@ class CrewDayHomeViewModel
             const val TOLD = "They know when to expect you."
         }
     }
+
+/** Steps of a stop that are done with the tap, and what is said after them. */
+internal val SIMPLE_STEPS =
+    mapOf(
+        "here" to "They know you're here.",
+        "skip" to "Skipped for now. It's last on today's route.",
+        "access_restored" to "You can go back in.",
+        "resume" to "Work goes on.",
+    )
 
 /** How long the household is asked to look out for the crew, from the time it gave. */
 private const val WINDOW_MINUTES = 30L
