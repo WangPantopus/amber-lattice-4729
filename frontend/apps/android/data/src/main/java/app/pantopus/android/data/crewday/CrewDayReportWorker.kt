@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -15,8 +17,6 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
@@ -32,13 +32,13 @@ class CrewDayReportWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val entry = EntryPointAccessors.fromApplication(applicationContext, CrewDayReportEntryPoint::class.java)
-        val homeId = inputData.getString(KEY_HOME)
-        if (homeId == null) {
-            withContext(Dispatchers.IO) { entry.store().sweep() }
-            return Result.success()
-        }
         val auth = entry.auth()
         if (auth.state.value == AuthRepository.State.Unknown) withTimeoutOrNull(RESTORE_MS) { auth.restore() }
+        val homeId = inputData.getString(KEY_HOME)
+        if (homeId == null) {
+            if (!entry.reports().lookAfter()) WorkManager.getInstance(applicationContext).cancelUniqueWork(DAILY)
+            return Result.success()
+        }
         val signedIn = auth.state.value is AuthRepository.State.SignedIn
         val done = signedIn && entry.reports().deliver(homeId) == CrewDayReports.Delivery.DONE
         return when {
@@ -51,7 +51,7 @@ class CrewDayReportWorker(
     companion object {
         private const val KEY_HOME = "homeId"
         private const val TAG = "crew-day-report"
-        private const val SWEEP = "crew-day-report-sweep"
+        private const val DAILY = "crew-day-report-daily"
 
         /** How long a job started with the app closed waits for the saved session. */
         private const val RESTORE_MS = 20_000L
@@ -78,13 +78,11 @@ class CrewDayReportWorker(
                 .onFailure { Timber.w(it, "Couldn't give a Crew Day report its job") }
         }
 
-        /** Once a report is as old as it may get, its photos and words go, also if nobody opens the crew's pages again. */
-        fun sweepLater(context: Context) {
-            val request =
-                OneTimeWorkRequestBuilder<CrewDayReportWorker>()
-                    .setInitialDelay(CrewDayReportStore.KEPT_DAYS + 1, TimeUnit.DAYS)
-                    .build()
-            runCatching { WorkManager.getInstance(context).enqueueUniqueWork(SWEEP, ExistingWorkPolicy.REPLACE, request) }
+        /** Looks after what this phone keeps once a day, until there is nothing: a report is never forgotten there. */
+        fun lookAfter(context: Context) {
+            val request = PeriodicWorkRequestBuilder<CrewDayReportWorker>(1, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.DAYS).build()
+            runCatching { WorkManager.getInstance(context).enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, request) }
+                .onFailure { Timber.w(it, "Couldn't look after the Crew Day reports on this phone") }
         }
 
         fun cancel(
@@ -105,8 +103,6 @@ class CrewDayReportWorker(
 @InstallIn(SingletonComponent::class)
 interface CrewDayReportEntryPoint {
     fun reports(): CrewDayReports
-
-    fun store(): CrewDayReportStore
 
     fun auth(): AuthRepository
 }

@@ -148,6 +148,8 @@ class CrewDayReportStore
             root.deleteRecursively()
         }
 
+        fun hasAny(): Boolean = root.walkTopDown().any { it.isFile }
+
         /** A photo is written before the report that names it: one only just written isn't a leftover. */
         private fun old(file: File) = System.currentTimeMillis() - file.lastModified() > LEFTOVER_MS
 

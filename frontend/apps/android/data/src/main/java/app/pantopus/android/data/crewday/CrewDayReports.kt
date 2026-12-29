@@ -90,9 +90,16 @@ class CrewDayReports
 
         init {
             scope.launch {
-                combine(network.isOnline, auth.state) { online, _ -> online && account() != null }
+                // Whoever signs in: what others left goes at once, with or without a connection.
+                combine(network.isOnline, auth.state) { online, _ -> account() to online }
                     .distinctUntilChanged()
-                    .collect { if (it) resume() }
+                    .collect { (me, online) ->
+                        when {
+                            me == null -> Unit
+                            online -> resume()
+                            else -> load()
+                        }
+                    }
             }
         }
 
@@ -145,7 +152,7 @@ class CrewDayReports
                 reports + (home.id to report)
             }
             keep(home.id)
-            CrewDayReportWorker.sweepLater(context)
+            CrewDayReportWorker.lookAfter(context)
         }
 
         /** Changes a report that is being written; it is on the screen at once and on the disk right after. */
@@ -227,7 +234,15 @@ class CrewDayReports
          * background jobs are cancelled, a delivery under way is stopped and waited for, and only then the files go. A
          * request the server already has can't be called back; its answer changes nothing here.
          */
-        suspend fun clearAccount() {
+        suspend fun clearAccount() = leave { store.clear() }
+
+        /**
+         * The server ended the session, the person didn't: everything stops as above, but a finished report that waits for
+         * signal stays, encrypted, for the same person. Whoever else signs in next has it deleted.
+         */
+        suspend fun sessionEnded() = leave { }
+
+        private suspend fun leave(files: () -> Unit) {
             leaving = auth.state.value
             CrewDayReportWorker.cancelAll(context)
             deliveriesJob.children.toList().forEach { it.cancelAndJoin() }
@@ -236,8 +251,18 @@ class CrewDayReports
                 _sent.value = emptyMap()
                 saved.clear()
                 loadedFor = null
-                withContext(Dispatchers.IO) { store.clear() }
+                withContext(Dispatchers.IO) { files() }
             }
+        }
+
+        /**
+         * Once a day while this phone has a report, also with the app closed since: what is too old goes, what another person
+         * left goes, and what still waits is tried. False: there is nothing left to look after.
+         */
+        suspend fun lookAfter(): Boolean {
+            withContext(Dispatchers.IO) { store.sweep() }
+            resume()
+            return withContext(Dispatchers.IO) { store.hasAny() }
         }
 
         enum class Delivery { DONE, LATER }
