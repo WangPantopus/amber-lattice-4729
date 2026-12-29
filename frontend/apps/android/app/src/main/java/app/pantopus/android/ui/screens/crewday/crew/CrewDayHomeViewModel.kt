@@ -63,7 +63,10 @@ class CrewDayHomeViewModel
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> =
             repository.home(id).also {
-                if (it is NetworkResult.Success) reports.keepHome(id, it.data.morning(businessId, "", it.data.agreedWork(it.data.included)))
+                if (it is NetworkResult.Success) {
+                    val home = it.data
+                    reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)))
+                }
             }
 
         fun send(text: String) {

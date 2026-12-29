@@ -110,9 +110,7 @@ class CrewDayReports
             homeId: String,
             home: CrewDayMorningHome?,
         ) {
-            load()
-            val day = ahead.kept.value.firstOrNull { it.homeId == homeId }?.dayId.orEmpty()
-            keepMornings(listOfNotNull(home?.copy(dayId = day))) { it.homeId == homeId }
+            keepMornings(listOfNotNull(home)) { it.homeId == homeId }
         }
 
         private suspend fun keepMornings(
