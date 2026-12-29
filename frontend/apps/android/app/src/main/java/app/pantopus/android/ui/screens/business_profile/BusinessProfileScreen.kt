@@ -222,6 +222,7 @@ fun BusinessProfileScreen(
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    var linkMissing by rememberSaveable { mutableStateOf<String?>(null) }
     var replacing by remember { mutableStateOf<Job?>(null) }
     // Whoever opened the link: what it brings never goes into somebody else's bag.
     var linkOwner by rememberSaveable { mutableStateOf<String?>(null) }
@@ -292,7 +293,12 @@ fun BusinessProfileScreen(
         val step = shown?.storefront?.suggestedStep(opening) as? SuggestedStep.Bag
         val place = shown?.storefront?.placeOf(opening.suggested)
         val took = step != null && bagViewModel.takeSuggested(businessId, step, place, orderWayIn, linkOwner)
-        if (took) askedPickupAt = opening.pickupAt else viewModel.showToast("That didn't go in your bag. Open the link again.")
+        if (took) {
+            askedPickupAt = opening.pickupAt
+            linkMissing = step?.missing
+        } else {
+            viewModel.showToast("That didn't go in your bag. Open the link again.")
+        }
         return took
     }
 
@@ -329,7 +335,8 @@ fun BusinessProfileScreen(
         if (opening.bringsOrder) {
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
-            step.missing?.let(viewModel::showToast)
+            // With a bag it is said in the bag, which covers the page.
+            if (step !is SuggestedStep.Bag) step.missing?.let(viewModel::showToast)
             when (step) {
                 is SuggestedStep.Menu -> Unit
                 is SuggestedStep.Choose -> choosing = step.item.id
@@ -686,8 +693,10 @@ fun BusinessProfileScreen(
                 onClose = {
                     showsBag = false
                     askedPickupAt = null
+                    linkMissing = null
                 },
                 pickupAt = askedPickupAt,
+                missing = linkMissing,
                 onPlaced = onOpenOrder,
                 onVerify = {
                     showsBag = false
