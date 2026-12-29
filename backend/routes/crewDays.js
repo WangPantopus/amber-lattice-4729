@@ -219,7 +219,11 @@ router.post('/homes/:id/skip', verifyToken, home('skip', (id, userId) => dayOf.s
 router.post('/homes/:id/access-restored', verifyToken, home('access_restored', (id, userId) => dayOf.accessRestored(id, userId)));
 router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf.startWork(id, userId)));
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
-router.post('/homes/:id/stop', verifyToken, home('stop', (id, userId, body) => stops.stop(id, userId, body)));
+router.post('/homes/:id/stop', verifyToken, answer('home_stop', async (req) => {
+  const { booking, sent } = await stops.stop(req.params.id, req.user.id, req.body || {});
+  // Whoever is off the route by now reads the answer to the stop, not the home.
+  return { home: booking ? await reads.crewHomePage(req.params.id, req.user.id) : null, stop_sent: sent };
+}));
 router.post('/homes/:id/stop-report', verifyToken, home('stop_report', (id, userId, body) => stops.report(id, userId, body)));
 router.post('/homes/:id/resume', verifyToken, home('resume', (id, userId) => stops.resume(id, userId)));
 router.post('/homes/:id/existing-damage', verifyToken, home('existing_damage', (id, userId, body) => stops.existingDamage(id, userId, body)));

@@ -11,12 +11,20 @@
  *  - Whoever may set a price proposes one for what was done. From then on the visit counts as reported, its case is answered
  *    like any other, and the full price is never taken: only one the household agreed to, or support decided.
  *
- * Kept in the visit's `proposal.stop`: { id, reason, note, photo_paths, at, by, report, cleared_at }.
+ * Kept in the visit's `proposal.stop`: { id, reason, note, photo_paths, at, by, captured_at, report, cleared_at }. `captured_at` is when
+ * the phone says it was pressed, for people to read; every deadline counts from `at`, when it arrived.
+ *
+ * A stop pressed without signal can arrive when the visit can't be stopped any more: reported, moved, ended, or stopped by
+ * somebody else. Danger, damage and a wrong home reach support all the same, as a record of their own (events `late_stop` and
+ * `late_stop_answered`), because what stands on a visit is replaced when it moves.
  */
 
 const crypto = require('crypto');
 
+const { DateTime } = require('luxon');
+
 const logger = require('../../utils/logger');
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
 const store = require('./store');
 const bookings = require('./bookings');
@@ -74,38 +82,143 @@ async function onLatest(bookingId, userId, step) {
 
 // ── The crew ───────────────────────────────────────────────────
 
-/** POST /homes/:id/stop { reason, note?, photo_paths? } */
+/** When the phone says Stop was pressed: null when it can't be right (ahead of now, or before the day). It never stands in a stop's way. */
+function pressedAt(value, booking, day) {
+  const at = DateTime.fromISO(String(value || ''));
+  const first = [day.service_date, booking.service_date].filter(Boolean).sort()[0];
+  return at.isValid && at <= DateTime.now().plus({ minutes: 5 }) && at >= DateTime.fromISO(first, { zone: day.timezone }) ? at.toUTC().toISO() : null;
+}
+const urgentDue = () => new Date(Date.now() + URGENT_MINUTES * 60 * 1000).toISOString();
+
+// Why a stop couldn't stop the visit any more, for the person who pressed it.
+const LATE = {
+  reported: 'This visit was already reported finished.',
+  stopped: 'The work here was already stopped.',
+  moved: 'This visit has another day now.',
+  ended: 'This visit had already ended.',
+  off_route: "You're not on this route any more.",
+};
+const whyLate = (booking) => (['done', 'paid', 'payment_failed', 'refunded'].includes(booking.status) ? 'reported' : stopped(booking) || booking.proposal?.case?.stopped ? 'stopped'
+  : rules.ENDED.includes(booking.status) ? 'ended' : 'moved');
+
+/** This very press, when it arrived before: its answer got lost on the way to the phone. */
+async function arrivedBefore(booking, userId, reason, pressed) {
+  let query = supabaseAdmin.from('CrewDayEvent').select('id, kind, data, created_at').eq('booking_id', booking.id).eq('actor_user_id', userId).in('kind', pressed ? ['work_stopped', 'late_stop'] : ['late_stop']).eq('data->>reason', reason);
+  // Without the phone's time only a late one can be told apart, within ten minutes: work that went on may well stop again.
+  query = pressed ? query.eq('data->>captured_at', pressed) : query.is('data->>captured_at', null).gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString());
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(1);
+  if (error) throw store.unavailable('stop_before', error);
+  return data[0] || null;
+}
+
+/**
+ * The money of finished work that isn't charged yet waits too, until support has answered. A report the household made keeps
+ * its case. True when it waits now.
+ */
+async function holdTheCharge(bookingId, reason) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only after a lost race */
+    const booking = await bookings.loadBooking(bookingId);
+    if (!['done', 'payment_failed'].includes(booking?.status)) return false;
+    if (booking.problem_status === 'open') return true;
+    const kept = await supabaseAdmin.from('CrewDayBooking').update({ problem_status: 'open', problem_kind: REASONS[reason].kind, problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_due_at: urgentDue(),
+      problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { incident: reason, after_report: true, original_total_cents: booking.price_cents } }, updated_at: nowIso() })
+      .eq('id', booking.id).eq('updated_at', booking.updated_at).or(`charge_claimed_at.is.null,charge_claimed_at.lt.${new Date(Date.now() - 15 * 60 * 1000).toISOString()}`).select('id').maybeSingle();
+    if (kept.error) throw store.unavailable('late_stop_hold', kept.error);
+    if (kept.data) return true;
+    /* eslint-enable no-await-in-loop */
+  }
+  return false;
+}
+
+/** An urgent stop that can't stop the visit any more: written down for support first, then everything else. */
+async function tooLate(booking, day, userId, { reason, note, paths, pressed }, why) {
+  const secret = reason === 'hurt' && Boolean(note);
+  const record = { reason, why, photo_paths: paths, due_at: urgentDue(), ...(note ? { note } : {}), ...(pressed ? { captured_at: pressed } : {}) };
+  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: 'crew', kind: 'late_stop', data: record, visible_to: 'operator' });
+  // Not taken: the phone keeps it and sends it again.
+  if (error) throw store.unavailable('late_stop', error);
+  await store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind: 'late_stop_sent', data: { reason, why, ...(note && !secret ? { note } : {}), ...(pressed ? { captured_at: pressed } : {}) }, visibleTo: 'crew' });
+  const waits = why === 'reported' && await holdTheCharge(booking.id, reason).catch((err) => { logger.error('crewDay.late_stop_charge_not_held', { bookingId: booking.id, error: err.message }); return false; });
+  const after = await bookings.loadBooking(booking.id);
+  await notices.stoppedLate(day, after, { reason: REASONS[reason], secret: reason === 'hurt', why: LATE[why], byUserId: userId, waits, times: timesText({ captured_at: pressed, at: nowIso() }, day) }).catch((err) => logger.error('crewDay.late_stop_not_told', { bookingId: booking.id, error: err.message }));
+  return { taken: 'support', text: `${LATE[why]} Pantopus support was told at once.${waits ? ' Nothing is charged until they answer.' : ''}` };
+}
+
+/** "Pressed 10:42 AM, received 11:05 AM", when the two are apart. */
+function timesText({ captured_at: pressed, at }, day) {
+  if (!pressed || Date.parse(at) - Date.parse(pressed) < 2 * 60 * 1000) return null;
+  const sameDay = DateTime.fromISO(pressed, { zone: day.timezone }).hasSame(DateTime.fromISO(at, { zone: day.timezone }), 'day');
+  const say = (iso) => (sameDay ? rules.formatTime(iso, day.timezone) : rules.formatDeadline(iso, day.timezone));
+  return `Pressed ${say(pressed)}, received ${say(at)}`;
+}
+
+/**
+ * POST /homes/:id/stop { reason, note?, photo_paths?, captured_at? }. Answers { booking, sent: { taken, text } }: `stopped`, `again`
+ * (this press arrived before, or the work is stopped already), or `support` (the visit couldn't be stopped any more, and support has it).
+ */
 async function stop(bookingId, userId, body = {}) {
   const reason = Object.hasOwn(REASONS, String(body.reason)) ? REASONS[body.reason] : null;
   if (!reason) throw invalid('Pick why you are stopping.', 'reason');
   const note = bookings.text(body.note, 1000);
   let first = false;
-  const { booking: after, day } = await onLatest(bookingId, userId, async (booking, theirDay) => {
-    if (stopped(booking) || booking.proposal?.case?.stopped) return { booking, day: theirDay };
-    if (!ON_ROUTE.includes(booking.status) || booking.missed_at) throw refuse('NOT_ON_ROUTE', "The work at this home isn't open any more.");
+  let sent = { taken: 'stopped', text: 'The work is stopped.' };
+  // Photos that can't be read never keep an urgent stop from arriving.
+  const pathsOf = (booking) => { try { return pictures(booking, body.photo_paths); } catch (err) { if (reason.urgent) return []; throw err; } };
+  const late = async (booking, theirDay, why) => { sent = await tooLate(booking, theirDay, userId, { reason: body.reason, note, paths: pathsOf(booking), pressed: pressedAt(body.captured_at, booking, theirDay) }, why); return { booking, day: theirDay }; };
+  const again = (booking, theirDay, text) => { sent = { taken: 'again', text }; return { booking, day: theirDay }; };
+  const step = async (booking, theirDay) => {
+    const pressed = pressedAt(body.captured_at, booking, theirDay);
+    const before = await arrivedBefore(booking, userId, body.reason, pressed);
+    if (before) return again(booking, theirDay, before.kind === 'late_stop' ? 'This arrived already. Pantopus support has it.' : 'This arrived already.');
+    const was = stopOf(booking);
+    if (was && was.by === userId && was.reason === body.reason && !was.cleared_at && (stopped(booking) || booking.proposal?.case?.stopped)) return again(booking, theirDay, LATE.stopped);
+    // Danger after a stop for something harmless: from now on support has to clear it.
+    const worse = stopped(booking) && reason.urgent && (!REASONS[was.reason].urgent || Boolean(was.cleared_at));
+    if (!worse && (stopped(booking) || booking.proposal?.case?.stopped)) return reason.urgent ? late(booking, theirDay, whyLate(booking)) : again(booking, theirDay, LATE.stopped);
+    const today = booking.service_date === rules.todayIn(theirDay.timezone);
+    if (!ON_ROUTE.includes(booking.status) || booking.missed_at || (!booking.started_at && !today)) {
+      if (reason.urgent) return late(booking, theirDay, whyLate(booking));
+      if (['done', 'paid', 'payment_failed', 'refunded'].includes(booking.status)) throw refuse('ALREADY_REPORTED', 'This visit was already reported finished, so nothing was stopped.');
+      if (!ON_ROUTE.includes(booking.status) || booking.missed_at) throw refuse('NOT_ON_ROUTE', "The work at this home isn't open any more.");
+      throw refuse('NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
+    }
     if (!booking.started_at && !reason.early) throw refuse('NOT_STARTED', 'The work hasn\'t started here. Skip this home, or offer it another time.');
-    if (!booking.started_at && booking.service_date !== rules.todayIn(theirDay.timezone)) throw refuse('NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
-    const paths = pictures(booking, body.photo_paths);
+    const paths = pathsOf(booking);
     // A household that reported a problem first keeps its own report.
-    const reported = booking.problem_status === 'open';
+    const reported = booking.problem_status === 'open' && (!worse || Boolean(booking.problem_note));
     const now = await bookings.transition(booking, ON_ROUTE, {
-      proposal: { ...withStop(booking, { id: crypto.randomUUID(), reason: body.reason, note, photo_paths: paths, at: nowIso(), by: userId, report: null, cleared_at: null }),
-        case: { ...(reported ? booking.proposal?.case : {}), stopped: true, original_total_cents: booking.price_cents } },
-      ...(reported ? {} : { problem_status: 'open', problem_kind: reason.kind, problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_resolved_at: null, problem_resolution: null,
-        problem_due_at: reason.urgent ? new Date(Date.now() + URGENT_MINUTES * 60 * 1000).toISOString() : require('./problems').nextBusinessDayFivePm(theirDay.timezone) }),
+      proposal: { ...withStop(booking, { id: crypto.randomUUID(), reason: body.reason, note, photo_paths: paths, at: nowIso(), by: userId, captured_at: pressed, report: was?.report || null, cleared_at: null }),
+        case: { ...(reported || worse ? booking.proposal?.case : {}), stopped: true, original_total_cents: booking.price_cents } },
+      ...(reported ? {} : { problem_status: 'open', problem_kind: reason.kind, problem_note: null, problem_photo_paths: [], problem_opened_at: booking.problem_opened_at && worse ? booking.problem_opened_at : nowIso(), problem_resolved_at: null, problem_resolution: null,
+        problem_due_at: reason.urgent ? urgentDue() : require('./problems').nextBusinessDayFivePm(theirDay.timezone) }),
     }, asRead(booking));
     first = true;
     return { booking: now, day: theirDay };
-  });
-  if (!first) return after;
+  };
+  let found;
+  try {
+    found = await onLatest(bookingId, userId, step);
+  } catch (err) {
+    // Off the route by now, but still of this crew: what is urgent is taken all the same.
+    if (!reason.urgent || err.code !== 'NOT_ON_ROUTE_TEAM') throw err;
+    const booking = await bookings.loadBooking(bookingId);
+    const day = await store.getDay(booking.crew_day_id, { kind: 'offer' });
+    const before = await arrivedBefore(booking, userId, body.reason, pressedAt(body.captured_at, booking, day));
+    found = before ? again(booking, day, 'This arrived already. Pantopus support has it.') : await late(booking, day, 'off_route');
+    return { booking: null, sent };
+  }
+  const { booking: after, day } = found;
+  if (!first) return { booking: after, sent };
+  const { captured_at: pressed } = stopOf(after);
   const secret = body.reason === 'hurt' && Boolean(note);
   const seenBy = quiet(after) ? 'crew' : 'both';
-  await store.addEvent({ day, booking: after, actorUserId: userId, actorRole: 'crew', kind: 'work_stopped', data: { reason: body.reason, started: Boolean(after.started_at), ...(note && !secret ? { note } : {}) }, visibleTo: seenBy });
+  await store.addEvent({ day, booking: after, actorUserId: userId, actorRole: 'crew', kind: 'work_stopped', data: { reason: body.reason, started: Boolean(after.started_at), ...(note && !secret ? { note } : {}), ...(pressed ? { captured_at: pressed } : {}) }, visibleTo: seenBy });
   if (secret) await store.addEvent({ day, booking: after, actorUserId: userId, actorRole: 'crew', kind: 'stop_note', data: { note }, visibleTo: 'operator' });
   // A question about more work makes no sense any more.
   if (rules.extraOpen(after)) await require('./extras').withdraw(after.id, userId).catch((err) => logger.warn('crewDay.extra_left_open', { bookingId: after.id, error: err.message }));
-  await notices.workStopped(day, after, { reason, quiet: quiet(after), byUserId: userId }).catch(() => {});
-  return bookings.loadBooking(after.id);
+  await notices.workStopped(day, after, { reason, quiet: quiet(after), byUserId: userId, times: timesText(stopOf(after), day) }).catch(() => {});
+  return { booking: after, sent };
 }
 
 /** POST /homes/:id/stop-report { done: [], note?, photo_paths? }: what was done, from the lines the visit includes. Until a price is proposed. */
@@ -174,9 +287,36 @@ async function asReported(booking, userId) {
     access_note: null, cant_get_in_at: null }, asRead(booking));
 }
 
+/** Urgent stops that came too late to stop anything and that support hasn't answered, by visit. All of them, or one visit's. */
+async function lateOpen(bookingId = null) {
+  let query = supabaseAdmin.from('CrewDayEvent').select('id, booking_id, crew_day_id, actor_user_id, kind, data, created_at').in('kind', ['late_stop', 'late_stop_answered'])
+    .gte('created_at', new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()).order('created_at', { ascending: false }).limit(1000);
+  if (bookingId) query = query.eq('booking_id', bookingId);
+  const { data, error } = await query;
+  if (error) throw store.unavailable('late_stops', error);
+  const answered = new Set(data.filter((e) => e.kind === 'late_stop_answered').flatMap((e) => e.data.ids || []));
+  const open = new Map();
+  for (const e of data.reverse()) if (e.kind === 'late_stop' && !answered.has(e.id)) open.set(String(e.booking_id), [...(open.get(String(e.booking_id)) || []), e]);
+  return open;
+}
+/** Those of one visit as support reads them. */
+const lateViews = (list, day) => Promise.all((list || []).map(async (e) => ({ id: e.id, reason: e.data.reason, reason_text: REASONS[e.data.reason].crew, why_text: LATE[e.data.why], note: e.data.note || null, photos: await photos.signedUrls(e.data.photo_paths || []),
+  received_at: e.created_at, captured_at: e.data.captured_at || null, times_text: timesText({ captured_at: e.data.captured_at, at: e.created_at }, day), due_at: e.data.due_at, due_text: rules.formatDeadline(e.data.due_at, day.timezone) })));
+/** Support answered: they leave its queue. False when there was none. */
+async function answerLate(booking, day, operatorId, note) {
+  const list = (await lateOpen(booking.id)).get(String(booking.id)) || [];
+  if (!list.length) return false;
+  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: day.id, booking_id: booking.id, actor_user_id: operatorId, actor_role: 'operator', kind: 'late_stop_answered', data: { ids: list.map((e) => e.id), note }, visible_to: 'crew' });
+  if (error) throw store.unavailable('late_stop_answer', error);
+  await notices.lateStopAnswered(day, booking, note, list.map((e) => e.actor_user_id)).catch(() => {});
+  return true;
+}
+
 /** Support says that work may go on. Its few minutes to answer are over with that: what follows has until the next business day. */
 async function clear(booking, day, operatorId, note) {
   const { reason, cleared_at: already } = stopOf(booking) || {};
+  const answered = await answerLate(booking, day, operatorId, note);
+  if (answered && !uncleared(booking)) return booking;
   if (!stopped(booking) || !REASONS[reason].urgent) throw refuse('NOT_STOPPED', 'This visit doesn\'t wait for a clearance.');
   if (already) return booking;
   const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }), problem_due_at: require('./problems').nextBusinessDayFivePm(day.timezone) }, asRead(booking));
@@ -215,6 +355,7 @@ async function crewView(booking, day, { operator = false, works = true, canEdit 
   return {
     reason: was.reason, reason_text: text, at: was.at, at_text: at(was.at, day), urgent, cleared: Boolean(was.cleared_at),
     told_text: was.reason === 'hurt' ? told.hurt : quiet(booking) ? told.quiet : urgent ? told.urgent : told.usual, hold_text: holdText(booking, day),
+    captured_at: was.captured_at || null, times_text: timesText(was, day),
     note: operator || (works && was.reason !== 'hurt') ? was.note : null, photos: works || operator ? await photos.signedUrls(was.photo_paths || []) : [],
     report: said && (works || operator) ? { done: said.done, note: said.note, photos: await photos.signedUrls(said.photo_paths || []), at_text: at(said.at, day) } : null,
   };
@@ -231,4 +372,4 @@ async function damageView(booking) {
   return damage ? { note: damage.note, photos: await photos.signedUrls(damage.photo_paths || []) } : null;
 }
 
-module.exports = { REASONS, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, crewView, householdView, damageView };
+module.exports = { REASONS, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, lateOpen, lateViews, answerLate, crewView, householdView, damageView };
