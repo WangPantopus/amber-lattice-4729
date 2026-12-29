@@ -7,8 +7,8 @@ import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
-import { quietButton, secondaryButton } from '../parts';
-import DayForm, { blankForm } from './DayForm';
+import { besideRound, quietButton, secondaryButton } from '../parts';
+import DayForm, { blankForm, dropKept } from './DayForm';
 
 /** A day's saved form, to edit it or to start another like it (a repeat takes a new date and its hours, not its old jobs). */
 const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayForm => ({
@@ -16,6 +16,7 @@ const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayF
   capacity: day.capacity, commitment: day.commitment, min_homes: day.min_homes ?? 3, show_count: day.show_count || day.commitment === 'guaranteed', discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: repeat ? [] : day.busy,
   reply_hours: day.reply_hours, tax_rate_bp: day.tax_rate_bp, included: day.included, excluded: day.excluded, outside_only: day.outside_only, prep_note: day.prep_note ?? '',
   price_options: day.price_options.map((o) => (repeat ? { ...o, id: undefined } : o)), add_ons: day.add_ons.map((o) => (repeat ? { ...o, id: undefined } : o)),
+  rain_date: repeat || !day.rain_date ? null : { date: day.rain_date.date, window_start: day.rain_date.window_start, window_end: day.rain_date.window_end },
   ...(repeat ? {} : { decide_by: day.decide_by, booking_closes_at: day.booking_closes_at }),
 });
 
@@ -41,17 +42,19 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   }, [businessId, dayId, repeat, request]);
   const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
+  // A new day, in this tab: what was typed for this street, repeat or gap, and for no other.
+  const keepAs = dayId ? null : [businessId, repeat ?? request ?? (fill ? 'fill' : 'new')].join('.');
   const isOpen = day?.status === 'open' || day?.status === 'in_progress';
   return (
-    <div className="mx-auto max-w-2xl px-4 py-4">
+    <div className={`mx-auto px-4 pt-4 ${isOpen ? 'max-w-2xl pb-4' : `max-w-5xl lg:pb-8 ${besideRound}`}`}>
       <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{dayId ? 'Edit this Crew Day' : fill ? 'Fill my remaining schedule' : repeat ? 'Repeat this route' : 'Create a Crew Day'}</h1>
-      <p className="mb-5 text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer nearby homes the time you have left that day. Your existing customer stays private.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
-      {asked && <p className="mb-5 rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-strong">{asked.setup_note}</p>}
+      <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer nearby homes the time you have left that day. Your existing customer stays private.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
+      {asked && <p className="mb-5 max-w-2xl rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-strong">{asked.setup_note}</p>}
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : null} fill={fill} submitLabel={dayId ? 'Save changes' : 'Open for booking'} draftLabel={dayId ? undefined : 'Save as a draft'} preview={!dayId}
+        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : null} fill={fill} submitLabel={dayId ? 'Save changes' : 'Open for booking'} draftLabel={dayId ? undefined : 'Save as a draft'} steps={!isOpen} keepAs={keepAs}
           onSubmit={async (form, open) => {
             if (dayId && day) {
               const keys = Object.keys(form) as (keyof crewDays.CrewDayForm)[];
@@ -60,6 +63,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
               return;
             }
             const made = await crewDays.createDay({ ...form, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) });
+            if (keepAs) dropKept(keepAs);
             router.replace(`/app/businesses/${businessId}/crew-days/d/${made.id}`);
           }} />
       )}
