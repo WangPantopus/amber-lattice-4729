@@ -536,6 +536,7 @@ class LocalOfferViewModel
                 // server about it.
                 is NetworkResult.Failure ->
                     if (result.error.isRefusal && turn == qrTurn) {
+                        qrTurn += 1
                         updateContent { it.copy(qr = null) }
                         refuse(result.error, "This coupon can't be shown right now.")
                         refreshOffer()
@@ -543,9 +544,9 @@ class LocalOfferViewModel
             }
         }
 
-        /** The server said no to this coupon, rather than nothing at all. */
+        /** The server said no to this coupon, or to this person, rather than nothing at all. */
         private val NetworkError.isRefusal: Boolean
-            get() = this is NetworkError.NotFound || code == HTTP_CONFLICT || code == HTTP_GONE
+            get() = code in REFUSALS
 
         /** The offer as it is now. A code from before a checkout took the coupon, or it was used or ran out, is no use: it goes at once. */
         private fun LocalOfferContent.with(fresh: LocalOfferDto): LocalOfferContent =
@@ -570,7 +571,9 @@ class LocalOfferViewModel
         /** The offer read again; false when it couldn't be. */
         private suspend fun refreshOffer(): Boolean {
             val turn = ++asked
-            val fresh = (offers.offer(deliveryId) as? NetworkResult.Success)?.data ?: return false
+            val result = offers.offer(deliveryId)
+            if (result is NetworkResult.Failure && result.error.isRefusal) hideQr()
+            val fresh = (result as? NetworkResult.Success)?.data ?: return false
             val justUsed = fresh.isRedeemed && content()?.offer?.isRedeemed == false
             if (take(fresh, turn) && justUsed) offers.noteOfferUsed()
             return true
@@ -665,8 +668,10 @@ class LocalOfferViewModel
             const val HOME_ID_KEY = "homeId"
             private const val NOT_READY = "Couldn't get this coupon ready. Please try again."
             private const val UNREAD = "Couldn't read this coupon again. Check your connection."
-            private const val HTTP_CONFLICT = 409
             private const val HTTP_GONE = 410
+
+            /** Signed out, not theirs, not there, used or held, ended. */
+            private val REFUSALS = setOf(401, 403, 404, 409, HTTP_GONE)
             private const val TICK_MS = 250L
             private const val RETRY_MS = 1000L
             private const val MAX_BEAT_FAILURES = 5

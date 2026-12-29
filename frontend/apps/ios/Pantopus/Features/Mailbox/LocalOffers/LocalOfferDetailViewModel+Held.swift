@@ -16,10 +16,11 @@ extension LocalOfferDetailViewModel {
         stopQRLoop()
     }
 
-    /// The server said no to this coupon (used, held, ended or taken back since), rather than nothing at all.
+    /// The server said no to this coupon, or to this person (used, held, ended or taken back since, or signed out), rather than
+    /// nothing at all.
     static func isRefusal(_ error: any Error) -> Bool {
         switch error as? APIError {
-        case .notFound, .clientError(status: 409, message: _), .clientError(status: 410, message: _): true
+        case .unauthorized, .forbidden, .notFound, .clientError(status: 409, message: _), .clientError(status: 410, message: _): true
         default: false
         }
     }
@@ -83,6 +84,7 @@ extension LocalOfferDetailViewModel {
         do {
             _ = try await readNow()
         } catch {
+            if Self.isRefusal(error) { hideHeldCode() }
             guard announce, toast == nil, !Task.isCancelled else { return }
             toast = ToastMessage(text: "Couldn't read this coupon again. Check your connection.", kind: .error)
         }

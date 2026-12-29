@@ -102,7 +102,7 @@ function whereSpent(offer: Offer) {
  * The offer on screen, as the newest answer about it says. Answers can come back in another order than they were asked in: one that
  * was asked before what is shown, or before a change of ours went through, says how it was, and is left out.
  */
-function useNewestOffer(deliveryId: string) {
+function useNewestOffer(deliveryId: string, onDenied: () => void) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const asked = useRef(0);
   const shown = useRef(0);
@@ -123,8 +123,12 @@ function useNewestOffer(deliveryId: string) {
   }, []);
   const readAgain = useCallback(() => {
     const take = asking();
-    return mailCoupons.getOffer(deliveryId).then((answer) => take(answer.offer));
-  }, [asking, deliveryId]);
+    return mailCoupons.getOffer(deliveryId).then((answer) => take(answer.offer), (error) => {
+      // Signed out, not theirs, or not there any more: no code of it stays on screen.
+      if ([401, 403, 404].includes(apiError(error).status ?? 0)) onDenied();
+      throw error;
+    });
+  }, [asking, deliveryId, onDenied]);
   const opened = useCallback((fresh: Offer) => { asking()(fresh); }, [asking]);
   return { offer, asking, changed, readAgain, opened };
 }
@@ -146,13 +150,15 @@ export default function OfferDetail(props: { deliveryId: string; drawer: string 
 function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { offer, asking, changed, readAgain, opened: showOpened } = useNewestOffer(deliveryId);
+  const [qr, setQr] = useState<mailCoupons.OfferQr | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  // Which opening of the panel an answer is for: one that lands after it closed, or the page was put away, is left out.
+  const qrTurn = useRef(0);
+  const { offer, asking, changed, readAgain, opened: showOpened } = useNewestOffer(deliveryId, useCallback(() => { qrTurn.current += 1; setQrOpen(false); setQr(null); }, []));
   const read = useOfferRead(deliveryId, showOpened);
   const { homes } = useMailAddressee();
 
   const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'share' | 'say' | 'stop' | 'release' | null>(null);
-  const [qr, setQr] = useState<mailCoupons.OfferQr | null>(null);
-  const [qrOpen, setQrOpen] = useState(false);
   const [qrProblem, setQrProblem] = useState('');
   const [finePrintOpen, setFinePrintOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -211,8 +217,6 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
   const qrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Whether a code is still wanted: an answer that lands after the panel closed starts no renewal.
   const qrWanted = useRef(false);
-  // Which opening of the panel an answer is for: one that lands after it closed, or the page was put away, is left out.
-  const qrTurn = useRef(0);
   const renewQrIn = useCallback((ms: number, renew: () => void) => {
     if (qrTimer.current) clearTimeout(qrTimer.current);
     qrTimer.current = qrWanted.current ? setTimeout(renew, ms) : null;
@@ -231,7 +235,7 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
       const problem = apiError(error);
       setQrProblem(problem.message);
       // The server said no to this coupon: the code from before goes at once. Otherwise it is only that no answer came.
-      if (problem.status && problem.status >= 400 && problem.status < 500 && ![408, 429].includes(problem.status)) setQr(null);
+      if (problem.status && problem.status >= 400 && problem.status < 500 && ![408, 429].includes(problem.status)) { qrTurn.current += 1; setQr(null); }
       // No new code, and it may still come: asked again shortly, while the one on screen says it has run out once it has.
       if (!['ALREADY_REDEEMED', 'OFFER_EXPIRED', 'OFFER_NOT_FOUND', 'COUPON_ONLINE_ONLY'].includes(problem.code || '')) renewQrIn(15_000, () => { void loadQr(); });
       if (problem.code === 'ALREADY_REDEEMED' || problem.code === 'COUPON_IN_USE') {
