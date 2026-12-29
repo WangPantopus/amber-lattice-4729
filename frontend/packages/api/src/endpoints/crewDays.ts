@@ -194,6 +194,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   routes: { date: string; date_text: string; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
+  paid_routes?: CrewDayPaidRoutes;
 }
 /** A street this crew could take: it asked for them by name, or (`any_crew`) for any local crew. `detail` is the server's line. */
 export interface CrewDayStreet {
@@ -208,6 +209,7 @@ export interface CrewDayList {
   requests_note: string | null;
   usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
+  paid_routes?: CrewDayPaidRoutes;
 }
 /** The form a day is made and changed with. Dates are the day's own; hours "08:00". */
 export interface CrewDayForm {
