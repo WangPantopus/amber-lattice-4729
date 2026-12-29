@@ -1,7 +1,7 @@
 -- One helper booked by itself (docs/product/deal-agent/21-hiring-hold-contract.md, sections 5 to 8): what is asked before the bank, what is asked after it, and the booking in the same step.
 --
--- Backwards compatible: yes. Nothing calls reserve_task_hold while `deal_auto_hire` is off, and what changes in functions that are there is only read for a booking that it made. An older server's own
--- bookings, holds and notices are as before.
+-- Backwards compatible: yes. No automatic hire while deal_auto_hire is off. Existing scheduling
+-- clients already handle 23P01 when the chosen time has gone. No existing appointment is moved.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -64,7 +64,7 @@ CREATE FUNCTION public.helper_wrote_since(g public."Gig", p_helper uuid, p_since
 $$;
 -- Keep the server's evidence for a later comparison. No names, addresses,
 -- descriptions or other people's account details belong in this calendar.
-CREATE FUNCTION public.helper_commitments(p_helper uuid, p_gig_id uuid, p_at timestamptz)
+CREATE FUNCTION public.helper_work_commitments(p_helper uuid, p_gig_id uuid, p_at timestamptz)
 RETURNS TABLE(kind text, id uuid, during tstzrange) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  -- An unresolved payment counts through cancellation. A missing or mismatched
  -- offer cannot establish availability. Never borrow the one-hour display default.
@@ -72,12 +72,12 @@ RETURNS TABLE(kind text, id uuid, during tstzrange) LANGUAGE sql STABLE SECURITY
   SELECT 'task'::text AS kind, x.id, x AS gig, y AS bid
   FROM public."Gig" x LEFT JOIN public."GigBid" y
    ON y.gig_id = x.id AND y.user_id = p_helper AND y.status IN ('accepted', 'assigned')
-  WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id <> p_gig_id
+  WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id IS DISTINCT FROM p_gig_id
   UNION ALL
   SELECT 'payment', a.id, x, y FROM public."GigPaymentAcceptance" a
   LEFT JOIN public."Gig" x ON x.id = a.gig_id AND x.status = 'open'
   LEFT JOIN public."GigBid" y ON y.id = a.bid_id AND y.gig_id = a.gig_id AND y.user_id = p_helper AND y.status = 'pending_payment'
-  WHERE a.payee_id = p_helper AND a.gig_id <> p_gig_id AND a.state IN ('initializing', 'pending', 'canceling')
+  WHERE a.payee_id = p_helper AND a.gig_id IS DISTINCT FROM p_gig_id AND a.state IN ('initializing', 'pending', 'canceling')
  )
  SELECT w.kind, w.id, CASE
   WHEN (w.gig).id IS NULL OR (w.kind = 'payment' AND (w.bid).id IS NULL) THEN NULL
@@ -90,11 +90,24 @@ RETURNS TABLE(kind text, id uuid, during tstzrange) LANGUAGE sql STABLE SECURITY
  UNION ALL
  SELECT 'slot', c.id, c.during FROM public."DealClaim" c
  WHERE c.claimant_id = p_helper AND c.kind = 'slot' AND c.state <> 'released'
-  AND NOT (c.subject_kind = 'gig' AND c.subject_id = p_gig_id) AND (c.expires_at IS NULL OR c.expires_at > p_at)
+  AND (c.subject_kind <> 'gig' OR c.subject_id IS DISTINCT FROM p_gig_id) AND (c.expires_at IS NULL OR c.expires_at > p_at)
+$$;
+REVOKE ALL ON FUNCTION public.helper_work_commitments(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.helper_commitments(p_helper uuid, p_gig_id uuid, p_at timestamptz)
+RETURNS TABLE(kind text, id uuid, during tstzrange) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT * FROM public.helper_work_commitments(p_helper, p_gig_id, p_at)
  UNION ALL
  -- Include class seats and co-hosts too. The stored guards already include both buffers.
  SELECT 'booking', b.id, CASE WHEN b.guard_end > b.guard_start THEN tstzrange(b.guard_start, b.guard_end, '[)') END
- FROM public."Booking" b WHERE b.host_user_id = p_helper AND b.status IN ('pending', 'confirmed')
+ FROM public."Booking" b WHERE b.status IN ('pending', 'confirmed') AND (
+  b.host_user_id = p_helper OR
+  -- Legacy business-hosted appointments do not identify which worker is busy.
+  (b.owner_type = 'business' AND b.host_user_id = b.owner_id AND EXISTS (
+   SELECT FROM public."BusinessTeam" t WHERE t.business_user_id = b.owner_id
+    AND t.user_id = p_helper AND t.is_active AND t.role_base <> 'viewer'
+  ))
+ )
  UNION ALL
  -- An anchor alone cannot prove that a recurring private block misses the job.
  -- Leave that decision to the helper until P07 can attest the expanded occurrences.
@@ -121,6 +134,69 @@ REVOKE ALL ON FUNCTION public.helper_calendar(uuid, uuid, tstzrange, timestamptz
 CREATE FUNCTION public.helper_is_free(p_helper uuid, p_gig_id uuid, p_hours tstzrange) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT free FROM public.helper_calendar(p_helper, p_gig_id, p_hours, clock_timestamp())
 $$;
+
+-- The reverse order matters too. A booking can have read an opening before
+-- the helper committed to a Task. Run after booking_guard_range_trg, including
+-- buffer-only moves. Re-read after the lock, with no exception for class seats:
+-- sharing a class does not make its instructor free to work elsewhere.
+CREATE FUNCTION public.booking_guard_work() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+ host uuid;
+ occupied tstzrange;
+BEGIN
+ IF NEW.host_user_id IS NULL OR NEW.status NOT IN ('pending', 'confirmed') THEN RETURN NEW; END IF;
+ IF TG_OP = 'UPDATE' AND OLD.status IN ('pending', 'confirmed')
+  AND (OLD.host_user_id, OLD.owner_type, OLD.owner_id) IS NOT DISTINCT FROM (NEW.host_user_id, NEW.owner_type, NEW.owner_id)
+  AND OLD.guard_start <= NEW.guard_start AND OLD.guard_end >= NEW.guard_end THEN
+  RETURN NEW; -- confirmation or shortening of a time already occupied
+ END IF;
+ occupied := tstzrange(NEW.guard_start, NEW.guard_end, '[)');
+ FOR host IN
+  SELECT NEW.host_user_id
+  UNION
+  SELECT t.user_id FROM public."BusinessTeam" t
+   WHERE NEW.owner_type = 'business' AND NEW.host_user_id = NEW.owner_id
+    AND t.business_user_id = NEW.owner_id AND t.is_active AND t.role_base <> 'viewer'
+  ORDER BY 1
+ LOOP
+  PERFORM pg_advisory_xact_lock(hashtextextended('booking-host:' || host::text, 0));
+  -- Undated requests are not appointments. Only a real interval occupies
+  -- the host here. The stricter automatic decision still refuses unknown time.
+  IF EXISTS (
+   SELECT FROM public.helper_work_commitments(host, NULL, clock_timestamp()) w
+   LEFT JOIN public."DealClaim" c ON w.kind = 'slot' AND c.id = w.id
+   LEFT JOIN public."GigBid" b ON b.id = c.bid_id AND b.user_id = host AND b.gig_id = c.subject_id
+   WHERE w.during && occupied OR (
+    -- deal_hold_bid_hours stores the gap after the bid. Keep that same
+    -- gap before it when a new appointment would end just before the job.
+    b.starts_at = lower(w.during) AND b.ends_at > b.starts_at AND upper(w.during) > b.ends_at
+    AND NEW.guard_start < b.starts_at AND NEW.guard_end > b.starts_at - (upper(w.during) - b.ends_at)
+   )
+  ) THEN
+   RAISE EXCEPTION 'Booking_no_overlap: time unavailable' USING ERRCODE = '23P01';
+  END IF;
+ END LOOP;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.booking_guard_work() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER booking_guard_work_trg
+ BEFORE INSERT OR UPDATE OF host_user_id, owner_type, owner_id, status, start_at, end_at, buffer_before_min, buffer_after_min
+ ON public."Booking" FOR EACH ROW EXECUTE FUNCTION public.booking_guard_work();
+
+-- Serialize a new or moved private block with the last hiring read. Blocking
+-- time never cancels work, discloses the reason or requires a free calendar.
+CREATE FUNCTION public.lock_private_block_host() RETURNS trigger
+LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+ PERFORM pg_advisory_xact_lock(hashtextextended('booking-host:' || NEW.user_id::text, 0));
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.lock_private_block_host() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER lock_private_block_host_trg
+ BEFORE INSERT OR UPDATE OF user_id, start_at, end_at, recurrence_rule, timezone
+ ON public."AvailabilityBlock" FOR EACH ROW EXECUTE FUNCTION public.lock_private_block_host();
+
 -- Whether Stripe has refused to ever pay them out, as payeeRefusal in services/gigEligibility.js. No account, or a setup that isn't finished, is no reason: the money waits in their wallet.
 CREATE FUNCTION public.helper_cannot_be_paid(p_helper uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = p_helper AND requirements->>'disabled_reason' LIKE 'rejected%')
