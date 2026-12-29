@@ -7,7 +7,7 @@
  *    themselves (businessMoney/paymentViews), so this and the business's monthly statement never say two things.
  *  - The lines add up to `net` to the cent, and so do the homes that are counted in them. A home that hasn't paid is an estimate.
  *    Once one has paid, those that haven't stand apart (`open`) and in no line.
- *  - Money that waits for a case or a bank stands on a line of its own: it is the crew's, but it doesn't go out yet.
+ *  - Money that waits for a case or a bank stands on a line of its own: how much of it goes out depends on how that ends.
  *  - Homes are A, B and C, here and in the file: no name and no address.
  */
 
@@ -32,15 +32,14 @@ function payoutOf(payments, day) {
   const local = (iso) => DateTime.fromISO(iso, { zone: day.timezone }).toISODate();
   if (!payments.length) return { key: 'none', text: 'Not paid yet', at: null };
   const left = payments.filter((p) => p.payment_status !== 'refunded_full');
-  if (!left.length) return { key: 'none', text: 'All of it went back', at: null };
+  // A dispute the bank decided for the home is recorded as money that went back, like a refund (stripe/stripeWebhooks.js).
+  if (!left.length) return { key: 'none', text: payments.some((p) => p.dispute_status === 'lost') ? 'The bank gave it back to the home' : 'All of it went back', at: null };
   const waits = left.filter((p) => views.payoutState(p) !== 'paid_out');
   if (!waits.length) {
     const at = left.map((p) => p.transfer_completed_at).filter(Boolean).sort().pop() || null;
     return { key: 'sent', text: at ? `Sent ${dayText(local(at))}` : 'Sent', at };
   }
-  if (waits.some((p) => views.payoutState(p) === 'disputed')) {
-    return { key: 'disputed', text: waits.some((p) => p.dispute_status === 'lost') ? 'The bank gave it back to the home' : 'Waits for the bank\'s decision', at: null };
-  }
+  if (waits.some((p) => views.payoutState(p) === 'disputed')) return { key: 'disputed', text: 'Waits for the bank\'s decision', at: null };
   if (waits.some((p) => String(p.payout_after) === 'infinity')) return { key: 'paused', text: 'Waits for the case', at: null };
   if (waits.every((p) => p.in_wallet)) return { key: 'waiting', text: 'On its way to your payout account', at: null };
   const times = waits.flatMap((p) => [p.cooling_off_ends_at, p.payout_after]).map((at) => Date.parse(at)).filter(Number.isFinite);
@@ -69,6 +68,12 @@ const waitsFor = (late) => {
   const banks = late.filter((one) => one.payout.key === 'disputed').length;
   return [late.length > banks ? 'a case' : null, banks ? 'a bank\'s dispute' : null].filter(Boolean).join(' and ');
 };
+/** Either can end with money going back, so nothing here says that what waits is the crew's. */
+const untilSettled = (late, held) => {
+  const what = waitsFor(late);
+  const both = what.includes(' and ');
+  return `${m(held)} waits until ${what} ${both ? 'are' : 'is'} settled. What goes out depends on how ${both ? 'they end' : 'it ends'}.`;
+};
 
 /** Pure: the statement of `homes`, as they come from homeOf. */
 function statementOf(day, homes) {
@@ -93,7 +98,7 @@ function statementOf(day, homes) {
   const first = next.map((one) => one.payout).filter((p) => p.at && Date.parse(p.at) > Date.now()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const key = nobodyPaid ? 'estimate' : late.length ? 'delayed' : next.length ? (sent.length ? 'on_its_way' : 'waiting') : 'paid_out';
   const when = nobodyPaid ? 'Nothing is paid yet. These are estimates.' : sent.length && next.length ? `${m(add(sent, 'net_cents'))} is sent. The rest ${first ? `goes to your payout account ${first.text.replace(/^F/, 'f')}` : 'goes out next'}.`
-    : next.length ? (first ? `Goes to your payout account ${first.text.replace(/^F/, 'f')}.` : 'Goes to your payout account next.') : sent.length ? 'Sent to your payout account. Your bank decides when it lands.' : late.length ? `${m(held)} is yours once ${waitsFor(late)} is settled. Until then it waits.` : 'Nothing goes out for this day.';
+    : next.length ? (first ? `Goes to your payout account ${first.text.replace(/^F/, 'f')}.` : 'Goes to your payout account next.') : sent.length ? 'Sent to your payout account. Your bank decides when it lands.' : late.length ? untilSettled(late, held) : 'Nothing goes out for this day.';
   const taxed = counted.filter((one) => one.tax_cents > 0);
   return {
     title: day.title, visit_text: rules.formatDay(day.service_date, { long: true }), state: { key, title: nobodyPaid ? 'Estimated payout' : 'Your payout', amount_cents: net, text: when },
