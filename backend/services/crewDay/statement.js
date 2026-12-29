@@ -59,12 +59,16 @@ function homeOf(b, index, day, share, payments) {
   }
   if (!share) return null;
   const total = paid ? add(payments, 'amount_total') : b.price_cents;
-  return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).title, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents,
+  return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).label, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents,
     // After a refund the tax isn't worked out anew yet, so nothing is said about it.
     tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken), counted: paid, payout: payoutOf(paid ? payments : [], day) };
 }
 
 const DELAYED = ['paused', 'disputed'];
+const waitsFor = (late) => {
+  const banks = late.filter((one) => one.payout.key === 'disputed').length;
+  return [late.length > banks ? 'a case' : null, banks ? 'a bank\'s dispute' : null].filter(Boolean).join(' and ');
+};
 
 /** Pure: the statement of `homes`, as they come from homeOf. */
 function statementOf(day, homes) {
@@ -89,13 +93,13 @@ function statementOf(day, homes) {
   const first = next.map((one) => one.payout).filter((p) => p.at && Date.parse(p.at) > Date.now()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const key = nobodyPaid ? 'estimate' : late.length ? 'delayed' : next.length ? (sent.length ? 'on_its_way' : 'waiting') : 'paid_out';
   const when = nobodyPaid ? 'Nothing is paid yet. These are estimates.' : sent.length && next.length ? `${m(add(sent, 'net_cents'))} is sent. The rest ${first ? `goes to your payout account ${first.text.replace(/^F/, 'f')}` : 'goes out next'}.`
-    : next.length ? (first ? `Goes to your payout account ${first.text.replace(/^F/, 'f')}.` : 'Goes to your payout account next.') : sent.length ? 'Sent to your payout account. Your bank decides when it lands.' : 'Nothing goes out for this day.';
+    : next.length ? (first ? `Goes to your payout account ${first.text.replace(/^F/, 'f')}.` : 'Goes to your payout account next.') : sent.length ? 'Sent to your payout account. Your bank decides when it lands.' : late.length ? `${m(held)} is yours once ${waitsFor(late)} is settled. Until then it waits.` : 'Nothing goes out for this day.';
   const taxed = counted.filter((one) => one.tax_cents > 0);
   return {
     title: day.title, visit_text: rules.formatDay(day.service_date, { long: true }), state: { key, title: nobodyPaid ? 'Estimated payout' : 'Your payout', amount_cents: net, text: when },
     lines: [...lines, { key: 'net', label: nobodyPaid ? 'You\'d get' : 'You get', amount_cents: net }],
     tax: taxed.length ? { amount_cents: add(taxed, 'tax_cents'), text: `${m(add(taxed, 'tax_cents'))} of sales tax is inside this. You report and pay it.${counted.some((one) => one.refunded_cents > 0) ? ' Homes that got money back aren\'t in it.' : ''}` } : null,
-    delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${late.every((one) => one.payout.key === 'disputed') ? 'a bank' : 'a case'}. ${counted.length > late.length ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
+    delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${waitsFor(late)}. ${counted.length > late.length ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
     open: open.length ? { homes: open.length, amount_cents: add(open, 'paid_cents'), text: `${homesText(open.length)} ${open.length === 1 ? 'hasn\'t' : 'haven\'t'} paid yet, and ${open.length === 1 ? 'isn\'t' : 'aren\'t'} counted here.` } : null,
     homes,
   };
