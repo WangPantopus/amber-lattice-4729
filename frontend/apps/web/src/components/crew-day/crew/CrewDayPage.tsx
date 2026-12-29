@@ -10,16 +10,16 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Checks, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
 import DatesForm from './DatesForm';
-import HomePanel, { AccessNote, AddressOpens, EtaPicker, mapsPlaceOf, sayOnTheWay, type Step } from './HomePanel';
+import HomePanel, { AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import OfferPreview from './OfferPreview';
 import ShareCard from './ShareCard';
 
 type Day = crewDays.CrewDayDetail;
 type Sheet = 'share' | 'confirm' | 'move' | 'message' | 'cancel' | 'late' | 'team' | null;
 
-function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; chosen: boolean; onOpen: () => void; order?: { up: (() => void) | null; down: (() => void) | null; at: number } }) {
+function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; chosen: boolean; onOpen: () => void; order?: { up: (() => void) | null; down: (() => void) | null; at: number; shown: boolean } }) {
   return (
     <li className={`flex items-center gap-2 rounded-xl border bg-app-surface ${chosen ? 'border-app-business' : 'border-app-border'}`}>
       {order && <span className="ml-3 grid h-7 w-7 flex-none place-items-center rounded-full bg-app-business-bg text-sm font-bold text-app-business">{order.at}</span>}
@@ -27,7 +27,7 @@ function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; 
         <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{home.address?.line ?? home.label}</span><Chip tone={home.state.tone}>{home.state.label}</Chip>{home.unread && <span className="h-2.5 w-2.5 rounded-full bg-app-business-solid"><span className="sr-only">New message</span></span>}</span>
           <span className="block text-sm leading-5 text-app-text-secondary">{[home.details, home.price_cents !== null && !home.state.line?.includes(dollars(home.price_cents)) ? dollars(home.price_cents) : null].filter(Boolean).join(', ')}</span>{home.state.line && <span className="block text-sm leading-5 text-app-text-strong">{home.state.line}</span>}</span>
         <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></button>
-      {order && <span className="flex flex-none flex-col pr-1">{(['up', 'down'] as const).map((way) => <button key={way} type="button" disabled={!order[way]} onClick={() => order[way]?.()} aria-label={`Move ${home.address?.line ?? home.label} ${way}`} className="grid h-8 w-10 place-items-center rounded-lg text-app-text-secondary hover:bg-app-hover disabled:opacity-25">{way === 'up' ? <ArrowUp className="h-4 w-4" aria-hidden /> : <ArrowDown className="h-4 w-4" aria-hidden />}</button>)}</span>}
+      {order?.shown && <span className="flex flex-none flex-col pr-1">{(['up', 'down'] as const).map((way) => <button key={way} type="button" disabled={!order[way]} onClick={() => order[way]?.()} aria-label={`Move ${home.address?.line ?? home.label} ${way}`} className="grid h-11 w-11 place-items-center rounded-lg text-app-text-secondary hover:bg-app-hover disabled:opacity-25">{way === 'up' ? <ArrowUp className="h-4 w-4" aria-hidden /> : <ArrowDown className="h-4 w-4" aria-hidden />}</button>)}</span>}
     </li>
   );
 }
@@ -42,6 +42,7 @@ function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.
   const go = async () => {
     if (!next) { onOpen(); return; }
     if (next.key === 'done') { onOpen('done'); return; }
+    if (next.key === 'start' && !await sureToStart(home)) return;
     setBusy(true);
     setProblem('');
     try { await (next.key === 'start' ? crewDays.startWork(home.id) : sayOnTheWay(home.id, eta)); onChanged(); } catch (error) { setProblem(apiError(error).message); }
@@ -53,11 +54,13 @@ function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.
       <AddressOpens home={home} />
       <AccessNote home={home} />
       {home.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">“{home.note}”</p>}
+      <ExtraPending home={home} onOver={onChanged} />
       {next?.key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
       <Problem>{problem}</Problem>
-      {next && <button type="button" className={`${crewButton} min-h-14 text-base`} disabled={busy} onClick={() => void go()}><Busy on={busy}>{next.label}</Busy></button>}
-      <div className="flex flex-wrap gap-2">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button>{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('cant_get_in')}>{stuck.label}</button>}</div>
-      {doHere && doHere.length > 0 && <div className="border-t border-app-border pt-3"><h3 className="mb-2 text-sm font-bold leading-5 text-app-text">Do here</h3><Checks items={doHere} /></div>}
+      {next && <button type="button" className={`${crewButton} min-h-14 text-base`} disabled={busy || (next.key === 'done' && Boolean(home.extra || home.extra_waiting))} onClick={() => void go()}><Busy on={busy}>{next.label}</Busy></button>}
+      <div className="flex flex-wrap gap-2">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('cant_get_in')}>{stuck.label}</button>}</div>
+      <button type="button" className={secondaryButton} onClick={() => onOpen()}>Open this home</button>
+      {doHere && <div className="border-t border-app-border pt-3"><h3 className="mb-2 text-sm font-bold leading-5 text-app-text">Do here</h3><DoHere home={home} included={doHere} /></div>}
     </section>
   );
 }
@@ -104,6 +107,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const [text, setText] = useState('');
   const [homeId, setHomeId] = useState<string | null>(wanted);
   const [firstStep, setFirstStep] = useState<Step>(null);
+  const [ordering, setOrdering] = useState(false);
   const [route, setRoute] = useState<string | null>(null);
   const [team, setTeam] = useState<{ id: string; name: string }[] | null>(null);
   // A home opens beside the list on a wide window, and over it on a phone.
@@ -194,7 +198,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-app-text">Route <span className="text-sm font-medium text-app-text-secondary">{shownRoute.done} of {shownRoute.total} reported done</span></h2>{shownRoute.done < shownRoute.total && <button type="button" className={quietButton} onClick={() => open('late')}><Clock className="h-4 w-4" aria-hidden />Running late</button>}</div>
               {day.routes.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Route date">{day.routes.map((r) => <button key={r.date} type="button" role="tab" aria-selected={r.date === shownRoute.date} onClick={() => setRoute(r.date)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${r.date === shownRoute.date ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong text-app-text'}`}>{r.date_text} ({r.total})</button>)}</div>}
-              <ol className="space-y-2">{shownRoute.stops.map((home, i) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} order={{ at: i + 1, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />)}</ol>
+              <ol className="space-y-2">{shownRoute.stops.map((home, i) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} order={{ at: i + 1, shown: ordering, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />)}</ol>
+              {shownRoute.stops.length > 1 && shownRoute.done < shownRoute.total && <button type="button" aria-pressed={ordering} className={quietButton} onClick={() => setOrdering(!ordering)}>{ordering ? 'Keep this order' : 'Change order'}</button>}
               {shownRoute.off_route.length > 0 && <><h3 className="text-sm font-semibold text-app-text-secondary">Off the route until their card is fixed</h3><ul className="space-y-2">{shownRoute.off_route.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></>}
             </section>
           )}
@@ -209,7 +214,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {!(wide && panel) && dayCards}
         </div>
       </div>
-      <BottomSheet open={!wide && Boolean(homeId)} onClose={() => setHomeId(null)} title={homeId ? 'One home' : undefined} tall fill className={longSheet}><div className="pb-6">{!wide && panel}</div></BottomSheet>
+      <BottomSheet open={!wide && Boolean(homeId)} onClose={() => setHomeId(null)} title={homeId ? day.groups.flatMap((group) => group.homes).map((home) => (home.id === homeId ? home.address?.line ?? home.label : '')).find(Boolean) ?? 'One home' : undefined} tall fill className={longSheet}><div className="pb-6">{!wide && panel}</div></BottomSheet>
       <BottomSheet open={sheet === 'share'} onClose={() => setSheet(null)} title="Street invitation" subhead="The same for every home. It never shows who has booked." tall><ShareCard day={day} /></BottomSheet>
       <BottomSheet open={sheet === 'confirm'} onClose={() => setSheet(null)} title={`Go ahead with ${day.committed} ${day.committed === 1 ? 'home' : 'homes'}?`}><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. New homes can still join.</p>{day.money && <Rows rows={[{ label: 'Projected for you', value: dollars(day.money.projected_net_cents), strong: true }]} />}<Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('confirm', () => crewDays.confirmDay(day.id), () => 'Confirmed. We told every home.')}><Busy on={busy === 'confirm'}>Confirm the day</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep waiting</button></div></BottomSheet>
       <BottomSheet open={sheet === 'move'} onClose={() => setSheet(null)} title="Move for rain" subhead="The visit is off for every home until it picks a date or cancels free. Prices stay the same." tall><DatesForm min={2} first={day.rain_date ?? null} start={day.window_start} end={day.window_end} note="Rain is in the forecast." submitLabel="Send new dates" busy={busy === 'move'} problem={problem} onSubmit={(data) => void run('move', () => crewDays.moveDay(day.id, data), () => 'Sent. Each home answers for itself.')} /></BottomSheet>

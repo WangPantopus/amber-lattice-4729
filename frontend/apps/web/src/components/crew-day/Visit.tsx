@@ -183,9 +183,12 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   const offered = can?.answer ? visit.problem?.offer ?? null : null;
   const lower = offered?.kind === 'lower_price' ? offered.total_cents : null;
   const paidAlready = visit.status === 'paid';
-  const yes = visit.problem?.return?.status === 'reported' ? "Yes, it's right now" : offered?.kind === 'finish' ? 'Let them come back' : lower === null ? 'That settles it'
+  const cameBack = visit.problem?.return?.status === 'reported';
+  // A yes that charges says how much, on the button that does it.
+  const charges = !paidAlready && (cameBack ? agreement?.total_cents ?? null : lower);
+  const yes = cameBack ? (charges ? `It's right now, pay ${dollars(charges)}` : "Yes, it's right now") : offered?.kind === 'finish' ? 'Let them come back' : lower === null ? ''
     : lower === 0 ? 'Agree, I pay nothing' : paidAlready ? `Agree to ${dollars(lower)} in all` : `Agree and pay ${dollars(lower)}`;
-  const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [['accept', yes, 'accept', primaryButton], ['decline', visit.problem?.return?.status === 'reported' ? 'Still not right' : "I don't agree", 'decline', secondaryButton],
+  const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton],
     ...(can?.help ? [['help', 'Ask Pantopus to step in', 'help', `${quietButton} w-full`] as [string, string, 'help', string]] : [])];
   const column = 'contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5';
   const rows = [...(address ? [{ label: 'Home', value: address }] : []), ...items.map((item) => ({ label: item.label, value: dollars(item.price_cents) }))];
@@ -218,8 +221,9 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
               {actions.filter((action) => action.key === 'fix_card').map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={doing.fix_card}>{action.label}</button>)}
             </ExtraAsked>}
             {visit.extra_last && !visit.extra && !settled && !work && <ExtraEnded last={visit.extra_last} />}
-            {offered && <Card title={visit.problem?.return?.status === 'reported' ? 'Is it fixed?' : 'Does this settle it?'}><div className="space-y-4">
+            {offered && <Card title={cameBack ? 'Is it fixed?' : 'Does this settle it?'}><div className="space-y-4">
               <OfferBody problem={visit.problem!} side="household" paid={paidAlready} />
+              {charges ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
               <div className="space-y-2.5">
                 {answers.map(([key, label, answer, look]) => <button key={key} type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(key, () => crewDays.answerProblem(id, { answer, ...(answer === 'help' ? {} : { offer_id: offered.id, ...(offered.kind === 'lower_price' && answer === 'accept' && offered.total_cents !== null ? { total_cents: offered.total_cents } : {}) }) }, who))}><Busy on={busy === key}>{label}</Busy></button>)}
               </div>
