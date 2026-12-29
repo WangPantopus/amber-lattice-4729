@@ -82,6 +82,8 @@ fun <T> CrewDayPage(
     action: ContentDetailTopBarAction? = null,
     secondaryAction: ContentDetailTopBarAction? = null,
     connection: CrewDayConnectionViewModel = hiltViewModel(),
+    /** Stays over the page whatever it shows: also while it can't be read. */
+    above: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     val online by connection.isOnline.collectAsStateWithLifecycle()
@@ -90,6 +92,7 @@ fun <T> CrewDayPage(
             ContentDetailTopBar(title = title, onBack = onBack, action = action, secondaryAction = secondaryAction)
             OfflineBannerHost(isOffline = !online) {
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
+                    above?.invoke()
                     when (state) {
                         CrewDayUiState.Loading -> CrewDaySkeleton()
                         is CrewDayUiState.Error ->
