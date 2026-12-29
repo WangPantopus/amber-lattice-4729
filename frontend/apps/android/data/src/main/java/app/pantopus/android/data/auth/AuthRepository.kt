@@ -1379,11 +1379,14 @@ class AuthRepository
         /** A failed protected handoff leaves this account signed in and allows retry. */
         suspend fun signOutReturningToContent(path: String): Boolean = finishLocalSignOut(null, path)
 
-        private fun shouldEraseReports(reason: SessionEndReason?): Boolean =
-            reason == null || reason.code in ERASE_REASONS || reason.discardsReports
-
-        private fun accountRemovalPending(generation: Long): Boolean =
-            lockdownGeneration == generation || deletionGeneration == generation
+        private fun shouldEraseReports(
+            reason: SessionEndReason?,
+            generation: Long? = null,
+        ): Boolean {
+            if (reason == null || reason.code in ERASE_REASONS || reason.discardsReports) return true
+            // Only the session still being closed can have a pending lockdown or deletion.
+            return generation != null && (lockdownGeneration == generation || deletionGeneration == generation)
+        }
 
         private suspend fun stopReports(erase: Boolean) {
             // A failure cleaning local files must not strand the session or skip other device cleanup.
@@ -1424,7 +1427,7 @@ class AuthRepository
                             val refresh = tokenStorage.refreshToken()
                             val userId = (_state.value as? State.SignedIn)?.user?.id ?: tokenStorage.userId()
                             // Settle outgoing work before its credentials can be replaced or removed.
-                            stopReports(shouldEraseReports(reason) || accountRemovalPending(generation))
+                            stopReports(shouldEraseReports(reason, generation))
                             socketManager.disconnect()
                             tokenStorage.clear()
                             sessionGeneration++
