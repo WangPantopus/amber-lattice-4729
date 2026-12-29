@@ -133,6 +133,16 @@ data class SessionEndReason(
     val code: String?,
     val isSecurity: Boolean,
 ) {
+    // The banner and local retention have different rules. Inactivity permits a
+    // same-account retry. A rejected device proof must retire the unsent work.
+    internal val discardsReports: Boolean
+        get() =
+            when (code) {
+                AuthErrorCodes.SESSION_EXPIRED_INACTIVE -> false
+                AuthErrorCodes.DPOP_INVALID, AuthErrorCodes.DPOP_REPLAY -> true
+                else -> isSecurity || code in AuthErrorCodes.SECURITY_SIGN_OUT
+            }
+
     val message: String
         get() =
             if (code == ACCOUNT_DELETION_UNCONFIRMED) {
@@ -1370,12 +1380,7 @@ class AuthRepository
         suspend fun signOutReturningToContent(path: String): Boolean = finishLocalSignOut(null, path)
 
         private fun shouldEraseReports(reason: SessionEndReason?): Boolean =
-            when {
-                reason == null -> true
-                reason.code == AuthErrorCodes.SESSION_EXPIRED_INACTIVE -> false
-                reason.code in ERASE_REASONS -> true
-                else -> reason.isSecurity || reason.code in AuthErrorCodes.SECURITY_SIGN_OUT
-            }
+            reason == null || reason.code in ERASE_REASONS || reason.discardsReports
 
         private suspend fun stopReports(erase: Boolean) {
             // A failure cleaning local files must not strand the session or skip other device cleanup.

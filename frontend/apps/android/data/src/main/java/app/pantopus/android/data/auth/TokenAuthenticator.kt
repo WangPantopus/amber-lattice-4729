@@ -94,7 +94,13 @@ class TokenAuthenticator
                             return response.request.withBearer(outcome.accessToken)
                         is AuthRepository.RefreshOutcome.AuthRejected -> {
                             val original = SessionEndReason.fromCode(peekErrorCode(response))
-                            if (original.isSecurity && !outcome.reason.isSecurity) original else outcome.reason
+                            // Either response can be the one that ends access to saved work.
+                            when {
+                                original.discardsReports != outcome.reason.discardsReports ->
+                                    if (original.discardsReports) original else outcome.reason
+                                original.isSecurity && !outcome.reason.isSecurity -> original
+                                else -> outcome.reason
+                            }
                         }
                         AuthRepository.RefreshOutcome.Transient ->
                             // Offline/timeout/5xx — do NOT sign out. Surface the
