@@ -172,7 +172,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{day.card.title}. {day.card.body}</p>}
               </div>
               {!plain && <StateCard tone={day.card.tone} title={day.card.title} body={day.card.body}>{day.card.progress && <Progress {...day.card.progress} />}</StateCard>}
-              {paused && <StateCard tone="neutral" title="Reserving is paused" body={paused} />}
+              {paused && <StateCard tone="neutral" title="Reserving isn't open right now" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>
             {!calledOff && <Card title="What's included" className="order-4">

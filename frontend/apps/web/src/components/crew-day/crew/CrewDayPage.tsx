@@ -84,6 +84,18 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   );
 }
 
+/** What each home pays and where that stands, once there is something to state. */
+function ByHome({ day, businessId }: { day: Day; businessId: string }) {
+  const homes = day.groups.flatMap((group) => (['ended', 'waitlist', 'needs_reply', 'waiting'].includes(group.key) ? group.homes.filter((home) => home.problem) : group.homes)).filter((home) => home.price_cents !== null);
+  if (!homes.length) return null;
+  return (
+    <Card title="By home">
+      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span></>, value: dollars(home.price_cents ?? 0) }))} />
+      <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link>
+    </Card>
+  );
+}
+
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what they can do about the day. */
 export default function CrewDayPage({ businessId, dayId }: { businessId: string; dayId: string }) {
   const router = useRouter();
@@ -151,7 +163,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
-          {day.money && <MoneyCard money={day.money} day={day} />}
+          {day.money && day.money.homes > 0 && <MoneyCard money={day.money} day={day} />}
+          {day.money && <ByHome day={day} businessId={businessId} />}
           {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
           {tools.length > 0 && (
             <Card title={onDay ? 'Run the day' : 'What you can do'}><div className="space-y-2.5">
@@ -175,7 +188,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
         <div className="space-y-5">
           <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>
           {!sheet && <Problem>{problem}</Problem>}
-          {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="New bookings are paused" body={day.paid_routes.text} />}
+          {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={day.paid_routes.text} />}
           {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('open', () => crewDays.openDay(day.id), () => 'Your Crew Day is open. Share the link.')}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
           {can.confirm_early && <button type="button" className={crewButton} onClick={() => open('confirm')}>Confirm with {day.committed} {day.committed === 1 ? 'home' : 'homes'}</button>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
