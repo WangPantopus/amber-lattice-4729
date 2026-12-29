@@ -65,7 +65,7 @@ extension LocalOfferDetailViewModel {
         Task { await reread() }
     }
 
-    func say(_ words: String) {
+    func showNotice(_ words: String) {
         toast = ToastMessage(text: words, kind: .neutral)
     }
 }

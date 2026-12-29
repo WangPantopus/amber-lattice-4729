@@ -308,7 +308,7 @@ extension LocalOfferDetailViewModel {
         guard let redemption = await couponToOrderWith() else { return }
         guard isForeground, !closed, let offer, !offer.isExpired else { return }
         let target = offer.creative.orderTarget
-        if target?.available == false { return say("\(offer.business.name) isn't taking orders on Pantopus right now.") }
+        if target?.available == false { return showNotice("\(offer.business.name) isn't taking orders on Pantopus right now.") }
         if let shop = target?.storefront {
             openStorefront(shop, offer: offer)
             return
