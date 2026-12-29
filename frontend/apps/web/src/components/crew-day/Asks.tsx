@@ -1,0 +1,42 @@
+'use client';
+
+import { useState } from 'react';
+import type { crewDays } from '@pantopus/api';
+import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
+import { Busy, Card, Problem, primaryButton, quietButton, secondaryButton } from './parts';
+
+type Ask = crewDays.CrewDayAsk;
+const look = (action: crewDays.CrewDayAction) => (action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} w-full`);
+export const openAsk = (asks: Ask[] | null | undefined, kind: Ask['kind']) => asks?.find((ask) => ask.kind === kind && ask.state === 'open') ?? null;
+
+/** How the last one of a kind ended, in the server's words. */
+export function AskEnded({ asks }: { asks: Ask[] | null | undefined }) {
+  const ended = (asks ?? []).filter((ask) => ask.state !== 'open' && ask.answer_text);
+  if (!ended.length) return null;
+  return <ul className="space-y-1">{ended.map((ask) => <li key={ask.id} className="text-sm leading-5 text-app-text-secondary">{ask.answer_text}</li>)}</ul>;
+}
+
+/** What the crew asked for while it works out a price: one more photo, or the address. Every answer is the household's own tap. */
+export function AskedOfHome({ ask, had, busy, problem, onAnswer, upload }: { ask: Ask; /** The photos the crew has already. */ had: PickedPhoto[]; busy: string; problem: string; onAnswer: (action: string, photos?: string[]) => void; upload: (file: File) => Promise<{ path: string }> }) {
+  const [photos, setPhotos] = useState<PickedPhoto[]>(had);
+  const [missing, setMissing] = useState('');
+  const fresh = photos.some((photo) => !had.some((one) => one.path === photo.path));
+  const press = (key: string) => {
+    if (key === 'send_photo') {
+      if (!fresh) { setMissing(photos.length >= 3 ? 'Leave one out first, then add the new one.' : 'Add the new photo first.'); return; }
+      onAnswer(key, photos.map((photo) => photo.path));
+      return;
+    }
+    onAnswer(key);
+  };
+  return (
+    <Card title={ask.title}><div className="space-y-4">
+      {ask.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{ask.note}”</p>}
+      {ask.text && <p className="text-sm leading-5 text-app-text-secondary">{ask.text}</p>}
+      {ask.kind === 'photo' && ask.actions.length > 0 && <PhotoPicker label="Add a photo" max={3} photos={photos} onPhotos={(next) => { setMissing(''); setPhotos(next); }} send={upload} />}
+      {ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
+      <Problem>{missing || problem}</Problem>
+      {ask.actions.length > 0 && <div className="space-y-2.5">{ask.actions.map((action) => <button key={action.key} type="button" className={look(action)} disabled={Boolean(busy)} onClick={() => press(action.key)}><Busy on={busy === `ask_${action.key}`}>{action.label}</Busy></button>)}</div>}
+    </div></Card>
+  );
+}
