@@ -30,7 +30,7 @@ router.post('/requests/:id', answer('admin_request', async (req) => {
 router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const booking = await problems.operatorAction(req.params.id, req.user.id, req.body || {});
   const people = await admin.households([booking]);
-  return { visit: admin.visit(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id))) };
+  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id))) };
 }));
 router.get('/:id', answer('admin_day', (req) => admin.detail(req.params.id, req.user.id)));
 router.post('/:id/review', answer('admin_review', async (req) => {

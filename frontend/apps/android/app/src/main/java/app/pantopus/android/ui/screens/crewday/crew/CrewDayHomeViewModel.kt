@@ -84,6 +84,7 @@ class CrewDayHomeViewModel
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
             const val DONE = "done"
+            const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."
         }
     }

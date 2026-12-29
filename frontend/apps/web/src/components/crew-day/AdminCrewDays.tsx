@@ -10,13 +10,14 @@ import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseHistory, OfferBody } from './Case';
+import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
 type Tab = crewDays.AdminCrewDayTab | 'queue';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
-export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit) => void }) {
+export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
   const [note, setNote] = useState('');
   const [cents, setCents] = useState<number | null>(null);
   // What stands in the amount's box, read or not: only an empty one means all of it.
@@ -25,9 +26,13 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
   const [problem, setProblem] = useState('');
   const open = visit.problem?.status === 'open';
   const charged = visit.status === 'paid';
-  const act = async (action: 'note' | 'release' | 'refund' | 'resolve') => {
+  // Stopped work is never charged in full: only a lower amount, or nothing, can close it.
+  const halted = Boolean(visit.stop) && !charged;
+  const waits = open && visit.stop?.urgent && !visit.stop.cleared;
+  const act = async (action: 'note' | 'clear' | 'release' | 'refund' | 'resolve') => {
     const left = (visit.price_cents ?? 0) - visit.refunded_cents;
     if (action === 'refund' && typed.trim() && (!cents || cents > left)) { setProblem(`Enter an amount from $0.01 to ${formatCents(left)}, or leave it empty for all of it.`); return; }
+    if (action === 'clear' && !window.confirm('Let work go on at this home? The crew hears it at once.')) return;
     if (action === 'release' && !window.confirm(charged ? 'Close this case for the crew? Its payout goes on, and the household gets nothing back.' : visit.status === 'done' ? `Charge the household ${formatCents(left)}? It said something was wrong, or the report came late. A late report is charged when its 24 hours are over.` : 'Close this case?')) return;
     if (action === 'refund' && !window.confirm(charged ? `Give back ${cents ? formatCents(cents) : `all of it, ${formatCents(left)},`} on this visit? This moves money and can't be undone.` : cents ? `Take ${formatCents(cents)} off and charge the other ${formatCents(left - cents)}?` : `Cancel the whole charge of ${formatCents(left)}? The household pays nothing.`)) return;
     setBusy(action);
@@ -36,8 +41,13 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       // The sum that was just confirmed, also when it is all of it: never an amount left for the server to fill in.
       onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left } : {}) })).visit);
       setNote('');
-      toast.success('Done. Both sides were told.');
-    } catch (error) { setProblem(apiError(error).message); }
+      toast.success(action === 'clear' ? 'Done. The crew was told.' : action === 'note' ? 'Sent to the household.' : 'Done. Both sides were told.');
+    } catch (error) {
+      setProblem(apiError(error).message);
+      // Refused: somebody else may have moved this money meanwhile. The case is read again and shows what is so now; a new
+      // sum is only ever sent after a new question about it.
+      if (apiError(error).status) onChange(null);
+    }
     setBusy('');
   };
   return (
@@ -46,9 +56,11 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       <div className={open || visit.can_refund ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:gap-6' : ''}><div>
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">{open ? 'First decision' : 'Closed'}: {visit.problem.resolution.replace('_', ' ')}</p>}</div>}
+      {visit.stop && <div className="mt-3 space-y-3"><Stopped stop={visit.stop} /></div>}
       {visit.case && (
         <div className="mt-3 space-y-3">
           {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}</div>}
+          {visit.refund_text && <StateCard tone="info" title="Money on its way back" body={visit.refund_text} />}
           {visit.case.money_text && <p className="text-sm font-medium leading-5 text-app-text">{visit.case.money_text}</p>}
           {visit.case.with_support && open && <Chip tone="warn">Asked Pantopus to decide</Chip>}
           {visit.case.history && visit.case.history.length > 0 && <details className="rounded-xl border border-app-border p-3" open={open}><summary className="min-h-6 cursor-pointer text-sm font-bold leading-6 text-app-text">What happened, {visit.case.history.length} {visit.case.history.length === 1 ? 'step' : 'steps'}</summary><div className="mt-3"><CaseHistory history={visit.case.history} /></div></details>}
@@ -59,9 +71,9 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       {(open || visit.can_refund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
           <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : 'Money back'}</p>
-          <Field label="Note to the household and the crew" hint="Needed for every decision. Both sides read it.">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+          <Field label="Your note" hint={visit.stop?.reason === 'wrong_home' ? 'This household may not know about the wrong home. A note goes to the household; "Work may go on" tells only the crew.' : waits ? 'Needed. A note goes to the household, and the crew can read it too. "Work may go on" tells only the crew.' : 'Needed for every decision. A note goes to the household, and the crew can read it too.'}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
-          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send a note'], ['release', charged ? 'Close and pay the crew' : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'], ...(visit.status === 'done' && visit.charge_due_text ? [['resolve', visit.charge_due_text] as const] : [])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
+          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send to the household'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(visit.status === 'done' && visit.charge_due_text ? [['resolve', visit.charge_due_text] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
           {visit.can_refund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={(text) => { setTyped(text); setProblem(''); return parseDollars(text); }} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off and charge the rest' : 'Cancel the charge'}</Busy></button></div>}
         </div>
       )}
@@ -110,13 +122,13 @@ const unheard = (queue: Queue) => queue.requests.filter((request) => request.sta
 /** Everything waiting for a person at Pantopus, the soonest deadline first. */
 function QueueList({ queue, goTo }: { queue: Queue; goTo: (tab: Tab) => void }) {
   // A report keeps the server's order, by its deadline; those a household or a crew handed to us come first.
-  const problems = [...queue.problems].sort((a, b) => Number(Boolean(b.case?.with_support)) - Number(Boolean(a.case?.with_support)));
+  const problems = [...queue.problems].sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)) || Number(Boolean(b.case?.with_support)) - Number(Boolean(a.case?.with_support)));
   const asked = unheard(queue);
   if (!problems.length && !queue.waiting.length && !asked.length) return <p className="rounded-2xl border border-app-border bg-app-surface p-6 text-center text-sm text-app-text-secondary">Nothing waits for you.</p>;
   const part = (title: string, rows: ReactNode[]) => rows.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title} <span className="font-medium text-app-text-secondary">{rows.length}</span></h3><ul className="space-y-2">{rows}</ul></section>;
   return (
     <div className="space-y-6">
-      {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={visit.problem?.due_text ? `By ${visit.problem.due_text}` : null} tone="warn"
+      {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.stop ? `Crew stopped: ${visit.stop.reason_text}` : visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={[visit.urgent ? 'Now' : null, visit.problem?.due_text ? `by ${visit.problem.due_text}` : null].filter(Boolean).join(', ').replace(/^b/, 'B') || null} tone="warn"
         line={[visit.day_title, visit.case?.with_support ? 'asked us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null].filter(Boolean).join(', ')} />))}
       {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
       {part('Homes no crew has heard from', asked.map((request) => <QueueRow key={request.id} onClick={() => goTo('requests')} title={`${request.title}, ${request.city}`} chip={null} tone="neutral" line="No local crew does this yet. Find one." />))}

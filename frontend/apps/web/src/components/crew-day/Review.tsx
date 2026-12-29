@@ -28,7 +28,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
       const { booking } = await crewDays.readVisit(id, who);
       setUnknown('');
       onVisit(booking);
-      if (!booking.quote) onClose();
+      if (!booking.quote) onClose(booking.agreement ? '' : 'Nothing was reserved, and the price you were looking at is no longer open. This is how your visit stands now.');
     } catch { setUnknown('waiting'); }
   };
 
