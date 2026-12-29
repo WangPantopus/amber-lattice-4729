@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.business_profile.storefront
 
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.CommerceProblem
@@ -105,7 +106,7 @@ internal class LastOrder(
 
     companion object {
         const val MAYBE_PLACED = "We don't know yet if your order went through. Try again: it can't be ordered twice."
-        private const val WENT_THROUGH =
+        const val WENT_THROUGH =
             "Your last order here went through: it's in Orders, bookings & rewards. What's in your bag now is another order."
         private const val HOLD_GOING = "Your last order here ended, and its card hold is still being let go. Try again in a minute."
         private const val NOT_BACK_YET =
