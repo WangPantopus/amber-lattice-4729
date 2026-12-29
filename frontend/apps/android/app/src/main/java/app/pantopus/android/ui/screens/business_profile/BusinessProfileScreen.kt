@@ -300,6 +300,8 @@ fun BusinessProfileScreen(
     LaunchedEffect(loadedId, storefront != null, storefront?.isUnread) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
         if (opened || opening.marksItem || loaded.viewerOnTeam) return@LaunchedEffect
+        // Before anything is waited for: somebody else may sign in while the shop's stock is still unread.
+        linkOwner = linkOwner ?: bagViewModel.account
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
             if (opening.suggested != null) {
@@ -315,7 +317,6 @@ fun BusinessProfileScreen(
         }
         // It waits until it is known what can be ordered: the page says that it isn't, with "Try again".
         if (opening.bringsOrder && loaded.storefront.isUnread) return@LaunchedEffect
-        linkOwner = linkOwner ?: bagViewModel.account
         // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
         val knowsMenu = !opening.bringsOrder || viewModel.findFurther(opening.wantedIds())
         opened = true
