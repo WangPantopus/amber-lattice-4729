@@ -355,7 +355,8 @@ fun BusinessProfileScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(looksFor, loadedId, storefront?.isUnread, couldNotFind) {
         val wanted = looksFor
-        if (wanted == null || loadedId == null || storefront?.isUnread == true || couldNotFind) return@LaunchedEffect
+        val canAsk = loadedId != null && storefront?.isUnread != true
+        if (wanted == null || !canAsk || couldNotFind) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!viewModel.findsOut(wanted)) {
                 // "Try again" comes at the top of the menu, so that is what they see.
