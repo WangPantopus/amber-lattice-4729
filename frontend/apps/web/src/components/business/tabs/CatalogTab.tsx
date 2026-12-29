@@ -218,7 +218,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
       ) : (
         <ItemList businessId={businessId} items={items} categories={categories} canEdit={canEdit} canManage={canManage}
           archived={{ shown: showArchived, items: (archived.data || []) as ItemRow[], loading: archived.isLoading, failed: archived.isError, show: setShowArchived, retry: () => void archived.refetch() }}
-          onChanged={readAgain} onDuplicate={duplicate}
+          onChanged={readAgain} onDuplicate={duplicate} pageHref={pageHref} ordering={commerce?.ordering_enabled === true}
           stock={commerce && (canStock || canEdit) ? { saving: stock.saving, toggle: (item, inStock) => void stock.toggle(item, inStock) } : null}
           booking={bookable ? { offered: (item) => BOOKABLE.has(item.kind), open: (item) => setBookingFor({ id: item.id, name: item.name }) } : null} />
       )}

@@ -224,6 +224,13 @@ data class CrewDayStopDto(
     val report: CrewDayStopReportDto? = null,
 )
 
+/** A number to call: [text] is shown, [number] is dialed. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPhoneDto(
+    val text: String = "",
+    val number: String = "",
+)
+
 /** One piece of extra work a home approved. Two can have the same words. */
 @JsonClass(generateAdapter = true)
 data class CrewDayApprovedExtraDto(
@@ -281,6 +288,8 @@ data class CrewDayHomeDto(
     @Json(name = "existing_damage") val existingDamage: CrewDayDamageDto? = null,
     /** "About 20 minutes short for the homes left today". It blocks nothing. */
     @Json(name = "time_text") val timeText: String? = null,
+    /** The crew's manager, for the people on the route only; null where there is no number. */
+    @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
@@ -381,6 +390,12 @@ data class CrewDayDetailDto(
     @Json(name = "reply_hours") val replyHours: Int = 24,
     @Json(name = "tax_rate_bp") val taxRateBp: Int = 0,
     @Json(name = "tax_included") val taxIncluded: Boolean = false,
+    /** The crew said that this work isn't taxed; null from a server that doesn't ask. */
+    @Json(name = "not_taxed") val notTaxed: Boolean? = null,
+    /** The crew's manager, for the people on the route only. The homes in [routes] don't repeat it. */
+    @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
+    /** What is said about the tax, or that it still has to be. */
+    @Json(name = "tax_text") val taxText: String? = null,
     val included: List<String> = emptyList(),
     val excluded: List<String> = emptyList(),
     @Json(name = "outside_only") val outsideOnly: Boolean = false,
@@ -527,6 +542,12 @@ data class CrewDayStopReportBody(
 data class CrewDayDamageBody(
     val note: String,
     @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+/** [notTaxed]: said while opening a day somebody else prepared. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOpenBody(
+    @Json(name = "not_taxed") val notTaxed: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

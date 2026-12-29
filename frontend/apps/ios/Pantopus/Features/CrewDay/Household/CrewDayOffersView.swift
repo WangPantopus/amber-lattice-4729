@@ -94,6 +94,7 @@ private struct CrewDayOfferCard: View {
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
+            if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
@@ -119,7 +120,6 @@ private struct CrewDayOfferCard: View {
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
         rows.append(.init(label: "Rain date", value: offer.rainDate.map { "\($0.dateText), \($0.windowText)" } ?? "None offered"))
-        if let ends = offer.expiresText, offer.status == "pending" { rows.append(.init(label: "This offer", value: ends)) }
         return rows
     }
 

@@ -24,7 +24,9 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/lib/guestPurchase';
 import { useMe } from '@/lib/me';
 import { asMyself, stillSignedIn } from './asMyself';
-import { agreeToTotal, bagOf, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity } from './bag';
+import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, type ShownLine } from './bag';
+import OptionsSheet from './OptionsSheet';
+import { originFor } from './originMark';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { asItIs, bagScopeOf, became, callOff, finishBag, letGoOf, rememberCheckout, settleCheckout, unfinishedCheckout, type Known } from './lastCheckout';
 import Drawer from './Drawer';
@@ -104,6 +106,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string } | null>(null);
   const [paying, setPaying] = useState<Paying | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
+  // Its options aren't what they were: they are chosen again over the bag.
+  const [again, setAgain] = useState<ShownLine | null>(null);
+  // As it is by now: it can sell out while its sheet is open.
+  const againItem = again && (lines.find((line) => line.key === again.key)?.item ?? again.item);
   const [proving, setProving] = useState(false);
   const [proofBusy, setProofBusy] = useState(false);
 
@@ -339,6 +345,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         expected_total_cents: priced.total_cents,
         ...((order.gift_card_id || order.gift_card_code) && priced.amount_due_cents !== undefined ? { expected_amount_due_cents: priced.amount_due_cents } : {}),
         customer_note: note.trim() || null,
+        // Not part of what makes it this order (`what`): a repeat may come without it.
+        ...(order.way_in === 'search' || order.way_in === 'global_search' ? { origin_mark: originFor(businessId) } : {}),
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
       purchase = { ...purchase, contents, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
@@ -603,7 +611,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
               const problem = line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
                 : line.problem === 'gone' ? 'No longer on the menu'
                   : line.problem === 'not_here' ? `Not sold here. ${onlyAt(line.item?.sold_at_location_ids, places) ?? 'It’s sold at another location'}.`
-                  : line.problem === 'options_changed' ? 'Its options changed: take it out and add it again'
+                  : line.problem === 'options_changed' ? 'Its options changed'
                     : left !== undefined ? `Only ${left} left` : null;
               return (
                 <li key={line.key} className={`flex items-start justify-between gap-3 py-3 ${problem ? '-mx-2 rounded-lg bg-amber-50 px-2' : ''}`}>
@@ -615,7 +623,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                       : line.cents != null && <p className="mt-0.5 text-sm tabular-nums text-app-text">{formatCents(line.cents)}</p>}
                   </div>
                   {line.problem
-                    ? <button type="button" onClick={() => setQuantity(businessId, line.key, 0)} className="shrink-0 rounded-lg border border-app-border px-3 py-1.5 text-sm font-semibold text-app-text hover:bg-app-hover">Take out</button>
+                    ? <div className="flex shrink-0 flex-col items-stretch gap-2">
+                      {line.problem === 'options_changed' && <button type="button" disabled={busy} aria-label={`Choose the options for ${line.name} again`} onClick={() => setAgain(line)} className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-700">Choose again</button>}
+                      <button type="button" aria-label={`Take ${line.name} out of your bag`} onClick={() => setQuantity(businessId, line.key, 0)} className="rounded-lg border border-app-border px-3 py-1.5 text-sm font-semibold text-app-text hover:bg-app-hover">Take out</button>
+                    </div>
                     : <Stepper value={line.quantity} min={0} label={line.name} disabled={busy} onChange={(quantity) => { setMessage(null); setQuantity(businessId, line.key, quantity); }} />}
                 </li>
               );
@@ -699,6 +710,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             </>
           )}
         </div>
+      )}
+      {again && againItem && store && (
+        <OptionsSheet key={again.key} item={againItem} store={store} before={again} onClose={() => setAgain(null)}
+          onAdd={(quantity, optionIds, words) => { changeLine(businessId, again.key, { quantity, optionIds, note: words }); setMessage(null); setAgain(null); }} />
       )}
     </Drawer>
   );

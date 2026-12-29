@@ -229,8 +229,11 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     public let addressPrivate: Bool?
     /// What somebody must have confirmed to pay at pickup: `home` or `phone_or_home`. Nil from an older server.
     public let payAtPickupNeeds: String?
+    /// The address of its public page, which an item's own link starts from; nil while it isn't published.
+    public let pageURL: String?
 
     private enum CodingKeys: String, CodingKey {
+        case pageURL = "page_url"
         case orderingEnabled = "ordering_enabled"
         case prepaidEnabled = "prepaid_enabled"
         case payAtPickupEnabled = "pay_at_pickup_enabled"
@@ -282,6 +285,7 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         itemsNeedingChoices = c.lenient(Int.self, forKey: .itemsNeedingChoices)
         addressPrivate = c.lenient(Bool.self, forKey: .addressPrivate)
         payAtPickupNeeds = c.lenient(String.self, forKey: .payAtPickupNeeds)
+        pageURL = c.lenient(String.self, forKey: .pageURL)
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.

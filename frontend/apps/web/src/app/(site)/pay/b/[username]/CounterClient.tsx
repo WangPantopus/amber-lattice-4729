@@ -128,9 +128,8 @@ export default function CounterClient({ username }: { username: string }) {
         setCouponId(kept.coupon);
         setOfferId(kept.offer);
       }
+      // A payment can still be pending. Keep its coupon until the outcome is known.
       if (fromBank || (!over && problem.code !== 'PAYMENT_NOT_COMPLETE')) setMessage(problem.message);
-      // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
-      if (fromBank && problem.code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
     } finally {
       setChecking(false);
       if (fromBank) window.history.replaceState(window.history.state, '', `/pay/b/${username}`);

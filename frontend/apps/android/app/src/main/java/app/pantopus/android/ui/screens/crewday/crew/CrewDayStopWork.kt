@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
@@ -70,8 +71,24 @@ private enum class StopReason(
 }
 
 /** Opens the phone's own dialer with the number in it; the person presses call. */
-private fun Context.dial911() {
-    runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "911", null))) }
+private fun Context.dial(number: String) {
+    runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
+}
+
+private fun Context.dial911() = dial("911")
+
+/** The crew's manager, under 911 and never in its place; nothing where the server gave no number. */
+@Composable
+private fun CallManager(phone: CrewDayPhoneDto?) {
+    val number = phone?.number?.takeIf(String::isNotBlank) ?: return
+    val context = LocalContext.current
+    CrewDayButton(
+        "Call your manager, ${phone.text}",
+        { context.dial(number) },
+        Modifier.testTag("crewDay.stop.manager"),
+        CrewDayButtonStyle.Secondary,
+        PantopusIcon.Phone,
+    )
 }
 
 @Composable
@@ -119,6 +136,7 @@ private fun StopSheet(
             },
     ) {
         Emergency(large = reason == StopReason.Hurt)
+        CallManager(home.managerPhone)
         when (reason) {
             null -> {
                 Column {
@@ -172,7 +190,7 @@ private fun WrongHome(started: Boolean) {
     )
     CrewDayQuiet(
         if (started) {
-            "Don't finish it. The person who lives here isn't charged."
+            "Don't finish it. Pantopus support looks at it first."
         } else {
             "Once it is sent, your manager and Pantopus know. This household isn't told: its own visit is still to come."
         },
@@ -216,6 +234,7 @@ internal fun UnsentStop(
                     if (stop.isHurt) CrewDayButtonStyle.Danger else CrewDayButtonStyle.Secondary,
                     PantopusIcon.Phone,
                 )
+                CallManager(stop.manager)
                 Text(
                     "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
                     style = PantopusTextStyle.small,
@@ -283,6 +302,7 @@ private fun StopRefused(
                 PantopusIcon.Phone,
             )
         }
+        CallManager(stop.manager)
         Text(
             listOfNotNull("${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}.", stop.problem, "Nobody was told by this phone.")
                 .joinToString(" "),
@@ -440,7 +460,10 @@ private fun DamageSheet(
 
 /** On a home whose work stopped: why, who was told, whether anyone may go on, and what was done. */
 @Composable
-internal fun StoppedWork(home: CrewDayHomeDto) {
+internal fun StoppedWork(
+    home: CrewDayHomeDto,
+    manager: CrewDayPhoneDto? = home.managerPhone,
+) {
     val stop = home.stop ?: return
     val waits = stop.urgent && !stop.cleared
     CrewDayStateCard(
@@ -459,6 +482,7 @@ internal fun StoppedWork(home: CrewDayHomeDto) {
                 Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
             }
             stop.holdText?.let { CrewDayQuiet(it) }
+            CallManager(manager)
         }
     }
     stop.report?.let { report ->

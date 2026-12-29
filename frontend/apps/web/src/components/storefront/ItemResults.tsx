@@ -9,6 +9,7 @@ import type { BusinessPageSource } from '@pantopus/api';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import { searchFailedText } from '@/lib/searchText';
 import FewFound, { useNearbyShops, type SearchedArea } from './FewFound';
+import { keepOrigin } from './originMark';
 
 // Finding the thing, not only the shop (Wave D): what a search matched on a business, and a list of things to buy or book
 // nearby. Every order of results is the server's (the words, what can be ordered, how near); nothing in it is paid for.
@@ -47,8 +48,8 @@ export function MatchedItems({ username, items, className = '' }: { username: st
 }
 
 /** One thing to buy or book: its picture, price, whose it is, how near, and what can be done with it. */
-export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult; source?: BusinessPageSource }) {
-  const shop = item.business;
+export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult & { stock_unsure?: boolean; ready_text?: string }; source?: BusinessPageSource }) {
+  const shop: ItemSearchResult['business'] & { origin_mark?: string | null } = item.business;
   const word = offerWord(item);
   const facts = [
     shop.review_count > 0 && shop.average_rating != null ? `${shop.average_rating.toFixed(1)}★` : null,
@@ -57,7 +58,7 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
   ].filter(Boolean).join(' · ');
   return (
     <li>
-      <Link href={itemHref(shop.username, item, source)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+      <Link href={itemHref(shop.username, item, source)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
           {item.image_url || shop.logo_url
             // eslint-disable-next-line @next/next/no-img-element
@@ -69,6 +70,10 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
           <span className="flex items-baseline gap-1.5 text-sm font-semibold text-app-text"><span className="min-w-0 truncate">{item.name}</span>{item.price_text && <span className="shrink-0 text-app-business">{item.price_text}</span>}</span>
           <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{[shop.name, shop.location?.name].filter(Boolean).join(' · ')}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
           {facts && <span className="block truncate text-xs text-app-text-secondary">{facts}</span>}
+          {/* Searched with a time ("quiche by 5 pm"): when it can be picked up. */}
+          {item.ready_text && <span className="block text-xs font-medium text-app-text" data-testid="item-result-ready">{item.ready_text}</span>}
+          {/* The shop counted it a while ago; its page says so too. */}
+          {item.stock_unsure && <span className="block text-xs text-app-text-secondary" data-testid="item-result-unsure">May have run out</span>}
         </span>
         {word && <span className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${word === 'Sold out' ? 'bg-app-surface-sunken text-app-text-secondary' : item.is_orderable ? 'bg-violet-600 text-white' : 'border border-violet-200 text-violet-700'}`}>{word}</span>}
       </Link>

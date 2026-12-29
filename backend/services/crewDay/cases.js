@@ -7,7 +7,8 @@
  * silence is never a yes, and support answers by the case's own time. After support decided, each side may appeal once.
  *
  * The case is kept on the booking as `proposal.case`: { offer, return, original_total_cents, with_support_at, closed_by,
- * decided_at, appeals }. Every step also stays in the events, so the first agreement and each change after it can be read.
+ * decided, appeals, last_return }. `return` is only ever the visit that is agreed or waits for the payer's word: a new offer and
+ * a decision by support each end it, so an open offer is always what there is to answer. Every step also stays in the events, so the first agreement and each change after it can be read.
  */
 
 const crypto = require('crypto');
@@ -100,7 +101,7 @@ async function propose(bookingId, userId, body = {}) {
   const offer = { id: crypto.randomUUID(), kind: body.kind, status: 'open', ...terms, note, photo_paths: paths, sent_at: nowIso() };
   // A price for stopped work: from here on the visit counts as reported, and its case ends like any other.
   const base = partial ? await require('./stops').asReported(booking, userId) : booking;
-  const offered = await bookings.transition(base, [base.status], { proposal: withCase(base, { offer, original_total_cents: caseOf(booking).original_total_cents ?? booking.price_cents }) }, (q) => unchanged(base)(q.eq('problem_status', 'open')));
+  const offered = await bookings.transition(base, [base.status], { proposal: { ...(base.proposal || {}), case: { ...require('./caseFile').withoutReturn(base), offer, original_total_cents: caseOf(booking).original_total_cents ?? booking.price_cents } } }, (q) => unchanged(base)(q.eq('problem_status', 'open')));
   await store.addEvent({ day, booking: offered, actorUserId: userId, actorRole: 'crew', kind: 'problem_offered', data: { ...offer, replaces: caseOf(booking).offer?.status === 'open' ? caseOf(booking).offer.id : null }, visibleTo: 'both' });
   await notices.caseAnswered(day, offered, offerTitle(offer), note).catch(() => {});
   return offered;
@@ -141,7 +142,8 @@ async function answer(bookingId, who, body = {}) {
   mustBeOpen(booking);
   if (body.answer === 'help') return askHelp(day, booking, who);
   if (!offer || offer.id !== body.offer_id) throw refuse('OFFER_CLOSED', 'The crew changed its offer. Refresh to see where it stands.');
-  if (visit?.status === 'reported') return afterReturn(day, booking, who, body.answer, body.charge_ok);
+  // An open offer is newer than any return visit, and it is what the payer read.
+  if (visit?.status === 'reported' && offer.status !== 'open') return afterReturn(day, booking, who, body.answer, body.charge_ok);
   if (offer.status !== 'open') throw refuse('OFFER_CLOSED', 'This offer is no longer open. Refresh to see where it stands.');
   if (body.answer === 'decline') {
     const declined = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'declined', answered_at: nowIso() } }) }, sameOffer(offer));
@@ -354,6 +356,7 @@ async function view(booking, day, side, events, reader = {}) {
   // Reported work, or work that stopped after it began, once support has answered an urgent stop.
   const priceable = settledWork(booking) || (rules.stopped(booking) && Boolean(booking.started_at) && !require('./stops').uncleared(booking));
   const signed = async (paths) => photos.signedUrls(paths || []);
+  const visitView = async (one) => (one ? { status: one.status, visit_text: visitText(one), note: one.note || null, photos: await signed(one.photo_paths) } : null);
   const since = events.findLastIndex((e) => ['problem_opened', 'report_late', 'work_stopped'].includes(e.kind));
   return {
     ...require('./caseFile').facts(booking, day, side),
@@ -365,7 +368,9 @@ async function view(booking, day, side, events, reader = {}) {
       ...(side === 'household' && open && offer.status === 'open' && offer.total_cents !== undefined && booking.status !== 'paid' ? { pay: again.words(booking, offer.total_cents, { accepting: true }) } : {}),
       ...(side === 'crew' && reader.seesMoney && offer.total_cents !== undefined ? { you_keep_cents: offer.total_cents ? await money.keeps(day, booking, offer.total_cents, offer.tax_cents) : 0 } : {}),
     } : null,
-    return: visit ? { status: visit.status, visit_text: visitText(visit), note: visit.note || null, photos: await signed(visit.photo_paths) } : null,
+    return: await visitView(visit),
+    // One that was made and is over: to be read, never to be answered.
+    last_return: await visitView(now.last_return),
     history: events.slice(Math.max(0, since)).filter((e) => LINES[e.kind] && (showMoney || !['refunded'].includes(e.kind))).map((e) => ({ at: e.created_at, at_text: rules.formatDeadline(e.created_at, day.timezone),
       who: e.actor_role === side ? 'you' : ['system', 'operator'].includes(e.actor_role) ? 'pantopus' : e.actor_role,
       text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day, side) })),
@@ -384,4 +389,4 @@ async function view(booking, day, side, events, reader = {}) {
   };
 }
 
-module.exports = { propose, returned, answer, agreed, withdraw, lateCase, acceptLate, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };

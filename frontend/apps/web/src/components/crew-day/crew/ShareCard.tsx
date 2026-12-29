@@ -35,7 +35,7 @@ export default function ShareCard({ day, busy, onInvite }: { day: crewDays.CrewD
       {day.past_customers > 0 && !full && (
         <section className="space-y-3" aria-labelledby="crew-day-past">
           <h3 id="crew-day-past" className="text-base font-bold leading-6 text-app-text">Past customers nearby</h3>
-          <p className="text-sm leading-5 text-app-text-secondary">{day.past_customers} {day.past_customers === 1 ? 'home' : 'homes'} you worked for asked to hear from you and {day.past_customers === 1 ? 'is' : 'are'} close enough.</p>
+          <p className="text-sm leading-5 text-app-text-secondary">You worked for {day.past_customers} {day.past_customers === 1 ? 'home' : 'homes'} nearby. {day.past_customers === 1 ? 'It gets' : 'Each gets'} one notice about this day.</p>
           <button type="button" className={secondaryButton} disabled={busy} onClick={onInvite}><Busy on={busy}><Users className="h-4 w-4 flex-none" aria-hidden />Invite {day.past_customers === 1 ? 'it' : `all ${day.past_customers}`}</Busy></button>
         </section>
       )}
