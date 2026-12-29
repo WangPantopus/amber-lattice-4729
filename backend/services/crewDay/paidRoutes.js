@@ -6,7 +6,8 @@
  * Closed until every value below is configured, and only the founder configures them, after confirming the funding, what
  * the processor really holds Pantopus liable for, and who runs the days. Nothing here, in an app or in a flag's default opens it.
  * Closed or paused: nobody opens a day, reserves or adds extra work. Asking, questions, prices and quotes work, and every
- * home that reserved carries on: its hold, its visit, its charge and its refund.
+ * home that reserved carries on: its hold, its visit, its charge and its refund. A street's payment link takes no new
+ * payment either, also one that was out before (businessMoney/crewDayLinks.js); what was paid on it stays.
  *
  *   CREW_DAY_PAID_ROUTES=on            the founder's yes
  *   CREW_DAY_RESERVE_CENTS             the money set aside for Crew Days

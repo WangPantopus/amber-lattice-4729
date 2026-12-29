@@ -35,8 +35,8 @@ function visit(b, day, person) {
     address: [b.address_line, b.address_city, b.address_state, b.address_zip].filter(Boolean).join(', ') || null, status: b.status,
     state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
     visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: b.charge_due_at,
-    charge_due_text: b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note,
-    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.KINDS[b.problem_kind] || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
+    charge_due_text: b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
+    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
       due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
     can_refund: ['done', 'payment_failed', 'paid'].includes(b.status) && b.price_cents > b.refunded_cents,
   };

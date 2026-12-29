@@ -13,6 +13,9 @@
  *    processing included. Someone who had bought from the crew before is its own customer, at its own rate, as anywhere
  *    else. A house pays the same price either way.
  *  - The crew is told the price and what Pantopus keeps when the link is made, before anyone pays.
+ *  - It takes new payments only while Crew Days take paid commitments (crewDay/paidRoutes), however long it has been out.
+ *    That is asked when a payment starts and again right before a card is charged, so a page left open, or a card held
+ *    earlier, charges nothing: the hold is let go. What was paid stays paid, with its receipt, its refund and its payout.
  *  - Its public answers are a pay-link's own, so an app made before this one pays it too, without asking for the house.
  */
 
@@ -42,6 +45,11 @@ const HELD = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transf
 const { fail } = guestCheckout;
 const invalid = (message, field) => fail(422, 'VALIDATION', message, { field });
 const closed = () => fail(404, 'unavailable', "This payment link isn't available.");
+// Said only where it is known: nothing was started, or its card hold is confirmed gone. The page can't know what its reader
+// started earlier, so it says no more than that it charges nothing itself.
+const PAUSED_TEXT = "This street isn't taking payments right now. Nothing was charged.";
+const PAUSED_PAGE_TEXT = "This street isn't taking payments right now. Nothing is charged here.";
+const paidRoutes = () => require('../crewDay/paidRoutes');
 
 async function read(query, what) {
   const { data, error } = await query;
@@ -69,11 +77,67 @@ const zoneOf = (business) => (business?.timezone !== 'UTC' && validTimezone(busi
 const today = (business) => DateTime.now().setZone(zoneOf(business)).toISODate();
 const lastDayOf = (link) => (link.due_date ? String(link.due_date).slice(0, 10) : null);
 
-/** Why nobody can pay it now: 'stopped', 'ended' (its last day has passed) or 'crew' (the crew can't be paid). Null while they can. */
+/** Refuses a new payment of `cents` while Crew Days take none, or when it would pass their limits. One that can't be told counts as closed. */
+async function mustTakePayments(cents) {
+  try {
+    await paidRoutes().mustBeOpen('household', { cents });
+  } catch (err) {
+    if (err.code === 'PAID_ROUTES_PAUSED') throw fail(409, 'PAID_ROUTES_PAUSED', PAUSED_TEXT);
+    logger.warn('crewDayLinks.limits_unread', { error: err.message });
+    throw fail(503, 'PAY_LINK_UNAVAILABLE', "We couldn't check this street's payments just now. Please try again in a moment.");
+  }
+}
+
+/** What a held card on a street's link that is refused hears. Every app made so far knows this code as "nothing was taken". */
+const notTaken = () => Object.assign(fail(409, 'PAYMENT_REFUSED', PAUSED_TEXT), { captureRefused: true });
+
+/**
+ * Lets a house's card hold go, and answers what is so afterwards: true only when the processor confirmed it is gone. False
+ * while that isn't known, or when a capture got there first.
+ */
+async function letGo(paymentId) {
+  const stripeService = require('../../stripe/stripeService');
+  const statusNow = async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    if (error) throw error;
+    return data?.payment_status;
+  };
+  try {
+    if (await statusNow() === 'capture_pending') await stripeService.resumeStalledCapture(paymentId, { release: true });
+    else await stripeService.cancelAuthorization(paymentId);
+  } catch (err) {
+    logger.warn('crewDayLinks.hold_not_let_go', { paymentId, error: err.message });
+  }
+  return await statusNow().catch(() => null) === 'canceled';
+}
+
+/**
+ * Right before a house's card is charged (invoicePayments.captureGate). Refused: its hold is let go here, and only a hold
+ * known to be gone is said not to have been charged. While it isn't known the answer is false: nothing is captured from
+ * here, the payer hears that it isn't finished, and the next look (the page's, the webhook's, the hourly run's) settles it.
+ */
+async function mayCapture(row) {
+  try {
+    await mustTakePayments(row.total_cents);
+    return true;
+  } catch (err) {
+    if (err.code !== 'PAID_ROUTES_PAUSED') throw err;
+    if (await letGo(row.payment_id)) throw notTaken();
+    return false;
+  }
+}
+
+/** Why a payment whose hold is gone (`canceled`, so never charged) was let go, for whoever asks afterwards. Null when it wasn't this. */
+async function whyLetGo() {
+  return (await paidRoutes().view('household')).open ? null : notTaken();
+}
+
+/** Why nobody can pay it now: 'stopped', 'ended' (its last day has passed), 'crew' (the crew can't be paid) or 'paused' (Crew Days take no payments). Null while they can. */
 async function closedBy(link, business) {
   if (link.status !== 'draft') return 'stopped';
   if (lastDayOf(link) && lastDayOf(link) < today(business)) return 'ended';
-  return business && await payLinks.counterOpen(link.business_user_id, business) ? null : 'crew';
+  if (!business || !await payLinks.counterOpen(link.business_user_id, business)) return 'crew';
+  return (await paidRoutes().view('household')).open ? null : 'paused';
 }
 
 /** What still has to happen before the crew can be paid by link, as the admin page says it; null when nothing. */
@@ -105,11 +169,15 @@ async function preview(link, viewer = null) {
   const business = await payLinks.publicBusiness(link.business_user_id);
   if (!business) return null;
   const why = await closedBy(link, business);
-  const view = await payLinks.preview({ ...link, status: why ? 'draft' : 'sent', due_date: null, crew_day_link_id: link.id }, viewer, business);
+  // Paused is for now, not for good. Someone signed in reads it where every app already shows the server's words with "Try
+  // again", which is what a checkout held by another payer gets; a guest's page reads `closed_text`.
+  const pausedFor = why === 'paused' && viewer;
+  const view = await payLinks.preview({ ...link, status: why && !pausedFor ? 'draft' : 'sent', due_date: null, crew_day_link_id: link.id }, viewer, business);
+  if (pausedFor && view.checkout?.state !== 'own_business') view.checkout = { state: 'held_by_someone_else', text: PAUSED_PAGE_TEXT };
   const paid = viewer ? (await rowsOf(link, viewer.id)).find(invoicePayments.wasPaid) : null;
   return {
     ...view,
-    crew_day: why ? { closed_text: `This payment link is closed. Ask ${business.name} how to pay.` } : {},
+    crew_day: why ? { closed_text: why === 'paused' ? PAUSED_PAGE_TEXT : `This payment link is closed. Ask ${business.name} how to pay.` } : {},
     ...(paid ? { paid_screen: await payLinks.paidScreen(paid, business) } : {}),
   };
 }
@@ -160,10 +228,15 @@ async function accountRowId(link, userId, requestId) {
  */
 async function start(link, viewer, { house = null, requestId = null, ...payment }) {
   const business = await payLinks.publicBusiness(link.business_user_id);
-  if (await closedBy(link, business)) throw closed();
+  const why = await closedBy(link, business);
+  if (why && why !== 'paused') throw closed();
   if (await shared.isBusinessInsider(business.id, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   if (viewer.id && await require('../blockService').isBlocked(viewer.id, business.id)) throw closed();
   const id = viewer.guest ? rowId(link, `guest-${viewer.guest.ref}`) : await accountRowId(link, viewer.id, requestId);
+  // Refused here before a new row is made for it. One started earlier goes on: it may have been paid, and if it wasn't,
+  // startPayment lets its card go and refuses.
+  const [earlier] = await read(supabaseAdmin.from('BusinessInvoice').select('id').eq('id', id), 'Crew Day payment read failed');
+  if (!earlier) await mustTakePayments(link.total_cents);
   const label = houseOf(house);
   // The receipt says which house and which day; the crew's lists show the house by its label.
   const words = { customer_label: label, memo: [label, link.memo].filter(Boolean).join(' · ') || null };
@@ -201,8 +274,8 @@ async function makeLink(crew, body, adminId) {
   const { what, price_cents: price, tax_cents: tax, where, last_day: lastDay } = body || {};
   const item = clean(what, WORDS_MAX);
   if (!item) throw invalid('Say what each house pays for.', 'what');
-  // No new street is charged while Crew Days take no paid commitments. A link that is already out keeps working.
-  await require('../crewDay/paidRoutes').mustBeOpen('crew').catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
+  // No new street is charged while Crew Days take no paid commitments.
+  await paidRoutes().mustBeOpen('crew').catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
   const business = await payLinks.publicBusiness(crew.id);
   const missing = await missingFor(crew.id, business);
   if (missing) throw fail(409, 'CREW_NOT_READY', missing);
@@ -287,7 +360,7 @@ async function linksOf(crewId) {
       price_text: priceText(link),
       where: link.memo || null,
       open: !why,
-      state_text: { stopped: 'Stopped', ended: `Closed after ${until}`, crew: 'Not taking payments' }[why] || (until ? `Open through ${until}` : 'Open'),
+      state_text: { stopped: 'Stopped', ended: `Closed after ${until}`, crew: 'Not taking payments', paused: 'Paused with all paid Crew Days' }[why] || (until ? `Open through ${until}` : 'Open'),
       keeps_text: `Pantopus keeps ${quote.pantopus_fee_text} of each house's payment (${quote.fee_pct}%), card processing included. The crew gets ${quote.you_get_text}${link.tax_cents ? ', its sales tax included' : ''}.`,
       paid_text: paid.length ? `${paid.length} paid, ${shared.money(sum((payment) => payment.amount_total))}${back ? `, ${shared.money(back)} refunded` : ''}. `
         + `Pantopus kept ${shared.money(sum((payment) => (payment.payment_status === 'refunded_full' ? 0 : payment.amount_platform_fee)))}.` : 'Nobody has paid yet.',
@@ -301,4 +374,4 @@ async function linksOf(crewId) {
   return { links: views, missing };
 }
 
-module.exports = { isLink, preview, start, basisFor, rowToConfirm, makeLink, stopLink, linksOf };
+module.exports = { isLink, preview, start, mustTakePayments, letGo, mayCapture, whyLetGo, basisFor, rowToConfirm, makeLink, stopLink, linksOf };
