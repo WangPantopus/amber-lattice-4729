@@ -99,6 +99,7 @@ data class CrewDaysTabActions(
 )
 
 @Composable
+@Suppress("LongMethod")
 fun CrewDaysTab(
     actions: CrewDaysTabActions,
     viewModel: CrewDaysTabViewModel = hiltViewModel(),

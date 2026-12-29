@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitScreen
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitViewModel
 
 /** Crew Day's pages (docs/product/crew-day/README.md), a household's and the crew's. Kept out of `RootTabScreen`, as Plans' are. */
+@Suppress("TooManyFunctions")
 object CrewDayRoutes {
     private const val CODE = CrewDayInvitationViewModel.CODE_KEY
     private const val BOOKING = CrewDayVisitViewModel.BOOKING_ID_KEY
