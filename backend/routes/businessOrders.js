@@ -12,6 +12,8 @@
  *   GET   /:businessId/orders/:orderId                one order (orders.manage)
  *   POST  /:businessId/orders/:orderId/accept         { prep_minutes? }
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
+ *   POST  /:businessId/orders/:orderId/hand-over      { code }: the four digits the customer says (orders.manage)
+ *   POST  /:businessId/orders/:orderId/counter-payment { paid }: money taken at the counter, or taken off again (orders.manage)
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
@@ -28,6 +30,7 @@
  *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
+ *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
  *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
@@ -277,6 +280,21 @@ businessRouter.post('/:businessId/orders/:orderId/status', privateAnswer, verify
   }
 });
 
+// Both answer the order as it then stands; a refusal about the code or the money carries `details` for the ticket.
+const atTheCounter = (path, act, line) => businessRouter.post(`/:businessId/orders/:orderId/${path}`, privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const view = await orders.viewForBusiness(await act(order, req.body || {}, { actorId: req.user.id }), await permsOf(req), await giftView(req));
+    res.json({ order: view, show_stripe_unlock_prompt: view.show_stripe_unlock_prompt });
+  } catch (err) {
+    sendError(res, err, line);
+  }
+});
+atTheCounter('hand-over', (order, body, by) => orders.handOver(order, body.code, by), 'Order handover error');
+atTheCounter('counter-payment', (order, body, by) => orders.counterPayment(order, body.paid, by), 'Counter payment error');
+
 businessRouter.post('/:businessId/orders/:orderId/decline', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
@@ -497,6 +515,18 @@ buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res)
     res.json(await buyerAnswer(req, await orders.buyerCancel(order)));
   } catch (err) {
     sendError(res, err, 'Order cancel error');
+  }
+});
+
+// The code was seen by someone else, or read out wrong: a new one, for the proven buyer only.
+buyerRouter.post('/:orderId/pickup-code', knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    if (!req.user && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await orders.newPickupCode(order)));
+  } catch (err) {
+    sendError(res, err, 'Pickup code error');
   }
 });
 

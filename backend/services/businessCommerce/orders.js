@@ -38,6 +38,7 @@ const settingsOf = require('./settings');
 const orderableItems = require('./orderableItems');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
+const pickupCode = require('./pickupCode');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
@@ -369,13 +370,16 @@ function countVisitAgain(order) {
   void require('../businessCustomers').recountBusinessCustomer(order.business_user_id, order.customer_user_id);
 }
 
+/** The counter's money is on the order: it is given back, and taken off, before the order ends without being picked up. */
+const counterPaid = (order) => fail(409, 'COUNTER_PAID', `You recorded ${shared.money(order.total_cents)} paid at the counter. Give it back and remove that payment first.`);
+
 /**
  * Ends an order unfulfilled (`to`: declined, expired or cancelled). The call whose move it was lets the card hold go
  * (or returns the money), and tells people. Throws ORDER_ALREADY_CLOSED when the order was somewhere else.
  */
 async function close(order, to, { from, patch = {}, by }) {
   const moved = await transition(order.id, from, to, patch);
-  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
+  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
   if (moved.changed) {
     await payments.settleClosed(moved.order);
     await events.closed(moved.order, { by }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
@@ -562,6 +566,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       ...(priced.coupon?.applied ? { coupon_redemption_id: priced.coupon.redemption.id } : {}),
       prep_minutes: priced.prepMinutes,
       ...(note ? { customer_note: note } : {}),
+      // The buyer's app can show the four digits, so this order is handed over with them (pickupCode.js). Fixed from here on.
+      ...(body.pickup_code === true ? { pickup_code_required: true } : {}),
       accept_timeout_minutes: ctx.settings.accept_timeout_minutes,
       // A card order's deadline is set when its card is authorized (markAuthorized); one paid at pickup is sent now.
       ...(slot ? { scheduled_for_at: slot.scheduled_for_at, pickup_window_end_at: slot.pickup_window_end_at,
@@ -890,6 +896,7 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
 async function updateStatus(order, to, { actorId = null } = {}) {
   if (!['preparing', 'ready', 'completed', 'no_show'].includes(to)) throw invalid('status', 'Choose the next step.');
   if (order.status === to) return order;
+  if (to === 'completed' && order.pickup_code_required) throw pickupCode.codeNeeded(order);
   if (to === 'no_show') {
     if (order.payment_mode !== 'pay_at_pickup' || order.status !== 'ready') throw closedError(order.status);
     const from = views.noShowFromMs(order);
@@ -905,17 +912,52 @@ async function updateStatus(order, to, { actorId = null } = {}) {
     current = through.order;
   }
   const from = { preparing: ['accepted'], ready: ['accepted', 'preparing'], completed: ['ready'], no_show: ['ready'] }[to];
-  const moved = await transition(current.id, from, to, {});
-  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
+  const moved = await transition(current.id, from, to, to === 'completed' && actorId ? { handed_over_by_user_id: actorId } : {});
+  if (!moved.ok) {
+    throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'PICKUP_CODE_REQUIRED' ? pickupCode.codeNeeded(moved.order)
+      : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
+  }
   if (moved.changed) {
     if (actorId && ['completed', 'no_show'].includes(to)) {
       await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: `orders.${to}`,
-        targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number } }).catch(() => null);
+        targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number, ...(to === 'completed' ? { proof: 'none' } : {}) } }).catch(() => null);
     }
     await events.moved(moved.order, { quiet: to === 'no_show' || to === 'preparing' })
       .catch((err) => logger.warn('businessOrders.status_events_skipped', { orderId: order.id, error: err.message }));
   }
   return moved.order;
+}
+
+/** The customer said their code and staff typed it (pickupCode.js): picked up, once. */
+async function handOver(order, typed, { actorId }) {
+  const done = await pickupCode.handOver(order, typed, actorId);
+  if (done.changed) {
+    countVisitAgain(done.order);
+    await events.moved(done.order).catch((err) => logger.warn('businessOrders.status_events_skipped', { orderId: order.id, error: err.message }));
+  }
+  return done.order;
+}
+
+/** Money taken at the counter, recorded or taken off again. Both sides' open screens read the order anew. */
+async function counterPayment(order, paid, { actorId }) {
+  const done = await pickupCode.counterPayment(order, paid, actorId);
+  if (done.changed) await events.helpChanged(done.order).catch(() => null);
+  return done.order;
+}
+
+/** Support put a mistyped address right (routes/adminOrders.js). */
+async function correctGuestEmail(order, email) {
+  const saved = await transition(order.id, null, null, { guest_email: email });
+  if (!saved.ok) throw notFound();
+  await events.addressCorrected(saved.order);
+  return saved.order;
+}
+
+/** A new pickup code for the buyer; the one before stops working. */
+async function newPickupCode(order, { unlock = false } = {}) {
+  const now = await pickupCode.replace(order, { unlock });
+  await events.helpChanged(now).catch(() => null);
+  return now;
 }
 
 /**
@@ -1457,7 +1499,7 @@ async function outlineForGuest(order) {
 }
 
 async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
-  const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId });
+  const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId, withCode: true });
   return view;
 }
 
@@ -1660,7 +1702,7 @@ async function sweepStale({ limit = 50 } = {}) {
   for (const order of data || []) {
     try {
       const through = order.status === 'ready' ? { ok: true } : await transition(order.id, ['accepted', 'preparing'], 'ready', {});
-      const moved = through.ok ? await transition(order.id, ['ready'], 'completed', {}) : through;
+      const moved = through.ok ? await transition(order.id, ['ready'], 'completed', order.pickup_code_required ? { nobody_closed_it: true } : {}) : through;
       if (!moved.ok || !moved.changed) continue;
       ended += 1;
       logger.info('businessOrders.closed_stale', { orderId: order.id, from: order.status });
@@ -1673,7 +1715,7 @@ async function sweepStale({ limit = 50 } = {}) {
 }
 
 module.exports = {
-  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
+  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, correctGuestEmail, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,

@@ -74,7 +74,8 @@ const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0
  */
 function paymentState(order, payment, gift = null) {
   if (order.payment_mode === 'pay_at_pickup') {
-    if (order.status === 'completed') return 'collected_at_pickup';
+    // With a pickup code the money is recorded on its own; without one, "Picked up" says both.
+    if (order.counter_paid_at || (order.status === 'completed' && !order.pickup_code_required)) return 'collected_at_pickup';
     return CLOSED.includes(order.status) ? 'not_collected' : 'due_at_pickup';
   }
   const giftPaid = gift?.paidCents || 0;
@@ -235,7 +236,10 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     payment_state: state,
     // An order no card was asked for has no card hold to speak of.
     payment_state_text: (order.payment_mode === 'prepaid' && !payment && due === 0 && (order.total_cents === 0 && state === 'paid' ? 'Nothing to pay' : NO_CARD_WORDS[state]))
-      || PAYMENT_WORDS[state],
+      || (order.pickup_proof === 'unconfirmed' && state === 'not_collected' ? 'Payment not recorded' : PAYMENT_WORDS[state]),
+    // Handed over with the customer's four digits (pickupCode.js), and how it was in the end: code, none, unconfirmed.
+    pickup_code_required: order.pickup_code_required === true,
+    pickup_proof: order.pickup_proof || null,
   };
 }
 
@@ -282,7 +286,7 @@ function returnedKeys(order, payment, refunded) {
  * @param {{ order: object, items: object[], payment: object|null, business: object, review?: object|null }} parts
  *   `business`: businessCard()'s answer; `review`: what the buyer can review now (reviewFor), or null
  */
-function buyerView({ order, items, payment: paid, business, review = null, gift = null, giftCards = false }) {
+function buyerView({ order, items, payment: paid, business, review = null, gift = null, giftCards = false, withCode = false }) {
   const payment = returnedRefunds.asReached(paid, paid?.returned);
   const shared = core(order, items, payment, { timeZone: business?.timezone, gift, giftCards });
   const back = refundedOf(payment, gift);
@@ -303,6 +307,8 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
     amount_text: rowAmount(order, shared.payment_state, back),
     ...returnedKeys(order, payment, back.refunded_cents),
     is_guest: !order.customer_user_id,
+    // Only on the order's own page, for its proven buyer, once it is ready: never in a list, a notice or an answer about something else.
+    ...(withCode && require('./pickupCode').codeFor(order) ? { pickup_code: require('./pickupCode').codeFor(order) } : {}),
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
     can_review: Boolean(review),
@@ -336,14 +342,18 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   const out = [];
   if (!perms.manage) return out;
   const prepaid = order.payment_mode === 'prepaid';
+  const coded = order.pickup_code_required === true;
   if (order.status === 'placed') out.push('accept', 'decline');
-  if (order.status === 'accepted') out.push('preparing', 'ready', 'completed');
-  if (order.status === 'preparing') out.push('ready', 'completed');
+  if (order.status === 'accepted') out.push('preparing', 'ready', ...(coded ? [] : ['completed']));
+  if (order.status === 'preparing') out.push('ready', ...(coded ? [] : ['completed']));
+  if (coded && !prepaid && ['accepted', 'preparing', 'ready'].includes(order.status)) out.push(order.counter_paid_at ? 'remove_payment' : 'record_payment');
+  if (coded && order.status === 'ready' && (prepaid || order.counter_paid_at)) out.push('hand_over');
   if (order.status === 'ready') {
+    // For an order with a code this only reaches an app from before codes, whose button then says what is needed.
     out.push('completed');
-    if (!prepaid && noShowFromMs(order) !== null && nowMs >= noShowFromMs(order)) out.push('no_show');
+    if (!prepaid && !order.counter_paid_at && noShowFromMs(order) !== null && nowMs >= noShowFromMs(order)) out.push('no_show');
   }
-  if (['accepted', 'preparing', 'ready'].includes(order.status) && (!prepaid || perms.refund)) out.push('cancel');
+  if (['accepted', 'preparing', 'ready'].includes(order.status) && (!prepaid || perms.refund) && !order.counter_paid_at) out.push('cancel');
   if (canRefund(order, payment, perms, gift)) out.push('refund');
   return out;
 }
@@ -381,6 +391,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     allowed_actions: allowedActions(order, payment, perms, nowMs, gift),
     accept_seconds_left: order.status === 'placed' && order.accept_deadline_at
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
+    pickup_code_locked_until: order.status === 'ready' && ms(order.pickup_code_locked_until) > nowMs ? iso(order.pickup_code_locked_until) : null,
+    counter_paid_at: iso(order.counter_paid_at),
     no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: order.external_provider
@@ -577,14 +589,14 @@ async function reviewFor(order, businessName, asked = new Map()) {
  * Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each).
  * `viewerId`: the signed-in person who is looking; none for a guest's receipt link.
  */
-async function buyerViews(orders, { withReview = false, giftCards = false, viewerId = null } = {}) {
+async function buyerViews(orders, { withReview = false, giftCards = false, viewerId = null, withCode = false } = {}) {
   if (!orders.length) return [];
   const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
   const asked = new Map();
   const helped = await require('./orderHelp').forBuyer(orders, businesses, viewerId);
   return Promise.all(orders.map(async (order) => ({ ...buyerView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, business: businesses.get(order.id),
-    gift: gifts.get(order.id) || null, giftCards,
+    gift: gifts.get(order.id) || null, giftCards, withCode,
     review: withReview ? await reviewFor(order, businesses.get(order.id)?.name, asked) : null,
   }), ...helped.get(order.id) })));
 }

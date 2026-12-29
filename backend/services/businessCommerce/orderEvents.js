@@ -297,11 +297,12 @@ async function moved(order, { quiet = false } = {}) {
   toBuyerSockets(order, business.name);
   if (quiet) return;
   if (order.status === 'ready') {
-    await toBuyer(order, { type: 'order_ready', title: `Order ${order.order_number} is ready for pickup`, body: `At ${business.name}` });
+    await toBuyer(order, { type: 'order_ready', title: `Order ${order.order_number} is ready for pickup`,
+      body: `At ${business.name}${order.pickup_code_required ? '. Open the order for your pickup code' : ''}` });
     // Where to go stays on the order's page until somebody has shown they read this address.
     const how = business.pickup_instructions && require('../guestProof').emailProven(order) ? ` ${business.pickup_instructions}` : '';
     await emailGuest(order, { subject: `Your order ${order.order_number} is ready for pickup`,
-      words: `Your order ${order.order_number} is ready for pickup at ${business.name}.${how}` });
+      words: `Your order ${order.order_number} is ready for pickup at ${business.name}.${how}${order.pickup_code_required ? ' Open your order for the code to say at pickup.' : ''}` });
   } else if (order.status === 'completed') {
     await toBuyer(order, { type: 'order_completed', title: `Thanks for picking up from ${business.name}!`, body: 'How was it?' });
   }
@@ -389,4 +390,11 @@ async function giftRefunded(order, { cents, key }) {
   await emailGuest(order, { subject: title, words: `${business.name} refunded ${shared.money(cents)} of your order ${order.order_number}. It is back ${where}.` });
 }
 
-module.exports = { helpChanged, refundChanged, giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+/** Support put a guest's mistyped address right: the link to their order goes to the new one. */
+async function addressCorrected(order) {
+  const business = await businessOf(order);
+  await emailGuest(order, { subject: `Your order from ${business.name}`,
+    words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
+}
+
+module.exports = { addressCorrected, helpChanged, refundChanged, giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
