@@ -141,52 +141,36 @@ struct StorefrontItemSheet: View {
             heading
                 .padding(.top, isBeside ? Spacing.s4 : Spacing.s0)
                 .placeColumn(places.words, order: 1, trimsTop: Spacing.s4)
-            if item.inStock {
-                ForEach(Array(item.options.enumerated()), id: \.element.id) { index, group in
-                    options(group)
-                        .padding(.top, Spacing.s5)
-                        .placeColumn(index < places.choicesLeft ? .leading : .trailing, order: 2 + index, trimsTop: Spacing.s5)
-                }
-                // Before the note: at half height it is what shows.
-                if let shop {
-                    StorefrontHowToGet(item: item, shop: shop)
-                        .padding(.top, Spacing.s5)
-                        .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
-                }
-                PantopusTextField(
-                    "Anything to say about it? (optional)",
-                    text: $note,
-                    placeholder: "Light ice, no nuts…",
-                    identifier: "storefront.item.note"
-                )
-                .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
-                .padding(.top, Spacing.s5)
-                .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
-                HStack {
-                    Text("How many")
-                        .scaledFont(14, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                    Spacer()
-                    StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
-                }
-                .padding(.top, Spacing.s5)
-                .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
-            } else {
-                Text(soldOutWords)
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, Spacing.s4)
-                    .placeColumn(places.words, order: 2, trimsTop: Spacing.s4)
-                    .accessibilityIdentifier("storefront.item.soldOutWords")
+            ForEach(Array(item.options.enumerated()), id: \.element.id) { index, group in
+                options(group)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(index < places.choicesLeft ? .leading : .trailing, order: 2 + index, trimsTop: Spacing.s5)
             }
+            // Before the note: at half height it is what shows.
+            if let shop {
+                StorefrontHowToGet(item: item, shop: shop)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
+            }
+            PantopusTextField(
+                "Anything to say about it? (optional)",
+                text: $note,
+                placeholder: "Light ice, no nuts…",
+                identifier: "storefront.item.note"
+            )
+            .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
+            .padding(.top, Spacing.s5)
+            .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
+            HStack {
+                Text("How many")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Spacer()
+                StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
+            }
+            .padding(.top, Spacing.s5)
+            .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
         }
-    }
-
-    private var soldOutWords: String {
-        before == nil
-            ? "It's sold out right now."
-            : "It sold out while it was in your bag. Take it out to go on."
     }
 
     /// The small picture beside the words, larger in a wide sheet of one column; none where the photo stands large.
@@ -313,12 +297,17 @@ struct StorefrontItemSheet: View {
             // Under the choices, not under the photo.
             if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
             VStack(spacing: Spacing.s2) {
-                if !item.inStock {
-                    ItemSheetButton(title: before == nil ? "Close" : "Back to your bag", enabled: true, filled: true) { dismiss() }
-                        .accessibilityIdentifier("storefront.item.back")
-                } else {
-                    buying
+                if let onBuyNow {
+                    button("Order now", enabled: missing == nil, filled: true) {
+                        onBuyNow(line)
+                    }
+                    .accessibilityIdentifier("storefront.item.buyNow")
                 }
+                button(addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
+                    onAdd(line)
+                    dismiss()
+                }
+                .accessibilityIdentifier("storefront.item.addToBag")
             }
         }
         .padding(.horizontal, margin)
@@ -330,23 +319,27 @@ struct StorefrontItemSheet: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
 
-    @ViewBuilder private var buying: some View {
-        if let onBuyNow {
-            ItemSheetButton(title: "Order now", enabled: missing == nil, filled: true) {
-                onBuyNow(line)
-            }
-            .accessibilityIdentifier("storefront.item.buyNow")
-        }
-        ItemSheetButton(title: addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
-            onAdd(line)
-            dismiss()
-        }
-        .accessibilityIdentifier("storefront.item.addToBag")
-    }
-
     private var addTitle: String {
         if let missing { return "Choose \(missing.name)" }
         return "\(before != nil ? "Update bag" : "Add to bag") \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
+    }
+
+    private func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
+                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                )
+                .pointerLift()
+                .opacity(enabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }
 
@@ -442,7 +435,7 @@ private struct ItemSheetSize: ViewModifier {
     let detents: Set<PresentationDetent>
     let groups: Int
     let choices: Int
-    /// With "How you can get it" under the rest.
+    /// With "How you can get it" among them.
     let saysHow: Bool
     /// How tall what is in it is, for one that is as wide as a page on an iPad; nil for a small card.
     let pageHeight: CGFloat?
@@ -467,31 +460,5 @@ private struct ItemSheetSize: ViewModifier {
         } else {
             content.presentationDragIndicator(.visible)
         }
-    }
-}
-
-/// A button of the bar under the item.
-private struct ItemSheetButton: View {
-    let title: String
-    let enabled: Bool
-    let filled: Bool
-    let action: @MainActor () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .scaledFont(16, weight: .semibold)
-                .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(
-                    filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
-                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                )
-                .pointerLift()
-                .opacity(enabled ? 1 : 0.5)
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
     }
 }
