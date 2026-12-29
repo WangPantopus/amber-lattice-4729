@@ -192,6 +192,12 @@ async function etaChanged(day, booking) {
 async function cantGetIn(day, booking, note) {
   await household(day, booking, { type: visit('cant_get_in'), title: `${await crewName(day)} can't get in`, body: note, button: 'Answer the crew' });
 }
+async function crewHere(day, booking) {
+  await household(day, booking, { type: visit('here'), title: `${await crewName(day)} is outside`, body: 'They\'re at your home. If a gate is locked, open it or tell them how to get in.', mail: false });
+}
+async function skipped(day, booking) {
+  await household(day, booking, { type: visit('skipped'), title: `${await crewName(day)} will try again today`, body: 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', button: 'Gate is ready' });
+}
 async function extraProposed(day, booking) {
   await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${booking.extra.description}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
 }
@@ -248,8 +254,29 @@ async function missed(day, booking) {
 
 // ── The work, the charge and problems ──────────────────────────
 
-async function workDone(day, booking) {
-  await household(day, booking, { type: visit('done'), title: `${await crewName(day)} reported your work done`, body: `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : `We'll charge ${m(booking.price_cents)} ${by(booking.charge_due_at, day)}, unless you say it looks good sooner or report a problem.`}`, button: 'Review the work' });
+/**
+ * The work is done. `due`: when the card is charged if nobody says anything. Answers whether the household was reached: the
+ * notice saved for an account (once, however often it is tried), or the email taken for a guest.
+ */
+async function workDone(day, booking, due) {
+  const title = `${await crewName(day)} reported your work done`;
+  const body = `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : `We'll charge ${m(booking.price_cents)} ${by(due, day)}, unless you say it looks good sooner or report a problem.`}`;
+  const link = guests.pagePath(booking);
+  const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Review the work', link };
+  if (!booking.household_user_id) return Boolean(booking.contact_email) && await queueEmail(() => email(booking.contact_email, { ...letter, footer: GUEST_FOOTER })) === true;
+  try {
+    const made = await notificationService.createNotification({ userId: booking.household_user_id, type: visit('done'), title, body, icon: '🧰', link, context: 'personal', orThrow: true,
+      metadata: { crew_day_id: day.id, booking_id: booking.id }, idempotencyKey: `crew-day-done:${booking.id}:${booking.done_at}` });
+    if (made) queueEmail(async () => { for (const to of await addressesOf([booking.household_user_id])) await email(to, { ...letter, settings: true, footer: 'You got this about your Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
+    return true;
+  } catch (err) {
+    logger.warn('crewDay.done_not_told', { bookingId: booking.id, error: err.message });
+    return false;
+  }
+}
+/** The household couldn't be told twice: a person reaches it another way. Nothing is charged meanwhile. */
+async function reviewStuck(day, booking) {
+  await team('A household can\'t be told its work is done', day, { type: visit('problem_opened'), body: `${day.title}. We tried twice. Its 24 hours to look haven't started, and nothing is charged until it was told or opens its visit.` });
 }
 /** Reported after midnight with no start: its household looks, a person at Pantopus does too, and nothing is charged by itself. */
 async function workLate(day, booking) {
@@ -333,11 +360,34 @@ async function reportWork(day, booking) {
 async function problemReported(day, booking) {
   await crew(day, { type: visit('problem'), title: 'A household reported a problem', body: 'Pantopus support has it. Payment is paused for that home only.', booking, mail: true, button: 'See the report' });
 }
+/** Work stopped. The household hears it calmly, the people who set prices hear why, and support when it is urgent. */
+async function workStopped(day, booking, { reason, quiet, byUserId }) {
+  const editors = (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String).filter((id) => id !== String(byUserId));
+  const secret = booking.proposal.stop.reason === 'hurt';
+  if (editors.length) await crew(day, { type: visit('stopped_crew'), title: 'A crew stopped work', body: `${secret ? 'For safety' : reason.crew}. ${booking.started_at ? 'Nothing is charged for that home until a price for what was done is agreed.' : 'Nothing had started there, and nothing is charged.'}${reason.urgent ? ' Pantopus support was told.' : ''}`, booking, to: editors, mail: true, button: 'See what happened' });
+  if (reason.urgent) await team(`Urgent: a crew stopped (${reason.crew.toLowerCase()})`, day, { type: visit('problem_opened'), body: `${day.title}. Answer the crew now. Work there waits for your yes, and nothing is charged.` });
+  if (!quiet) await household(day, booking, { type: visit('stopped'), title: booking.started_at ? 'The crew stopped before finishing' : 'The crew can\'t start yet', body: `${reason.home} ${booking.started_at ? 'Nothing is charged until you agree on what was done.' : 'Nothing is charged. They can start later, or offer you another time.'}` });
+}
+async function stopReported(day, booking, byUserId) {
+  const editors = (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String).filter((id) => id !== String(byUserId));
+  const waits = require('./stops').uncleared(booking);
+  if (editors.length) await crew(day, { type: visit('stop_report'), title: 'What was done before the stop', body: `${day.title}: ${waits ? 'look at it now. You can offer the household a price once Pantopus support has answered.' : 'look, and offer the household a price for it.'}`, booking, to: editors, button: waits ? 'See what was done' : 'Offer a price' });
+}
+async function workResumed(day, booking) {
+  await household(day, booking, { type: visit('resumed'), title: `${await crewName(day)} is back at work`, body: 'They go on with what you agreed. You\'ll get photos when it\'s done.', mail: false });
+}
+async function stopCleared(day, booking, note) {
+  await crew(day, { type: visit('stop_cleared'), title: 'You may go on', body: `${day.title}: ${note}`, booking, mail: true });
+}
 async function problemWithdrawn(day, booking) {
   await crew(day, { type: visit('problem_withdrawn'), title: 'A household took its report back', body: `${day.title}: it was a mistake. Payment for that home goes on as before.`, booking, push: false });
 }
 async function dayConfirmedForCrew(day, homes) {
   await crew(day, { type: visit('day_confirmed'), title: `${day.title} is going ahead`, body: `${words.count(homes, 'home')} confirmed. The route stands even if someone cancels.`, mail: true, push: day.confirmed_by !== 'crew' });
+}
+/** 48 hours before a trip that needs a minimum: the reservations are counted, nothing is decided and no card is held yet. */
+async function demandShort(day, homes) {
+  await crew(day, { type: visit('demand_short'), title: `${homes} of ${day.min_homes} homes so far`, body: `${day.title}: nothing is held yet. It's decided ${by(day.decide_by, day)}, by cards that hold. Share your link, or go anyway.`, mail: true, key: `crew-day-demand:${day.id}` });
 }
 async function dayFellThrough(day) {
   await crew(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, body: 'The minimum wasn\'t reached. We told every home, and nobody was charged.', mail: true });
@@ -485,4 +535,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, workDone, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, demandShort, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

@@ -216,7 +216,8 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     throw invalid('Booking needs to stay open a while. Pick a later date or a later closing time.', 'booking_closes_at');
   }
   let decideBy = null;
-  if (conditional) {
+  if (conditional && rules.byHeldCards({ commitment, pilot: base.pilot })) decideBy = startsAt.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC();
+  else if (conditional) {
     const latest = startsAt.minus({ hours: rules.DECIDE_BEFORE_HOURS });
     const raw = input.decide_by !== undefined ? input.decide_by : (input.service_date !== undefined || input.window_start !== undefined ? null : base.decide_by);
     decideBy = raw ? DateTime.fromISO(String(raw)).toUTC() : DateTime.max(startsAt.minus({ days: 7 }).set({ hour: 18, minute: 0 }), DateTime.min(latest, DateTime.fromJSDate(now).plus({ days: 1 }))).toUTC();
@@ -368,7 +369,10 @@ async function open(day, userId, { reviewed = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
-  parseForm({}, day); // still ahead, with booking open long enough
+  const start = rules.localInstant(day.service_date, day.window_start, day.timezone);
+  // Still ahead, with booking open long enough. From here on the minimum is counted in cards that hold, a day before the visit;
+  // homes still need their time before the reservations are counted.
+  parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
@@ -377,7 +381,8 @@ async function open(day, userId, { reviewed = false } = {}) {
     return waiting;
   }
   const guaranteed = day.commitment === 'guaranteed';
-  const opened = await update(day, { status: 'open', submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
+  const opened = await update(day, { status: 'open', submitted_at: day.submitted_at || now, pilot: { ...(day.pilot || {}), ...rules.holdRule(day.commitment) },
+    ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
     price_options: await withUsualPrices(day.business_user_id, day.price_options) });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', visibleTo: 'both' });
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
@@ -501,6 +506,18 @@ async function confirmEarly(dayId, userId) {
   return now;
 }
 
+/**
+ * The one decision about a day whose minimum is counted in cards that hold, a day before its first visit. The database counts
+ * and decides in one step (crew_day_decide_held). True when something was decided.
+ */
+async function decide(day) {
+  const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
+  if (error) throw store.unavailable('decide', error);
+  if (outcome === 'confirmed') await announceConfirmed(await store.getDay(day.id));
+  else if (outcome === 'short') await fellThrough(await store.getDay(day.id));
+  return ['confirmed', 'short'].includes(outcome);
+}
+
 /** A conditional day whose deadline passed short of its minimum: it closes, everyone hears, and nobody pays. */
 async function closeShort(day, now = new Date()) {
   const at = now.toISOString();
@@ -508,6 +525,10 @@ async function closeShort(day, now = new Date()) {
     .eq('id', day.id).eq('status', 'open').eq('commitment', 'conditional').is('confirmed_at', null).lte('decide_by', at).select('*').maybeSingle();
   if (error) throw store.unavailable('close_short', error);
   if (!closed) return false;
+  return fellThrough(closed);
+}
+/** What follows a day that closed short of its minimum: its homes hear, and whatever is held is let go. */
+async function fellThrough(closed) {
   await store.addEvent({ day: closed, actorRole: 'system', kind: 'day_cancelled', data: { reason: 'minimum_not_met' }, visibleTo: 'both' });
   await require('./changes').endHomes(closed, 'system', 'minimum_not_met');
   await notices.dayFellThrough(closed).catch(() => {});
@@ -625,6 +646,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
+  parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, editorOf, withUsualPrices, homesThatFit, templatesOf, saveTemplate, removeTemplate,
 };
