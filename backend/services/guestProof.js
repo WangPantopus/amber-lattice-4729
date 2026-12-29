@@ -33,6 +33,7 @@ const REFUSALS = {
   TOO_MANY: [429, 'CODE_TOO_MANY', "We've sent as many emails as we can for this order today. Please try again tomorrow."],
   EXPIRED: [410, 'CODE_EXPIRED', 'Those digits have run out. Ask for new ones.'],
   NO_TRIES: [429, 'CODE_NO_TRIES', 'Those digits have been tried too many times. Ask for new ones.'],
+  CHANGED: [409, 'TRY_AGAIN', "The email on this order was just changed. Please try again."],
   WRONG: [422, 'CODE_WRONG', "Those digits aren't right."],
 };
 function refusal(answer) {
@@ -61,7 +62,7 @@ async function move(order, action, hash = null, email = null) {
 async function send(order, businessName) {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const hash = codeHash(order.id, code);
-  const made = await move(order, 'issue', hash);
+  const made = await move(order, 'issue', hash, order.guest_email);
   if (!made.ok) throw refusal(made);
   const sent = await require('./emailService').sendGuestOrderCodeEmail({ toEmail: order.guest_email, code, businessName, minutes: CODE_MINUTES })
     .catch((err) => ({ success: false, error: err.message }));
@@ -73,7 +74,7 @@ async function send(order, businessName) {
   return { resend_seconds: RESEND_SECONDS };
 }
 
-/** The proof for these digits: { guest_proof, guest_proof_expires_at }. Throws why not. */
+/** The proof for these digits: { guest_proof, guest_proof_expires_at, guest_proof_seconds }. Throws why not. */
 async function check(order, typed) {
   const code = String(typed || '').trim();
   if (!/^\d{6}$/.test(code)) throw fail(422, 'VALIDATION', 'Type the six digits from the email.', { field: 'code' });
@@ -81,7 +82,8 @@ async function check(order, typed) {
   if (!done.ok) throw refusal(done);
   const exp = Math.floor((Date.now() + PROOF_MS) / 1000);
   const body = Buffer.from(JSON.stringify([1, order.id, order.guest_token_hash.slice(0, 32), done.epoch, exp])).toString('base64url');
-  return { guest_proof: `${body}.${sign(keys()[0], `pantopus:guest-order-proof:v1:${body}`)}`, guest_proof_expires_at: new Date(exp * 1000).toISOString() };
+  return { guest_proof: `${body}.${sign(keys()[0], `pantopus:guest-order-proof:v1:${body}`)}`, guest_proof_expires_at: new Date(exp * 1000).toISOString(),
+    guest_proof_seconds: PROOF_MS / 1000 };
 }
 
 /** What this proof gives for this order now: { epoch, exp }, or null when it opens nothing. Never throws. */

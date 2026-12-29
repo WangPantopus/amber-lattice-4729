@@ -517,13 +517,17 @@ async function guestScreen(kind, row, payment) {
   return isClaimed(kind, row) ? { ...screen, receipt: null } : screen;
 }
 
+const cardOf = (business) => (business ? { name: business.name, username: business.username, logo_url: business.logo_url } : null);
+
 /** What the page shows of a purchase before someone signs in to save it. */
 async function claimPreview(token) {
   const { kind, row, payment } = await claimed(token);
   if (!isPaid(payment)) throw claimRefusal('PAYMENT_NOT_COMPLETE');
   const [business, screen] = await Promise.all([businessOf(kindOf[kind].businessId(row, payment)), kindOf[kind].paidScreen(row, payment)]);
+  // An order that is saved shows its account what it was, and nobody else.
+  if (kind === 'order' && isClaimed(kind, row)) return { status: 'claimed', kind, title: null, amount_text: null, paid_text: null, business: cardOf(business) };
   return { status: isClaimed(kind, row) ? 'claimed' : 'open', kind, title: kind === 'invoice' ? kindOf.invoice.title(row) : screen.lines[0]?.label || kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
-    business: business ? { name: business.name, username: business.username, logo_url: business.logo_url } : null };
+    business: cardOf(business) };
 }
 
 /**

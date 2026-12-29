@@ -20,7 +20,8 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
   token: string;
   email: string;
   claimed: boolean;
-  onOpen: (proof: string, order: BuyerOrder) => void;
+  /** `until`: when the proof runs out, by this device's clock. */
+  onOpen: (proof: string, until: number, order: BuyerOrder) => void;
 }) {
   const field = useId();
   const [code, setCode] = useState('');
@@ -68,8 +69,8 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
     setBusy('check');
     setProblem('');
     try {
-      const { guest_proof: proof, order: whole } = await storefrontOrders.checkGuestDigits(token, typed);
-      onOpen(proof, whole);
+      const { guest_proof: proof, guest_proof_seconds: seconds, order: whole } = await storefrontOrders.checkGuestDigits(token, typed);
+      onOpen(proof, Date.now() + seconds * 1000, whole);
     } catch (error) {
       setProblem(orderProblem(error).text);
       setCode('');
