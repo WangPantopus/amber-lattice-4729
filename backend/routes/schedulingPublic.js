@@ -39,7 +39,7 @@ const { businessNameOf } = require('../services/scheduling/bookingNotifyService'
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -928,6 +928,17 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   } catch (err) {
     if (!err.statusCode) throw err;
     return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
+  // Older clients took any opening and sent neither bound. A finish-by is
+  // inclusive of the whole service, even when the customer is already free.
+  if (page.is_paused) {
+    return res.status(422).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting waitlist requests right now.' });
+  }
+  const { desired_from: from, desired_to: to } = req.body;
+  const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
+  const [shortest] = waitlistLengths(eventType);
+  if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
+    return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
   }
   const email = normalizeEmail(req.body.email);
   const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
