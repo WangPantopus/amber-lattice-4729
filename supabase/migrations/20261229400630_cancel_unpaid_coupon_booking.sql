@@ -2,7 +2,7 @@
 -- Apply before enabling the caller. The normal cancellation and refund path is unchanged.
 CREATE OR REPLACE FUNCTION public.cancel_unpaid_coupon_booking(
   p_booking_id uuid, p_payment_id uuid, p_payment_intent_id text, p_redemption_id uuid,
-  p_actor_id uuid, p_expected_updated_at timestamptz)
+  p_actor_id uuid, p_expected_updated_at timestamptz, p_expected_reserved_until timestamptz)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE
@@ -40,10 +40,14 @@ BEGIN
      OR coalesce(p.metadata->>'coupon_discount_cents','') !~ '^[1-9][0-9]*$'
   THEN RETURN jsonb_build_object('error','BOOKING_CHANGED'); END IF;
 
-  -- A lost response must not run side effects twice or release a later reservation.
+  -- An ordinary booking cancellation can leave the coupon held if its separate
+  -- release failed. Only this transaction records the original reservation end.
+  IF p_expected_reserved_until IS NULL OR NOT isfinite(p_expected_reserved_until)
+  THEN RETURN jsonb_build_object('error','COUPON_HOLD_CHANGED'); END IF;
   IF b.status = 'cancelled' AND b.cancelled_by = p_actor_id
      AND p.metadata#>>'{booking_cancellation,booking_id}' = b.id::text
      AND p.metadata#>>'{booking_cancellation,refund_amount_cents}' = '0'
+     AND (p.metadata#>>'{booking_cancellation,coupon_hold_until}')::timestamptz = p_expected_reserved_until
   THEN RETURN jsonb_build_object('booking',to_jsonb(b),'transitioned',false); END IF;
   IF b.status IS DISTINCT FROM 'pending' OR b.updated_at IS DISTINCT FROM p_expected_updated_at
      OR p.metadata ? 'booking_cancellation'
@@ -51,6 +55,7 @@ BEGIN
 
   SELECT * INTO r FROM public."OfferRedemption" WHERE id = p_redemption_id FOR UPDATE;
   IF NOT FOUND OR r.status IS DISTINCT FROM 'reserved' OR r.booking_id IS DISTINCT FROM b.id
+     OR r.reserved_until IS DISTINCT FROM p_expected_reserved_until
      OR r.merchant_id IS DISTINCT FROM p.payee_id OR r.reserved_payment_intent_id IS DISTINCT FROM p_payment_intent_id
   THEN RETURN jsonb_build_object('error','COUPON_HOLD_CHANGED'); END IF;
 
@@ -61,7 +66,11 @@ BEGIN
   IF (released->'changed') IS DISTINCT FROM 'true'::jsonb OR (released->'success') IS DISTINCT FROM 'true'::jsonb THEN
     RAISE EXCEPTION 'Coupon release not confirmed';
   END IF;
+  UPDATE public."Payment"
+  SET metadata = jsonb_set(metadata,'{booking_cancellation,coupon_hold_until}',to_jsonb(p_expected_reserved_until)),
+      updated_at = clock_timestamp()
+  WHERE id = p.id;
   RETURN result;
 END $$;
-REVOKE ALL ON FUNCTION public.cancel_unpaid_coupon_booking(uuid,uuid,text,uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.cancel_unpaid_coupon_booking(uuid,uuid,text,uuid,uuid,timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.cancel_unpaid_coupon_booking(uuid,uuid,text,uuid,uuid,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cancel_unpaid_coupon_booking(uuid,uuid,text,uuid,uuid,timestamptz,timestamptz) TO service_role;
