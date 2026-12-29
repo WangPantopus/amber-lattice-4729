@@ -393,7 +393,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
     pickup_code_locked_until: order.status === 'ready' && ms(order.pickup_code_locked_until) > nowMs ? iso(order.pickup_code_locked_until) : null,
     counter_paid_at: iso(order.counter_paid_at),
-    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && noShowFromMs(order) !== null
+    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: order.external_provider
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,

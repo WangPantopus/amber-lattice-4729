@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { STATUS_TONE } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
+import HandOver from './HandOver';
 import RefundAsk from '@/components/orderHelp/RefundAsk';
 import { refundedOf } from '@/components/money/money';
 
@@ -42,6 +43,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   const [busy, setBusy] = useState(false);
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const prepaid = order.payment_mode === 'prepaid';
+  // Picked up with the customer's four digits, and not with a tap.
+  const coded = order.pickup_code_required === true;
   // While the customer asks for it, the refund's own button is in what they ask.
   const mayRefund = may('refund') && !order.refund_ask?.actions.some(({ kind }) => kind === 'refund');
   // Who may not refund isn't told how much went back: then no amount stands there at all.
@@ -137,6 +140,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       )}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
       {order.returned_note && <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="returned-note">{order.returned_note}</p>}
+      {order.pickup_proof === 'unconfirmed' && <p className="mt-2 text-sm text-app-text-secondary">Closed after a day without a pickup code.</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
       {order.external_sync && (
         <p className={`mt-2 text-xs ${order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`}>
@@ -165,11 +169,12 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             </div>
           </>
         )}
-        {(may('ready') || may('preparing') || may('completed') || may('no_show')) && (
-          <div className="flex flex-wrap gap-2">
+        {coded && <HandOver businessId={businessId} order={order} now={now} onChanged={onChanged} onStale={onStale} />}
+        {(may('ready') || may('preparing') || (may('completed') && !coded) || may('no_show')) && (
+          <div className={`flex flex-wrap gap-2 ${coded && order.status === 'ready' ? 'mt-2' : ''}`}>
             {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.customer.first_name || 'Your customer'} knows ${order.order_number} is ready.`)} data-testid="order-ready" className={`${main} bg-emerald-600 hover:bg-emerald-700`}>Ready for pickup</button>}
             {may('preparing') && <button type="button" disabled={busy} onClick={() => void move('preparing', `${order.order_number} is being made.`)} className={second}>Start making it</button>}
-            {may('completed') && (
+            {may('completed') && !coded && (
               <button type="button" disabled={busy} onClick={() => void move('completed', `${order.order_number} is done.`)} data-testid="order-picked-up"
                 className={order.status === 'ready' ? `${main} bg-violet-600 hover:bg-violet-700` : second}>
                 {prepaid ? 'Picked up' : `Picked up and paid ${order.total_text}`}

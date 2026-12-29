@@ -128,7 +128,7 @@ export default function OrderTracker({ id }: { id: string }) {
     dropPurchase(`bag:${businessId}`);
   }, [sent, orderId, businessId]);
 
-  const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
+  const [busy, setBusy] = useState<'cancel' | 'message' | 'code' | null>(null);
   const [stars, setStars] = useState(0);
 
   if (!looked || (read.isPending && read.fetchStatus !== 'idle')) {
@@ -190,6 +190,18 @@ export default function OrderTracker({ id }: { id: string }) {
       setBusy(null);
     }
   };
+  const renewCode = async () => {
+    setBusy('code');
+    try {
+      await asMyself(() => storefrontOrders.newPickupCode(order.id, guest?.token, guest?.proof));
+      toast.success('Your new code is ready. The one before no longer works.');
+    } catch (error) {
+      toast.error(orderProblem(error).text);
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+      setBusy(null);
+    }
+  };
   const message = async () => {
     setBusy('message');
     try {
@@ -238,7 +250,7 @@ export default function OrderTracker({ id }: { id: string }) {
         <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              {!over && order.status !== 'completed' && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
+              {!over && order.status !== 'completed' && !order.pickup_code_required && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
               <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>
             </div>
             <div className="text-right">
@@ -268,11 +280,23 @@ export default function OrderTracker({ id }: { id: string }) {
               })}
             </ol>
           )}
+          {order.pickup_code_required && ['accepted', 'preparing'].includes(order.status) && <p className="mt-3 text-sm text-app-text-secondary">Your pickup code shows here once it’s ready.</p>}
           {deadline && (
             <p className="mt-3 text-sm text-app-text-secondary">
               {shop.name} has until {deadline} to accept. {order.payment_mode === 'prepaid' ? `If it can’t, ${holdText(order).replace(/^Your/, 'your')}` : 'You’ll hear as soon as it does.'}{guest ? ' Keep this page open, or watch your email.' : ''}
             </p>
           )}
+        </section>
+      )}
+
+      {order.pickup_code && (
+        <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
+          <div className="min-w-0 flex-1 basis-40">
+            <h2 className="text-base font-semibold text-app-text">Your pickup code</h2>
+            <p className="mt-0.5 text-sm text-app-text-secondary">Say it when you collect. The shop types it in.</p>
+          </div>
+          <p className="text-4xl font-extrabold tracking-[0.2em] tabular-nums text-app-text" aria-label={`Pickup code ${order.pickup_code.split('').join(' ')}`}>{order.pickup_code}</p>
+          <button type="button" onClick={() => void renewCode()} disabled={busy !== null} className="min-h-11 w-full text-left text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50">{busy === 'code' ? 'Getting a new code…' : 'Did someone else see it? Get a new code'}</button>
         </section>
       )}
 
