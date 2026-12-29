@@ -130,12 +130,12 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
     if (b.hold_state === 'failed') out.push(act('fix_card', 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state === 'failed' ? [] : [act('fix_card', 'Use another card', 'quiet')]));
     if (near && !b.started_at && !b.missed_at && !b.gate_ready_at) out.push(act('gate_ready', 'Gate is ready', b.cant_get_in_at ? 'primary' : 'secondary'));
-    if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions'));
+    if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
     if (!b.started_at) out.push(leave);
   }
   if (b.status === 'done' && b.problem_status !== 'open') out.push(act('looks_good', `Looks good, pay ${m(b.price_cents)}`, 'primary'));
   if (b.status === 'payment_failed' && b.problem_status !== 'open') out.push(act('fix_card', 'Pay with another card', 'primary'));
-  if (['paid', 'refunded'].includes(b.status)) out.push(act('receipt', 'View receipt'));
+  if (['paid', 'refunded'].includes(b.status)) out.push(act('receipt', 'Open card receipt'));
   if (b.problem_status === 'open') out.push(act('add_to_report', 'Add a note or photo'));
   else if (reportable && !b.missed_at) out.push(act('report', 'Something\'s wrong', b.status === 'done' ? 'secondary' : 'quiet'));
   return out;
@@ -287,6 +287,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
     case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;
     case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
+    case 'problem_withdrawn': return `${them} took the report back. It was a mistake.`;
     case 'problem_note': return `${them} added: ${d.note}`;
     case 'operator_note': return `Pantopus support: ${d.note}`;
     case 'problem_explained': return `${the} answered the report: ${d.note}`;

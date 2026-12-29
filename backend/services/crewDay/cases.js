@@ -247,6 +247,29 @@ async function appealByCrew(bookingId, userId, body) {
   return appeal('crew', booking, day, userId, body);
 }
 
+// ── A report made by mistake ───────────────────────────────────
+
+/** One press opened it and nobody has said or decided anything since: its household can take it back. */
+function mistaken(booking) {
+  const { offer, return: visit, with_support_at: help, appeals, closed_by: by } = caseOf(booking);
+  return isOpen(booking) && !booking.problem_note && !booking.problem_photo_paths?.length && !offer && !visit && !help && !appeals && !by;
+}
+
+/** POST /visits/:id/problem-withdraw: "It was a mistake." The money goes on from where it stood; the time to look isn't shortened by the pause. */
+async function withdraw(bookingId, who) {
+  const { booking, day } = await bookings.householdBooking(bookingId, who);
+  if (!booking.problem_kind) return booking;
+  if (!mistaken(booking)) throw refuse('REPORT_IN_USE', 'Your report already has details or an answer. Say how it should end instead.');
+  const waited = Math.max(0, Date.now() - Date.parse(booking.problem_opened_at));
+  const { case: _case, ...proposal } = booking.proposal || {};
+  const back = await bookings.transition(booking, [booking.status], { problem_status: null, problem_kind: null, problem_opened_at: null, problem_due_at: null, proposal: Object.keys(proposal).length ? proposal : null,
+    ...(booking.status === 'done' && booking.charge_due_at ? { charge_due_at: new Date(Date.parse(booking.charge_due_at) + waited).toISOString() } : {}) }, unchanged(booking));
+  if (back.status === 'paid') await money.resumePayout(back);
+  await store.addEvent({ day, booking: back, actorUserId: who.userId, actorRole: 'household', kind: 'problem_withdrawn', visibleTo: 'both' });
+  await notices.problemWithdrawn(day, back).catch(() => {});
+  return back;
+}
+
 // ── Reading ────────────────────────────────────────────────────
 
 /** Where this visit's money stands, in one line. */
@@ -306,14 +329,15 @@ async function view(booking, day, side, events, reader = {}) {
     can: {
       answer: side === 'household' && open && (offer?.status === 'open' || visit?.status === 'reported'),
       help: side === 'household' && open && !now.with_support_at,
+      withdraw: side === 'household' && mistaken(booking),
       appeal: (side === 'household' || Boolean(reader.canEdit)) && side !== 'operator' && mayAppeal(booking, side),
       propose: works && open && visit?.status !== 'booked',
       lower_price: works && Boolean(reader.canEdit) && open && settledWork(booking) && paysNow(booking) > 0 && visit?.status !== 'booked',
       finish_done: works && open && visit?.status === 'booked' && visit.date <= rules.todayIn(day.timezone),
     },
-    with_support: Boolean(now.with_support_at || now.appeals), money_text: moneyText(booking, side === 'crew' ? 'crew' : 'household'),
+    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side === 'crew' ? 'crew' : 'household') : null,
     original_total_cents: showMoney ? now.original_total_cents ?? booking.price_cents : null,
   };
 }
 
-module.exports = { propose, returned, answer, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { propose, returned, answer, withdraw, appealByHousehold, appealByCrew, view, caseOf };

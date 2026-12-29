@@ -1,0 +1,94 @@
+'use strict';
+
+/**
+ * A visit in steps, in the same words for every app: what paying means before a household reserves (`card`), who will read
+ * its address and from when (`whoSees`), and where a reserved visit stands (`visit`). Each step is { key, title, text, state }
+ * with `state` done, now, next or failed. It only says what the other files decide: it changes nothing.
+ */
+
+const { DateTime } = require('luxon');
+
+const rules = require('./rules');
+const access = require('./access');
+
+/** What a household says before it reserves; kept with its yes. */
+const PERMISSION = 'I own this home or have permission to arrange this work.';
+
+const step = (key, title, text, state) => ({ key, title, text: text || null, state });
+const m = (cents) => rules.formatMoney(cents);
+const startOf = (booking, day) => rules.localInstant(booking.service_date, booking.window_start, day.timezone);
+const near = (booking, day) => startOf(booking, day).diffNow('hours').hours <= rules.HOLD_WITHIN_HOURS;
+
+/** When the card is asked to hold the total, in words. A day that needs a minimum is decided before any card is held. */
+function holdTime(booking, day) {
+  if (near(booking, day) && day.confirmed_at) return null;
+  const from = rules.formatDeadline(startOf(booking, day).minus({ hours: rules.HOLD_WITHIN_HOURS }).toUTC().toISO(), day.timezone);
+  return day.confirmed_at ? `From ${from}` : `From ${from}, if enough homes are in`;
+}
+
+/** When the card is used, before reserving. */
+function card(booking, day) {
+  const total = m(booking.price_cents);
+  const when = holdTime(booking, day);
+  return [
+    step('reserve', 'When you reserve', when ? 'We save your card. Nothing is held.' : `We hold ${total} right away. Nothing is charged.`, 'next'),
+    ...(day.confirmed_at ? [] : [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day needs ${day.min_homes} homes by then. If it falls short, you pay nothing.`, 'next')]),
+    ...(when ? [step('hold', when, `We hold ${total}. If your card can't, we ask you to fix it.`, 'next')] : []),
+    step('look', 'After the work', 'You get photos and 24 hours to look.', 'next'),
+    step('charge', 'Then', `We charge ${total}, unless you report a problem.`, 'next'),
+  ];
+}
+
+/** Who reads the address and the access instructions, and from when: the rule in ./access.js, said before anyone agrees. */
+function whoSees(booking, day, crewName) {
+  const planner = startOf(booking, day).minus({ hours: access.PLANNER_HOURS });
+  const evening = DateTime.fromISO(booking.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: access.EVENING_HOUR });
+  const from = (at) => (at > DateTime.now() ? `from ${rules.formatDeadline(at.toUTC().toISO(), day.timezone)}` : 'as soon as you reserve');
+  const going = day.confirmed_at ? '' : ', once the day is going ahead';
+  return [
+    { key: 'address', text: `The person who plans ${crewName}'s day sees your address ${from(planner)}${going}.` },
+    { key: 'access', text: `The people coming to your home see it, with any access instructions you add, ${from(evening)}${going}.` },
+    { key: 'after', text: 'It closes for the crew when the work is reported or the visit is off.' },
+    { key: 'neighbors', text: 'Neighbors never see that you booked.' },
+  ];
+}
+
+/** A reserved visit from its yes to its receipt. Null before a home reserves, and when it ended without the work. */
+function visit(booking, day) {
+  const free = rules.doneFree(booking);
+  if (!rules.COMMITTED.includes(booking.status) && booking.status !== 'refunded' && !free) return null;
+  const at = (iso) => rules.formatDeadline(iso, day.timezone);
+  const worked = rules.workDone(booking);
+  const settled = ['paid', 'refunded'].includes(booking.status) || free;
+  const failed = booking.status === 'payment_failed';
+  const paused = booking.problem_status === 'open';
+  const total = m(booking.price_cents);
+  const out = [step('reserved', 'Reserved', booking.quote_accepted_at && at(booking.quote_accepted_at), 'done')];
+
+  if (!day.confirmed_at) out.push(step('decide', 'Enough homes', `Decided by ${at(day.decide_by)}`, 'now'));
+  else if (day.commitment === 'conditional') out.push(step('decide', 'The day is going ahead', at(day.confirmed_at), 'done'));
+
+  const moving = booking.status === 'new_dates' || Boolean(booking.missed_at);
+  if (booking.hold_state === 'placed' && !settled) out.push(step('hold', 'Card held', `${total} set aside. Not charged.`, 'done'));
+  else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
+  else if (booking.hold_state === 'failed') out.push(step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
+  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, day.confirmed_at && !moving ? 'now' : 'next'));
+
+  const window = `${rules.formatDay(booking.service_date)}, ${rules.formatWindow(booking.window_start, booking.window_end)}`;
+  if (worked) out.push(step('visit', 'Crew came', at(booking.started_at && booking.started_at !== booking.done_at ? booking.started_at : booking.done_at), 'done'));
+  else if (moving) out.push(step('visit', 'Crew arrives', booking.status === 'new_dates' ? 'You\'re picking a new date' : 'Waiting for a new time', 'failed'));
+  else if (booking.started_at) out.push(step('visit', 'Crew arrives', `Here now. Started at ${rules.formatTime(booking.started_at, day.timezone)}`, 'now'));
+  else if (booking.cant_get_in_at) out.push(step('visit', 'Crew arrives', 'Outside, and can\'t get in', 'failed'));
+  else out.push(step('visit', 'Crew arrives', booking.status === 'on_the_way' && booking.eta_start ? `On the way, ${rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone)}` : window, booking.status === 'on_the_way' ? 'now' : 'next'));
+
+  const looked = settled || failed || Boolean(booking.household_confirmed_at);
+  out.push(step('look', 'You look at the work', paused ? 'You reported a problem. The money waits.' : booking.status === 'done' && !looked ? `Until ${at(booking.charge_due_at)}` : 'Photos and 24 hours',
+    paused ? 'now' : looked ? 'done' : worked ? 'now' : 'next'));
+  out.push(free ? step('paid', 'Nothing to pay', null, 'done')
+    : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
+      : settled ? step('paid', 'Paid, with a private receipt', booking.paid_at && at(booking.paid_at), 'done')
+        : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
+  return out;
+}
+
+module.exports = { PERMISSION, card, whoSees, visit };

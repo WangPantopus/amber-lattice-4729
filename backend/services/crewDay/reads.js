@@ -22,6 +22,7 @@ const bookings = require('./bookings');
 const days = require('./days');
 const dayOf = require('./dayOf');
 const problems = require('./problems');
+const steps = require('./steps');
 const extras = require('./extras');
 const paidRoutes = require('./paidRoutes');
 const cases = require('./cases');
@@ -158,7 +159,7 @@ function threadOf(events, booking, day, side, { money: showMoney = true } = {}) 
 }
 
 /** The quote as it stands, and what accepting it means: shown together before a household reserves. */
-function quoteView(booking, day) {
+function quoteView(booking, day, crewName) {
   if (booking.status !== 'price_offered') return null;
   const option = (day.price_options || []).find((o) => o.id === booking.option_id);
   const listed = booking.line_items.every((item) => item.kind !== 'quote');
@@ -166,7 +167,8 @@ function quoteView(booking, day) {
     expires_text: rules.formatDeadline(booking.quote_expires_at, day.timezone),
     ...(listed && !booking.add_on_ids.length && option?.usual_price_cents ? { usual_price_cents: option.usual_price_cents } : {}),
     consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), pay_text: cards.payText(day, booking), cancel_text: 'Cancel free any time before the crew starts the work.',
-    if_short_text: day.confirmed_at ? null : `The day needs ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If it falls short, your request closes and you pay nothing.` };
+    if_short_text: day.confirmed_at ? null : `The day needs ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If it falls short, your request closes and you pay nothing.`,
+    card_steps: steps.card(booking, day), who_sees: steps.whoSees(booking, day, crewName), permission_text: steps.PERMISSION };
 }
 
 async function receiptOf(booking) {
@@ -232,13 +234,14 @@ async function householdPage(booking, given = null) {
       latitude: booking.latitude, longitude: booking.longitude } : null,
     address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
-    quote: quoteView(booking, day),
+    steps: steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
+    quote: quoteView(booking, day, crewName),
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
       consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
-    work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.charge_due_at } : null,
+    work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.charge_due_at, received_text: `Received ${rules.formatDeadline(booking.done_at, day.timezone)}` } : null,
     problem: booking.problem_kind ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.KINDS[booking.problem_kind], note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
@@ -353,6 +356,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false } = {}
     id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply, money: seesMoney }),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
     details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, scope: seesMoney ? booking.quote_scope : withoutAmounts(booking.quote_scope), sees_money: seesMoney,
+    can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     ...access.view(booking, day, reader), gate_ready: Boolean(booking.gate_ready_at),
     extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,

@@ -505,6 +505,8 @@ async function reserve(bookingId, who, body = {}) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The price changed. Check it and reserve again.');
   }
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
+  // An app made before this was asked sends nothing, and nothing is kept as said.
+  if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
   const card = await cards.chosen(booking, body);
   // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
   const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
@@ -538,7 +540,7 @@ async function reserve(bookingId, who, body = {}) {
     } else if (!held.unread) reserved = held;
   }
   await store.addEvent({ day, booking: reserved, actorUserId: who.userId, actorRole: 'household', kind: 'quote_accepted', visibleTo: 'both',
-    data: { quote_no: reserved.quote_no, total_cents: reserved.price_cents, consent: reserved.consent_text } });
+    data: { quote_no: reserved.quote_no, total_cents: reserved.price_cents, consent: reserved.consent_text, ...(body.may_arrange === true ? { permission: require('./steps').PERMISSION } : {}) } });
   await notices.reserved(today, reserved).catch(() => {});
   await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
