@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 // route SESSION_REFRESH_PATH. See docs/01-authentication-authorization.md §1.5.
 import { SESSION_RECOVER_COOKIE, SESSION_RECOVER_MAX_AGE_S, SESSION_REFRESH_PATH } from './lib/session-refresh';
 import { readAuthRedirectQuery, safeRedirectPath } from '@pantopus/ui-utils';
-import { isLaunchCutPath, launchFeatures } from './lib/featureFlags';
+import { isItemPath, isLaunchCutPath, launchFeatures } from './lib/featureFlags';
 import { isGone } from './lib/site/goneCheck';
 import { FIRST_CONTENT_HEADER, isFirstContentRoute } from './lib/firstContent';
 import { legacyActivityHref } from './lib/activityHub';
@@ -168,8 +168,8 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   // bookings" opens its segment whether or not the scheduling pages are open.
   const activity = legacyActivityHref(pathname, req.nextUrl.searchParams);
   if (activity) return NextResponse.redirect(new URL(activity, req.url));
-  // Launch cut: app pages of a hidden feature send signed-in users to Place.
-  if (isLaunchCutPath(pathname)) {
+  // Launch cut: app pages of a hidden feature send signed-in users to Place. (One item's page asks whether something is held for them first.)
+  if (isLaunchCutPath(pathname) && !isItemPath(pathname)) {
     return NextResponse.redirect(new URL('/app/place', req.url));
   }
   // A business's order by its own address (the team's notice links it): the queue, open at that order.

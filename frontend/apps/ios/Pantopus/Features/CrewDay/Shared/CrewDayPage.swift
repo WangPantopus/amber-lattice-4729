@@ -105,8 +105,24 @@ struct CrewDayPhaseNote<Value: Sendable & Equatable>: View {
     }
 }
 
-/// A short sheet of a page: its title, a line under it, its words and its buttons.
-struct CrewDaySheet<Content: View>: View {
+/// The buttons a page or a sheet keeps at its foot, over what scrolls.
+struct CrewDayDock<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: Spacing.s2, content: content)
+            .padBottomActionWidth()
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s3)
+            .frame(maxWidth: .infinity)
+            .background(Theme.Color.appSurface)
+            .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
+    }
+}
+
+/// A short sheet of a page: its title, a line under it, its words and its buttons. What `dock` holds stays at the foot; at
+/// the accessibility text sizes, where it would take half the screen, it ends the page instead.
+struct CrewDaySheet<Content: View, Dock: View>: View {
     let title: String
     var line: String?
     var closes = "Cancel"
@@ -116,7 +132,14 @@ struct CrewDaySheet<Content: View>: View {
     var detents: Set<PresentationDetent> = [.medium, .large]
     let onClose: @MainActor () -> Void
     @ViewBuilder let content: () -> Content
+    @ViewBuilder let dock: () -> Dock
     @State private var height: CGFloat = 320
+    @State private var dockHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var pinsDock: Bool {
+        Dock.self != EmptyView.self && !typeSize.isAccessibilitySize
+    }
 
     var body: some View {
         NavigationStack {
@@ -124,10 +147,17 @@ struct CrewDaySheet<Content: View>: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     if let line { CrewDayWords(text: line, isQuiet: true) }
                     content()
+                    if !pinsDock { dock() }
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                if pinsDock {
+                    CrewDayDock(content: dock)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
@@ -140,11 +170,35 @@ struct CrewDaySheet<Content: View>: View {
             }
         }
         .crewDayShowsPartsAtTop()
-        .quoteCardHeight(height)
+        .quoteCardHeight(height + (pinsDock ? dockHeight : 0))
         .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         .closesOnEscape(closes, enabled: !holdsWork && !isBusy, perform: onClose)
         .keepsTypedWords(holdsWork, isBusy: isBusy)
         .sheetLeavesScreenColumn()
+    }
+}
+
+extension CrewDaySheet where Dock == EmptyView {
+    init(
+        title: String,
+        line: String? = nil,
+        closes: String = "Cancel",
+        holdsWork: Bool = false,
+        isBusy: Bool = false,
+        detents: Set<PresentationDetent> = [.medium, .large],
+        onClose: @escaping @MainActor () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            title: title,
+            line: line,
+            closes: closes,
+            holdsWork: holdsWork,
+            isBusy: isBusy,
+            detents: detents,
+            onClose: onClose,
+            content: content
+        ) { EmptyView() }
     }
 }
 

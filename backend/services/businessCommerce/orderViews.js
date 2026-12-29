@@ -533,7 +533,8 @@ async function customerCards(businessUserId, orders) {
 
 /**
  * The business as a buyer's order shows it: name, logo, and where to pick up. A home-based business that keeps its
- * address private shows no street and no point (services/businessAddressService).
+ * address private shows no street and no point (services/businessAddressService). An order keeps the place it is picked up at, also once
+ * the business has switched that one off: another address would send its buyer to the wrong door.
  */
 async function businessCards(orders) {
   const businessIds = [...new Set(orders.map((o) => o.business_user_id))];
@@ -542,8 +543,8 @@ async function businessCards(orders) {
   const [users, profiles, locations] = await Promise.all([
     shared.readByIds(businessIds, (some) => supabaseAdmin.from('User').select('id, name, username, profile_picture_url').in('id', some)),
     shared.readByIds(businessIds, (some) => supabaseAdmin.from('BusinessProfile').select('business_user_id, primary_location_id, commerce_settings').in('business_user_id', some)),
-    shared.readByIds(businessIds, (some) => supabaseAdmin.from('BusinessLocation').select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`)
-      .in('business_user_id', some).eq('is_active', true)),
+    shared.readByIds(businessIds, (some) => supabaseAdmin.from('BusinessLocation').select(`business_user_id, is_active, ${PUBLIC_LOCATION_COLUMNS}`)
+      .in('business_user_id', some)),
   ]);
   const settings = require('./settings');
   const userOf = new Map(users.map((u) => [u.id, u]));
@@ -552,8 +553,9 @@ async function businessCards(orders) {
   for (const order of orders) {
     const user = userOf.get(order.business_user_id);
     const profile = profileOf.get(order.business_user_id);
-    const mine = locations.filter((l) => l.business_user_id === order.business_user_id);
-    const raw = mine.find((l) => l.id === order.location_id) || mine.find((l) => l.id === profile?.primary_location_id)
+    const all = locations.filter((l) => l.business_user_id === order.business_user_id);
+    const mine = all.filter((l) => l.is_active);
+    const raw = all.find((l) => l.id === order.location_id) || mine.find((l) => l.id === profile?.primary_location_id)
       || mine.find((l) => l.is_primary) || mine[0] || null;
     const place = raw ? toPublicBusinessLocation(raw) : null;
     const hidden = place && place.address === null;

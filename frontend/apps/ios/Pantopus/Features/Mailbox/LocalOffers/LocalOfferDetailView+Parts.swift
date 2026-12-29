@@ -151,4 +151,36 @@ extension LocalOfferDetailView {
         .background(fill)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
+
+    /// Why the coupon can't be used now, and the way to have it back. With no end time an order that was sent has it: that
+    /// is called off from the order, never from here.
+    func heldLine(_ held: LocalOfferRedemptionDTO) -> some View {
+        let end = MailOffersFormat.date(held.reservedUntil)
+        let line = end.map { "A checkout is holding this coupon until \($0.formatted(date: .omitted, time: .shortened))." }
+            ?? "An order is using this coupon. If the order ends without it, the coupon comes back."
+        return VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text(line)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            if end != nil, let version = held.reservationVersion {
+                Button { Task { await viewModel.cancelCheckout(version: version) } } label: {
+                    Text(viewModel.isCancellingCheckout ? "Cancelling\u{2026}" : "Cancel that checkout")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
+                .disabled(viewModel.isCancellingCheckout)
+                .accessibilityIdentifier("localOfferDetail.cancelCheckout")
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("localOfferDetail.held")
+    }
 }
