@@ -32,6 +32,8 @@ import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayUnsentReports
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayWithoutSignal
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -71,6 +73,8 @@ data class MyCrewDaysActions(
     val onAsk: () -> Unit,
     /** A request's own page: where it stands, the crews' offers, or joining one nearby. */
     val onOpenRequest: (requestId: String) -> Unit,
+    /** For whoever works a route: a report of finished work, on this phone. */
+    val onReport: (businessId: String, homeId: String) -> Unit,
 )
 
 @Composable
@@ -97,6 +101,12 @@ fun MyCrewDaysScreen(
         onRetry = viewModel::load,
         tag = "crewDays.mine",
         toast = toast,
+        above = {
+            // The page everybody can reach from the menu, also when the app was opened without signal.
+            CrewDayUnsentReports(actions.onReport)
+            val unread by viewModel.unread.collectAsStateWithLifecycle()
+            CrewDayWithoutSignal(unread, actions.onReport)
+        },
     ) { list ->
         CrewDayColumn {
             val empty = list.upcoming.isEmpty() && list.requests.isEmpty() && list.past.isEmpty()
