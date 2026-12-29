@@ -433,6 +433,75 @@ public final class GigDetailViewModel {
         return nil
     }
 
+    private var readID = UUID()
+    private var foregroundID = UUID()
+    private var away = false
+    private(set) var assignmentPending = false
+    private(set) var proofSession = UUID().uuidString
+
+    /// Keep the picker draft while the assignment is unknown, but hide the worker's
+    /// private details and invalidate reads and upload callbacks from before the pause.
+    func suspendAssignment() {
+        guard viewerIsWorker, !away else { return }
+        away = true
+        foregroundID = UUID()
+        ownerBidsRefreshing = false
+        readID = UUID()
+        assignmentPending = true
+        state = .loading
+        fulfillment = nil
+        canMarkDelivered = false
+    }
+
+    func resumeAssignment() -> Bool {
+        guard away else { return false }
+        away = false
+        return true
+    }
+
+    private func endAssignment() {
+        retireDeliveryProof()
+        proofSession = UUID().uuidString
+        fulfillment = nil
+        noShowEligible = false
+        noShowConsequences = []
+        canMarkDelivered = false
+    }
+
+    private func checkAssignment(_ gig: GigDTO) throws {
+        guard gig.id == gigId else { throw APIError.invalidResponse }
+        if viewerIsWorker || assignmentPending, tipOpeningIdentity != nil, !writeIdentityIsCurrent {
+            throw APIError.unauthorized
+        }
+        if viewerIsWorker, let previous = rawGig,
+           !Self.matchesStartAssignment(gig, previous)
+           || (assignmentPending && previous.acceptedAt == nil)
+           || !["assigned", "in_progress", "completed"].contains(gig.status ?? "") {
+            endAssignment()
+            state = .loading
+        }
+        if let original = startAttempt?.gig,
+           !Self.matchesStartAssignment(gig, original)
+           || !["assigned", "in_progress"].contains(gig.status ?? "") {
+            startAttempt = nil
+        }
+        assignmentPending = false
+    }
+
+    private func shouldShow(_ error: Error, silently: Bool) -> Bool {
+        if viewerIsWorker, let refusal = error as? APIError {
+            switch refusal {
+            case .forbidden, .notFound, .unauthorized:
+                endAssignment()
+                rawGig = nil
+                viewerIsWorker = false
+                assignmentPending = true
+            default: break
+            }
+        }
+        return !silently || assignmentPending
+    }
+
     public func load() async {
         stopRecovery.refresh()
         state = .loading
@@ -452,18 +521,19 @@ public final class GigDetailViewModel {
         await refreshSilently()
     }
 
-    private func fetch(silently: Bool, whileCurrent: () -> Bool = { true }) async {
-        guard whileCurrent() else { return }
+    private func fetch(silently: Bool, whileCurrent permitted: () -> Bool = { true }) async {
+        guard permitted(), !away else { return }
+        let request = UUID()
+        readID = request
+        func whileCurrent() -> Bool {
+            readID == request && permitted()
+        }
         ownerBidsRefreshing = true
-        defer { ownerBidsRefreshing = false }
+        defer { if readID == request { ownerBidsRefreshing = false } }
         do {
             let detail: GigDetailResponse = try await api.request(GigsEndpoints.detail(id: gigId))
             guard whileCurrent() else { return }
-            if let original = startAttempt?.gig,
-               !Self.matchesStartAssignment(detail.gig, original)
-               || !["assigned", "in_progress"].contains(detail.gig.status ?? "") {
-                startAttempt = nil
-            }
+            try checkAssignment(detail.gig)
             rawGig = detail.gig
             isSaved = detail.gig.savedByUser ?? false
             viewerIsOwner = currentUserId != nil && detail.gig.userId == currentUserId
@@ -514,7 +584,7 @@ public final class GigDetailViewModel {
             }
             await loadLifecycleExtras(gig: detail.gig, whileCurrent: whileCurrent)
         } catch {
-            guard whileCurrent(), !silently else { return }
+            guard whileCurrent(), shouldShow(error, silently: silently) else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load gig."
             state = .error(message: message)
         }
@@ -1506,17 +1576,20 @@ public final class GigDetailViewModel {
             retireDeliveryProof()
             return false
         }
-        guard let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty || gig.words?.photoRequired != true,
+        guard !assignmentPending, let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty || gig.words?.photoRequired != true,
               completionAttempt == nil, ["in_progress", "completed"].contains(gig.status?.lowercased() ?? "")
         else { return false }
         if gig.status?.lowercased() == "completed", photos.contains(where: { completionUploads[$0] == nil }) { return false }
         let attempt = UUID()
         completionAttempt = attempt
+        let session = proofSession
+        let foreground = foregroundID
         let selected = Set(photos)
         completionUploads = completionUploads.filter { selected.contains($0.key) }
         func current() -> Bool {
             completionAttempt == attempt && writeIdentityIsCurrent && !Task.isCancelled
-                && rawGig?.id == gig.id && rawGig?.acceptedBy == currentUserId
+                && !assignmentPending && proofSession == session && foregroundID == foreground
+                && rawGig?.id == gig.id && rawGig?.acceptedBy == currentUserId && rawGig?.acceptedAt == gig.acceptedAt
                 && api.apiBaseURL == uploader.apiBaseURL
         }
         defer {

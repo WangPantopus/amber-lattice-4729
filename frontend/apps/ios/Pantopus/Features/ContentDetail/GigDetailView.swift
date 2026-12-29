@@ -138,7 +138,16 @@ public struct GigDetailView: View {
                     .accessibilityIdentifier("gigDetail.stopRecovery")
             }
         }
+        .onChange(of: assignmentScene) { _, phase in
+            if phase == .active {
+                if viewModel.resumeAssignment() { Task { await viewModel.load() } }
+            } else {
+                viewModel.suspendAssignment()
+            }
+        }
+        .onChange(of: viewModel.proofSession) { _, _ in deliveryTarget = nil }
         .task {
+            if assignmentScene == .active { _ = viewModel.resumeAssignment() }
             // Back from a page it opened, it stands where it was and only looks for what changed.
             if hasLoaded, viewModel.usesScope { await viewModel.refreshSilently() } else { await viewModel.load() }
             hasLoaded = true
@@ -194,13 +203,29 @@ public struct GigDetailView: View {
             DeliveryProofSheetView(
                 target: target,
                 onSubmit: { photos, note in
-                    await viewModel.submitDeliveryProof(photos: photos, note: note)
+                    guard target.id == viewModel.proofSession, assignmentScene == .active else { return false }
+                    return await viewModel.submitDeliveryProof(photos: photos, note: note)
                 },
                 onDismiss: { viewModel.retireDeliveryProof()
                     deliveryTarget = nil
                 },
                 failureMessage: { viewModel.deliveryProofFailureMessage }
             )
+            .disabled(viewModel.assignmentPending)
+            .accessibilityHidden(viewModel.assignmentPending)
+            .opacity(viewModel.assignmentPending ? 0 : 1)
+            .overlay {
+                if viewModel.assignmentPending {
+                    if case .error = viewModel.state {
+                        VStack(spacing: Spacing.s3) {
+                            Text("Couldn’t check this assignment.")
+                            Button("Try again") { Task { await viewModel.load() } }
+                        }
+                    } else {
+                        ProgressView("Checking assignment…")
+                    }
+                }
+            }
         })
         .sheet(isPresented: $showTipSheet) { tipSheet }
         .sheet(item: $refundTarget, onDismiss: { Task { await viewModel.refreshAfterRefund() } }, content: { target in
@@ -1245,10 +1270,13 @@ public struct GigDetailView: View {
         )
     }
 
+    @Environment(\.scenePhase) private var assignmentScene
+
     private func presentDeliveryProof() {
-        guard let gig = viewModel.rawGig else { return }
+        guard assignmentScene == .active, !viewModel.assignmentPending, viewModel.canMarkDelivered,
+              let gig = viewModel.rawGig else { return }
         deliveryTarget = DeliveryProofTarget(
-            id: "deliver-\(gig.id)",
+            id: viewModel.proofSession,
             gigId: gig.id,
             gigTitle: gig.title,
             paid: (gig.price ?? 0) > 0,
