@@ -168,7 +168,10 @@ fun CrewDaysTab(
         val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
         CrewDayColumn {
             val keeps = percent(list.feePct)
-            CrewDayQuiet("Serve several homes on one trip. Pantopus keeps $keeps of each price before tax, card processing included.")
+            CrewDayQuiet(
+                "Serve several homes on one trip. For a customer new to you, Pantopus keeps $keeps of the price before tax, card " +
+                    "processing included. One who paid you before has another rate.",
+            )
             Readiness(list, businessId, actions)
             if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready
