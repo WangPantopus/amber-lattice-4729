@@ -346,13 +346,9 @@ async function grant(attempt) {
 /** An attempt nobody is working on any more, and nobody wrote what became of it. */
 async function recover(attempt, now) {
   const old = now - Date.parse(attempt.reserved_at);
-  let intent;
-  try { intent = await itemHold.find(attempt); } catch (err) { if (old > AGAIN_MS) await tellUnknown(attempt); throw err; }
-  if (intent) {
-    const said = itemHold.read(intent);
-    if (said.state === 'refused' && intent.status !== 'canceled' && !intent.last_payment_error && now - intent.created * 1000 < 2 * 60 * 1000) return 'unknown';
-    return finish(attempt, said);
-  }
+  let said;
+  try { said = await itemHold.find(attempt); } catch (err) { if (old > AGAIN_MS) await tellUnknown(attempt); throw err; }
+  if (said) return finish(attempt, said);
   if (old < AGAIN_MS && !attempt.events.some((one) => one.did === 'wish') && await itemHold.isStill(attempt.terms_snapshot.card)) {
     const bid = await bidOf(attempt);
     const again = await askDatabase(attempt.watch_id, { ...bid, bid_amount: attempt.reserved_cents / 100, updated_at: bid.updated_at || attempt.reserved_at }, attempt.terms_snapshot);

@@ -62,11 +62,36 @@ CREATE FUNCTION public.helper_wrote_since(g public."Gig", p_helper uuid, p_since
       AND reply.created_at > m.created_at AND NOT coalesce(reply.deleted, false) AND reply.type NOT IN ('system', 'gig_offer', 'listing_offer')
       AND nullif(btrim(reply.message), '') IS NOT NULL))
 $$;
--- Whether these hours are free: no other booked work, and nothing they promised or are being paid for.
+-- Keep the server's evidence for a later comparison. No names, addresses,
+-- descriptions or other people's account details belong in this calendar.
+CREATE FUNCTION public.helper_commitments(p_helper uuid, p_gig_id uuid, p_at timestamptz)
+RETURNS TABLE(kind text, id uuid, during tstzrange) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT 'task', x.id, public.deal_gig_hours(x, y)
+ FROM public."Gig" x LEFT JOIN LATERAL (
+  SELECT * FROM public."GigBid" WHERE gig_id = x.id AND user_id = p_helper AND status = 'accepted' ORDER BY id LIMIT 1
+ ) y ON true
+ WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id <> p_gig_id
+ UNION ALL
+ SELECT 'slot', c.id, c.during FROM public."DealClaim" c
+ WHERE c.claimant_id = p_helper AND c.kind = 'slot' AND c.state <> 'released'
+  AND NOT (c.subject_kind = 'gig' AND c.subject_id = p_gig_id) AND (c.expires_at IS NULL OR c.expires_at > p_at)
+$$;
+REVOKE ALL ON FUNCTION public.helper_commitments(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+
+-- One read supplies both the decision and the snapshot. An unknown interval
+-- stays for the poster to resolve by hand.
+CREATE FUNCTION public.helper_calendar(p_helper uuid, p_gig_id uuid, p_hours tstzrange, p_at timestamptz)
+RETURNS TABLE(free boolean, commitments jsonb) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT coalesce(bool_and(coalesce(isfinite(lower(c.during)) AND isfinite(upper(c.during))
+   AND lower(c.during) < upper(c.during) AND NOT (c.during && p_hours), false)), true),
+  coalesce(jsonb_agg(jsonb_build_object('kind', c.kind, 'id', c.id, 'start', lower(c.during), 'end', upper(c.during))
+   ORDER BY c.kind, c.id), '[]'::jsonb)
+ FROM public.helper_commitments(p_helper, p_gig_id, p_at) c
+$$;
+REVOKE ALL ON FUNCTION public.helper_calendar(uuid, uuid, tstzrange, timestamptz) FROM PUBLIC, anon, authenticated;
+
 CREATE FUNCTION public.helper_is_free(p_helper uuid, p_gig_id uuid, p_hours tstzrange) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT NOT EXISTS (SELECT FROM public."Gig" x LEFT JOIN LATERAL (SELECT * FROM public."GigBid" WHERE gig_id = x.id AND user_id = p_helper AND status = 'accepted' ORDER BY id LIMIT 1) y ON true
-   WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id <> p_gig_id AND public.deal_gig_hours(x, y) && p_hours)
-  AND NOT EXISTS (SELECT FROM public."DealClaim" WHERE claimant_id = p_helper AND kind = 'slot' AND state <> 'released' AND during && p_hours AND NOT (subject_kind = 'gig' AND subject_id = p_gig_id) AND (expires_at IS NULL OR expires_at > clock_timestamp()))
+ SELECT free FROM public.helper_calendar(p_helper, p_gig_id, p_hours, clock_timestamp())
 $$;
 -- Whether Stripe has refused to ever pay them out, as payeeRefusal in services/gigEligibility.js. No account, or a setup that isn't finished, is no reason: the money waits in their wallet.
 CREATE FUNCTION public.helper_cannot_be_paid(p_helper uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -119,7 +144,7 @@ $$;
 CREATE FUNCTION public.reserve_task_hold(p_watch_id uuid, p_bid_id uuid, p_bid_updated_at timestamptz, p_total_cents integer, p_key text, p_said jsonb, p_idle uuid[] DEFAULT NULL, p_home_policy jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE lacking text[]; s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; a public."AgentAttempt"; g public."Gig"; b public."GigBid"; q public."GigPaymentAcceptance"; c public."PaymentMethod";
- paused timestamptz; at timestamptz; per jsonb; clock jsonb; spent jsonb; hours tstzrange; begun jsonb; most integer; month_most integer; person uuid; rule uuid; snapshot jsonb; helper_free boolean;
+ paused timestamptz; at timestamptz; per jsonb; clock jsonb; spent jsonb; hours tstzrange; begun jsonb; most integer; month_most integer; person uuid; rule uuid; snapshot jsonb; helper_free boolean; commitments jsonb;
 BEGIN
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('deal_auto_hold', 0));
  SELECT * INTO s FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hire' FOR SHARE;
@@ -170,8 +195,6 @@ BEGIN
  -- The helper. Why it isn't sure is never said to the poster.
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = person AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = person)) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'block'); END IF;
  IF public.helper_cannot_be_paid(b.user_id) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'payouts'); END IF;
- helper_free := public.helper_is_free(b.user_id, g.id, hours);
- IF helper_free IS NOT TRUE THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'hours'); END IF;
  IF EXISTS (SELECT FROM public."GigStopRequest" WHERE gig_id = g.id AND action IN ('worker_release', 'reopen_bidding') AND terms->>'workerId' = b.user_id::text) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'left_before'); END IF;
  IF public.helper_rests_until(b.user_id, at) IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'rests'); END IF;
  -- The poster.
@@ -202,6 +225,8 @@ BEGIN
  -- The waits for all these locks took their time: what ends by itself is asked once more.
  at := clock_timestamp();
  IF least(w.expires_at, (per->>'until')::timestamptz) <= at THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
+ SELECT cal.free, cal.commitments INTO helper_free, commitments FROM public.helper_calendar(b.user_id, g.id, hours, at) cal;
+ IF helper_free IS NOT TRUE THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'hours'); END IF;
  IF a.id IS NOT NULL THEN RETURN jsonb_build_object('ok', true, 'attempt', to_jsonb(a), 'again', true); END IF;
  -- The same row as a booking by hand, and the same for everybody who looks: "Maya is paying now." It says that it is Pantopus's, so that the permission isn't ended as if they had paid themself.
  PERFORM set_config('app.task_hold', g.id::text, true);
@@ -210,7 +235,7 @@ BEGIN
  IF begun ? 'error' THEN RETURN jsonb_build_object('ok', false, 'code', 'BY_HAND'); END IF;
  -- (Its own sweep finds what a stop of the server left: services/deals/spend/taskHold.js.)
  UPDATE public."GigPaymentAcceptance" SET recovery_after = at + interval '100 years' WHERE id = (begun->'attempt'->>'id')::uuid;
- snapshot := jsonb_build_object('helper_free', helper_free, 'gig_id', g.id, 'bid_id', b.id, 'acceptance_id', begun->'attempt'->>'id', 'helper_id', b.user_id, 'helper_name', left(p_said->>'helper_name', 80), 'poster_name', left(p_said->>'poster_name', 80), 'title', g.title, 'why', left(p_said->>'why', 600), 'when', left(p_said->>'when', 120),
+ snapshot := jsonb_build_object('helper_free', helper_free, 'helper_commitments', commitments, 'gig_id', g.id, 'bid_id', b.id, 'acceptance_id', begun->'attempt'->>'id', 'helper_id', b.user_id, 'helper_name', left(p_said->>'helper_name', 80), 'poster_name', left(p_said->>'poster_name', 80), 'title', g.title, 'why', left(p_said->>'why', 600), 'when', left(p_said->>'when', 120),
   'total_cents', p_total_cents, 'most_cents', most, 'policy', coalesce(g.cancellation_policy, 'standard'), 'remote', g.task_format::text IS NOT DISTINCT FROM 'remote', 'hours', jsonb_build_object('start', lower(hours), 'end', upper(hours)), 'read_key', per->>'read_key', 'scope_version', g.scope_version,
   'task', jsonb_build_object('title', g.title, 'description', g.description, 'category', g.category, 'requirements', g.requirements, 'estimated_duration', g.estimated_duration, 'home_id', g.origin_home_id),
   'offer', jsonb_build_object('amount', b.bid_amount, 'message', b.message, 'scope', b.scope, 'scope_version', b.scope_version, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'read_at', b.read_at, 'sent_by_rule', b.sent_by_rule),
