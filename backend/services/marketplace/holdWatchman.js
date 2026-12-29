@@ -333,7 +333,19 @@ async function judge(given, { limits, now, buyers, sellers }, { again = false } 
 }
 
 /** Lets one go that is only held, by asking Stripe itself. Our record follows from Stripe's answer; one that was lost is asked for once more, as it may have been done. */
-async function release(payment, link) {
+function matchingParties(payment, attempt, offer) {
+  return payment.payer_id && payment.payee_id && attempt?.user_id === payment.payer_id
+    && attempt.terms_snapshot?.seller_id === payment.payee_id
+    && (!offer || (offer.id === payment.metadata.offer_id && offer.listing_id === payment.metadata.listing_id
+      && offer.buyer_id === payment.payer_id && offer.seller_id === payment.payee_id));
+}
+
+async function currentOffer(payment) {
+  const [offer] = await rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer');
+  return offer;
+}
+
+async function release(payment, link, ordinary = false) {
   let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
   assertIntentBinding(payment, intent);
   const current = await readPayment(payment.id);
@@ -346,6 +358,12 @@ async function release(payment, link) {
     throw new Error('Item hold needs reconciliation');
   }
   assertIntentBinding(current, intent);
+  if (ordinary) {
+    const latest = await itemLink(current);
+    if (!sameLink(link, latest) || !matchingParties(current, latest.attempt, await currentOffer(current))) {
+      throw new Error('Item hold parties changed');
+    }
+  }
   if (intent.status === 'requires_capture') {
     if (current.payment_status !== 'authorized' || !(ms(current.metadata.leaving_until) > Date.now())
         || current.metadata.buyer_confirmed_at) throw new Error('No current release decision');
@@ -372,7 +390,7 @@ async function release(payment, link) {
 
 // The old RPC answers only "go". During the rolling update, accept it only
 // when there is a single authorized row and the sale marked that very row.
-async function releaseSelected(attempt, decision) {
+async function releaseSelected(attempt, decision, offer) {
   if (!decision?.go || !attempt.payment_id || (decision.payment_id && decision.payment_id !== attempt.payment_id)) {
     throw new Error('Item release decision changed');
   }
@@ -386,12 +404,16 @@ async function releaseSelected(attempt, decision) {
     throw new Error('Item release needs reconciliation');
   }
   const link = await itemLink(payment);
-  if (!link || link.attempt?.id !== attempt.id || link.fault === 'TWICE') throw new Error('Item hold changed');
-  await release(payment, link);
+  if (!link || link.attempt?.id !== attempt.id || link.fault || !matchingParties(payment, attempt, offer)
+      || !matchingParties(payment, link.attempt, offer)) throw new Error('Item hold changed');
+  await release(payment, link, true);
+  const fresh = await currentOffer(payment);
+  if (!matchingParties(payment, link.attempt, fresh)) throw new Error('Item notice recipients changed');
+  return fresh || offer;
 }
 
 /** Always said, also while the Marketplace is closed and its own notices are hidden: it is their money. */
-const tell = (userId, offer, { key, title, body }) => notificationService.createNotification({ userId, ...(isLaunchFeatureEnabled('marketplace') ? { type: 'listing_offer_confirm', link: `/listing/${offer.listing_id}` } : { type: 'payment', link: '/app/wallet' }), icon: '⚠️', idempotencyKey: key, title, body, metadata: { listingId: offer.listing_id, offerId: offer.id } });
+const tell = (userId, offer, { key, title, body }) => notificationService.createNotification({ userId, orThrow: true, ...(isLaunchFeatureEnabled('marketplace') ? { type: 'listing_offer_confirm', link: `/listing/${offer.listing_id}` } : { type: 'payment', link: '/app/wallet' }), icon: '⚠️', idempotencyKey: key, title, body, metadata: { listingId: offer.listing_id, offerId: offer.id } });
 
 const noteTold = async (paymentId) => { const { error } = await supabaseAdmin.rpc('note_hold_stop_told', { p_payment_id: paymentId }); if (error) throw new Error(error.message); };
 /** The founder's email about a stop. Until it has gone out it is sent again, every hour. `payment`: null for the stop itself. Answers whether they have it. */
@@ -449,13 +471,16 @@ async function finishStop(payment, { offer, link, why, again = false }) {
   const gone = ['canceled', 'failed', 'refunded_full'].includes(final.payment_status);
   if ((goes && !gone) || (!gone && !done.person && !CHARGED.has(final.payment_status))) return unresolved(payment);
   // (Again: whoever was told already isn't told twice, by the key of each notice.)
-  if (!link.fault && offer && offer.buyer_id === payment.payer_id && offer.seller_id === payment.payee_id && (done.first || again)) {
+  if (!link.fault && offer && (done.first || again)) {
+    const fresh = await currentOffer(final);
+    if (!fresh || !matchingParties(final, link.attempt, fresh)) return unresolved(payment);
+    offer = fresh;
     const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id), 'Listing');
     const money = `$${(payment.amount_total / 100).toFixed(2).replace('.00', '')}`;
     const charged = CHARGED.has(final.payment_status);
     await tell(offer.buyer_id, offer, { key: `hold-watchman:${payment.id}:buyer`, title: `Our mistake: ${title}`, body: gone ? `I held ${money} on your card in a way you hadn’t allowed. It’s let go, and ${final.payment_status === 'refunded_full' ? 'your money came back' : 'you aren’t charged'}. I’ve stopped buying by myself.${isLaunchFeatureEnabled('marketplace') ? ' You can still reserve it yourself.' : ''}`
       : `I held ${money} on your card in a way you hadn’t allowed. A person at Pantopus looks at it now. ${charged ? 'You were charged when you confirmed it.' : 'You haven’t been charged.'}` });
-    if (goes && final.payment_status === 'canceled') await tell(offer.seller_id, offer, { key: `hold-watchman:${payment.id}:seller`, title: `The card hold has ended: ${title}`, body: `Nothing was paid. Don’t prepare it or hand it over yet.${isLaunchFeatureEnabled('marketplace') ? ' We’ve asked the buyer to reserve it again.' : ''}` });
+    if ((goes || final.metadata.hold_stop_release === true) && final.payment_status === 'canceled') await tell(offer.seller_id, offer, { key: `hold-watchman:${payment.id}:seller`, title: `The card hold has ended: ${title}`, body: `Nothing was paid. Don’t prepare it or hand it over yet.${isLaunchFeatureEnabled('marketplace') ? ' We’ve asked the buyer to reserve it again.' : ''}` });
   }
   await insist('hold_stop_settled', { p_payment_id: payment.id }, 3).catch((err) => logger.warn('marketplace.stop_not_settled', { paymentId: payment.id, error: err.message }));
   return 'stopped';
@@ -483,7 +508,8 @@ async function check(given, shared) {
     // Gone at Stripe since, and our record doesn't know it: then nobody has to decide anything about it.
     if ((await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id)).status === 'canceled') { await release(payment, seen.link); return 'known'; }
     if (!sameLink(seen.link, await itemLink(payment))) return unresolved(payment);
-    const done = await insist('mark_item_hold_stopped', { p_attempt_id: seen.attempt?.id || null, p_payment_id: payment.id, p_why: null }, 3);
+    const done = await insist('mark_item_hold_stopped', { p_attempt_id: seen.link.fault ? null : seen.attempt?.id || null, p_payment_id: payment.id, p_why: null }, 3);
+    if (done.conflict || (done.payment_id && done.payment_id !== payment.id)) return unresolved(payment);
     if (done.go) await release(payment, seen.link);
   }
   return 'known';
@@ -589,8 +615,14 @@ async function tellUnrecorded(intent, failure) {
   const { payer_id: payer, offer_id: offerId, listing_id: listingId } = intent.metadata;
   if (!payer || !listingId) return;
   const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', listingId), 'Listing');
-  await tell(payer, { id: offerId, listing_id: listingId }, { key: `hold-watchman:${intent.id}:buyer`, title: `Our mistake: ${title}`,
-    body: `I held $${(intent.amount / 100).toFixed(2).replace('.00', '')} on your card and lost track of it. ${failure ? 'I’m letting it go now' : 'It’s let go'}, and you aren’t charged. I’ve stopped buying by myself.` });
+  const amount = `$${(intent.amount / 100).toFixed(2).replace('.00', '')}`;
+  const outcome = failure
+    ? 'I couldn’t confirm whether the bank released it. Check the payment status before trying again.'
+    : 'The bank confirmed the hold was released. You weren’t charged.';
+  await tell(payer, { id: offerId, listing_id: listingId }, {
+    key: `hold-watchman:${intent.id}:buyer${failure ? ':pending' : ''}`, title: `Our mistake: ${title}`,
+    body: `I lost track of a ${amount} hold on your card. ${outcome} I’ve stopped buying by myself.`,
+  });
 }
 
 /** Once an hour: every automatic hold of the last weeks, whoever wrote it. */
@@ -639,8 +671,11 @@ async function watch(now = Date.now()) {
         await unresolved({ id: intent.id });
         continue;
       }
-      const failure = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` })
-        .then((result) => result.id === intent.id && result.status === 'canceled' ? null : new Error('Hold release unconfirmed'), (err) => err);
+      let result = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` }).catch(() => null);
+      if (result?.id !== intent.id || result.status !== 'canceled') {
+        result = await stripe.paymentIntents.retrieve(intent.id).catch(() => null);
+      }
+      const failure = result?.id === intent.id && result.status === 'canceled' ? null : new Error('Hold release unconfirmed');
       await tellFounder(null, latest.metadata.offer_id, FAULTS.NOT_RECORDED);
       await tellUnrecorded(latest, failure);
       if (failure) throw failure;
