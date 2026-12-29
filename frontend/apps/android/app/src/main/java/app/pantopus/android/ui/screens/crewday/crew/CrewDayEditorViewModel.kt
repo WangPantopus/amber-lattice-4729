@@ -139,6 +139,7 @@ data class CrewDaySaved(
 
 /** New day (blank, for a request, a repeat, or what is left of a day), or a saved one to change. */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class CrewDayEditorViewModel
     @Inject
     constructor(
@@ -175,6 +176,22 @@ class CrewDayEditorViewModel
 
         private val _saved = MutableSharedFlow<CrewDaySaved>(extraBufferCapacity = 1)
         val saved: SharedFlow<CrewDaySaved> = _saved.asSharedFlow()
+
+        /** Where a new day's form is; kept while the app is away. An open day's few fields stay on one page. */
+        val step: StateFlow<Int> = kept.getStateFlow(STEP_KEY, WORK)
+
+        fun back() {
+            _problem.value = null
+            kept[STEP_KEY] = WORK
+        }
+
+        /** On to the prices, once the street and the date are known. */
+        fun next() {
+            val now = _state.value.loaded ?: return
+            val missing = whereAndWhen(now)
+            _problem.value = missing
+            if (missing == null) kept[STEP_KEY] = PRICES
+        }
 
         private var nextKey = 0
         private var reading: Job? = null
@@ -336,11 +353,13 @@ class CrewDayEditorViewModel
             mapIndexed { at, line -> line.copy(id = options?.getOrNull(at)?.id ?: line.id) }
 
         private fun missing(ui: CrewDayEditorUi): String? =
+            whereAndWhen(ui) ?: "Enter the sales tax as a percent, like 8.7.".takeIf { ui.taxRateBp == null }
+
+        private fun whereAndWhen(ui: CrewDayEditorUi): String? =
             when {
                 ui.form.streetLabel.isBlank() || ui.form.center == null || ui.form.center?.latitude == 0.0 ->
                     "Pick an address on the street from the list, so homes nearby can find their price."
                 ui.form.serviceDate.isEmpty() -> "Pick the date."
-                ui.taxRateBp == null -> "Enter the sales tax as a percent, like 8.7."
                 else -> null
             }
 
@@ -352,6 +371,10 @@ class CrewDayEditorViewModel
             const val FILL_KEY = "fill"
             const val PREVIEW = "preview"
             const val SAVE = "save"
+            const val WORK = 1
+            const val PRICES = 2
+            const val LOOK = 3
+            private const val STEP_KEY = "crewDay.editorStep"
             private const val SAVED_KEY = "crewDay.savedDay"
             private const val TYPED_KEY = "crewDay.typedDay"
             private const val PERCENT = 100.0
