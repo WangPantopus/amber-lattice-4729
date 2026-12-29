@@ -71,7 +71,7 @@ public final class BusinessMoneyViewModel {
         isLoadingMorePayments = false
     }
 
-    private func accessDenied(_ error: Error) -> Bool {
+    private func accessDenied(_ error: any Error) -> Bool {
         switch error as? APIError {
         case .unauthorized, .forbidden:
             clearAccess()
@@ -130,7 +130,8 @@ public final class BusinessMoneyViewModel {
     }
 
     private func fetch() async {
-        guard currentAccount else { clearAccess()
+        guard currentAccount else {
+            clearAccess()
             return
         }
         generation += 1

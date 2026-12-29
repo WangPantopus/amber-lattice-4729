@@ -235,43 +235,49 @@ extension BusinessPaymentDetailSheet {
             if !refundable.canRefund {
                 closedRefund(refundable)
             } else {
-                Picker("How much to refund", selection: $viewModel.mode) {
-                    Text("Full").tag(BusinessRefundMode.full)
-                    Text("Part").tag(BusinessRefundMode.part)
-                }
-                .pickerStyle(.segmented)
-                .disabled(!refundable.canPartial || !refundable.fullAllowed)
-                .accessibilityIdentifier("moneyPayment.refundMode")
-                if viewModel.mode == .full {
-                    Text("All that's left: \(BusinessMoneyFormat.money(refundable.leftCents)).")
+                if viewModel.hasPendingRefund {
+                    Text("The last refund hasn’t been confirmed. Retrying checks the same request.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
+                    Picker("How much to refund", selection: $viewModel.mode) {
+                        Text("Full").tag(BusinessRefundMode.full)
+                        Text("Part").tag(BusinessRefundMode.part)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!refundable.canPartial || !refundable.fullAllowed)
+                    .accessibilityIdentifier("moneyPayment.refundMode")
+                    if viewModel.mode == .full {
+                        Text("All that's left: \(BusinessMoneyFormat.money(refundable.leftCents)).")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    } else {
+                        PantopusTextField(
+                            "Amount (up to \(BusinessMoneyFormat.money(refundable.maxPartialCents)))",
+                            text: $viewModel.partText,
+                            placeholder: "0.00",
+                            keyboardType: .decimalPad,
+                            identifier: "moneyPayment.partAmount",
+                            leadingText: "$"
+                        )
+                    }
+                    if let tipNote = payment.tipNote {
+                        noteLine(tipNote, icon: .info)
+                    }
+                    if let package = refundable.package {
+                        noteLine(
+                            "\(package.used) of \(package.total) sessions used. A refund takes back the unused sessions "
+                                + "it pays for.",
+                            icon: .calendar
+                        )
+                    }
                     PantopusTextField(
-                        "Amount (up to \(BusinessMoneyFormat.money(refundable.maxPartialCents)))",
-                        text: $viewModel.partText,
-                        placeholder: "0.00",
-                        keyboardType: .decimalPad,
-                        identifier: "moneyPayment.partAmount",
-                        leadingText: "$"
+                        "Note (optional)",
+                        text: $viewModel.note,
+                        placeholder: "For your records",
+                        identifier: "moneyPayment.note"
                     )
                 }
-                if let tipNote = payment.tipNote {
-                    noteLine(tipNote, icon: .info)
-                }
-                if let package = refundable.package {
-                    noteLine(
-                        "\(package.used) of \(package.total) sessions used. A refund takes back the unused sessions "
-                            + "it pays for.",
-                        icon: .calendar
-                    )
-                }
-                PantopusTextField(
-                    "Note (optional)",
-                    text: $viewModel.note,
-                    placeholder: "For your records",
-                    identifier: "moneyPayment.note"
-                )
                 if let error = viewModel.refundError {
                     Text(error)
                         .font(.system(size: 13, weight: .semibold))

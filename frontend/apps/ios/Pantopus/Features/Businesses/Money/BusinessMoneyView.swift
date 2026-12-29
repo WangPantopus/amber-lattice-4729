@@ -76,29 +76,26 @@ public struct BusinessMoneyView: View {
             // Its own task: the iOS 18 SDK cancels a refresh task when the hub redraws (PR 4536), which would drop
             // the statement, invoice and payment reads half way.
             .refreshable { await Task { await viewModel.refresh() }.value }
-            .sheet(item: $sendModel) { model in
+            .sheet(item: $sendModel, onDismiss: recheckMoney) { model in
                 CreateBusinessInvoiceSheet(
                     viewModel: model,
                     onSent: { message in
                         sendModel = nil
-                        Task { await viewModel.didSend(message) }
+                        viewModel.toast = ToastMessage(text: message, kind: .success)
                     },
-                    onDismiss: {
-                        sendModel = nil
-                        Task { await viewModel.refresh() }
-                    },
+                    onDismiss: { sendModel = nil },
                     onOpenPayouts: {
                         sendModel = nil
                         onOpenPayouts()
                     }
                 )
             }
-            .sheet(item: $paymentTarget) { target in
+            .sheet(item: $paymentTarget, onDismiss: recheckMoney) { target in
                 BusinessPaymentDetailSheet(
                     businessId: viewModel.businessId,
                     paymentId: target.id,
                     canRefund: viewModel.canRefund
-                ) { Task { await viewModel.refresh() } }
+                )
             }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
@@ -109,6 +106,13 @@ public struct BusinessMoneyView: View {
                         .dismissToast(after: toast, minimum: 2.5) { viewModel.toast = nil }
                 }
             }
+    }
+
+    /// A sheet can discover a changed grant without making a payment. Swipe and Done both come through here.
+    private func recheckMoney() {
+        viewModel.clearAccess()
+        guard !hidden, scenePhase == .active, viewModel.currentAccount else { return }
+        Task { await viewModel.load() }
     }
 
     /// What Void asks first, at the card's button.

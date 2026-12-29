@@ -70,6 +70,10 @@ public final class BusinessPaymentDetailViewModel {
     private let api: APIClient
     private var pendingRefund: (draft: RefundDraft, id: String)?
 
+    var hasPendingRefund: Bool {
+        pendingRefund != nil
+    }
+
     /// What one refund attempt is: the amount, the note, and what the screen
     /// showed as already refunded.
     private struct RefundDraft: Hashable {
@@ -110,7 +114,7 @@ public final class BusinessPaymentDetailViewModel {
             guard currentAccount, request == generation, !Task.isCancelled else { return }
             canRefund = allowsRefund && access.canManage && access.switches.invoiceRefunds
             state = .loaded(response.payment)
-            settleMode(for: response.payment.refundable)
+            if !hasPendingRefund { settleMode(for: response.payment.refundable) }
         } catch {
             guard currentAccount, request == generation, !Task.isCancelled else { return }
             state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load this payment."))
@@ -131,6 +135,7 @@ public final class BusinessPaymentDetailViewModel {
     /// and at most the server's `max_partial_cents`. The server checks again.
     public var canSubmit: Bool {
         guard currentAccount, canRefund, !isRefunding, let refundable = payment?.refundable, refundable.canRefund else { return false }
+        if hasPendingRefund { return true }
         switch mode {
         case .full: return refundable.fullAllowed
         case .part:
@@ -141,6 +146,10 @@ public final class BusinessPaymentDetailViewModel {
 
     /// The button's words, with the server's figures.
     public var refundButtonTitle: String {
+        if let attempt = pendingRefund {
+            if let amount = attempt.draft.amountCents { return "Retry \(BusinessMoneyFormat.money(amount)) refund" }
+            return "Retry full refund"
+        }
         guard let refundable = payment?.refundable else { return "Refund" }
         switch mode {
         case .full: return "Refund \(BusinessMoneyFormat.money(refundable.leftCents))"
@@ -154,14 +163,18 @@ public final class BusinessPaymentDetailViewModel {
         guard canSubmit, let shown = payment else { return false }
         refundError = nil
         refundErrorNeedsSupport = false
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let draft = RefundDraft(
-            amountCents: mode == .full ? nil : partCents,
-            note: trimmedNote.isEmpty ? nil : trimmedNote,
-            expectedRefundedCents: shown.summary.refundedCents
-        )
-        if pendingRefund?.draft != draft { pendingRefund = (draft, UUID().uuidString) }
-        guard let requestId = pendingRefund?.id else { return false }
+        // A refreshed balance can already include a refund whose reply was lost.
+        // Retry the exact request the server recorded, including its original balance.
+        if pendingRefund == nil {
+            let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let draft = RefundDraft(
+                amountCents: mode == .full ? nil : partCents,
+                note: trimmedNote.isEmpty ? nil : trimmedNote,
+                expectedRefundedCents: shown.summary.refundedCents
+            )
+            pendingRefund = (draft, UUID().uuidString)
+        }
+        guard let (draft, requestId) = pendingRefund else { return false }
         isRefunding = true
         attemptedRefund = true
         defer { isRefunding = false }
@@ -204,9 +217,10 @@ public final class BusinessPaymentDetailViewModel {
     /// 5xx (`refund_pending` included), a lost reply or a timeout: the same refund on retry.
     static func isRetryable(_ error: any Error) -> Bool {
         switch error as? APIError {
-        case .transport, .server, .retriesExhausted: true
-        case .clientError: MoneyErrorBody.from(error)?.code == "refund_pending"
-        default: false
+        case let .clientError(status, _):
+            status == 408 || status == 429 || MoneyErrorBody.from(error)?.code == "refund_pending"
+        case .invalidURL, .notFound: false
+        default: true
         }
     }
 
