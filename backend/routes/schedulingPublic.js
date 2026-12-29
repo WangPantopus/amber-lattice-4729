@@ -371,7 +371,7 @@ function inviteeUserIdFor(eventType, req) {
 /** What the answer says besides the booking: who was chosen (while they still do it), and what is left of the package used. */
 const extrasOf = (result, host, guest = null) => ({
   ...(guest ? { guest_receipt_token: guest.receipt.token } : {}),
-  ...(host && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
+  ...(host && result.booking.policy_snapshot?.selected_host_only && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
   ...(result.credit ? { credit: result.credit } : {}),
 });
 
@@ -417,11 +417,11 @@ function bookingDetails(eventType, req, inviteeUserId, host = null) {
 const JUST_USED_MS = 10 * 1000;
 
 /** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
-async function usedByThem(eventType, req, inviteeUserId, { host, wait = false } = {}) {
+async function usedByThem(eventType, req, inviteeUserId, { host, link, wait = false }) {
   const startMs = Date.parse(req.body.start_at);
-  if (!inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
+  if (!link?.consumed_at || !inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
   for (let tries = wait ? 6 : 1; ; tries -= 1) {
-    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId, host));
+    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId, host), link);
     if (made || tries <= 1) return made;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -496,6 +496,12 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
+  if (tok.offered_slots && tok.offered_slots.length) {
+    const requested = Date.parse(req.body.start_at);
+    if (!tok.offered_slots.some((s) => Date.parse(s.start) === requested)) {
+      return res.status(400).json({ error: 'SLOT_NOT_OFFERED', message: 'Please choose one of the offered times.' });
+    }
+  }
   const inviteeEmail = emailOf(req);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
   let host = null;
@@ -517,8 +523,8 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
-      const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt)
-        : await usedByThem(eventType, req, inviteeUserId, { host, wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
+      const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt, tok)
+        : await usedByThem(eventType, req, inviteeUserId, { host, link: tok, wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
       if (made) return await answer(made);
       // The booking made by this use of the link was never paid for and is let go (they chose someone else, or took too
       // long): the link is good again, for any of its times.
@@ -528,12 +534,6 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   } catch (err) {
     if (!err.statusCode) throw err;
     return refuse(err);
-  }
-  if (tok.offered_slots && tok.offered_slots.length) {
-    const requested = Date.parse(req.body.start_at);
-    if (!tok.offered_slots.some((s) => Date.parse(s.start) === requested)) {
-      return res.status(400).json({ error: 'SLOT_NOT_OFFERED', message: 'Please choose one of the offered times.' });
-    }
   }
   const address = addressOr422(eventType, req, res);
   if (address === undefined) return undefined;
@@ -549,7 +549,8 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     link = claimed?.[0] || null;
     if (!claimed || !claimed.length) {
       try {
-        const made = await usedByThem(eventType, req, inviteeUserId, { host, wait: true });
+        const { data: used } = await supabaseAdmin.from('BookingToken').select('id, consumed_at').eq('id', tok.id).maybeSingle();
+        const made = await usedByThem(eventType, req, inviteeUserId, { host, link: used, wait: true });
         if (made) return await answer(made);
       } catch (err) {
         if (!err.statusCode) throw err;
@@ -578,11 +579,11 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     });
     booked = !result.again;
     // They had this booking before they opened the link: it is still good for another.
-    if (result.again && tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id);
+    if (result.again && tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id).eq('consumed_at', link.consumed_at);
     await answer(result);
   } catch (err) {
     // Released when nothing was booked with it. Once something was, it stays used, whatever failed in answering.
-    if (tok.single_use && !booked) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id);
+    if (tok.single_use && !booked) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id).eq('consumed_at', link.consumed_at);
     if (booked) throw err; // it was made: never "Could not create the booking."
     if (err.statusCode) return refuse(err);
     logger.error('[schedulingPublic] one-off booking failed', { error: err.message });
