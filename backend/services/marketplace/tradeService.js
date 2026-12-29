@@ -4,6 +4,10 @@
  * Manages the full trade lifecycle: propose, respond (accept/decline),
  * complete, and cancel. All mutations notify relevant parties via
  * notificationService.
+ *
+ * An accepted trade holds each of its listings as an accepted offer does (pending_pickup), and the trade's own row says whether that still stands:
+ * it is moved from `accepted` once, by whoever is first. Completing it, calling it off, and a listing of it that goes back on sale, away or is deleted
+ * (endTradesOf) all ask that one row before any listing changes. So a trade that is completed was still standing, and one that ended can't be.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -45,6 +49,84 @@ async function moveTrade(tradeId, fromStatus, fields, refusal) {
     return { error: err, refused: true };
   }
   return { trade: rows[0] };
+}
+
+const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
+const listingIdsOf = (trade) => [...new Set([trade.target_listing_id, ...(trade.offered_listing_ids || [])])];
+
+/** The accepted or just completed trades that one of these listings is part of. Throws when unread. */
+async function tradesWith(listingIds, statuses) {
+  const { data, error } = await supabaseAdmin.from('ListingTrade').select('*').in('status', statuses)
+    .or(listingIds.flatMap((id) => [`target_listing_id.eq.${id}`, `offered_listing_ids.cs.{${id}}`]).join(',')).limit(500);
+  if (error) throw new Error(`Trades read failed: ${error.message}`);
+  return data || [];
+}
+
+/** Which of these listings somebody else holds: the buyer of an accepted offer, or another trade that was accepted later than this one. */
+async function heldForOthers(trade) {
+  const ids = listingIdsOf(trade);
+  const [{ data: offers, error }, trades] = await Promise.all([
+    supabaseAdmin.from('ListingOffer').select('listing_id').in('listing_id', ids).eq('status', 'accepted').is('ending', null).limit(1000),
+    tradesWith(ids, ['accepted']),
+  ]);
+  if (error) throw new Error(`Offers read failed: ${error.message}`);
+  const later = trades.filter((one) => one.id !== trade.id && Date.parse(one.responded_at) > Date.parse(trade.responded_at));
+  return new Set([...offers.map((offer) => offer.listing_id), ...later.flatMap(listingIdsOf)].filter((id) => ids.includes(id)));
+}
+
+/**
+ * What a trade that has ended held goes back on sale, but for `except`, whose owner has just said what becomes of it. Only a listing that is still as this read it:
+ * one that was sold, put away or promised to somebody else meanwhile stays as it is. Never throws: the trade is over already.
+ */
+async function releaseTrade(trade, { except = null } = {}) {
+  try {
+    const others = await heldForOthers(trade);
+    const ids = listingIdsOf(trade).filter((id) => id !== except && !others.has(id));
+    if (!ids.length) return;
+    const { data, error } = await supabaseAdmin.from('Listing').select('id, updated_at').in('id', ids).eq('status', 'pending_pickup');
+    if (error) throw new Error(error.message);
+    for (const listing of data) {
+      const { error: backError } = await supabaseAdmin.from('Listing').update({ status: 'active', updated_at: new Date().toISOString() })
+        .eq('id', listing.id).eq('status', 'pending_pickup').eq('updated_at', listing.updated_at);
+      if (backError) throw new Error(backError.message);
+    }
+  } catch (err) {
+    logger.error('trade.release_listings_error', { error: err.message, tradeId: trade.id });
+  }
+}
+
+/** The other side of a trade that was called off hears it. `title`: what it was about. */
+async function tellCalledOff(trade, byUserId, sold = null) {
+  try {
+    const userId = byUserId === trade.proposer_id ? trade.target_user_id : trade.proposer_id;
+    const [{ data: listing }, name] = await Promise.all([
+      supabaseAdmin.from('Listing').select('title').eq('id', trade.target_listing_id).maybeSingle(), loadTaskPersonName(byUserId, 'Someone', userId)]);
+    const title = listing?.title || 'an item';
+    await notificationService.createNotification({
+      userId, type: 'listing_trade_declined', title: 'Trade called off', link: `/listing/${trade.target_listing_id}`, metadata: { tradeId: trade.id, listingId: trade.target_listing_id },
+      body: sold ? `${name} marked ${sold} as sold, so your trade for ${title} has ended. If you made the trade, mark your own item as sold too.` : `${name} called off your trade for ${title}.`,
+    });
+  } catch (err) {
+    logger.warn('trade.cancel.notification_error', { error: err.message, tradeId: trade.id });
+  }
+}
+
+/**
+ * Before the owner of a listing puts it back on sale, puts it away, marks it sold or deletes it: an accepted trade that it is part of ends here first, so that
+ * its other side can't complete it later, over whoever has the item then. Refused when the trade was completed a moment ago: they tapped before they could know.
+ */
+async function endTradesOf(listing, to) {
+  const trades = await tradesWith([listing.id], ['accepted', 'completed']);
+  if (trades.some((trade) => trade.status === 'completed' && Date.now() - Date.parse(trade.completed_at) < 60 * 1000)) {
+    throw refuse(409, 'LISTING_CHANGED', 'This listing changed a moment ago. Reload it and try again.');
+  }
+  for (const trade of trades.filter((one) => one.status === 'accepted')) {
+    const { trade: ended, error, refused } = await moveTrade(trade.id, 'accepted', { status: 'cancelled' }, 'This trade changed a moment ago.');
+    if (refused) throw refuse(409, 'LISTING_CHANGED', 'This listing changed a moment ago. Reload it and try again.');
+    if (error) throw new Error(`Trade not ended: ${error.message}`);
+    await releaseTrade(ended, { except: listing.id });
+    await tellCalledOff(ended, listing.user_id, to === 'sold' ? listing.title || 'it' : null);
+  }
 }
 
 // ─── Public API ──────────────────────────────────────────────
@@ -259,7 +341,15 @@ async function completeTrade({ tradeId, userId }) {
   // Completing marks both people's listings sold and asks each for a review.
   await assertListingInteractionAllowed(trade.proposer_id, trade.target_user_id);
 
-  // Update trade status
+  // Only while each item is still kept for this very trade: one that went back on sale, or is somebody else's by now, isn't theirs to mark sold.
+  const tradedIds = listingIdsOf(trade);
+  const [{ data: kept, error: keptErr }, others] = await Promise.all([
+    supabaseAdmin.from('Listing').select('id').in('id', tradedIds).eq('status', 'pending_pickup'), heldForOthers(trade)]);
+  if (keptErr) throw new Error(`Failed to read the trade's listings: ${keptErr.message}`);
+  const over = () => refuse(409, 'TRADE_OVER', 'An item in this trade isn’t kept for it any more, so it can’t be completed. You can call the trade off.');
+  if (kept.length !== tradedIds.length || others.size) throw over();
+
+  // The one step that decides: calling it off, or putting an item back on sale, asks this same row first.
   const { trade: updated, error: updateErr, refused } = await moveTrade(
     tradeId, 'accepted', { status: 'completed', completed_at: new Date().toISOString() },
     'Trade must be accepted before completing',
@@ -269,25 +359,25 @@ async function completeTrade({ tradeId, userId }) {
   if (updateErr) throw new Error(`Failed to complete trade: ${updateErr.message}`);
 
   // Mark every listing in the trade as gone: 'sold', which the screens and the money flow read (never 'traded').
-  const tradedIds = [trade.target_listing_id, ...(trade.offered_listing_ids || [])];
   const now = new Date().toISOString();
-  const { error: soldErr } = await supabaseAdmin
+  const { data: sold, error: soldErr } = await supabaseAdmin
     .from('Listing')
     .update({ status: 'sold', sold_at: now, updated_at: now })
-    .in('id', tradedIds);
+    .in('id', tradedIds)
+    .eq('status', 'pending_pickup')
+    .select('id');
 
-  if (soldErr) {
+  if (soldErr || sold.length !== tradedIds.length) {
+    if (sold?.length) await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() }).in('id', sold.map((one) => one.id)).eq('status', 'sold').eq('sold_at', now);
     const { error: revertErr } = await supabaseAdmin
       .from('ListingTrade')
       .update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
       .eq('id', tradeId)
       .eq('status', 'completed');
     if (revertErr) logger.error('trade.complete.revert_error', { error: revertErr.message, tradeId });
+    if (!soldErr) throw over();
     throw new Error(`Failed to mark the trade's listings sold: ${soldErr.message}`);
   }
-
-  // Whoever had begun to pay for one of them isn't buying it any more.
-  for (const id of tradedIds) await require('./listingOfferService').releaseCheckouts(id);
 
   // Notify both parties (non-blocking)
   const otherUserId = userId === trade.proposer_id ? trade.target_user_id : trade.proposer_id;
@@ -305,29 +395,39 @@ async function completeTrade({ tradeId, userId }) {
   return { trade: updated };
 }
 
+/** The proposer takes a proposal back, or either side calls off a trade that was accepted: what it held is on sale again. */
 async function cancelTrade({ tradeId, userId }) {
   const trade = await fetchTrade(tradeId);
+  const accepted = trade.status === 'accepted';
 
-  if (trade.proposer_id !== userId) {
+  if (trade.proposer_id !== userId && trade.target_user_id !== userId) {
+    const err = new Error('Only the two people of a trade can call it off');
+    err.status = 403;
+    throw err;
+  }
+  if (!accepted && trade.status !== 'proposed') {
+    const err = new Error('This trade is over already');
+    err.status = 400;
+    throw err;
+  }
+  if (!accepted && trade.proposer_id !== userId) {
     const err = new Error('Only the proposer can cancel a trade');
     err.status = 403;
     throw err;
   }
-  if (trade.status !== 'proposed') {
-    const err = new Error('Only proposed trades can be cancelled');
-    err.status = 400;
-    throw err;
-  }
 
   const { trade: updated, error: updateErr, refused } = await moveTrade(
-    tradeId, 'proposed', { status: 'cancelled' }, 'Only proposed trades can be cancelled',
+    tradeId, trade.status, { status: 'cancelled' }, 'This trade changed a moment ago. Look at it again.',
   );
 
   if (refused) throw updateErr;
   if (updateErr) throw new Error(`Failed to cancel trade: ${updateErr.message}`);
 
-  // A proposed trade owns no listing hold. A listing may now be held for a different accepted
-  // trade or offer, so cancelling this proposal must leave every listing's status unchanged.
+  // A proposed trade holds no listing: one of them may be held for somebody else by now, so none changes.
+  if (accepted) {
+    await releaseTrade(updated);
+    await tellCalledOff(updated, userId);
+  }
 
   return { trade: updated };
 }
@@ -337,4 +437,5 @@ module.exports = {
   respondToTrade,
   completeTrade,
   cancelTrade,
+  endTradesOf,
 };
