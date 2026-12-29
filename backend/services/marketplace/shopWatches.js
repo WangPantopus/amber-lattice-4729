@@ -11,7 +11,6 @@
  * their quiet hours: the first look after them tells of what can still be had. No notice says what it is about.
  */
 
-const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
@@ -21,9 +20,12 @@ const { createBulkNotifications } = require('../notificationService');
 const { quietHoursOf, inQuietHours } = require('../plans/planNotifications');
 const { timezoneFromCoordinates } = require('../../utils/timezone');
 const { readByIds } = require('../businessMoney/shared');
-const { WATCH_DAYS, QUIET_MINUTES } = require('./savedSearchService');
+const { WATCH_DAYS } = require('./savedSearchWords');
+const { changeExactly } = require('./watchPlaces');
 
 const TYPE = 'saved_search_match';
+// One watch tells of something new at most this often, as a saved search does.
+const QUIET_MINUTES = 30;
 const JOB = 'shop-watches';
 const DAY = 24 * 60 * 60 * 1000;
 const READ_SIZE = 1000;
@@ -39,8 +41,8 @@ const COLUMNS = 'id, user_id, query, filters, latitude, longitude, radius_miles,
 
 /** The next running watches after `after`, by id. */
 async function runningWatches(now, after) {
-  let query = supabaseAdmin.from('SavedSearch').select(COLUMNS).eq('filters->>shops', 'true').eq('notify_new_matches', true)
-    .gt('created_at', new Date(now - WATCH_DAYS * DAY).toISOString()).not('latitude', 'is', null);
+  let query = supabaseAdmin.from('SavedSearch').select(COLUMNS).eq('filters->>shops', 'true').is('filters->>held', null)
+    .eq('notify_new_matches', true).gt('created_at', new Date(now - WATCH_DAYS * DAY).toISOString()).not('latitude', 'is', null);
   if (after) query = query.gt('id', after);
   const { data, error } = await query.order('id').limit(READ_SIZE);
   if (error) throw new Error(`Failed to read the shop watches: ${error.message}`);
@@ -88,23 +90,15 @@ async function answersTo(watch) {
 }
 
 /**
- * Changes a watch, only while it is still the one that was read: the same person, words, place and distance, started at the
- * same time and still running, its alerts on, and nothing told or kept since (`filters.rev` is new at every change). One that
- * was stopped, moved or started again meanwhile is left alone.
- * @returns {Promise<object|null>} the watch as it is now; null when it wasn't the same any more
+ * Changes a watch, only while it is still the one that was read (watchPlaces.js) and still to be told: the same person, words,
+ * place and distance, running, its alerts on, and nothing told since.
  */
-async function changeIfSame(watch, { filters = {}, ...values }, now = Date.now()) {
-  let query = supabaseAdmin.from('SavedSearch')
-    .update({ ...values, filters: { ...watch.filters, ...filters, rev: crypto.randomBytes(6).toString('hex') } })
-    .eq('id', watch.id).eq('user_id', watch.user_id).eq('notify_new_matches', true).eq('filters->>shops', 'true')
+const changeIfSame = (watch, change, now = Date.now()) => changeExactly(watch, change, (query) => {
+  const same = query.eq('notify_new_matches', true).eq('filters->>shops', 'true').is('filters->>held', null)
     .eq('query', watch.query).eq('latitude', watch.latitude).eq('longitude', watch.longitude).eq('radius_miles', watch.radius_miles)
-    .eq('created_at', watch.created_at).gt('created_at', new Date(now - WATCH_DAYS * DAY).toISOString());
-  query = watch.last_matched_at ? query.eq('last_matched_at', watch.last_matched_at) : query.is('last_matched_at', null);
-  query = watch.filters?.rev ? query.eq('filters->>rev', watch.filters.rev) : query.is('filters->>rev', null);
-  const { data, error } = await query.select().maybeSingle();
-  if (error) throw new Error(`Failed to change the watch: ${error.message}`);
-  return data;
-}
+    .gt('created_at', new Date(now - WATCH_DAYS * DAY).toISOString());
+  return watch.last_matched_at ? same.eq('last_matched_at', watch.last_matched_at) : same.is('last_matched_at', null);
+});
 
 const withSeen = (watch, ids) => ({ seen: [...new Set([...(watch.filters?.seen || []), ...ids].map(String))].slice(-MOST_SEEN) });
 
