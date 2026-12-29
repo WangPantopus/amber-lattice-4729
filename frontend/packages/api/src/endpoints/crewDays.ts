@@ -44,6 +44,7 @@ export interface CrewDayInvitation extends CrewDayOffer {
   card: { tone: Tone; title: string; body: string; progress: { committed: number; needed: number } | null };
   spots_left: number | null; crew: CrewDayCrew | null; share_url: string; book_by_line: string | null;
   viewer: { role: 'crew' | 'household' | 'none'; booking_id: string | null } | null;
+  paid_routes?: CrewDayPaidRoutes;
 }
 export interface CrewDayNearby extends Omit<CrewDayOffer, 'price_options' | 'add_ons' | 'included' | 'excluded'> { crew: CrewDayCrew | null }
 
@@ -55,6 +56,10 @@ export interface CrewDayThreadItem {
   extra?: { id: string; amount_cents: number; total_cents: number; open: boolean };
 }
 export interface CrewDayLine { kind: string; id: string; label: string; price_cents: number }
+/** What a home would pay, asked before anyone gives a name. */
+export interface CrewDayQuoteAnswer { in_area: boolean; price_cents: number | null; tax_cents: number; needs_look: boolean; line_items?: (Omit<CrewDayLine, 'price_cents'> & { price_cents: number | null })[]; message: string | null }
+/** Whether anybody can reserve just now. Closed: `text` says so in words, and asking still works. Left out by an older server: open. */
+export interface CrewDayPaidRoutes { open: boolean; text: string | null }
 export interface CrewDayDates {
   id: string; reason: string; note: string | null; deadline_at: string; deadline_text: string;
   dates: { date: string; window_start: string; window_end: string; date_text: string; window_text: string }[];
@@ -65,7 +70,7 @@ export interface CrewDayVisit {
   day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean; card: CrewDayInvitation['card'] | null };
   state: CrewDayState; actions: CrewDayAction[];
   visit: { date: string; window_start: string; window_end: string; text: string; starts_at: string; ends_at: string; off: boolean; eta_text: string | null };
-  address: CrewDayAddress | null;
+  address: CrewDayAddress | null; address_shared?: boolean; can_share_address?: boolean;
   request: { option_id: string; add_on_ids: string[]; label: string; note: string | null; photos: CrewDayPhoto[] } | null;
   quote: { no: number; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; usual_price_cents?: number;
     consent_text: string; pay_text: string; cancel_text: string; if_short_text: string | null } | null;
@@ -80,6 +85,7 @@ export interface CrewDayVisit {
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
   refunded_cents: number; remind_next_season: boolean; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
   calendar: { title: string; location: string; notes: string } | null; created_at: string;
+  paid_routes?: CrewDayPaidRoutes;
 }
 export interface CrewDayVisitCard {
   id: string; title: string; service: string; service_label: string; crew_name: string | null; visit_text: string; service_date: string; status: string; state: CrewDayState; price_cents: number | null; unread: boolean;
@@ -91,7 +97,7 @@ export interface CrewDayRequest {
 
 export interface CrewDayStart {
   client_request_id: string; name?: string; email?: string; message?: string; option_id?: string; add_on_ids?: string[]; note?: string;
-  home_id?: string; address?: CrewDayAddress;
+  home_id?: string; address?: CrewDayAddress; /** The crew may read the address while it works out this home's price. Left out: it may not. */ share_address?: boolean;
 }
 export type CrewDayStarted = { code_sent: { booking_id: string; email: string; resend_seconds: number }; booking?: undefined } | { booking: CrewDayVisit; code_sent?: undefined };
 export interface CrewDayCardSetup { setup_intent_id: string; client_secret: string; publishable_key: string | null }
@@ -110,7 +116,7 @@ type Page = { booking: CrewDayVisit };
 export const invitation = (code: string) => get<CrewDayInvitation>(`${base}/public/${id(code)}`, undefined, PUBLIC_PAGE);
 export const opened = (code: string) => post<{ ok: boolean }>(`${base}/public/${id(code)}/opened`, {}, PUBLIC_PAGE);
 export const quote = (code: string, data: ({ home_id: string } | { latitude: number; longitude: number; address_line: string }) & { option_id: string; add_on_ids: string[] }) =>
-  post<{ in_area: boolean; price_cents: number | null; tax_cents: number; needs_look: boolean; message: string | null }>(`${base}/public/${id(code)}/quote`, data, PUBLIC_PAGE);
+  post<CrewDayQuoteAnswer>(`${base}/public/${id(code)}/quote`, data, PUBLIC_PAGE);
 export const start = (code: string, data: CrewDayStart) => post<CrewDayStarted>(`${base}/public/${id(code)}/start`, data, PUBLIC_PAGE);
 export const resendCode = (startId: string) => post<CrewDayStarted>(`${base}/starts/${id(startId)}/resend`, {}, PUBLIC_PAGE);
 export const verifyCode = (startId: string, code: string) => post<Page & { token: string; existing: boolean }>(`${base}/starts/${id(startId)}/verify`, { code }, PUBLIC_PAGE);
@@ -122,6 +128,7 @@ export const forBusiness = (businessId: string) =>
 export const privateVisit = (token: string) => get<Page>(`${base}/private`, undefined, as(token));
 export const readVisit = (bookingId: string, who: CrewDayHousehold = null) => get<Page>(visit(bookingId), undefined, as(who));
 export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_request_id'>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/details`, data, as(who));
+export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/share-address`, { on }, as(who));
 export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
 export const cardSetup = (bookingId: string, who: CrewDayHousehold = null) => post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, {}, as(who));
 type CardChoice = { setup_intent_id: string } | { payment_method_id: string };
@@ -165,6 +172,9 @@ export interface CrewDayHome {
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
   address: (CrewDayAddress & { latitude: number; longitude: number }) | null; access_note: string | null; has_access_note: boolean; gate_ready: boolean;
+  /** When a closed address, and closed access instructions, open for this reader, in the server's words. Both null: they won't as things stand. */
+  address_opens_at?: string | null; address_opens_text?: string | null; access_opens_at?: string | null; access_opens_text?: string | null;
+  address_role?: 'planner' | 'worker' | 'none'; gets_access?: boolean; address_shared?: boolean;
   extra: { id: string; description: string; amount_cents: number; total_cents: number } | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
   problem: { status: string; kind_label: string; note: string } | null;
 }
