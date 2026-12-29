@@ -195,4 +195,4 @@ const wants = (months, serviceDate) => (months || ['any']).some((month) => month
 /** Whether a day or an offer reaches a home that joined, in a month it asked for. */
 const suits = (row, place) => rules.inArea(place, row) && wants(row.months, place.service_date);
 
-module.exports = { fitText, NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, countFor, nearby, read, join, leave, dismiss, wants, suits };
+module.exports = { STORIES, fitText, NEAR_M, openToNeighbors, band, bandText, monthsText, monthsFrom, fitFrom, rowsOf, keysOf, homesOf, countFor, nearby, read, join, leave, dismiss, wants, suits };

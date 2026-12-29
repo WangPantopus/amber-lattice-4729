@@ -13,6 +13,7 @@ const days = require('../services/crewDay/days');
 const changes = require('../services/crewDay/changes');
 const problems = require('../services/crewDay/problems');
 const requests = require('../services/crewDay/requests');
+const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 
@@ -23,7 +24,11 @@ router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab ||
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
 router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
+// One street's request: its homes as A, B, C and the crews that could be asked.
+router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {
+  const staff = { ask_crews: matching.askCrews, tell_homes: matching.tellHomes }[req.body?.action];
+  if (staff) return { request: await staff(req.params.id, req.user.id, req.body) };
   await requests.answer(req.params.id, req.user.id, req.body || {});
   return { answered: true };
 }));

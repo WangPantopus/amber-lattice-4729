@@ -64,6 +64,8 @@ export interface CrewDayExtraLast { id: string; status: 'approved' | 'declined' 
 export interface CrewDayStep { key?: string; title: string; text: string | null; state: 'done' | 'now' | 'next' | 'failed' }
 /** Who reads what about a home, and from when. */
 export interface CrewDaySees { key: string; text: string }
+/** An extra a home took, and where its money stands. The amount is null for somebody who sees none. */
+export interface CrewDayTaken { id: string; label: string; state: 'held' | 'saved' | 'attention' | 'charged' | 'released'; state_text: string; amount_cents: number | null }
 export type CrewDayStopReason = 'hurt' | 'unsafe' | 'we_broke' | 'wrong_home' | 'time' | 'weather' | 'other';
 /** Work that stopped at one home, as its crew or support reads it. */
 export interface CrewDayStop {
@@ -267,6 +269,7 @@ export interface CrewDayHome {
   extra_waiting?: { id: string; description: string; minutes: number | null; expires_at: string; expires_text: string; server_now: string } | null;
   /** Extra work a worker found, for whoever may set its price. */
   extra_note?: { description: string; minutes: number | null; photos: CrewDayPhoto[]; at: string; by_name: string | null } | null;
+  /** Every extra the household approved, in that order. Two can have one name: go by `id`. */ extras?: CrewDayTaken[]; /** What went back so far. */ refunded_cents?: number | null;
   /** What the household pays after what already went back; null for somebody who sees no amounts. */ pays_now_cents?: number | null;
   stop?: CrewDayStop | null; existing_damage?: { note: string; photos: CrewDayPhoto[] } | null; skipped?: boolean; here_at?: string | null; /** That the day is getting short, in words. */ time_text?: string | null;
   can_edit?: boolean; started_at?: string | null; started_text?: string | null; /** Until when the report is due, in words; and that it is late. */ report_by_at?: string | null; report_by_text?: string | null; report_late?: boolean;
@@ -300,7 +303,7 @@ export interface CrewDayStreet {
   homes_text?: string | null; my_offer?: CrewDayMyOffer | null; /** A home asks whether this crew is still free. */ asked_again?: boolean; can_offer?: boolean; months_text?: string; fit_text?: string | null; detail: string; /** Read while the crew sets up a day for it. */ setup_note: string; center: { latitude: number; longitude: number };
 }
 export interface CrewDayList {
-  can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean }; fee_pct: number;
+  can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean; /** Whether offers may be sent to streets, and in words what is still missing. */ can_offer?: boolean; offer_missing?: string[]; offer_text?: string | null }; fee_pct: number;
   needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
   requests: CrewDayStreet[];
   templates?: CrewDayTemplate[];

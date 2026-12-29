@@ -60,7 +60,8 @@ async function dayCards(days) {
 /** A visit with its stop and its case: the same in the queue, on the day's page and in the answer to a decision. */
 async function whole(b, day, person) {
   const stops = require('./stops');
-  return { ...visit(b, day, person), urgent: stops.urgent(b), stop: await stops.crewView(b, day, { operator: true }), case: await caseFor(b, day) };
+  const late = (await stops.lateOpen(b.id)).get(String(b.id));
+  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case: await caseFor(b, day) };
 }
 
 /** GET /?tab= */
@@ -70,6 +71,10 @@ async function list(tab) {
     read(supabaseAdmin.from('CrewDayBooking').select('*').eq('problem_status', 'open').order('problem_due_at').limit(200), 'admin_problems'),
     read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').is('business_user_id', null).order('created_at', { ascending: false }).limit(200), 'admin_requests'),
   ]);
+  // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
+  const lateStops = await require('./stops').lateOpen();
+  const missing = [...lateStops.keys()].filter((id) => !troubled.some((b) => String(b.id) === id));
+  for (let i = 0; i < missing.length; i += 100) troubled.push(...await read(supabaseAdmin.from('CrewDayBooking').select('*').in('id', missing.slice(i, i + 100)), 'admin_late_stops')); // eslint-disable-line no-await-in-loop
   const chosen = TABS.includes(tab) ? tab : 'waiting';
   const items = {
     waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
@@ -77,13 +82,15 @@ async function list(tab) {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
       const stops = require('./stops');
       // Due soonest first as read, the urgent ones before all others.
-      const queue = [...troubled].sort((a, b) => Number(stops.urgent(b)) - Number(stops.urgent(a)));
+      const now = (b) => Number(stops.urgent(b) || lateStops.has(String(b.id)));
+      const queue = [...troubled].sort((a, b) => now(b) - now(a));
       return Promise.all(queue.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return whole(b, day, people.get(String(b.household_user_id))); }));
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
+      const next = await require('./matching').nextUpdates(asked.filter((r) => r.status === 'requested'), stories);
       const [told, passed, started] = ['told', 'passed', 'started'].map((key) => (r) => stories.get(String(r.id))[key].size);
-      return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at }));
+      return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
   return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), summary: await pilot() };
@@ -147,7 +154,9 @@ async function prepare(operatorId, body = {}) {
   const ready = await store.readiness(crew.id);
   if (!ready.documents_verified) throw new CrewDayError(409, 'CREW_NOT_VERIFIED', "Verify this crew's documents before setting up a day for it.");
   if (!ready.ready) throw new CrewDayError(409, 'BUSINESS_NOT_READY', 'This crew still has to publish its page and set up payouts.', { missing: ready.missing });
-  return require('./days').create(operatorId, { ...body, business_id: crew.id }, { operatorId });
+  // For a street that asked: what the work is and where come from its request, and the day answers it once the crew opens it.
+  const place = body.request_id ? await require('./matching').forDay(body.request_id, String(crew.id), body) : {};
+  return require('./days').create(operatorId, { ...body, ...place, business_id: crew.id }, { operatorId });
 }
 
 module.exports = { list, detail, whole, households, notePilot, prepare };
