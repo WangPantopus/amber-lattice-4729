@@ -1967,19 +1967,80 @@ router.post('/connected-calendars/connect', asyncHandler(async (req, res) => {
 // ============================================================
 router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req);
-  const { data } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('event_type_id', et.id).eq('status', 'waiting').order('created_at');
+  const { data, error } = await supabaseAdmin.from('SchedulingWaitlist').select('*')
+    .eq('event_type_id', et.id).eq('status', 'waiting')
+    .or(`desired_to.is.null,desired_to.gt.${new Date().toISOString()}`).order('created_at');
+  if (error) throw error;
   res.json({ waitlist: data || [] });
 }));
 router.post('/waitlist/:id/promote', asyncHandler(async (req, res) => {
-  const { data: entry } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+  if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
-  await supabaseAdmin.from('SchedulingWaitlist').update({ status: 'promoted', notified_at: new Date().toISOString() }).eq('id', entry.id);
-  if (entry.invitee_user_id) {
-    await notificationService.createNotification({ userId: entry.invitee_user_id, type: 'waitlist_promoted', title: 'A slot opened up', body: 'A spot is now available — book it before it fills.', icon: '🎟️', metadata: { event_type_id: entry.event_type_id }, context: 'personal' });
-  } else if (entry.invitee_email && schedulingOn()) {
-    await emailService.sendEmail({ to: entry.invitee_email, subject: 'A slot opened up', html: '<p>A spot is now available — book it before it fills.</p>' });
+  const unavailable = () => res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This request is no longer available.' });
+  const now = Date.now();
+  if (entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+
+  const et = await bookingService.getEventTypeById(entry.event_type_id);
+  if (!et?.is_active || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone')
+    .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
+    .eq('is_live', true).eq('is_paused', false).maybeSingle();
+  if (pageError) throw pageError;
+  if (!page || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
+  try {
+    await bookingService.assertMayBook(et, { id: entry.invitee_user_id });
+    await bookingService.assertMayBookFor(et, entry.invitee_email, req.user.id);
+  } catch (err) {
+    if (err.code === 'UNABLE_TO_BOOK') return unavailable();
+    throw err;
   }
+
+  // A notice invites the customer to choose. It never reserves the opening.
+  const slots = await availabilityService.computeSlots({
+    ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, viewerTimezone: page.timezone,
+    from: entry.desired_from || new Date(now).toISOString(),
+    to: entry.desired_to || new Date(now + (et.max_horizon_days || 60) * 86400000).toISOString(),
+  });
+  if (!slots.length) {
+    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
+  }
+
+  // Two operators may see the same opening. Only one may send this notice.
+  const at = new Date().toISOString();
+  const { data: claimed, error } = await supabaseAdmin.from('SchedulingWaitlist')
+    .update({ status: 'promoted' }).eq('id', entry.id).eq('status', 'waiting')
+    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`).select('id').maybeSingle();
+  if (error) throw error;
+  if (!claimed) return unavailable();
+
+  // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
+  const title = 'A slot opened up';
+  const body = 'Check the available times. You still need to book your visit.';
+  let sent = false;
+  if (entry.invitee_user_id) {
+    const notice = await notificationService.createNotification({
+      userId: entry.invitee_user_id, type: 'waitlist_promoted', title, body, icon: '🎟️',
+      metadata: { event_type_id: entry.event_type_id }, context: 'personal', idempotencyKey: `waitlist:${entry.id}`,
+    });
+    sent = !!notice?.id;
+  } else if (entry.invitee_email && schedulingOn()) {
+    const result = await emailService.sendEmail({ to: entry.invitee_email, subject: title, html: `<p>${body}</p>` });
+    sent = result?.success === true && !result.preview;
+    if (result?.preview || ['EMAIL_REJECTED', 'EMAIL_UNAVAILABLE', 'EMAIL_INTERNAL_ADDRESS'].includes(result?.error)) {
+      // These outcomes are definitive non-sends. Leave the request available to its host.
+      const { error: resetError } = await supabaseAdmin.from('SchedulingWaitlist').update({ status: 'waiting' })
+        .eq('id', entry.id).eq('status', 'promoted').is('notified_at', null);
+      if (resetError) throw resetError;
+    }
+  }
+  if (!sent) {
+    return res.status(503).json({ error: 'NOTICE_UNCONFIRMED', message: 'We could not confirm the waitlist notice.' });
+  }
+  const { error: stampError } = await supabaseAdmin.from('SchedulingWaitlist')
+    .update({ notified_at: new Date().toISOString() }).eq('id', entry.id).eq('status', 'promoted');
+  if (stampError) throw stampError;
   res.json({ ok: true });
 }));
 

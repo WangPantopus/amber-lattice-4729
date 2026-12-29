@@ -926,6 +926,16 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     if (!err.statusCode) throw err;
     return res.status(err.statusCode).json({ error: err.code, message: err.message });
   }
+  // Older clients took any opening and sent neither bound. A finish-by is
+  // inclusive of the whole service, even when the customer is already free.
+  if (page.is_paused) {
+    return res.status(422).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting waitlist requests right now.' });
+  }
+  const { desired_from: from, desired_to: to } = req.body;
+  const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
+  if (to && Date.parse(to) - earliest < eventType.default_duration * 60000) {
+    return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
+  }
   const email = normalizeEmail(req.body.email);
   const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
   const { data, error } = await supabaseAdmin
