@@ -17,6 +17,7 @@ const dealItems = require('../services/deals/items/listing');
 const itemReserve = require('../services/deals/items/reserve');
 const badges = require('../services/deals/badge');
 const { itemReserveOn } = require('../services/deals/reserve');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const handover = require('../services/marketplace/handover');
 const handoverTime = require('../services/marketplace/handoverTime');
 
@@ -70,7 +71,7 @@ async function verifyOfferBelongsToListing(req, res, next) {
 
   const { data: offer } = await supabaseAdmin
     .from('ListingOffer')
-    .select('listing_id, handover')
+    .select('id, listing_id, buyer_id, seller_id, handover')
     .eq('id', offerId)
     .single();
 
@@ -82,10 +83,26 @@ async function verifyOfferBelongsToListing(req, res, next) {
   }
   // Somebody was asked, or said something, while the switch was on: that goes on to its end.
   req.handoverBegun = Boolean(offer.handover);
+  req.offerParties = offer;
   next();
 }
 
 // ============ ROUTES ============
+
+/**
+ * GET /api/listings/offers/held
+ * What the signed-in person's own card is held for now: each payment with its listing and offer, so that their payments history leads to where it is confirmed or
+ * canceled. Behind no switch, as what was begun with a held card goes on to its end.
+ */
+router.get('/offers/held', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ held: await listingOfferService.heldCardsOf(req.user.id) });
+  } catch (err) {
+    if (!err.status) logger.error('listing_offer.held.error', { error: err.message, userId: req.user.id });
+    return res.status(err.status || 500).json(refused(err, 'Failed to read what your card is held for'));
+  }
+});
 
 /**
  * POST /api/listings/:listingId/offers
@@ -106,6 +123,22 @@ router.post('/:listingId/offers', verifyToken, validate(createOfferSchema, { hid
     return res.status(err.status || 500).json(refused(err, 'Failed to create offer'));
   }
 });
+
+/** These offers, and every older one of the listing that was accepted at some time, newest first. `buyerId`: only this person's. */
+async function withAgreed(newest, listingId, buyerId) {
+  const all = new Map(newest.map((offer) => [offer.id, offer]));
+  for (let last = null, more = true; more;) {
+    let query = supabaseAdmin.from('ListingOffer').select('*').eq('listing_id', listingId).or('status.in.(accepted,completed),ending.not.is.null').order('id').limit(500);
+    if (buyerId) query = query.eq('buyer_id', buyerId);
+    if (last) query = query.gt('id', last);
+    const { data, error } = await query;
+    if (error) return { error };
+    for (const offer of data) if (!all.has(offer.id)) all.set(offer.id, offer);
+    more = data.length === 500;
+    last = data[data.length - 1]?.id;
+  }
+  return { offers: [...all.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) };
+}
 
 /**
  * GET /api/listings/:listingId/offers
@@ -151,10 +184,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
       query = query.eq('buyer_id', userId);
     }
 
-    const { data: offers, error: fetchErr } = await query;
+    const { data: newest, error: fetchErr } = await query;
+    // One answer of the database holds a thousand. Behind that many newer ones, whatever was agreed on is still read, all of it: its two people have a page for it.
+    const { offers, error: olderErr } = fetchErr || newest.length < 1000 ? { offers: newest } : await withAgreed(newest, listingId, isSeller ? null : userId);
 
-    if (fetchErr) {
-      logger.error('Failed to fetch listing offers', { error: fetchErr.message, listingId });
+    if (fetchErr || olderErr) {
+      logger.error('Failed to fetch listing offers', { error: (fetchErr || olderErr).message, listingId });
       return res.status(500).json({ error: 'Failed to fetch offers' });
     }
 
@@ -169,14 +204,19 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     // What Pantopus held by itself is read beside the offers: unread, the list says less, and is there all the same.
     const unread = (instead) => (err) => { logger.warn('Automatic holds of offers unread', { listingId, error: err.message }); return instead; };
     // What each one says, in words for its reader (07-items-contract.md, section 5).
-    // One whose card Pantopus held has its page and its buttons for both of them for good, whatever is switched off since.
+    // One whose card was held, by hand or by Pantopus, has its page and its buttons for both of them for good, whatever is switched off since.
     const holds = require('../services/deals/spend/hold');
     const on = Boolean(offers?.length) && await itemsOn(req.user);
-    const ours = (offers || []).filter((offer) => offer.rule_told || offer.sent_by_revision != null).map((offer) => offer.id);
-    const heldByUs = ours.length ? await holds.heldAmong(ours).catch(unread(new Set())) : new Set();
-    const seen = on ? offers : (offers || []).filter((offer) => heldByUs.has(offer.id));
-    const views = seen.length ? await dealItems.viewsOf(listing, seen, { reader: isSeller ? 'seller' : 'buyer' }) : null;
     const reserving = on && await itemReserveOn(req.user);
+    // Where each buyer's payment stands comes first: reading it writes down a hold that Stripe has and we didn't know of yet, and only then can be said whose card is held. With
+    // the switches off the seller's reading asks it too, or their page would say in that moment that there is nothing.
+    const checkouts = await Promise.all((offers || []).map((offer) => (!isSeller ? listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId })
+      : !reserving && offer.status === 'accepted' && !offer.ending ? listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }).then(() => undefined) : undefined)));
+    const cardHeld = reserving ? new Set() : await listingOfferService.cardHeldAmong((offers || []).filter((offer) => ['accepted', 'completed'].includes(offer.status) || offer.ending)).catch(unread(new Set()));
+    const seen = on ? offers : (offers || []).filter((offer) => cardHeld.has(offer.id));
+    const views = seen.length ? await dealItems.viewsOf(listing, seen, { reader: isSeller ? 'seller' : 'buyer' }) : null;
+    // With the Marketplace closed what was begun goes on, and no card is held anew.
+    const open = isLaunchFeatureEnabled('marketplace');
     // Of a sale that is done: whether this person said already how it was. Unread, their page doesn't ask.
     const over = (offers || []).filter((offer) => offer.status === 'completed').map((offer) => offer.id);
     const { data: said, error: saidErr } = over.length
@@ -186,15 +226,15 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)).catch(unread(null)) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
-        const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
+        const checkout = checkouts[i];
         const reader = isSeller ? 'seller' : 'buyer';
         const name = views ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
         // With a card held: how it is handed over, and afterwards what became of it. Unread, the page says less, never something wrong.
         // What was begun while the switch was on goes on with it off: the agreed hour still counts, and whoever was asked can answer.
         const read = Boolean(views?.has(offer.id));
-        const shown = read && (reserving || heldByUs.has(offer.id) || Boolean(offer.handover));
+        const shown = read && (reserving || cardHeld.has(offer.id) || Boolean(offer.handover));
         const { held, ended } = (shown || checkout?.confirm) && offer.status === 'accepted' && !offer.ending ? await handover.holdOf(offer).catch(() => ({ held: null, ended: false })) : { held: null, ended: false };
-        const now = shown ? handover.view(listing, offer, { reader, held, ended, name }) : null;
+        const now = shown ? handover.view(listing, offer, { reader, held, ended, name, again: open }) : null;
         // With an agreed time it opens half an hour before that. Without one it works as it always did.
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
         if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), ...(!shown ? {} : { title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` }) };
@@ -206,11 +246,11 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         ...(offer.status === 'completed' && reviewed ? { review_left: reviewed.has(offer.id) } : {}),
         ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held, ...(shown && !isSeller ? { waits: Boolean(byItself?.waits) } : {}) }) } : {}),
         // While Pantopus asks the bank there is nothing for them to pay or to finish by hand: as with every payment that is being checked. (The badge and the page's words stay: "Reserved".)
-        ...(!isSeller ? { checkout: byItself?.asking ? { state: 'processing', can_continue: false } : checkout } : {}),
+        ...(!isSeller ? { checkout: byItself?.asking ? { state: 'processing', can_continue: false } : !open && checkout?.can_continue ? { ...checkout, can_continue: false } : checkout } : {}),
         // "See permission and receipt", for good: the buyer's alone, and null for a card they held themself.
         ...(receipts ? { receipt: receipts.get(offer.id) || null } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
-        ...(shown ? { reservation: kept && !offer.ending ? { ...keptBeside(kept, now, views.get(offer.id)), now } : now ? { now } : null } : {}),
+        ...(shown ? { reservation: kept && !offer.ending ? { ...keptBeside(kept, now, views.get(offer.id)), ...(!open && kept.pay ? { pay: null } : {}), now } : now ? { now } : null } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
         };
@@ -268,10 +308,10 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/review
- * The seller corrected something: the buyer keeps their offer, or leaves one that was accepted. Behind `deal_items`, but for one whose card Pantopus held.
+ * The seller corrected something: the buyer keeps their offer, or leaves one that was accepted. Behind `deal_items`, but for one whose card was held.
  */
 const itemsOrHeldRoute = (handler) => async (req, res, next) => {
-  const held = !(await itemsOn(req.user)) && (await require('../services/deals/spend/hold').heldAmong([req.params.offerId]).catch(() => new Set())).size > 0;
+  const held = !(await itemsOn(req.user)) && (await listingOfferService.cardHeldAmong([req.offerParties]).catch(() => new Set())).size > 0;
   return (held ? handler : itemsRoute(handler))(req, res, next);
 };
 router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsOrHeldRoute(async (req, res) => {
@@ -287,7 +327,7 @@ router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelong
 /**
  * POST /api/listings/:listingId/offers/:offerId/let-go
  * Either side cancels an item that is held, for free. With a card held, a reason is needed after thirty minutes (409 REASON_NEEDED). Behind
- * `deal_reserve`, as everything about the handover below (docs/product/deal-agent/09-commitment-contract.md, section 6).
+ * `deal_reserve`, as everything about the handover below (docs/product/deal-agent/09-commitment-contract.md, section 6), but for one whose card was held: that goes on to its end.
  */
 const listingOf = async (id) => {
   const { data, error } = await supabaseAdmin.from('Listing').select('id, user_id, title, status, item_facts, handoff, latitude, longitude').eq('id', id).maybeSingle();
@@ -296,7 +336,7 @@ const listingOf = async (id) => {
 };
 const handoverRoute = (what, handler) => async (req, res) => {
   try {
-    if (!(await itemReserveOn(req.user)) && !req.handoverBegun && !(await require('../services/deals/spend/hold').heldAmong([req.params.offerId])).size) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
+    if (!(await itemReserveOn(req.user)) && !req.handoverBegun && !(await listingOfferService.cardHeldAmong([req.offerParties])).size) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
     res.set('Cache-Control', 'private, no-store');
     return res.json(await handler(req));
   } catch (err) {

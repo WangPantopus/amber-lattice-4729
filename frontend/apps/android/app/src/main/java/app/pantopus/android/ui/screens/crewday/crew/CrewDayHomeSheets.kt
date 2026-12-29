@@ -80,10 +80,12 @@ internal fun CrewDayHomeSheet(
                 working,
                 problem,
                 onOther.takeIf { home.has("new_time") },
+                { viewModel.simple(SKIP) }.takeIf { home.has(SKIP) },
                 onClose,
                 viewModel::cantGetIn,
             )
         in CASE_SHEETS -> CaseSheet(step, home, viewModel, working, problem, onClose)
+        in STOP_SHEETS -> StopWorkSheet(step, home, viewModel, working, problem, onClose)
         "new_time" ->
             CrewDaySheet("Offer another time", onClose, "crewDay.newTime") {
                 CrewDayDatesForm(
@@ -198,6 +200,8 @@ private fun BlockedSheet(
     working: Boolean,
     problem: String?,
     onOther: (() -> Unit)?,
+    /** Once the household was asked. */
+    onSkip: (() -> Unit)?,
     onClose: () -> Unit,
     onSend: (String) -> Unit,
 ) {
@@ -217,6 +221,15 @@ private fun BlockedSheet(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("No answer?", style = smallBold)
                 CrewDayQuiet("Go on to your next stop, and come back if they open. Never report work here that wasn't done.")
+                onSkip?.let { skip ->
+                    CrewDayButton(
+                        "Skip for now",
+                        skip,
+                        Modifier.testTag("crewDay.blocked.skip"),
+                        CrewDayButtonStyle.Secondary,
+                        enabled = !working,
+                    )
+                }
                 CrewDayButton(
                     "Offer another time",
                     it,
