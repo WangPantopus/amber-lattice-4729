@@ -80,52 +80,53 @@ interface LiveAIPanelProps {
   text: string;
   onDraftReady: (source: string, response: MagicDraftResponse) => void;
   onPost: () => void;
-  onEditDetails: () => void;
+  onStartManually: () => void;
   draft: MagicDraftResponse | null;
   isPosting: boolean;
   canPost: boolean;
 }
 
-type PanelState = 'empty' | 'loading' | 'ready' | 'error';
-
 export default function LiveAIPanel({
   text,
   onDraftReady,
   onPost,
-  onEditDetails,
+  onStartManually,
   draft,
   isPosting,
   canPost,
 }: LiveAIPanelProps) {
-  const [phase, setState] = useState<PanelState>('empty');
-  const [error, setError] = useState('');
+  const [failedText, setFailedText] = useState<string | null>(null);
+  const [editSource, setEditSource] = useState<string | null>(null);
   const trimmed = text.trim();
+  const editing = editSource === trimmed;
+  function changeWording(field: 'title' | 'description', value: string) {
+    if (draft && !isPosting) onDraftReady(trimmed, { ...draft, draft: { ...draft.draft, [field]: value } });
+  }
   const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
 
   // A response for earlier wording cannot replace the current preview or enable posting.
   useEffect(() => {
-    if (wordCount < MIN_WORDS) return;
+    // Returning to the same wording (including after Undo) reuses the reviewed draft.
+    if (draft || wordCount < MIN_WORDS) return;
     let current = true;
     const timer = setTimeout(async () => {
-      setState('loading');
+      setFailedText(null);
       try {
         const response = await api.magicTask.getMagicDraft({ text: trimmed });
         if (!current) return;
         onDraftReady(trimmed, response);
-        setState('ready');
       } catch {
-        if (!current) return;
-        setError('We couldn’t prepare a preview. You can start a task manually.');
-        setState('error');
+        if (current) setFailedText(trimmed);
       }
     }, DEBOUNCE_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [trimmed, wordCount, onDraftReady]);
+  }, [trimmed, wordCount, onDraftReady, draft]);
 
-  const state = wordCount < MIN_WORDS ? 'empty' : phase;
+  const state = draft ? 'ready' : wordCount < MIN_WORDS ? 'empty'
+    : failedText === trimmed ? 'error' : 'loading';
   const engagement = draft
     ? inferEngagement(draft.draft.category, draft.draft.schedule_type)
     : null;
@@ -149,7 +150,7 @@ export default function LiveAIPanel({
   return (
     <div className="ai-panel">
       {/* Empty state */}
-      {state === 'empty' && !draft && (
+      {state === 'empty' && (
         <div className="ai-empty">
           <Sparkles size={24} className="ai-empty-icon" />
           <p>Start typing and AI will build your task...</p>
@@ -157,7 +158,7 @@ export default function LiveAIPanel({
       )}
 
       {/* Loading skeleton */}
-      {state === 'loading' && !draft && (
+      {state === 'loading' && (
         <div className="ai-loading">
           <Loader2 size={20} className="ai-spinner" />
           <div className="skeleton-line w80" />
@@ -166,28 +167,37 @@ export default function LiveAIPanel({
         </div>
       )}
 
-      {/* Loading overlay when re-drafting */}
-      {state === 'loading' && draft && (
-        <div className="ai-updating-badge">
-          <Loader2 size={14} className="ai-spinner" /> Updating...
-        </div>
-      )}
-
       {/* Draft ready */}
-      {(state === 'ready' || (state === 'loading' && draft)) && draft && (
+      {draft && (
         <div className="ai-content">
           <div className="ai-header">
             <span className="ai-label">AI Interpretation</span>
             <span className="confidence-dot" style={{ background: confidenceColor }} />
           </div>
 
-          {draft.draft.title && (
-            <div className="ai-title">{draft.draft.title}</div>
+          {editing ? (
+            <div className="ai-wording">
+              <label>
+                Task title
+                <input value={draft.draft.title || ''} maxLength={255} disabled={isPosting}
+                  onChange={(event) => changeWording('title', event.target.value)} />
+              </label>
+              <label>
+                Public description
+                <textarea value={draft.draft.description || ''} rows={4} maxLength={5000} disabled={isPosting}
+                  onChange={(event) => changeWording('description', event.target.value)} />
+              </label>
+            </div>
+          ) : (
+            <>
+              <div className="ai-title">{draft.draft.title}</div>
+              {descriptionPreview && <p className="ai-description">{descriptionPreview}</p>}
+            </>
           )}
-
-          {descriptionPreview && (
-            <p className="ai-description">{descriptionPreview}</p>
-          )}
+          <button type="button" className="ai-wording-toggle" aria-expanded={editing} disabled={isPosting}
+            onClick={() => setEditSource(editing ? null : trimmed)}>
+            {editing ? 'Review wording' : 'Edit wording'}
+          </button>
 
           <div className="ai-field">
             <span className="ai-field-label">Category</span>
@@ -229,21 +239,13 @@ export default function LiveAIPanel({
               ))}
             </div>
           )}
-
-          <div className="ai-helpers">
-            Helpers available in your area
-          </div>
-
-          <div className="ai-privacy">
-            📍 Exact address shared after acceptance
-          </div>
         </div>
       )}
 
       {/* Error state */}
       {state === 'error' && (
         <div className="ai-error">
-          <p>{error}</p>
+          <p>We couldn’t prepare a preview. Your words are still here. You can use the full form.</p>
         </div>
       )}
 
@@ -260,13 +262,25 @@ export default function LiveAIPanel({
             <>Post Task ✨</>
           )}
         </button>
-        <button
-          className="ai-edit-btn"
-          onClick={onEditDetails}
-          disabled={isPosting}
-        >
-          {draft ? 'Edit details →' : 'Start manually →'}
-        </button>
+        {trimmed ? (
+          <>
+            <p className="ai-handoff">
+              The full form starts blank. This draft stays here.
+            </p>
+            <a
+              className="ai-edit-btn"
+              href={isPosting ? undefined : '/app/gigs/new'}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Full form (new tab)
+            </a>
+          </>
+        ) : (
+          <button type="button" className="ai-edit-btn" onClick={onStartManually} disabled={isPosting}>
+            Start manually
+          </button>
+        )}
       </div>
 
       <style jsx>{`
@@ -318,14 +332,6 @@ export default function LiveAIPanel({
         @keyframes shimmer {
           0%, 100% { opacity: 0.5; }
           50% { opacity: 1; }
-        }
-        .ai-updating-badge {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 12px;
-          color: rgb(var(--app-text-secondary));
-          padding: 8px 24px 0;
         }
         .ai-content {
           flex: 1;
@@ -443,22 +449,11 @@ export default function LiveAIPanel({
             color: var(--color-primary-300);
           }
         }
-        .ai-helpers {
+        .ai-handoff {
+          margin: 0;
           font-size: 13px;
-          color: var(--color-success);
-          font-weight: 500;
-          padding: 8px 0;
-        }
-        @media (prefers-color-scheme: dark) {
-          .ai-helpers {
-            color: #34d399;
-          }
-        }
-        .ai-privacy {
-          font-size: 12px;
-          color: rgb(var(--app-text-muted));
-          padding-top: 8px;
-          border-top: 1px solid rgb(var(--app-border-subtle));
+          line-height: 1.4;
+          color: rgb(var(--app-text-secondary));
         }
         .ai-error {
           flex: 1;
@@ -504,7 +499,26 @@ export default function LiveAIPanel({
           opacity: 0.4;
           cursor: not-allowed;
         }
+        .ai-wording label { display: block; margin: 6px 0; font-size: 14px; font-weight: 600; }
+        .ai-wording input, .ai-wording textarea {
+          display: block;
+          width: 100%;
+          margin-top: 4px;
+          padding: 8px;
+          font-size: 16px;
+          font-weight: 400;
+          color: inherit;
+          background: transparent;
+          border: 1px solid currentColor;
+          border-radius: 8px;
+        }
+        .ai-wording-toggle {
+          min-height: 44px;
+          text-decoration: underline;
+          font-weight: 600;
+        }
         .ai-edit-btn {
+          text-align: center;
           width: 100%;
           padding: 12px;
           font-size: 14px;
@@ -519,12 +533,30 @@ export default function LiveAIPanel({
         .ai-edit-btn:hover:not(:disabled) {
           background: rgb(var(--app-surface-raised));
         }
-        .ai-edit-btn:disabled {
+        .ai-edit-btn:disabled, a.ai-edit-btn:not([href]) {
           opacity: 0.4;
           cursor: not-allowed;
         }
         @media (prefers-color-scheme: dark) {
-          .ai-edit-btn {
+          .ai-wording label { display: block; margin: 6px 0; font-size: 14px; font-weight: 600; }
+        .ai-wording input, .ai-wording textarea {
+          display: block;
+          width: 100%;
+          margin-top: 4px;
+          padding: 8px;
+          font-size: 16px;
+          font-weight: 400;
+          color: inherit;
+          background: transparent;
+          border: 1px solid currentColor;
+          border-radius: 8px;
+        }
+        .ai-wording-toggle {
+          min-height: 44px;
+          text-decoration: underline;
+          font-weight: 600;
+        }
+        .ai-edit-btn {
             color: var(--color-primary-300);
           }
         }

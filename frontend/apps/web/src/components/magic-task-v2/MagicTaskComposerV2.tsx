@@ -56,7 +56,8 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
   // ── Derived state ───────────────────────────────────────
   const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-  const canPost = wordCount >= 3 && !!draft && !!selectedLocation && !busy && !receipt;
+  const canPost = wordCount >= 3 && !!draft?.draft.title?.trim() && !!draft.draft.description?.trim()
+    && !!selectedLocation && !busy && !receipt;
   const showInspiration = text.trim().length === 0;
 
   // ── Reset on close ──────────────────────────────────────
@@ -157,76 +158,11 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     }
   }, [draft, text, canPost, scheduleType, selectedLocation, priceOption, customPrice, scheduledDate, onClose]);
 
-  const handleEditDetails = useCallback(() => {
-    if (sending.current) return;
-    if (!draft) {
-      router.push('/app/gigs/new');
-      onClose();
-      return;
-    }
-
-    // Resolve the price the user effectively chose:
-    //   1. Custom override → that value
-    //   2. AI's fixed budget → use it
-    //   3. AI's suggested range → midpoint
-    //   4. otherwise → leave empty (destination form will validate)
-    let resolvedPrice: number | null = null;
-    if (priceOption === 'custom' && customPrice) {
-      const n = parseFloat(customPrice);
-      if (Number.isFinite(n) && n > 0) resolvedPrice = n;
-    }
-    if (resolvedPrice == null && draft.draft.budget_fixed) {
-      resolvedPrice = draft.draft.budget_fixed;
-    }
-    if (resolvedPrice == null && draft.draft.budget_range) {
-      const min = Number(draft.draft.budget_range.min);
-      const max = Number(draft.draft.budget_range.max);
-      if (Number.isFinite(min) && Number.isFinite(max) && max >= min && max > 0) {
-        resolvedPrice = Math.round((min + max) / 2);
-      }
-    }
-
-    // Resolve deadline from the user's schedule choice. Only set it for explicit
-    // 'scheduled' picks — 'asap'/'today' don't imply a hard deadline.
-    let deadlineIso: string | null = null;
-    if (scheduleType === 'scheduled' && scheduledDate) {
-      const d = new Date(scheduledDate);
-      if (!isNaN(d.getTime())) deadlineIso = d.toISOString();
-    }
-
-    // Resolve physical location (Remote sentinel intentionally omitted — the
-    // destination form requires an address, so leaving it blank surfaces the
-    // validation error and lets the user pick).
-    const physical = selectedLocation && selectedLocation.mode !== 'remote' ? selectedLocation : null;
-
-    // The destination page reads a single `prefill` query param containing JSON.
-    const prefill: Record<string, unknown> = {
-      title: draft.draft.title,
-      description: draft.draft.description,
-      category: draft.draft.category,
-      tags: Array.isArray(draft.draft.tags) ? draft.draft.tags : [],
-      is_urgent: !!draft.draft.is_urgent,
-      cancellation_policy: draft.draft.cancellation_policy || 'standard',
-    };
-    if (resolvedPrice != null) prefill.price = resolvedPrice;
-    if (draft.draft.estimated_hours != null) prefill.estimated_duration = draft.draft.estimated_hours;
-    if (deadlineIso) prefill.deadline = deadlineIso;
-    if (physical) {
-      prefill.latitude = physical.latitude;
-      prefill.longitude = physical.longitude;
-      prefill.address = physical.address;
-      prefill.city = physical.city ?? null;
-      prefill.state = physical.state ?? null;
-      prefill.zip = physical.zip ?? null;
-      prefill.mode = physical.mode;
-      prefill.homeId = physical.homeId ?? null;
-      prefill.place_id = physical.place_id ?? null;
-    }
-
-    const params = new URLSearchParams({ prefill: JSON.stringify(prefill) });
-    router.push(`/app/gigs/new?${params.toString()}`);
+  const startManually = () => {
+    if (sending.current || text.trim()) return;
+    router.push('/app/gigs/new');
     onClose();
-  }, [draft, router, onClose, priceOption, customPrice, scheduleType, scheduledDate, selectedLocation]);
+  };
 
   const handleInspirationSelect = useCallback((prompt: string) => {
     setText(prompt);
@@ -278,7 +214,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
                 text={text}
                 onDraftReady={handleDraftReady}
                 onPost={handlePost}
-                onEditDetails={handleEditDetails}
+                onStartManually={startManually}
                 draft={draft}
                 isPosting={busy}
                 canPost={canPost}
