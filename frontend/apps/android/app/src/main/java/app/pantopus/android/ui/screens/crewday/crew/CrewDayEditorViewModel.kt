@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayForm
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -139,6 +141,7 @@ data class CrewDaySaved(
 
 /** New day (blank, for a request, a repeat, or what is left of a day), or a saved one to change. */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class CrewDayEditorViewModel
     @Inject
     constructor(
@@ -152,6 +155,19 @@ class CrewDayEditorViewModel
         val requestId: String? = arg(REQUEST_KEY)
         val fill: Boolean = kept.get<Boolean>(FILL_KEY) == true
 
+        /** An offer for that street, not a day: nothing opens until the homes choose it and the crew has checked its calendar. */
+        val offering: Boolean = requestId != null && kept.get<Boolean>(OFFER_KEY) == true
+        val offerNote: StateFlow<String> = kept.getStateFlow(OFFER_NOTE, "")
+        val offerHours: StateFlow<Int> = kept.getStateFlow(OFFER_HOURS, DAY_HOURS)
+
+        fun writeOfferNote(words: String) {
+            kept[OFFER_NOTE] = words
+        }
+
+        fun offerFor(hours: Int) {
+            kept[OFFER_HOURS] = hours
+        }
+
         /** The day being changed: the one it was opened for, or the draft its first save made. */
         private var dayId: String? = arg(SAVED_KEY) ?: arg(CrewDayBoardViewModel.DAY_ID_KEY)
 
@@ -159,6 +175,7 @@ class CrewDayEditorViewModel
         val purpose: Purpose =
             when {
                 arg(CrewDayBoardViewModel.DAY_ID_KEY) != null -> Purpose.Edit
+                offering -> Purpose.Offer
                 fill -> Purpose.Fill
                 repeatOf != null -> Purpose.Repeat
                 else -> Purpose.New
@@ -176,6 +193,22 @@ class CrewDayEditorViewModel
         private val _saved = MutableSharedFlow<CrewDaySaved>(extraBufferCapacity = 1)
         val saved: SharedFlow<CrewDaySaved> = _saved.asSharedFlow()
 
+        /** Where a new day's form is; kept while the app is away. An open day's few fields stay on one page. */
+        val step: StateFlow<Int> = kept.getStateFlow(STEP_KEY, WORK)
+
+        fun back() {
+            _problem.value = null
+            kept[STEP_KEY] = WORK
+        }
+
+        /** On to the prices, once the street and the date are known. */
+        fun next() {
+            val now = _state.value.loaded ?: return
+            val missing = whereAndWhen(now)
+            _problem.value = missing
+            if (missing == null) kept[STEP_KEY] = PRICES
+        }
+
         private var nextKey = 0
         private var reading: Job? = null
 
@@ -184,6 +217,12 @@ class CrewDayEditorViewModel
         }
 
         private fun arg(key: String): String? = kept.get<String>(key)?.takeIf { it.isNotBlank() }
+
+        /** The first day an offer sent now can name; null where the server didn't say, or it isn't an offer. */
+        fun firstOfferDate(ui: CrewDayEditorUi): LocalDate? {
+            val from = ui.list.requests.firstOrNull { offering && it.id == requestId }?.offerFrom ?: return null
+            return (if (ui.form.conditional) from.conditional else from.guaranteed)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        }
 
         fun load() {
             _state.value = CrewDayUiState.Loading
@@ -214,7 +253,7 @@ class CrewDayEditorViewModel
                     form = form,
                     homes = form.priceOptions.map(::line),
                     extras = form.addOns.map(::line),
-                    tax = if (form.taxRateBp > 0) (form.taxRateBp / PERCENT).toString().removeSuffix(".0") else "",
+                    tax = taxTyped(form.taxRateBp),
                     street = if (form.streetLabel.isBlank()) "" else "${form.streetLabel}, ${form.city}",
                     otherWork = fill || form.busy.isNotEmpty() || form.minutesPerHome != null,
                     editable = day?.editableFields?.takeIf { open },
@@ -300,12 +339,7 @@ class CrewDayEditorViewModel
             val missing = missing(now)
             _problem.value = missing
             if (missing != null) return
-            val form =
-                now.form.copy(
-                    taxRateBp = now.taxRateBp ?: 0,
-                    priceOptions = now.homes.map { it.option() },
-                    addOns = now.extras.map { it.option() },
-                )
+            val form = now.typedForm()
             _busy.value = if (preview) PREVIEW else SAVE
             viewModelScope.launch {
                 val id = dayId
@@ -332,19 +366,80 @@ class CrewDayEditorViewModel
             }
         }
 
+        private val _offered = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** The offer went out. */
+        val offered: SharedFlow<Unit> = _offered.asSharedFlow()
+
+        fun sendOffer() {
+            val now = _state.value.loaded ?: return
+            val request = requestId ?: return
+            if (_busy.value != null) return
+            _problem.value = missing(now)
+            if (_problem.value != null) return
+            _busy.value = OFFER
+            viewModelScope.launch {
+                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value)) {
+                    is NetworkResult.Success -> _offered.emit(Unit)
+                    is NetworkResult.Failure -> _problem.value = sent.error.crewDayMessage
+                }
+                _busy.value = null
+            }
+        }
+
+        // ── Templates ──
+
+        private val _templateSaved = MutableStateFlow(false)
+
+        /** These prices were just kept as the usual ones. */
+        val templateSaved: StateFlow<Boolean> = _templateSaved.asStateFlow()
+
+        fun useTemplate(template: CrewDayTemplateDto) =
+            ui {
+                val form = it.form.using(template)
+                it.copy(
+                    form = form,
+                    homes = form.priceOptions.map(::line),
+                    extras = form.addOns.map(::line),
+                    tax = taxTyped(form.taxRateBp),
+                )
+            }
+
+        fun saveTemplate() {
+            val now = _state.value.loaded ?: return
+            if (_busy.value != null) return
+            _busy.value = TEMPLATE
+            _problem.value = null
+            viewModelScope.launch {
+                when (val saved = repository.saveTemplate(businessId, now.typedForm())) {
+                    is NetworkResult.Success -> _templateSaved.value = true
+                    is NetworkResult.Failure -> _problem.value = saved.error.crewDayMessage
+                }
+                _busy.value = null
+            }
+        }
+
+        private fun taxTyped(rateBp: Int): String = if (rateBp > 0) (rateBp / PERCENT).toString().removeSuffix(".0") else ""
+
+        /** The form with its prices and tax as they were typed. */
+        private fun CrewDayEditorUi.typedForm(): CrewDayForm =
+            form.copy(taxRateBp = taxRateBp ?: 0, priceOptions = homes.map { it.option() }, addOns = extras.map { it.option() })
+
         private fun List<CrewDayPriceLine>.named(options: List<CrewDayOptionDto>?): List<CrewDayPriceLine> =
             mapIndexed { at, line -> line.copy(id = options?.getOrNull(at)?.id ?: line.id) }
 
         private fun missing(ui: CrewDayEditorUi): String? =
+            whereAndWhen(ui) ?: "Enter the sales tax as a percent, like 8.7.".takeIf { ui.taxRateBp == null }
+
+        private fun whereAndWhen(ui: CrewDayEditorUi): String? =
             when {
                 ui.form.streetLabel.isBlank() || ui.form.center == null || ui.form.center?.latitude == 0.0 ->
                     "Pick an address on the street from the list, so homes nearby can find their price."
                 ui.form.serviceDate.isEmpty() -> "Pick the date."
-                ui.taxRateBp == null -> "Enter the sales tax as a percent, like 8.7."
                 else -> null
             }
 
-        enum class Purpose { New, Fill, Repeat, Edit }
+        enum class Purpose { New, Fill, Repeat, Edit, Offer }
 
         companion object {
             const val REPEAT_KEY = "repeat"
@@ -352,6 +447,16 @@ class CrewDayEditorViewModel
             const val FILL_KEY = "fill"
             const val PREVIEW = "preview"
             const val SAVE = "save"
+            const val OFFER_KEY = "offer"
+            const val OFFER = "offer"
+            const val TEMPLATE = "template"
+            const val DAY_HOURS = 24
+            private const val OFFER_NOTE = "crewDay.offerNote"
+            private const val OFFER_HOURS = "crewDay.offerHours"
+            const val WORK = 1
+            const val PRICES = 2
+            const val LOOK = 3
+            private const val STEP_KEY = "crewDay.editorStep"
             private const val SAVED_KEY = "crewDay.savedDay"
             private const val TYPED_KEY = "crewDay.typedDay"
             private const val PERCENT = 100.0

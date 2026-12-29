@@ -15,32 +15,63 @@
 import PhotosUI
 import SwiftUI
 
-/// On the app's root: a task someone was writing, their private limit with it, doesn't wait in this window for the next
-/// composer once they have signed out or someone else is here.
+/// One unfinished task per window. Clear its private instructions and draft reference with the visible form.
+@MainActor
+private struct UnfinishedTask: DynamicProperty {
+    @SceneStorage("composeGigWizardFormV2") var form = ""
+    @SceneStorage("composeGigWizardFormOwner") var owner = ""
+    @SceneStorage("composeGigWizardFormDraft") var draft = ""
+    @SceneStorage("composeGigWizardFormKey") var key = ""
+
+    func forget() {
+        if !key.isEmpty { UnfinishedInstructions.keep(nil, for: key) }
+        form = ""
+        owner = ""
+        draft = ""
+        key = ""
+    }
+}
+
+/// Each window observes sign-out even when its composer isn't on screen.
 struct ForgetsUnfinishedTask: ViewModifier {
     @Environment(AuthManager.self) private var auth
-    @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
-    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
+    private var unfinished = UnfinishedTask()
 
-    func body(content: Content) -> some View {
-        content.onChange(of: auth.state, initial: true) { previous, now in
-            switch now {
-            case let .signedIn(user):
-                if storedFormOwner != user.id { forget() }
-            case .signedOut:
-                // A session the server ended leaves it for the same person; so does a start without a connection.
-                let isOver = auth.sessionEndReason == nil || auth.sessionEndReason == .accountDeletionUnconfirmed
-                if case .signedIn = previous, isOver { forget() }
-            case .unknown, .resumable:
-                break
-            }
+    private enum Session: Equatable {
+        case signedIn(String)
+        case signedOut
+        case ended
+        case waiting
+    }
+
+    private var session: Session {
+        switch auth.state {
+        case let .signedIn(user):
+            return .signedIn(user.id)
+        case .signedOut:
+            if auth.didSignOutDeliberately { return .ended }
+            // A plain expiry leaves the draft for the same account. A revocation clears it.
+            guard let reason = auth.sessionEndReason else { return .signedOut }
+            return reason == .expired ? .waiting : .ended
+        case .unknown, .resumable:
+            return .waiting
         }
     }
 
-    private func forget() {
-        guard !storedForm.isEmpty else { return }
-        storedForm = ""
-        storedFormOwner = ""
+    func body(content: Content) -> some View {
+        content.onChange(of: session, initial: true) { previous, now in
+            switch now {
+            case let .signedIn(id):
+                if unfinished.owner != id { unfinished.forget() }
+            case .ended:
+                unfinished.forget()
+            case .signedOut:
+                // Do not discard a draft just because the app started offline.
+                if case .signedIn = previous { unfinished.forget() }
+            case .waiting:
+                break
+            }
+        }
     }
 }
 
@@ -49,16 +80,8 @@ struct ForgetsUnfinishedTask: ViewModifier {
 /// wizard and routes to the new gig's detail via `onOpenGigDetail`.
 public struct GigComposeWizardView: View {
     @State private var viewModel: GigComposeViewModel
-    /// V2 — the A12.8 4-step form shape; stale 6-step V1 snapshots fail
-    /// decoding and are discarded.
-    @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
-    /// Whose form it is: the next person to sign in here starts with an empty one.
-    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
-    /// The saved draft it goes on with.
-    @SceneStorage("composeGigWizardFormDraft") private var storedFormDraft: String = ""
-    /// Under which its private instructions are kept (`UnfinishedInstructions`).
-    @SceneStorage("composeGigWizardFormKey") private var storedFormKey: String = ""
-    @State private var hasRestored = false
+    private var unfinished = UnfinishedTask()
+    @State private var openingSession: Int?
     @Environment(\.dismiss) private var dismiss
 
     private let preselectedCategory: GigComposeCategory?
@@ -91,21 +114,23 @@ public struct GigComposeWizardView: View {
         // `.sheet(item:)`.
         @Bindable var bindable = viewModel
         // Each step starts at its top: the review would open halfway down after a long one.
-        return WizardShell(model: viewModel, scrollResetID: viewModel.usesScope ? viewModel.currentStep : nil) {
-            if let gone = viewModel.photosGone { PhotosGoneNote(gone: gone) }
-            stepContent
+        let reset = "\(viewModel.currentStep.rawValue)-\(viewModel.errorMessage != nil)"
+        return WizardShell(model: viewModel, scrollResetID: reset) {
             if let info = viewModel.infoMessage {
                 GigComposeInfoBanner(message: info)
-            }
-            if let note = viewModel.noteMessage {
-                GigComposeNoteBanner(message: note)
             }
             if let error = viewModel.errorMessage {
                 GigComposeErrorBanner(message: error)
             }
+            if let gone = viewModel.photosGone { PhotosGoneNote(gone: gone) }
+            stepContent
+            if let note = viewModel.noteMessage {
+                GigComposeNoteBanner(message: note)
+            }
         }
         // On a big screen wide enough, the task as helpers will see it, beside the step.
         .livePreview { draftPreview }
+        .disabled(viewModel.isUndoing || viewModel.isSubmitting)
         .onAppear {
             restoreIfNeeded()
             if let stepNumber = viewModel.number(of: viewModel.currentStep) {
@@ -190,19 +215,18 @@ public struct GigComposeWizardView: View {
     }
 
     private func restoreIfNeeded() {
-        guard !hasRestored else { return }
-        hasRestored = true
+        guard openingSession == nil, case let .signedIn(user) = AuthManager.shared.state else { return }
+        openingSession = AuthManager.shared.requestSessionGeneration
+        if unfinished.owner != user.id { unfinished.forget() }
         if viewModel.opensAskedDraft() { return }
         if let words, !words.isEmpty {
             viewModel.setDescribeText(words)
             return
         }
-        if storedFormOwner != ScreenStore.accountKey {
-            storedForm = ""
-        } else if let data = storedForm.data(using: .utf8),
-                  var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
-            UnfinishedInstructions.fill(&snapshot, for: storedFormKey)
-            viewModel.restore(from: snapshot, draftId: storedFormDraft.isEmpty ? nil : storedFormDraft)
+        if let data = unfinished.form.data(using: .utf8),
+           var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+            UnfinishedInstructions.fill(&snapshot, for: unfinished.key)
+            viewModel.restore(from: snapshot, draftId: unfinished.draft.isEmpty ? nil : unfinished.draft)
         }
         // Apply the route's preselected category last — `restore(from:)`
         // is a no-op if a snapshot already populated the form, so we
@@ -215,36 +239,37 @@ public struct GigComposeWizardView: View {
         }
     }
 
+    /// A form change or async completion from a retired screen must never write the next person's window.
+    private var stillEditing: Bool {
+        guard case .signedIn = AuthManager.shared.state else { return false }
+        return openingSession == AuthManager.shared.requestSessionGeneration
+    }
+
     private func persist() {
+        guard stillEditing else { return }
         var form = viewModel.form
-        if storedFormKey.isEmpty { storedFormKey = UUID().uuidString }
-        UnfinishedInstructions.keep(form.instructions, read: form.instructionsRead, for: storedFormKey)
+        if unfinished.key.isEmpty { unfinished.key = UUID().uuidString }
+        UnfinishedInstructions.keep(form.instructions, read: form.instructionsRead, for: unfinished.key)
         (form.instructions, form.instructionsRead) = (nil, nil)
         guard let data = try? JSONEncoder().encode(form),
               let json = String(data: data, encoding: .utf8)
         else { return }
-        storedForm = json
-        storedFormOwner = ScreenStore.accountKey
-        storedFormDraft = viewModel.queuedDraftId ?? ""
+        unfinished.form = json
+        unfinished.owner = ScreenStore.accountKey
+        unfinished.draft = viewModel.queuedDraftId ?? ""
     }
 
     private func handle(_ event: GigComposeOutboundEvent?) {
-        guard let event else { return }
+        guard let event, stillEditing else { return }
+        openingSession = nil
+        unfinished.forget()
         switch event {
         case .dismiss:
-            forgetStored()
             dismiss()
         case let .openGigDetail(gigId):
-            forgetStored()
             onOpenGigDetail(gigId)
         }
         viewModel.pendingEvent = nil
-    }
-
-    private func forgetStored() {
-        storedForm = ""
-        UnfinishedInstructions.keep(nil, for: storedFormKey)
-        storedFormKey = ""
     }
 }
 
@@ -1487,7 +1512,7 @@ private struct ReviewStep: View {
             fmt.timeStyle = .short
             return fmt.string(from: date)
         }
-        return type.label
+        return viewModel.whenSummary ?? type.label
     }
 
     private var locationSummary: String {
@@ -1619,54 +1644,65 @@ private struct OptionFieldRow: View {
 
 private struct SuccessStep: View {
     @Bindable var viewModel: GigComposeViewModel
+    @Environment(\.livePreviewIsShown) private var showsPreviewBeside
+    @ScaledMetric(relativeTo: .title) private var ringSize: CGFloat = 82
 
-    private var nextLine: String {
-        switch viewModel.priceStyle {
-        case .needNow: "We'll tell you as soon as someone accepts."
-        case .quotes:
-            viewModel.usesScope && viewModel.form.category?.isLicensedWork != true
-                ? "We'll tell you when bids come in." : "We'll tell you when quotes come in."
-        case .setPrice, .openBids: "We'll tell you when someone says yes."
+    var body: some View {
+        if viewModel.isUndoing {
+            ProgressView("Undoing your task…")
+                .frame(maxWidth: .infinity)
+        } else if viewModel.errorMessage != nil {
+            HeadlineBlock("Check your task")
+        } else if viewModel.createdGigId == nil {
+            // A restored form has no receipt. We cannot tell whether Undo went through.
+            HeadlineBlock("Check My Tasks", subtitle: "Look for this task before posting again.")
+        } else {
+            if viewModel.undoSecondsRemaining > 0 {
+                countdown(seconds: viewModel.undoSecondsRemaining)
+            } else {
+                SuccessHeroBlock(headline: "Task received", subcopy: "Open your task to check its status.")
+            }
+            if !showsPreviewBeside {
+                ReviewSummaryBlock([
+                    ReviewSummaryRow(label: "Your task", value: viewModel.form.title),
+                    ReviewSummaryRow(label: "Schedule", value: viewModel.whenSummary ?? "—"),
+                    ReviewSummaryRow(label: "How long", value: viewModel.effortSummary ?? "—"),
+                    ReviewSummaryRow(label: "Price", value: viewModel.priceSummary ?? "—")
+                ])
+            }
+            GigInstructionsNote(viewModel: viewModel)
         }
     }
 
-    var body: some View {
-        SuccessHeroBlock(
-            headline: "Task posted",
-            subcopy: "Helpers can now see it on the Gigs feed. \(nextLine)"
-        )
-        GigInstructionsNote(viewModel: viewModel)
-        if viewModel.notifiedCount > 0 || viewModel.nearbyHelpers > 0 {
-            HStack(spacing: Spacing.s2) {
-                Icon(.bell, size: 15, strokeWidth: 2.2, color: Theme.Color.success)
-                Text("Notified \(viewModel.notifiedCount) nearby helper\(viewModel.notifiedCount == 1 ? "" : "s")")
-                    .font(.system(size: 13.5, weight: .semibold))
+    private func countdown(seconds: Int) -> some View {
+        VStack(spacing: Spacing.s4) {
+            ZStack {
+                Circle().stroke(Theme.Color.appBorder, lineWidth: 5)
+                Circle()
+                    .trim(from: 0, to: viewModel.undoProgress)
+                    .stroke(Theme.Color.primarySolid, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(seconds)")
+                    .scaledFont(30, weight: .bold)
+                    .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
             }
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("gigCompose.success.notified")
+            .frame(width: ringSize, height: ringSize)
+            .accessibilityHidden(true)
+            Text(seconds == 1 ? "1 second left to undo" : "\(seconds) seconds left to undo")
+                .pantopusTextStyle(.h2)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            GhostButton(title: "Undo") { await viewModel.undoPost() }
+                .accessibilityIdentifier("gigCompose.success.undo")
+                .accessibilityLabel("Undo posting")
+                .accessibilityValue(seconds == 1 ? "1 second left" : "\(seconds) seconds left")
+            Text("Leaving this screen won't undo your task.")
+                .pantopusTextStyle(.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        if viewModel.undoSecondsRemaining > 0 {
-            Button {
-                Task { await viewModel.undoPost() }
-            } label: {
-                HStack(spacing: Spacing.s1 + 2) {
-                    Icon(.undo2, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
-                    Text("Undo · \(viewModel.undoSecondsRemaining)s")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
-                .background(Theme.Color.appSurfaceSunken)
-                .clipShape(Capsule())
-                .pointerLift(cornerRadius: Radii.pill)
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("gigCompose.success.undo")
-            .accessibilityLabel("Undo posting, \(viewModel.undoSecondsRemaining) seconds left")
-        }
+        .multilineTextAlignment(.center)
+        .padding(.vertical, Spacing.s4)
     }
 }
 
