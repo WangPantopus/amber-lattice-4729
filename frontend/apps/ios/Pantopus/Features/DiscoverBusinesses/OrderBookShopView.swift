@@ -61,6 +61,10 @@ struct OrderBookShopView: View {
         .navigationBarTitleDisplayMode(.inline)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task {
+            if let words = ShopDraft.take() {
+                model.hold(words)
+                fieldFocused = true
+            }
             async let shortcuts: Void = model.loadShortcuts()
             async let first: Void = model.search()
             _ = await (shortcuts, first)
@@ -148,7 +152,7 @@ struct OrderBookShopView: View {
                     .focused($fieldFocused)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .onSubmit { Task { await model.search() } }
+                    .onSubmit { Task { await model.submit() } }
                     .font(.system(size: 15))
                     .accessibilityIdentifier("orderBookShop.field")
                 if !model.query.isEmpty {

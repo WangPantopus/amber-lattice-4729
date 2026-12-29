@@ -42,6 +42,8 @@ enum OrderBookShopIntent: String, CaseIterable, Hashable {
 @MainActor
 final class OrderBookShopModel {
     var query = ""
+    /// Words brought here by a tap elsewhere (`ShopDraft`): they stand in the box, and nobody searched for them yet.
+    var draft: String?
     var intent: OrderBookShopIntent?
     private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
     /// The places not on Pantopus yet that came back.
@@ -144,6 +146,8 @@ final class OrderBookShopModel {
 
     /// Debounced search as the user types (250 ms); Submit bypasses debounce.
     func scheduleSearch() {
+        if query == draft { return }
+        draft = nil
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
@@ -154,6 +158,7 @@ final class OrderBookShopModel {
 
     func clearQuery() {
         debounceTask?.cancel()
+        draft = nil
         query = ""
         Task { await search() }
     }
@@ -199,7 +204,7 @@ final class OrderBookShopModel {
         if cancellingDebounce { debounceTask?.cancel() }
         reads += 1
         let read = reads
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draft == nil ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         loading = true
         failed = false
         let client = api, around = here ?? Self.homePoint()
