@@ -505,7 +505,7 @@ public final class GigDetailViewModel {
         assignmentPending = false
     }
 
-    private func shouldShow(_ error: Error, silently: Bool) -> Bool {
+    private func shouldShow(_ error: any Error, silently: Bool) -> Bool {
         if viewerIsWorker, let refusal = error as? APIError {
             switch refusal {
             case .forbidden, .notFound, .unauthorized:
@@ -516,6 +516,7 @@ public final class GigDetailViewModel {
             default: break
             }
         }
+        if case .loading = state { return true }
         return !silently || assignmentPending
     }
 
@@ -1667,8 +1668,8 @@ public final class GigDetailViewModel {
         }
     }
 
-    private func recordProofFailure(_ error: Error, ifCurrent current: Bool) {
-        if current { deliveryProofFailureMessage = (error as? LocalizedError)?.errorDescription }
+    private func recordProofFailure(_ error: any Error, ifCurrent current: Bool) {
+        if current { deliveryProofFailureMessage = (error as? any LocalizedError)?.errorDescription }
     }
 
     /// Why the last delivery proof send failed, when the server or network said; the sheet shows it.
@@ -2076,11 +2077,15 @@ public extension GigDetailViewModel {
     /// rung. Returns `nil` on success.
     @discardableResult
     func advanceFulfillment(to status: GigFulfillmentStatus) async -> String? {
+        let changed = "Reopen the task to check its current status."
         guard !fulfillmentActionInFlight, !assignmentPending, !assignmentIdentityChanged,
-              let original = rawGig, viewerIsWorker || viewerIsOwner else { return nil }
+              let original = rawGig, viewerIsWorker || viewerIsOwner else { return changed }
+        let foreground = foregroundID
+        let session = proofSession
         let read = readID
         func current() -> Bool {
-            readID == read && !assignmentPending && !assignmentIdentityChanged && !Task.isCancelled
+            foregroundID == foreground && proofSession == session
+                && !assignmentPending && !assignmentIdentityChanged && !Task.isCancelled
                 && rawGig.map { Self.matchesStartAssignment($0, original) } == true
         }
         fulfillmentActionInFlight = true
@@ -2092,18 +2097,21 @@ public extension GigDetailViewModel {
                     body: GigFulfillmentStatusBody(status: status)
                 )
             )
-            guard current() else { return nil }
+            guard current() else { return changed }
+            guard response.fulfillmentStatus == status.rawValue else { return changed }
+            // A newer detail read owns the display. The request still succeeded.
+            guard readID == read else { return nil }
             fulfillment = GigActiveStatusResponse(
                 gigId: gigId,
                 gigStatus: rawGig?.status,
-                fulfillmentStatus: response.fulfillmentStatus ?? status.rawValue,
+                fulfillmentStatus: status.rawValue,
                 fulfillmentStatusUpdatedAt: fulfillment?.fulfillmentStatusUpdatedAt,
                 helperEtaMinutes: fulfillment?.helperEtaMinutes,
                 helperLocation: fulfillment?.helperLocation
             )
             return nil
         } catch {
-            guard current() else { return nil }
+            guard current() else { return changed }
             return (error as? APIError)?.errorDescription ?? "Failed to update status"
         }
     }

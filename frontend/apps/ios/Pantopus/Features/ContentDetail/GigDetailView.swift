@@ -160,7 +160,9 @@ public struct GigDetailView: View {
             viewModel.startRealtime()
             await viewModel.prepareRetainedTip()
         }
-        .onDisappear { viewModel.stopRealtime()
+        .onDisappear {
+            viewModel.suspendAssignment()
+            viewModel.stopRealtime()
             viewModel.retireDeliveryProof()
             authorizationLifetime?.retire()
             stopLifetime?.retire()
