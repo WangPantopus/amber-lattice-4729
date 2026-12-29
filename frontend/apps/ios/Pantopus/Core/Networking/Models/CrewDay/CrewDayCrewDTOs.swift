@@ -191,6 +191,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var reportByText: String?
     @Kept var reportLate: Bool
     @KeptPart var startedText: String?
+    /// Work that stopped before it was finished.
+    @KeptPart var stop: CrewDayStopDTO?
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// "About 20 minutes short for the homes left today". It blocks nothing.
     @KeptPart var timeText: String?
@@ -216,7 +218,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
