@@ -137,6 +137,13 @@ class CrewDayStops
         /** By home. */
         val kept: StateFlow<Map<String, CrewDayKeptStop>> = _kept.asStateFlow()
 
+        private val _heard = MutableStateFlow<Map<String, String>>(emptyMap())
+
+        /** Homes whose stop arrived since the app was opened: what became of it, in the server's words. */
+        val heard: StateFlow<Map<String, String>> = _heard.asStateFlow()
+
+        internal fun forget(homeId: String) = _heard.update { it - homeId }
+
         internal suspend fun load(account: String) =
             disk.withLock { _kept.value = withContext(Dispatchers.IO) { store.load(account) }.associateBy { it.homeId } }
 
@@ -166,6 +173,7 @@ class CrewDayStops
         internal suspend fun leave(files: Boolean) =
             disk.withLock {
                 _kept.value = emptyMap()
+                _heard.value = emptyMap()
                 if (files) withContext(Dispatchers.IO) { store.clear() }
             }
 
@@ -174,12 +182,13 @@ class CrewDayStops
             return store.hasAny()
         }
 
-        /** True once the server has it. No answer: it stays and is tried again. A refusal is said and kept until the person decides. */
+        /** True once the server has it. No answer: it stays and is tried again. A refusal is final: it is said until the person has read it. */
         internal suspend fun send(stop: CrewDayKeptStop): Boolean {
             val body = CrewDayStopBody(stop.reason, stop.note.trim().ifEmpty { null }, Instant.ofEpochMilli(stop.pressedAt).toString())
             return when (val sent = repository.stopWork(stop.homeId, body)) {
                 is NetworkResult.Success -> {
                     remove(stop.homeId)
+                    sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (stop.homeId to text) } }
                     true
                 }
                 is NetworkResult.Failure -> {

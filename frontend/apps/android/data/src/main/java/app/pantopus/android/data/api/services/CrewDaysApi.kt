@@ -48,6 +48,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
@@ -581,7 +582,7 @@ interface CrewDayCrewApi {
     suspend fun stopWork(
         @Path("id") homeId: String,
         @Body body: CrewDayStopBody,
-    ): CrewDayHomeResponse
+    ): CrewDayStopResponse
 
     /** What was done before it stopped. Route backend/routes/crewDays.js, `stop-report` */
     @POST("api/crew-days/homes/{id}/stop-report")

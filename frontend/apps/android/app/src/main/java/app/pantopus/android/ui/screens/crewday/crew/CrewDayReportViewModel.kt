@@ -219,4 +219,8 @@ class CrewDayUnsentReportsViewModel
         fun trySendingStop(homeId: String) = reports.trySendingStop(homeId)
 
         fun takeBackStop(homeId: String) = reports.takeBackStop(homeId)
+
+        val heard: StateFlow<Map<String, String>> = reports.heardStops
+
+        fun readStop(homeId: String) = reports.readStop(homeId)
     }

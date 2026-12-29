@@ -210,6 +210,8 @@ data class CrewDayStopDto(
     val reason: String = "",
     @Json(name = "reason_text") val reasonText: String = "",
     @Json(name = "at_text") val atText: String = "",
+    /** "Pressed 10:42 AM, received 11:05 AM"; null when it arrived at once. */
+    @Json(name = "times_text") val timesText: String? = null,
     val urgent: Boolean = false,
     val cleared: Boolean = false,
     @Json(name = "told_text") val toldText: String? = null,
@@ -415,6 +417,20 @@ data class CrewDayReachDto(
 data class CrewDayStepResponse(
     @Json(name = "crew_day") val crewDay: CrewDayDetailDto? = null,
     val result: CrewDayReachDto? = null,
+)
+
+/** What became of a stop: [text] says it in the server's words. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopSentDto(
+    val taken: String = "",
+    val text: String? = null,
+)
+
+/** The home is null for somebody who isn't on the route any more: a danger is taken from them all the same. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopResponse(
+    val home: CrewDayHomeDto? = null,
+    @Json(name = "stop_sent") val stopSent: CrewDayStopSentDto? = null,
 )
 
 /** Every step on a home answers that home. */

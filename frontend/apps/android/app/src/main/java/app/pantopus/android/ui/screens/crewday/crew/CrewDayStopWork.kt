@@ -191,6 +191,10 @@ internal fun UnsentStop(
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     var adding by rememberSaveable(stop.homeId) { mutableStateOf(false) }
     var asking by rememberSaveable(stop.homeId) { mutableStateOf(false) }
+    if (stop.problem != null) {
+        StopRefused(stop) { viewModel.takeBackStop(stop.homeId) }
+        return
+    }
     val trying = stop.homeId in sending
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.unsentStop"),
@@ -199,7 +203,7 @@ internal fun UnsentStop(
         CrewDayStateCard(
             "error",
             if (trying) "Sending it now" else "Not sent yet. Call your manager.",
-            stop.problem ?: "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
+            "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
             deadline = "${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}, ${clock(stop.pressedAt)}",
             icon = PantopusIcon.TriangleAlert,
         ) {
@@ -230,7 +234,7 @@ internal fun UnsentStop(
     if (asking) {
         CrewPane {
             CrewDaySheet("Take this back?", { asking = false }, "crewDay.unsentStop.takeBack") {
-                CrewDayQuiet("Then nothing is sent, and this home goes on as before.")
+                CrewDayQuiet("Then this phone doesn't send it any more. If it already got through, Pantopus has it all the same.")
                 CrewDayButton(
                     "Take it back",
                     {
@@ -244,6 +248,34 @@ internal fun UnsentStop(
             }
         }
     }
+}
+
+/** The server's no is final: read once, then it goes from the phone. */
+@Composable
+private fun StopRefused(
+    stop: CrewDayKeptStop,
+    onRead: () -> Unit,
+) = CrewDayStateCard(
+    "warn",
+    "${stop.label}: this stop wasn't taken",
+    stop.problem,
+    Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.stopRefused"),
+) {
+    CrewDayButton("OK", onRead, Modifier.testTag("crewDay.stopRefused.ok"), CrewDayButtonStyle.Secondary)
+}
+
+/** What became of a stop, once the server has it. */
+@Composable
+internal fun StopArrived(
+    text: String,
+    onRead: () -> Unit,
+) = CrewDayStateCard(
+    "info",
+    "Pantopus has your stop",
+    text,
+    Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.stopArrived"),
+) {
+    CrewDayButton("OK", onRead, Modifier.testTag("crewDay.stopArrived.ok"), CrewDayButtonStyle.Secondary)
 }
 
 @Composable
@@ -387,7 +419,7 @@ internal fun StoppedWork(home: CrewDayHomeDto) {
         "Stopped: ${stop.reasonText}",
         stop.toldText,
         Modifier.testTag("crewDay.stopped"),
-        deadline = stop.atText.takeIf(String::isNotBlank)?.let { "Stopped $it" },
+        deadline = stop.timesText ?: stop.atText.takeIf(String::isNotBlank)?.let { "Stopped $it" },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             when {

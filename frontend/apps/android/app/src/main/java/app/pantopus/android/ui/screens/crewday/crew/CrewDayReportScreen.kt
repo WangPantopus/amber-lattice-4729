@@ -358,6 +358,9 @@ internal fun CrewDayUnsentReports(
     viewModel: CrewDayUnsentReportsViewModel = hiltViewModel(),
 ) {
     val stops by viewModel.stops.collectAsStateWithLifecycle(emptyList())
+    val heard by viewModel.heard.collectAsStateWithLifecycle()
+    // Only on the home's own page: elsewhere it wouldn't say which home it is about.
+    homeId?.let { id -> heard[id]?.let { StopArrived(it) { viewModel.readStop(id) } } }
     val halted = stops.filter { (businessId == null || it.businessId == businessId) && (homeId == null || it.homeId == homeId) }
     if (halted.isNotEmpty()) {
         // It stands over the page, so it scrolls by itself before it could push the page away.

@@ -28,6 +28,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.net.NetworkResult
@@ -246,7 +247,7 @@ open class CrewDayCrewRepository
         open suspend fun stopWork(
             homeId: String,
             body: CrewDayStopBody,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.stopWork(homeId, body) }
+        ): NetworkResult<CrewDayStopResponse> = crewDayCall { api.stopWork(homeId, body) }
 
         open suspend fun reportStopped(
             homeId: String,

@@ -89,6 +89,11 @@ class CrewDayReports
         val stops: Flow<Map<String, CrewDayKeptStop>> =
             combine(halts.kept, auth.state) { stops, _ -> stops.filterValues { it.accountId == account() } }
 
+        /** What became of stops that arrived, by home. */
+        val heardStops: StateFlow<Map<String, String>> = halts.heard
+
+        fun readStop(homeId: String) = halts.forget(homeId)
+
         private val _sending = MutableStateFlow<Set<String>>(emptySet())
         val sending: StateFlow<Set<String>> = _sending.asStateFlow()
 
@@ -157,26 +162,21 @@ class CrewDayReports
             sendStop(home.id)
         }
 
-        /** More words for a stop that hasn't arrived; one that was refused is tried again. */
+        /** More words for a stop that hasn't arrived. */
         fun addToStop(
             homeId: String,
             note: String,
         ) {
             scope.launch {
                 // Waits for a try under way: what already arrived can't be changed here any more.
-                turn(homeId).withLock { mine(homeId)?.let { hold(it.copy(note = note.trim(), problem = null)) } }
+                turn(homeId).withLock { mine(homeId)?.let { hold(it.copy(note = note.trim())) } }
                 sendStop(homeId)
             }
         }
 
-        fun trySendingStop(homeId: String) {
-            scope.launch {
-                turn(homeId).withLock { mine(homeId)?.takeIf { it.problem != null }?.let { hold(it.copy(problem = null)) } }
-                sendStop(homeId)
-            }
-        }
+        fun trySendingStop(homeId: String) = sendStop(homeId)
 
-        /** Not stopped after all. A finished report of the same home that waited behind it goes on. */
+        /** Not stopped after all, or a refusal that was read. A finished report of the same home that waited behind it goes on. */
         fun takeBackStop(homeId: String) {
             scope.launch {
                 CrewDayReportWorker.cancelStop(context, homeId)
