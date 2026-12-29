@@ -127,7 +127,7 @@ async function sharesOf(day, rows) {
 async function summary(day, rows, known = null) {
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
   const { payments, recoveries, shares } = known || await sharesOf(day, rows);
-  const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
+  const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, rates: [] };
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
@@ -142,6 +142,9 @@ async function summary(day, rows, known = null) {
     // What they pay now: money that went back is no part of the fee, and has its own line.
     out.customer_total_cents += share.pays_cents;
     out.fee_cents += share.fee_cents;
+    // The same sum, apart: what Pantopus takes, and the card's fee where the crew bears it.
+    out.card_fee_cents += share.card_fee_cents;
+    out.commission_cents += share.fee_cents - share.card_fee_cents;
     out.projected_net_cents += share.net_cents;
     const line = out.rates.find((one) => one.basis === share.basis && one.fee_pct === share.fee_pct);
     if (line) for (const [key, cents] of [['homes', 1], ['customer_total_cents', share.pays_cents], ['fee_cents', share.fee_cents], ['net_cents', share.net_cents]]) line[key] += cents;
