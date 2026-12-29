@@ -259,6 +259,8 @@ function covers(booking, day) {
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
 function fixBy(booking, day, now = new Date()) {
+  // Before a day is decided there is one time for everybody: the decision.
+  if (!day.confirmed_at && rules.byHeldCards(day)) return day.decide_by;
   const start = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   const at = DateTime.min(DateTime.fromJSDate(now).plus({ hours: 12 }), start.minus({ hours: 3 }));
   return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
@@ -681,7 +683,7 @@ const HOLDS_RUN_MS = 150 * 1000;
 // Visits whose hold went wrong here for something other than the card, until it goes well.
 const stumbled = new Set();
 
-/** Every ten minutes: homes whose visit is within 48 hours have their card held, on days that are going ahead. */
+/** Every ten minutes: homes whose visit is near enough (rules.holdHours) have their card held, on days that go ahead or are decided by it. */
 async function runHolds({ now = new Date() } = {}) {
   const at = DateTime.fromJSDate(now);
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
@@ -689,8 +691,8 @@ async function runHolds({ now = new Date() } = {}) {
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
   const due = rows.filter((booking) => {
     const day = days.get(String(booking.crew_day_id));
-    return day?.confirmed_at && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
-      && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.HOLD_WITHIN_HOURS;
+    return day && rules.holdsCards(day) && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
+      && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.holdHours(day);
   });
   const result = { looked: 0, placed: 0, failed: 0, left: 0, strays: 0 };
   // The soonest first; one that went wrong last time waits behind those nobody has asked yet.

@@ -541,7 +541,7 @@ async function reserve(bookingId, who, body = {}) {
   }
   const today = await store.getDay(day.id);
   let approve = null;
-  if (today.confirmed_at && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) {
+  if (rules.holdsCards(today) && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.holdHours(today)) {
     const held = await money.placeHold(reserved, today, { quiet: true, first: true }).catch((err) => ({ ...reserved, hold_state: null, unread: err }));
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));

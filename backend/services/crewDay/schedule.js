@@ -70,7 +70,21 @@ async function runDeadlines({ now = new Date() } = {}) {
 
   // Conditional days whose deadline passed short of the minimum.
   const short = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('commitment', 'conditional').is('confirmed_at', null).lte('decide_by', at), 'short_days');
-  await step('days_fell_through', short, (day) => require('./days').closeShort(day, now));
+  await step('days_fell_through', short.filter((day) => !rules.byHeldCards(day)), (day) => require('./days').closeShort(day, now));
+  // Those whose minimum is counted in cards that hold: one decision, a day before. Asked a little early, so that no older server
+  // closes one at the minute itself (it knows only saved cards).
+  const forming = (await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('commitment', 'conditional').eq('pilot->>minimum', 'held').is('confirmed_at', null)
+    .lte('decide_by', new Date(now.getTime() + (rules.DECIDE_BEFORE_HOURS - rules.DECIDE_HELD_HOURS) * HOUR).toISOString()).order('decide_by'), 'forming_days'));
+  await step('days_decided', forming.filter((day) => Date.parse(day.decide_by) <= now.getTime() + 20 * 60 * 1000), (day) => require('./days').decide(day));
+  // 48 hours before, the reservations are counted: the crew hears once if they are short.
+  await step('days_short_so_far', forming.filter((day) => !day.pilot.counted_at && Date.parse(day.decide_by) > now.getTime() + 20 * 60 * 1000), async (day) => {
+    const { data: mine, error } = await supabaseAdmin.from('CrewDay').update({ pilot: { ...day.pilot, counted_at: at }, updated_at: at }).eq('id', day.id).eq('updated_at', day.updated_at).is('confirmed_at', null).select('*').maybeSingle();
+    if (error) throw store.unavailable('demand_counted', error);
+    const homes = mine ? await bookings.committedCount(day.id) : day.min_homes;
+    if (homes >= day.min_homes) return false;
+    await notices.demandShort(mine, homes).catch(() => {});
+    return true;
+  });
   // A day confirmed by its last reservation whose news never went out (the server stopped in between).
   const untold = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').not('confirmed_at', 'is', null).is('confirm_notified_at', null)
     .lte('confirmed_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'untold_days');
