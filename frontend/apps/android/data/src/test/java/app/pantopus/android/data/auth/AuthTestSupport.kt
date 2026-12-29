@@ -172,5 +172,6 @@ object AuthTestSupport {
             accountDeviceData = accountDeviceData,
             network = network,
             pushTokens = dagger.Lazy { pushTokens },
+            reports = dagger.Lazy { mockk(relaxed = true) },
         )
 }
