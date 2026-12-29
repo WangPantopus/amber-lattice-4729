@@ -1,0 +1,287 @@
+//
+//  CrewDayReports.swift
+//  Pantopus
+//
+//  The report of a finished stop, kept on this phone until the server has it. A worker often stands where there is no
+//  signal: the photos and the note are written down first and sent from there, once, when there is a connection, when the
+//  app is opened again, or on the worker's tap. Until the server answers, nobody was told and the household's time to look
+//  hasn't started; every screen says so. It lies in files no backup holds, under the account that made it, and goes when it
+//  was sent, when the worker removes it, on signing out, and when someone else signs in here.
+//
+
+import Foundation
+import Observation
+import UIKit
+
+/// One stop's report as its worker made it.
+struct CrewDayReport: Codable, Equatable, Identifiable {
+    struct Photo: Codable, Equatable, Identifiable {
+        /// The name of its file here.
+        let id: String
+        /// Where the server keeps it, once it went up.
+        var path: String?
+        let addedAt: Date
+    }
+
+    enum Stage: String, Codable {
+        /// Still being filled in.
+        case draft
+        /// Finished: it goes as soon as it can.
+        case waiting
+        /// The server read it and said no; its words are in `said`.
+        case needsYou
+        /// The worker isn't on this route any more: nothing is sent, and the address is gone from here.
+        case offRoute
+    }
+
+    let homeId: String
+    let account: String
+    let dayId: String
+    /// The stop as the worker knows it, its address while that is open to them.
+    var place: String
+    var photos: [Photo] = []
+    /// What was ticked of the work that was agreed.
+    var done: [String] = []
+    var note = ""
+    var stage = Stage.draft
+    var said: String?
+    var changedAt = Date()
+
+    var id: String {
+        homeId
+    }
+
+    /// The words the household reads: the worker's own, or the list of what was done.
+    var summary: String {
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((words.isEmpty ? done.joined(separator: ". ") + (done.isEmpty ? "" : ".") : words).prefix(500))
+    }
+}
+
+@Observable
+@MainActor
+final class CrewDayReports {
+    static let shared = CrewDayReports()
+
+    /// Everybody's on this phone.
+    private var all: [CrewDayReport]
+    /// The one on its way now.
+    private(set) var sending: String?
+    /// Sent since the app was opened: the page of the stop says so, and closes.
+    private(set) var sent: Set<String> = []
+    /// A stop somebody else on the team had already reported: theirs is what the household sees.
+    private(set) var reportedByOthers: Set<String> = []
+
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored private var again: Task<Void, Never>?
+    @ObservationIgnored private var opening: (any NSObjectProtocol)?
+    private static let month: TimeInterval = 30 * 24 * 60 * 60
+
+    init() {
+        all = CrewDayReportFiles.all().filter { Date().timeIntervalSince($0.changedAt) < Self.month }
+        opening = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.sendWaiting() }
+        }
+        watch()
+        settle()
+    }
+
+    private var account: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { return user.id }
+        return nil
+    }
+
+    /// The signed-in worker's, oldest first.
+    var mine: [CrewDayReport] {
+        guard let account else { return [] }
+        return all.filter { $0.account == account }.sorted { $0.changedAt < $1.changedAt }
+    }
+
+    func report(of homeId: String) -> CrewDayReport? {
+        mine.first { $0.homeId == homeId }
+    }
+
+    // MARK: Writing it down
+
+    /// Keeps the report as it stands. False where the phone couldn't (no room left).
+    @discardableResult
+    func keep(_ report: CrewDayReport) -> Bool {
+        var report = report
+        report.changedAt = Date()
+        all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
+        all.append(report)
+        return CrewDayReportFiles.write(report)
+    }
+
+    /// The stop's report, or a new one for it; nil while nobody is signed in.
+    func started(homeId: String, dayId: String, place: String) -> CrewDayReport? {
+        guard let account else { return nil }
+        if var kept = report(of: homeId) {
+            kept.place = place
+            return kept
+        }
+        return CrewDayReport(homeId: homeId, account: account, dayId: dayId, place: place)
+    }
+
+    func photo(_ photo: CrewDayReport.Photo, of report: CrewDayReport) -> UIImage? {
+        UIImage(contentsOfFile: CrewDayReportFiles.photo(photo.id, of: report).path)
+    }
+
+    /// Writes one picture down; its name here, or nil where the phone couldn't.
+    func add(_ jpeg: Data, to report: CrewDayReport) -> CrewDayReport.Photo? {
+        let photo = CrewDayReport.Photo(id: UUID().uuidString.lowercased(), addedAt: Date())
+        return CrewDayReportFiles.write(jpeg, as: photo.id, of: report) ? photo : nil
+    }
+
+    func forget(_ photo: String, of report: CrewDayReport) {
+        CrewDayReportFiles.removePhoto(photo, of: report)
+    }
+
+    func remove(_ report: CrewDayReport) {
+        all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
+        CrewDayReportFiles.remove(report)
+        CrewDayReportReminder.set(for: mine)
+    }
+
+    // MARK: Sending it
+
+    /// The worker finished it: it goes now, or as soon as it can.
+    func finish(_ report: CrewDayReport) -> Bool {
+        var report = report
+        report.stage = .waiting
+        report.said = nil
+        sent.remove(report.homeId)
+        reportedByOthers.remove(report.homeId)
+        guard keep(report) else { return false }
+        CrewDayReportReminder.set(for: mine)
+        tries = 0
+        sendWaiting()
+        return true
+    }
+
+    /// Another try at one the server refused, or that waits.
+    func sendAgain(_ report: CrewDayReport) {
+        _ = finish(report)
+    }
+
+    /// Sends what waits, one after another. A second call while one is out does nothing: a report goes once.
+    func sendWaiting() {
+        guard sending == nil, NetworkMonitor.shared.isOnline, let next = mine.first(where: { $0.stage == .waiting }) else { return }
+        again?.cancel()
+        sending = next.homeId
+        let hold = UIApplication.shared.beginBackgroundTask(withName: "Crew Day report")
+        Task {
+            let went = await send(next)
+            sending = nil
+            if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) }
+            if went {
+                tries = 0
+                sendWaiting()
+            } else {
+                tryLater()
+            }
+        }
+    }
+
+    /// True once it needn't be tried by itself any more: the server has it, or said no.
+    private func send(_ given: CrewDayReport) async -> Bool {
+        var report = given
+        do {
+            for (index, photo) in report.photos.enumerated() where photo.path == nil {
+                guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
+                    return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
+                }
+                report.photos[index].path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: report.homeId))
+                guard isStillWaiting(report) else { return true }
+                keep(report)
+            }
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.done(home: report.homeId, photoPaths: report.photos.compactMap(\.path), summary: report.summary)
+            )
+            // The server answers the same to a report sent twice; one made by somebody else stays as they wrote it.
+            if let said = answer.home.summary, said != report.summary { reportedByOthers.insert(report.homeId) }
+            sent.insert(report.homeId)
+            remove(report)
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            return true
+        } catch {
+            guard isStillWaiting(report) else { return true }
+            return refused(&report, error)
+        }
+    }
+
+    /// Whether it is still to go: not taken back, and its worker still signed in.
+    private func isStillWaiting(_ report: CrewDayReport) -> Bool {
+        self.report(of: report.homeId)?.stage == .waiting
+    }
+
+    private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .forbidden, .notFound:
+            stop(&report, .offRoute, nil)
+        case let .clientError(status, _) where ![408, 429].contains(status):
+            stop(&report, .needsYou, CrewDayErrors.message(error))
+        default:
+            // No signal, a busy server, a session being renewed: it stays, and is tried again.
+            false
+        }
+    }
+
+    private func stop(_ report: inout CrewDayReport, _ stage: CrewDayReport.Stage, _ said: String?) -> Bool {
+        report.stage = stage
+        report.said = said
+        // The address closed with the route: it doesn't stay on this phone.
+        if stage == .offRoute { report.place = "A stop on your old route" }
+        keep(report)
+        CrewDayReportReminder.set(for: mine)
+        return true
+    }
+
+    /// With a connection that didn't carry it: after half a minute, then a little later each time.
+    private func tryLater() {
+        tries += 1
+        let wait = min(30 * tries, 300)
+        again?.cancel()
+        again = Task {
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            sendWaiting()
+        }
+    }
+
+    // MARK: The connection and the account
+
+    /// A connection that comes back sends what waits; another account, or signing out, takes away what was the last one's.
+    private func watch() {
+        withObservationTracking {
+            _ = NetworkMonitor.shared.isOnline
+            _ = AuthManager.shared.state
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.watch()
+                self?.settle()
+            }
+        }
+    }
+
+    private func settle() {
+        switch AuthManager.shared.state {
+        case let .signedIn(user): keepOnly { $0.account == user.id }
+        case .signedOut: if AuthManager.shared.didSignOutDeliberately { keepOnly { _ in false } }
+        // A session that ran out keeps the work for the same person.
+        case .unknown, .resumable: break
+        }
+        sendWaiting()
+    }
+
+    private func keepOnly(_ stays: (CrewDayReport) -> Bool) {
+        for report in all where !stays(report) {
+            CrewDayReportFiles.remove(report)
+        }
+        guard all.contains(where: { !stays($0) }) else { return }
+        all.removeAll { !stays($0) }
+        CrewDayReportReminder.set(for: mine)
+    }
+}

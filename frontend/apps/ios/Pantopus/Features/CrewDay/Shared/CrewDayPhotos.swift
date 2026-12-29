@@ -2,7 +2,8 @@
 //  CrewDayPhotos.swift
 //  Pantopus
 //
-//  Photos sent one at a time as they are picked or taken, and the ones already there, which open large.
+//  Photos sent (or, for a crew's report, written down on the phone) one at a time as they are picked or taken, and the ones
+//  already there, which open large.
 //
 
 import PhotosUI
@@ -13,24 +14,35 @@ import SwiftUI
 final class CrewDayPhotoTray {
     struct Photo: Identifiable, Equatable {
         let id = UUID()
-        /// Where the server keeps it, once it went up.
+        /// Where it is kept: the server's path once it went up, or its name on this phone.
         var path: String?
         var preview: UIImage?
         /// One sent earlier.
         var url: String?
     }
 
+    /// The phone couldn't write a picture down.
+    struct NoRoom: Error {}
+
     let most: Int
-    private let place: CrewDayPhotoPlace
+    /// Puts a picture where it is kept, and answers where.
+    private let store: @MainActor (Data) async throws -> String
     private(set) var photos: [Photo]
     private(set) var isSending = false
     var isReceiving = false
     private(set) var problem: String?
 
     init(place: CrewDayPhotoPlace, most: Int, kept: [CrewDayPhotoDTO] = []) {
-        self.place = place
         self.most = most
+        store = { try await MultipartUploader.shared.uploadCrewDayPhoto($0, to: place) }
         photos = kept.map { Photo(path: $0.path, url: $0.url) }
+    }
+
+    /// Pictures kept somewhere else than on the server.
+    init(most: Int, kept: [Photo], store: @escaping @MainActor (Data) async throws -> String) {
+        self.most = most
+        self.store = store
+        photos = kept
     }
 
     var paths: [String] {
@@ -61,12 +73,12 @@ final class CrewDayPhotoTray {
             let photo = Photo(preview: preview)
             photos.append(photo)
             do {
-                let path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: place)
+                let path = try await store(jpeg)
                 if let at = photos.firstIndex(where: { $0.id == photo.id }) { photos[at].path = path }
                 added = true
             } catch {
                 photos.removeAll { $0.id == photo.id }
-                problem = CrewDayErrors.message(error)
+                problem = error is NoRoom ? "This phone has no room left for the photo." : CrewDayErrors.message(error)
             }
         }
         return added
@@ -81,6 +93,8 @@ final class CrewDayPhotoTray {
 struct CrewDayPhotoPicker: View {
     let tray: CrewDayPhotoTray
     var label = "Add photos"
+    /// Said on each picture: where it is.
+    var tag: String?
     /// The tray changed by the person's hand, once a photo is up or gone.
     var onChange: (@MainActor () -> Void)?
     @State private var picked: [PhotosPickerItem] = []
@@ -155,6 +169,18 @@ struct CrewDayPhotoPicker: View {
                 .allowsHitTesting(false)
             }
             .overlay { if photo.path == nil { ProgressView() } }
+            .overlay(alignment: .bottomLeading) {
+                if let tag, photo.path != nil {
+                    Text(tag)
+                        .scaledFont(11, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Theme.Color.appSurface.opacity(0.94), in: RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .padding(Spacing.s1)
+                        .accessibilityHidden(true)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 Button {
@@ -172,7 +198,7 @@ struct CrewDayPhotoPicker: View {
                 .accessibilityLabel("Remove photo \(number)")
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Photo \(number)")
+            .accessibilityLabel(["Photo \(number)", tag].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

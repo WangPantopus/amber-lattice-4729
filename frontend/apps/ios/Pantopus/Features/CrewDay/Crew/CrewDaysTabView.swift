@@ -63,7 +63,10 @@ struct CrewDaysTabView: View {
             if let list = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
-                CrewDayPhaseNote(phase: model.phase, gone: "Crew Days aren't available here") { await model.load() }
+                VStack(spacing: Spacing.s0) {
+                    CrewDayKeptReports().padding(Spacing.s4)
+                    CrewDayPhaseNote(phase: model.phase, gone: "Crew Days aren't available here") { await model.load() }
+                }
             }
         }
         .readsAgain(every: .seconds(45)) { await model.load() }
@@ -87,6 +90,7 @@ struct CrewDaysTabView: View {
     private func sections(_ list: CrewDayListDTO) -> some View {
         let isEmpty = list.needsYou.isEmpty && list.active.isEmpty && list.drafts.isEmpty && list.past.isEmpty
         let canMake = list.canEdit && list.readiness.ready
+        if CrewDayKeptReports.any() { CrewDayKeptReports().crewDaySection(.leading, -1) }
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayWords(
                 text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "

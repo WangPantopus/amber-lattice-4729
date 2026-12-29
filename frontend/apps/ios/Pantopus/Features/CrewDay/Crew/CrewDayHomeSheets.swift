@@ -2,7 +2,7 @@
 //  CrewDayHomeSheets.swift
 //  Pantopus
 //
-//  A crew's steps at one home that need words, an amount, a time or photos.
+//  A crew's steps at one home that need words, an amount or a time.
 //
 
 import SwiftUI
@@ -14,7 +14,6 @@ struct CrewDayHomeSheet: View {
     @State private var text: String
     @State private var cents: Int?
     @State private var minutes = 20
-    @State private var tray: CrewDayPhotoTray
     private let startText: String
 
     init(step: CrewDayHomeModel.Step, page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
@@ -28,7 +27,6 @@ struct CrewDayHomeSheet: View {
         }
         _text = State(initialValue: startText)
         _cents = State(initialValue: step == .quote ? page.home.priceCents : nil)
-        _tray = State(initialValue: CrewDayPhotoTray(place: .work(homeId: page.id), most: 8))
     }
 
     private var home: CrewDayHomeDTO {
@@ -48,16 +46,15 @@ struct CrewDayHomeSheet: View {
         case .newTime: "Offer another time"
         case .onTheWay: "On our way"
         case .cantGetIn: "Can't get in"
-        case .done: "Report the work done"
         }
     }
 
     var body: some View {
         CrewDaySheet(
             title: title,
-            holdsWork: text != startText || cents != nil && step == .extra || !tray.photos.isEmpty || step == .newTime,
+            holdsWork: text != startText || cents != nil && step == .extra || step == .newTime,
             isBusy: model.busy != nil,
-            detents: [.done, .newTime, .quote, .extra].contains(step) ? [.large] : [.medium, .large],
+            detents: [.newTime, .quote, .extra].contains(step) ? [.large] : [.medium, .large],
             onClose: model.close
         ) {
             content
@@ -105,7 +102,6 @@ struct CrewDayHomeSheet: View {
                 hint: "Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done."
             )
             send("Ask the household", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
-        case .done: done
         }
     }
 
@@ -134,23 +130,6 @@ struct CrewDayHomeSheet: View {
             CrewDayCrewEndpoints.extra(home: home.id, description: words, amountCents: cents ?? 0),
             isReady: cents != nil && !words.isEmpty,
             done: "Sent. The original agreement stands until they approve."
-        )
-    }
-
-    @ViewBuilder private var done: some View {
-        CrewDayField(label: "Photos of the finished work", hint: "The first one is shown large.", isGroup: true) {
-            CrewDayPhotoPicker(tray: tray)
-        }
-        box(
-            "What you did here",
-            placeholder: "Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.",
-            hint: "They see this and the photos, and have 24 hours to look before the charge."
-        )
-        send(
-            "Report done",
-            CrewDayCrewEndpoints.done(home: home.id, photoPaths: tray.paths, summary: words),
-            isReady: !tray.paths.isEmpty && !words.isEmpty && !tray.isBusy,
-            done: "Reported. The household has 24 hours to look."
         )
     }
 

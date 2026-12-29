@@ -13,6 +13,7 @@ struct CrewDayHomeView: View {
     @State private var showsMore = false
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
+    private let reports = CrewDayReports.shared
 
     init(homeId: String, reports: Bool = false, onBack: @escaping @MainActor () -> Void) {
         _model = State(initialValue: CrewDayHomeModel(homeId: homeId, reports: reports))
@@ -25,19 +26,23 @@ struct CrewDayHomeView: View {
             if let page = model.page {
                 CrewDayColumns(onRefresh: model.load) { sections(page) }
             } else {
+                CrewDayKeptReports(homeId: model.homeId).padding(Spacing.s4)
                 CrewDayPhaseNote(phase: model.phase, gone: "This home isn't available") { await model.load() }
             }
         }
         .background(Theme.Color.appBg)
-        .readsAgain { if model.step == nil { await model.load() } }
+        .readsAgain { if model.step == nil, !model.isFinishing { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .sheet(item: $model.step) { step in
             if let page = model.page { CrewDayHomeSheet(step: step, page: page, model: model) }
         }
-        // Back to the day, which shows the next stop.
-        .onChange(of: model.reported) { _, reported in
-            guard reported else { return }
+        .sheet(isPresented: $model.isFinishing) {
+            if let page = model.page { CrewDayFinishSheet(page: page) { model.isFinishing = false } }
+        }
+        // The server has the report: back to the day, which shows the next stop.
+        .onChange(of: reports.sent.contains(model.homeId)) { _, isSent in
+            guard isSent else { return }
             if let besideList { besideList.close() } else { onBack() }
         }
         .accessibilityElement(children: .contain)
@@ -50,6 +55,9 @@ struct CrewDayHomeView: View {
     private func sections(_ page: CrewDayHomePageDTO) -> some View {
         let home = page.home
         header(home).crewDaySection(.leading, 0)
+        if let kept = reports.report(of: home.id) {
+            CrewDayReportCard(report: kept) { model.isFinishing = true }.crewDaySection(.leading, 1)
+        }
         steps(home).crewDaySection(.leading, 1)
         if home.note?.isEmpty == false || !page.requestPhotos.isEmpty {
             CrewDayPanel(title: "What they told you") {
@@ -114,7 +122,9 @@ struct CrewDayHomeView: View {
 
     /// On the day, one next step is large and the rest wait behind More.
     private func steps(_ home: CrewDayHomeDTO) -> some View {
-        let actions = home.actions.filter { model.perform($0.key) != nil }
+        // A finished report has its own card, with its own buttons.
+        let isFinished = [.waiting, .needsYou].contains(reports.report(of: home.id)?.stage)
+        let actions = home.actions.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }
         let isVisit = actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
         let main = actions.filter { $0.style == "primary" }
         // More opens under the large step, which stays where it is.

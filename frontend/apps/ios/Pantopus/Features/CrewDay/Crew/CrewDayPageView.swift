@@ -58,6 +58,7 @@ struct CrewDayPageView: View {
                     }
                 )
             } else {
+                CrewDayKeptReports(dayId: model.dayId).padding(Spacing.s4)
                 CrewDayPhaseNote(phase: model.phase, gone: "This Crew Day isn't available") { await model.load() }
             }
         }
@@ -98,6 +99,7 @@ struct CrewDayPageView: View {
     @ViewBuilder
     private func sections(_ day: CrewDayDetailDTO, beside: Bool) -> some View {
         header(day).crewDaySection(.leading, 0)
+        if CrewDayKeptReports.any(dayId: day.id) { CrewDayKeptReports(dayId: day.id).crewDaySection(.leading, 0) }
         if let next = model.nextStop {
             CrewDayNextStop(home: next, model: model) { reports in openHome(next, beside: beside, reports: reports) }
                 .id("\(next.id) \(next.state.label)")

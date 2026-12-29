@@ -125,7 +125,11 @@ final class CrewDayPageModel {
     /// The first home still to be worked on, on the day itself.
     var nextStop: CrewDayHomeDTO? {
         guard isOnDay else { return nil }
-        return route?.stops.first { $0.actions.contains { ["on_the_way", "start", "done"].contains($0.key) } }
+        return route?.stops.first { home in
+            // One whose finished report is still on this phone is behind the worker already.
+            CrewDayReports.shared.report(of: home.id)?.stage != .waiting
+                && home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+        }
     }
 
     /// The homes by what they need; on the day a stop is in the route above, listed once.

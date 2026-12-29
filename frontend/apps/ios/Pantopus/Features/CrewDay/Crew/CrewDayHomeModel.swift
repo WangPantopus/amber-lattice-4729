@@ -13,7 +13,7 @@ import Observation
 final class CrewDayHomeModel {
     /// The steps that ask for more than a press.
     enum Step: String, Identifiable {
-        case quote, decline, release, extra, newTime = "new_time", onTheWay = "on_the_way", cantGetIn = "cant_get_in", done
+        case quote, decline, release, extra, newTime = "new_time", onTheWay = "on_the_way", cantGetIn = "cant_get_in"
 
         var id: String {
             rawValue
@@ -26,8 +26,8 @@ final class CrewDayHomeModel {
     var problem: String?
     var toast: ToastMessage?
     var step: Step?
-    /// The work was reported just now: the page has done its part.
-    private(set) var reported = false
+    /// "Report the work done" is open. What it makes is kept on this phone and sent from there (`CrewDayReports`).
+    var isFinishing = false
     /// "Report done" opens by itself once, where the route's next stop asked for it.
     private var opensReport: Bool
 
@@ -52,7 +52,7 @@ final class CrewDayHomeModel {
         }
         if opensReport, let page {
             opensReport = false
-            if page.home.actions.contains(where: { $0.key == Step.done.rawValue }) { open(.done) }
+            if page.home.actions.contains(where: { $0.key == "done" }) { isFinishing = true }
         }
     }
 
@@ -75,7 +75,6 @@ final class CrewDayHomeModel {
             phase = .loaded(answer.home)
             step = nil
             if let done { toast = ToastMessage(text: done, kind: .success) }
-            if key == Step.done.rawValue { reported = true }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
@@ -102,6 +101,7 @@ final class CrewDayHomeModel {
     func perform(_ key: String) -> (@MainActor () -> Void)? {
         if let step = Step(rawValue: key) { return { self.open(step) } }
         switch key {
+        case "done": return { self.isFinishing = true }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
         default: return nil
