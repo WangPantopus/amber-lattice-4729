@@ -134,11 +134,9 @@ export default function PayLinkClient({ token }: { token: string }) {
       // Paid before they signed in: it is still this receipt's, so the page never asks for the money again.
       setReceiptToken(kept.receiptToken);
     } else if (back) {
-      // Back from the bank's 3-D Secure page: the same confirm step finishes it.
+      // Confirm only. A delayed bank return may name an offer now held by another checkout.
       await businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => {
         setMessage(apiError(e).message);
-        // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
-        if (apiError(e).code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
       });
     }
     if (back) window.history.replaceState(window.history.state, '', `/pay/${token}`);

@@ -39,7 +39,7 @@ const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, pri
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
-const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
+const invalid = (field, error, extra = {}) => fail(400, 'VALIDATION', error, { field, ...extra });
 const loyalty = () => require('./loyalty');
 const tender = () => require('./orderTender');
 
@@ -75,7 +75,9 @@ function bagFrom(items) {
 function chosenOptions(item, optionIds) {
   const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
   const picked = new Map(groups.map((g) => [String(g.id), []]));
-  const bad = () => invalid('items', `Choose the options for ${item.name} again.`);
+  // Which line of the bag it is, so an app can offer to choose again right there.
+  const line = { details: { choose_again: { catalog_item_id: item.id, modifier_option_ids: optionIds } } };
+  const bad = () => invalid('items', `Choose the options for ${item.name} again.`, line);
   for (const raw of optionIds) {
     const [maybeGroup, maybeOption] = raw.includes(':') ? [raw.slice(0, raw.indexOf(':')), raw.slice(raw.indexOf(':') + 1)] : [null, raw];
     const full = (g) => !(picked.get(String(g.id)).length < Math.max(1, Number(g.max_select) || 1));
@@ -94,7 +96,7 @@ function chosenOptions(item, optionIds) {
   let cents = 0;
   for (const group of groups) {
     const list = picked.get(String(group.id));
-    if (group.required && list.length === 0) throw invalid('items', `Choose ${String(group.name || 'an option').toLowerCase()} for ${item.name}.`);
+    if (group.required && list.length === 0) throw invalid('items', `Choose ${String(group.name || 'an option').toLowerCase()} for ${item.name}.`, line);
     for (const option of list) {
       const delta = Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0;
       cents += delta;
