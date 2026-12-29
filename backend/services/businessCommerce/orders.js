@@ -948,8 +948,8 @@ async function counterPayment(order, paid, { actorId }) {
 }
 
 /** A new pickup code for the buyer; the one before stops working. */
-async function newPickupCode(order) {
-  const now = await pickupCode.replace(order);
+async function newPickupCode(order, { unlock = false } = {}) {
+  const now = await pickupCode.replace(order, { unlock });
   await events.helpChanged(now).catch(() => null);
   return now;
 }
