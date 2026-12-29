@@ -408,10 +408,15 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
     safe.urgent_details = urgent && typeof urgent === 'object' && !Array.isArray(urgent) ? { ...urgent } : null;
     if (safe.urgent_details) {
       delete safe.urgent_details.helper_last_location;
-      if (!canViewPrivateWork) delete safe.urgent_details.helper_eta_minutes;
+      if (priorAssignment(gig, safe.urgent_details)) {
+        delete safe.urgent_details.current_fulfillment_status;
+        delete safe.urgent_details.fulfillment_status_updated_at;
+      }
     }
   }
-  if (!canViewPrivateWork) {
+  if (!canViewPrivateWork || !['assigned', 'in_progress'].includes(gig.status)
+    || safe.urgent_details?.current_fulfillment_status !== 'on_the_way') {
+    if (safe.urgent_details) delete safe.urgent_details.helper_eta_minutes;
     delete safe.helper_eta_minutes;
     delete safe.helper_location_updated_at;
   }
@@ -8396,6 +8401,31 @@ router.delete('/:gigId/dismiss', verifyToken, async (req, res) => {
 const VALID_FULFILLMENT_STATUSES = ['on_the_way', 'arrived', 'picked_up', 'dropped_off', 'in_progress'];
 const WORKER_ONLY_STATUSES = new Set(['on_the_way', 'arrived', 'picked_up', 'dropped_off']);
 
+function fulfillmentDetails(value) {
+  if (value == null) return {};
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return null; }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+// A reassignment can leave the previous urgent_details on the row.
+// Legacy statuses can lack timestamps. Never carry a known older leg forward.
+function priorAssignment(gig, details) {
+  const changed = details.fulfillment_status_updated_at;
+  if (!gig.accepted_at || !changed) return false;
+  return !(Date.parse(changed) >= Date.parse(gig.accepted_at));
+}
+
+function canAdvanceFulfillment(previous, status) {
+  if (previous === status) return true;
+  if (previous === 'dropped_off') return false;
+  if (status === 'dropped_off') return previous === 'picked_up';
+  if (previous === 'picked_up') return false;
+  if (status === 'on_the_way') return !previous;
+  return !(previous === 'in_progress' && status === 'arrived');
+}
+
 const urgentStatusSchema = Joi.object({
   status: Joi.string().valid(...VALID_FULFILLMENT_STATUSES).required(),
   helper_eta_minutes: Joi.number().integer().min(0).max(120).allow(null).optional(),
@@ -8452,9 +8482,14 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
     }
 
     // Build JSONB merge for urgent_details
-    const existingUrgent = (typeof gig.urgent_details === 'string'
-      ? JSON.parse(gig.urgent_details)
-      : gig.urgent_details) || {};
+    const existingUrgent = fulfillmentDetails(gig.urgent_details);
+    if (!existingUrgent) return res.status(409).json({ error: 'Unable to verify the current step' });
+
+    const reassigned = priorAssignment(gig, existingUrgent);
+    const previous = reassigned ? null : existingUrgent.current_fulfillment_status;
+    if (!canAdvanceFulfillment(previous, status)) {
+      return res.status(409).json({ error: 'This task is at a different step. Refresh before updating status.' });
+    }
 
     const updatedUrgent = {
       ...existingUrgent,
@@ -8462,11 +8497,21 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
       fulfillment_status_updated_at: new Date().toISOString(),
     };
 
-    if (isWorker && helper_eta_minutes !== undefined) {
+    // An old position or arrival estimate cannot describe the next leg.
+    const departing = status === 'on_the_way';
+    const resetTracking = !departing || previous !== status;
+    if (reassigned) delete updatedUrgent.shareLocationDuringTask;
+    if (resetTracking) {
+      delete updatedUrgent.helper_eta_minutes;
+      delete updatedUrgent.helper_last_location;
+    }
+    if (departing && isWorker && helper_eta_minutes !== undefined) {
       updatedUrgent.helper_eta_minutes = helper_eta_minutes;
     }
 
-    if (helper_latitude !== undefined && helper_longitude !== undefined) {
+    if (updatedUrgent.shareLocationDuringTask !== true) {
+      delete updatedUrgent.helper_last_location;
+    } else if (departing && helper_latitude !== undefined && helper_longitude !== undefined) {
       updatedUrgent.helper_last_location = {
         latitude: helper_latitude,
         longitude: helper_longitude,
@@ -8475,7 +8520,13 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
     }
 
     const nowIso = new Date().toISOString();
+    const eta = departing ? updatedUrgent.helper_eta_minutes ?? null : null;
     const updateData = {
+      ...(resetTracking ? {
+        helper_eta_minutes: null,
+        helper_last_location: null,
+        helper_location_updated_at: null,
+      } : {}),
       urgent_details: updatedUrgent,
       updated_at: nowIso,
     };
@@ -8508,7 +8559,7 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
       const statusPayload = {
         gigId,
         fulfillmentStatus: status,
-        helper_eta_minutes: updatedUrgent.helper_eta_minutes ?? null,
+        helper_eta_minutes: eta,
         timestamp: Date.now(),
       };
       await emitPrivateGigUpdate(io, gig, 'gig_status_update', statusPayload);
@@ -8533,7 +8584,7 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
           gigId, gig.user_id, gig.accepted_by, gig.accepted_at ?? null, userId, recipientId, status,
         ])).digest('hex')}`,
         title: `Task update: ${gig.title || 'Urgent task'}`,
-        body: `${isWorker ? 'Your helper' : 'The poster'} ${statusLabels[status] || status}${updatedUrgent.helper_eta_minutes ? ` (ETA: ${updatedUrgent.helper_eta_minutes} min)` : ''}`,
+        body: `${isWorker ? 'Your helper' : 'The poster'} ${statusLabels[status] || status}${eta != null ? ` (ETA: ${eta} min)` : ''}`,
         icon: '\u26A1',
         link: `/gig/${gigId}`,
         metadata: { gig_id: gigId, fulfillment_status: status },
@@ -8564,7 +8615,7 @@ router.get('/:gigId/active-status', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigError } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, is_urgent, starts_asap, urgent_details')
+      .select('id, user_id, accepted_by, accepted_at, status, is_urgent, starts_asap, urgent_details')
       .eq('id', gigId)
       .single();
 
@@ -8580,21 +8631,22 @@ router.get('/:gigId/active-status', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the poster or assigned worker can view active status' });
     }
 
-    const urgentDetails = (typeof gig.urgent_details === 'string'
-      ? JSON.parse(gig.urgent_details)
-      : gig.urgent_details) || {};
+    const urgentDetails = fulfillmentDetails(gig.urgent_details) || {};
 
+    const current = !!gig.accepted_by && !priorAssignment(gig, urgentDetails);
+    const traveling = current && ['assigned', 'in_progress'].includes(gig.status)
+      && urgentDetails.current_fulfillment_status === 'on_the_way';
     const result = {
       gigId,
       gig_status: gig.status,
-      fulfillment_status: urgentDetails.current_fulfillment_status || null,
-      fulfillment_status_updated_at: urgentDetails.fulfillment_status_updated_at || null,
-      helper_eta_minutes: urgentDetails.helper_eta_minutes ?? null,
+      fulfillment_status: current ? urgentDetails.current_fulfillment_status || null : null,
+      fulfillment_status_updated_at: current ? urgentDetails.fulfillment_status_updated_at || null : null,
+      helper_eta_minutes: traveling ? urgentDetails.helper_eta_minutes ?? null : null,
       helper_location: null,
     };
 
     // Only expose helper location if location sharing is enabled
-    if (['assigned', 'in_progress'].includes(gig.status) && urgentDetails.shareLocationDuringTask === true && urgentDetails.helper_last_location) {
+    if (traveling && urgentDetails.shareLocationDuringTask === true && urgentDetails.helper_last_location) {
       result.helper_location = urgentDetails.helper_last_location;
     }
 

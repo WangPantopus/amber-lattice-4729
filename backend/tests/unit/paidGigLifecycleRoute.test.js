@@ -1143,7 +1143,7 @@ describe('existing urgent task writer boundaries', () => {
     const response = await status(); expect(response.status).toBe(200);
     expect(Object.keys(response.body.gig).sort()).toEqual(['id', 'is_urgent', 'status', 'urgent_details']);
     expect(response.body.gig.urgent_details).not.toHaveProperty('helper_last_location');
-    expect(getTable('Gig')[0].urgent_details.helper_last_location).toEqual({ latitude: 40.72, longitude: -74 });
+    expect(getTable('Gig')[0].urgent_details).not.toHaveProperty('helper_last_location');
   });
   test.each(['asap', 'legacy-json', 'poster-null-eta'])('preserves the existing %s caller contract', async variant => {
     if (variant === 'asap') Object.assign(getTable('Gig')[0], { is_urgent: false, starts_asap: true });
@@ -1152,7 +1152,7 @@ describe('existing urgent task writer boundaries', () => {
       ? await status({ status: 'in_progress', helper_eta_minutes: null }, 'payer') : await status();
     expect(response.status).toBe(200);
     expect(response.body.fulfillment_status).toBe(variant === 'poster-null-eta' ? 'in_progress' : 'arrived');
-    expect(getTable('Gig')[0].urgent_details.helper_eta_minutes).toBe(9);
+    expect(getTable('Gig')[0].urgent_details).not.toHaveProperty('helper_eta_minutes');
     expect(notifications.createNotification).toHaveBeenCalledTimes(1);
   });
   test('preserves a zero-minute ETA in the active reader', async () => {
