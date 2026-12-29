@@ -114,6 +114,7 @@ router.post('/visits/:id/looks-good', visit('looks_good', async (id, who) => {
 }));
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
 router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
+router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
 router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
