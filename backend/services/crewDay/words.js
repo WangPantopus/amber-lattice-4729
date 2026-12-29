@@ -254,6 +254,8 @@ function threadLine(event, day, side) {
     case 'extra_withdrawn': return `${the} took back the extra work.`;
     case 'dates_offered': return `${the} offered ${d.dates.map((x) => rules.formatDay(x.date)).join(', ')}.`;
     case 'date_picked': return `${them} picked ${rules.formatDay(d.date)}.`;
+    case 'address_shared': return `${them} shared the address for this price.`;
+    case 'address_closed': return `${them} stopped sharing the address.`;
     case 'gate_ready': return `${them} said the gate is ready.`;
     case 'cant_get_in': return `${the} couldn't get in: ${d.note}`;
     case 'on_the_way': return `${the} ${you ? 'is' : 'are'} on the way, expected ${rules.formatInstantWindow(d.eta_start, d.eta_end, day.timezone)}.`;

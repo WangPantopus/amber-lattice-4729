@@ -27,6 +27,7 @@ const guests = require('./guests');
 const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
+const access = require('./access');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -182,11 +183,16 @@ async function homeFrom(day, body, userId) {
     address_key: addressKey(address), latitude: address.latitude, longitude: address.longitude };
 }
 
+/** The household lets the crew read its address while it works out a price. Kept in `proposal`, which a home being priced has no other use for. */
+const sharedAddress = (on) => (on ? { share_address: true } : null);
+
 /** What a home asks for, as it is kept: its address, what fits it, and its note. Empty for a question alone. */
 async function detailsFrom(day, body, userId, sameHome = false) {
   if (!body.option_id) return {};
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
-  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: price.line_items,
+  // Sharing the address for a price is the household's own choice, for the address it is made for: another one starts closed.
+  const sharing = body.share_address === undefined && sameHome ? {} : { proposal: sharedAddress(body.share_address === true) };
+  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), ...sharing, option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: price.line_items,
     request_note: text(body.note, 500) };
 }
 
@@ -383,7 +389,7 @@ async function verify(bookingId, code) {
   if (live) {
     const { data: said } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'message').limit(1);
     const details = booking.option_id ? Object.fromEntries(['home_id', 'address_line', 'address_city', 'address_state', 'address_zip', 'address_key', 'latitude',
-      'longitude', 'option_id', 'add_on_ids', 'line_items', 'request_note'].map((key) => [key, booking[key]])) : {};
+      'longitude', 'option_id', 'add_on_ids', 'line_items', 'request_note', 'proposal'].map((key) => [key, booking[key]])) : {};
     await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     const merged = await addTo(day, live, { userId: null }, details, said?.[0]?.data?.text || null);
     return { booking: merged, existing: true };
@@ -422,6 +428,17 @@ async function requestPhotos(bookingId, who, paths) {
   const valid = require('./photos').validPaths(booking, 'request', paths, { min: 0, max: 3 });
   if (!valid) throw invalid('Add up to three photos.', 'photo_paths');
   return transition(booking, [booking.status], { request_photo_paths: valid });
+}
+
+/** POST /bookings/:id/share-address { on }: whether the crew may read the address while it works out this home's price. */
+async function shareAddress(bookingId, who, body = {}) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  if (typeof body.on !== 'boolean') throw invalid('Say whether to share your address.', 'on');
+  if (!access.pricedByCrew(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', "The crew isn't working out a price for you now, so your address stays closed.");
+  if (access.shared(booking) === body.on) return booking;
+  const updated = await transition(booking, [booking.status], { proposal: sharedAddress(body.on) });
+  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.on ? 'address_shared' : 'address_closed', visibleTo: 'both' });
+  return updated;
 }
 
 // ── The crew answers ───────────────────────────────────────────
@@ -491,7 +508,7 @@ async function reserve(bookingId, who, body = {}) {
   const card = await cards.chosen(booking, body);
   let reserved;
   try {
-    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', consent_at: nowIso(),
+    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: null, consent_at: nowIso(),
       consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
   } catch (err) {
     if (err.code !== 'DAY_FULL') throw err;
@@ -661,7 +678,7 @@ async function answerExtra(bookingId, who, body = {}) {
 // ── After it is reserved ───────────────────────────────────────
 
 /** PUT /bookings/:id/access { note }: gate codes and the like, asked for only after booking; an empty note takes them back. */
-async function access(bookingId, who, body = {}) {
+async function setAccess(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
   if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_EDITABLE', 'Access instructions can be added once your visit is reserved, until the work is done.');
@@ -702,6 +719,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, proposeExtra, withdrawExtra, answerExtra, access, remindNextSeason, useCard,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, proposeExtra, withdrawExtra, answerExtra, access: setAccess, shareAddress, remindNextSeason, useCard,
   dismiss, detailsLabel, text,
 };
