@@ -16,6 +16,8 @@ struct CrewDayThread: View {
     /// Who is on the other end: the crew's name, or "the household".
     let other: String
     let canWrite: Bool
+    /// What doesn't belong in a message, and where it goes.
+    var hint: String?
     /// Answers what went wrong, or nil once it is sent.
     let onSend: @MainActor (String) async -> String?
     @State private var text = ""
@@ -52,7 +54,7 @@ struct CrewDayThread: View {
                 .onChange(of: text) { _, now in if now.count > 1000 { text = String(now.prefix(1000)) } }
             CrewDayProblemNote(text: problem)
             HStack(alignment: .center, spacing: Spacing.s3) {
-                Text("Private. Only an approved quote can change the price.")
+                Text(["Private. Only an approved quote can change the price.", hint].compactMap { $0 }.joined(separator: " "))
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)

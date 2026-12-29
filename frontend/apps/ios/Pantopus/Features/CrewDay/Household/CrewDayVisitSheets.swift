@@ -52,9 +52,11 @@ private struct CrewDayReserveSheet: View {
     let quote: CrewDayVisitDTO.Quote
     @Bindable var model: CrewDayVisitModel
     @State private var agrees = false
+    /// Reserve was pressed before the tick: what is missing is said, never hidden behind a button that can't be pressed.
+    @State private var pressed = false
 
     var body: some View {
-        CrewDaySheet(title: "Review your reservation", isBusy: model.card.isWorking, detents: [.large], onClose: model.close) {
+        CrewDaySheet(title: "Review and reserve", isBusy: model.card.isWorking, detents: [.large], onClose: model.close) {
             CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
             if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
             CrewDayChecks(items: visit.day.included)
@@ -63,29 +65,34 @@ private struct CrewDayReserveSheet: View {
                     CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".")
                 }
                 if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
-                if let paying = quote.payText, !paying.isEmpty { CrewDayLabelled(label: "Paying:", text: paying) }
                 CrewDayLabelled(label: "Cancelling:", text: quote.cancelText)
                 if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
             }
             CrewDayChoice(title: quote.consentText, isBox: true, isSentence: true, isOn: agrees) { agrees.toggle() }
+                .disabled(model.card.isWorking)
                 .accessibilityIdentifier("crewDay.consent")
-            CrewDayProblemNote(text: model.card.problem)
-            PrimaryButton(
-                title: "Reserve for \(CrewDayMoney.text(quote.totalCents))",
-                isLoading: model.card.isWorking,
-                isEnabled: agrees
-            ) { await model.reserve(quote) }
-                .accessibilityIdentifier("crewDay.reserve")
-            if !agrees {
-                CrewDayWords(text: "Tick the box to say the card may be used this way. Your card comes next.", isQuiet: true)
+        } dock: {
+            CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
+            if let paying = quote.payText, !paying.isEmpty {
+                Text(paying)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
             }
+            PrimaryButton(title: "Reserve for \(CrewDayMoney.text(quote.totalCents))", isLoading: model.card.isWorking) {
+                pressed = true
+                if agrees { await model.reserve(quote) }
+            }
+            .accessibilityIdentifier("crewDay.reserve")
         }
     }
 
     private var rows: [CrewDayRows.Row] {
         var rows: [CrewDayRows.Row] = [.init(label: "Crew", value: visit.day.crew?.name ?? "The crew")]
-        if let address = visit.address { rows.append(.init(label: "Address", value: address.short)) }
-        rows.append(.init(label: "Date", value: visit.visit.text))
+        if let address = visit.address { rows.append(.init(label: "Home", value: address.short)) }
+        rows.append(.init(label: "Arrives", value: visit.visit.text))
         return rows + CrewDayPriceRows.rows(items: quote.items, total: quote.totalCents, tax: quote.taxCents)
     }
 }
@@ -139,11 +146,14 @@ private struct CrewDayDetailsSheet: View {
             onClose: model.close
         ) {
             CrewDayHomeDetails(model: details)
-            CrewDayProblemNote(text: model.problem ?? details.asksFor)
-            PrimaryButton(title: "Continue", isLoading: model.busy == "details") {
-                if details.press() { await model.run("details", CrewDayEndpoints.details(visit: visit.id, details.body)) }
-            }
-            .accessibilityIdentifier("crewDay.details.send")
+        } dock: {
+            CrewDayPriceDock(
+                model: details,
+                title: "Continue",
+                problem: model.problem,
+                isSending: model.busy == "details",
+                identifier: "crewDay.details.send"
+            ) { await model.run("details", CrewDayEndpoints.details(visit: visit.id, details.body)) }
         }
     }
 }

@@ -54,10 +54,7 @@ final class CrewDayAskModel {
 
     func load() async {
         do {
-            let mine = try await HomesStoreReads.myHomes().value.homes
-            let found = mine.compactMap { mine in
-                mine.home.address.flatMap { $0.isEmpty ? nil : CrewDayHomeDetailsModel.Home(id: mine.id, line: $0) }
-            }
+            let found = try await CrewDayHomeDetailsModel.Home.mine()
             homes = .loaded(found)
             if homeId.isEmpty { homeId = found.first?.id ?? "" }
         } catch {
@@ -160,7 +157,7 @@ struct CrewDayAskView: View {
                 CrewDayField(label: "Which street?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         ForEach(homes) { home in
-                            CrewDayChoice(title: home.line, isOn: model.homeId == home.id) { model.homeId = home.id }
+                            CrewDayChoice(title: home.line, detail: home.place, isOn: model.homeId == home.id) { model.homeId = home.id }
                         }
                     }
                 }

@@ -116,7 +116,7 @@ struct CrewDayFormView: View {
     }
 
     private var buttons: some View {
-        VStack(spacing: Spacing.s2) {
+        CrewDayDock {
             CrewDayProblemNote(text: model.problem)
             if model.editing != nil {
                 PrimaryButton(title: "Save changes", isLoading: model.busy != nil) { await send(opens: false) }
@@ -126,13 +126,6 @@ struct CrewDayFormView: View {
                     .accessibilityIdentifier("crewDay.form.look")
             }
         }
-        .padBottomActionWidth()
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s3)
-        .padding(.bottom, Spacing.s2)
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         .environment(\.mainButtonKind, .business)
     }
 

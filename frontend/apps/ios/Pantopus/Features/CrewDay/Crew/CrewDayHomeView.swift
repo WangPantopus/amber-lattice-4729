@@ -100,12 +100,12 @@ struct CrewDayHomeView: View {
                         .accessibilityIdentifier("crewDay.home.directions")
                 }
             } else if ["reserved", "ready", "waiting"].contains(home.state.group), home.priceCents != nil {
-                CrewDaySecretLine(icon: .mapPin, text: "The address opens to the people on the route at 5 PM the evening before.")
+                CrewDayQuietLine(icon: .mapPin, text: "The address opens to the people on the route at 5 PM the evening before.")
             }
             if let note = home.accessNote, !note.isEmpty {
                 CrewDayAccessNote(text: note)
             } else if home.hasAccessNote {
-                CrewDaySecretLine(icon: .lock, text: "Access instructions added. They open with the address.")
+                CrewDayQuietLine(icon: .lock, text: "Access instructions added. They open with the address.")
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -152,19 +152,5 @@ struct CrewDayAccessNote: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Access instructions: \(text)")
         .accessibilityIdentifier("crewDay.home.access")
-    }
-}
-
-/// Something that isn't open yet.
-struct CrewDaySecretLine: View {
-    let icon: PantopusIcon
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-            Icon(icon, size: 14, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
-            CrewDayWords(text: text, isQuiet: true)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

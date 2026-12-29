@@ -16,6 +16,17 @@ final class CrewDayHomeDetailsModel {
     struct Home: Identifiable, Hashable {
         let id: String
         let line: String
+        /// "Camas, WA": two homes on streets of one name are told apart.
+        let place: String?
+
+        /// The person's own homes that have an address.
+        static func mine() async throws -> [Home] {
+            try await HomesStoreReads.myHomes().value.homes.compactMap { mine in
+                guard let line = mine.home.address, !line.isEmpty else { return nil }
+                let place = [mine.home.city, mine.home.state].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+                return Home(id: mine.id, line: line, place: place.isEmpty ? nil : place)
+            }
+        }
     }
 
     static let pick = "Pick your address from the list so we can check the street."
@@ -82,11 +93,7 @@ final class CrewDayHomeDetailsModel {
     /// The person's own homes, the first one picked for them: most ask for the home they live in.
     func readHomes() async {
         guard homes.isEmpty, !isKept else { return ask() }
-        let mine = try? await HomesStoreReads.myHomes().value.homes
-        homes = (mine ?? []).compactMap { mine in
-            guard let line = mine.home.address, !line.isEmpty else { return nil }
-            return Home(id: mine.id, line: line)
-        }
+        homes = await (try? Home.mine()) ?? []
         if address == nil, typed.isEmpty, let first = homes.first { homeId = first.id }
         ask()
     }
@@ -131,6 +138,12 @@ final class CrewDayHomeDetailsModel {
         if optionId.isEmpty { return "Pick what fits your home." }
         if isAsking { return "One moment. We're checking your price." }
         return problem
+    }
+
+    /// The price for what is picked, once it is known.
+    var priced: CrewDayPriceDTO? {
+        guard let answer, answer.inArea, !optionId.isEmpty else { return nil }
+        return answer
     }
 
     /// `missing`, once the button was pressed; it goes as soon as it is put right.
@@ -232,7 +245,7 @@ struct CrewDayHomeDetails: View {
                 lines: 2...6,
                 identifier: "crewDay.note"
             )
-            if let answer = model.answer, answer.inArea, !model.optionId.isEmpty { total(answer) }
+            if let answer = model.priced { price(answer) }
         }
         .task { await model.readHomes() }
     }
@@ -241,7 +254,7 @@ struct CrewDayHomeDetails: View {
         CrewDayField(label: "Which home?", isGroup: true) {
             VStack(spacing: Spacing.s2) {
                 ForEach(model.homes) { home in
-                    CrewDayChoice(title: home.line, isOn: model.homeId == home.id) { model.homeId = home.id }
+                    CrewDayChoice(title: home.line, detail: home.place, isOn: model.homeId == home.id) { model.homeId = home.id }
                 }
                 CrewDayChoice(title: "Another address", isOn: model.homeId == nil) { model.homeId = nil }
                     .accessibilityIdentifier("crewDay.home.another")
@@ -283,31 +296,56 @@ struct CrewDayHomeDetails: View {
         }
     }
 
-    private func total(_ answer: CrewDayPriceDTO) -> some View {
-        CrewDayBeside(spacing: Spacing.s3, alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                if answer.priceCents == nil {
-                    CrewDayWords(text: answer.message ?? "", isQuiet: true)
-                } else {
-                    CrewDayWords(text: "Your total", isQuiet: true)
-                    if answer.taxCents > 0 {
-                        Text("Includes \(CrewDayMoney.text(answer.taxCents)) sales tax")
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-            }
-            if let price = answer.priceCents {
-                Text(CrewDayMoney.text(price))
-                    .scaledFont(24, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Color.appText)
-                    .wholePrice()
+    private func price(_ answer: CrewDayPriceDTO) -> some View {
+        CrewDayPanel(title: "Your price", identifier: "crewDay.total") {
+            if let total = answer.priceCents {
+                let picked = model.options.filter { $0.id == model.optionId } + model.addOns.filter { model.addOnIds.contains($0.id) }
+                CrewDayRows(rows: CrewDayPriceRows.rows(
+                    lines: picked.map { ($0.label, $0.priceCents) },
+                    total: total,
+                    tax: answer.taxCents
+                ))
+            } else {
+                CrewDayWords(text: answer.message ?? "")
             }
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("crewDay.total")
+    }
+}
+
+/// The total beside the button that takes it, at the foot of the sheet while the questions scroll.
+struct CrewDayPriceDock: View {
+    let model: CrewDayHomeDetailsModel
+    let title: String
+    /// What the server said of the last try.
+    let problem: String?
+    let isSending: Bool
+    let identifier: String
+    let send: @MainActor () async -> Void
+
+    var body: some View {
+        CrewDayProblemNote(text: problem ?? model.asksFor)
+        CrewDayBeside(spacing: Spacing.s4, alignment: .center) {
+            if let total = model.priced?.priceCents {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(CrewDayMoney.text(total))
+                        .scaledFont(20, weight: .bold)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appText)
+                        .wholePrice()
+                    if model.priced?.taxCents ?? 0 > 0 {
+                        Text("including tax").scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary).fixedSize()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            PrimaryButton(title: title, isLoading: isSending) { if model.press() { await send() } }
+                .accessibilityIdentifier(identifier)
+        }
+        Text("No card needed yet. This doesn't reserve a spot.")
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 }

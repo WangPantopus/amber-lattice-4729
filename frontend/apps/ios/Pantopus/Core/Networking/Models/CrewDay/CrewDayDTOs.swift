@@ -4,7 +4,8 @@
 //
 //  Crew Day (docs/product/crew-day/README.md): the invitation, and a household's own visit
 //  (`backend/services/crewDay/reads.js`). Every state, deadline, sentence and list of actions is the server's, written
-//  once in `words.js`; amounts are whole cents, tax included, and are never added up here.
+//  once in `words.js`; amounts are whole cents, tax included, and are never added up here (one line that is the whole total
+//  is shown before its tax).
 //
 
 import Foundation

@@ -60,24 +60,25 @@ struct CrewDayInvitationView: View {
                     .accessibilityAddTraits(.isHeader)
                 CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)")
             }
-            if let crew = offer.crew { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }
             if let price = offer.priceFrom, let cents = price.priceCents { self.price(price, cents, offer: offer) }
             if let card = offer.card {
                 CrewDayStateCard(tone: card.tone, title: card.title, words: card.body) {
                     if let progress = card.progress { CrewDayProgress(committed: progress.committed, needed: progress.needed) }
                 }
             }
+            if let crew = offer.crew { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }
         }
         .crewDaySection(.leading, 0)
         actions(day).crewDaySection(.trailing, 1)
+        if offer.priceOptions.count + offer.addOns.count > 1 { prices(offer).crewDaySection(.trailing, 2) }
         CrewDayPanel(title: "What's included") {
             CrewDayChecks(items: offer.included)
             if !offer.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: offer.excluded.joined(separator: ". ") + ".") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if offer.outsideOnly { CrewDayWords(text: "Outside only. You don't need to be home.", isQuiet: true) }
         }
-        .crewDaySection(.trailing, 2)
-        howItWorks(offer).crewDaySection(.trailing, 3)
+        .crewDaySection(.trailing, 3)
+        howItWorks(offer).crewDaySection(.trailing, 4)
     }
 
     private func opener(of crew: CrewDayCrewDTO) -> (@MainActor () -> Void)? {
@@ -88,7 +89,7 @@ struct CrewDayInvitationView: View {
     private func price(_ price: CrewDayOptionDTO, _ cents: Int, offer: CrewDayOfferDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             CrewDayBeside(spacing: Spacing.s3) {
-                Text(CrewDayMoney.text(cents))
+                Text((offer.priceOptions.count > 1 ? "From " : "") + CrewDayMoney.text(cents))
                     .scaledFont(34, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
@@ -110,6 +111,16 @@ struct CrewDayInvitationView: View {
             )
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Every kind of home with its price, so nobody asks only to learn what theirs would be.
+    private func prices(_ offer: CrewDayOfferDTO) -> some View {
+        let rows = (offer.priceOptions.map { ($0, "") } + offer.addOns.map { ($0, "Extra: ") }).map { option, before in
+            CrewDayRows.Row(label: before + option.label, value: option.priceCents.map(CrewDayMoney.text) ?? "Private quote")
+        }
+        return CrewDayPanel(title: offer.taxIncluded ? "Prices, tax included" : "Prices", identifier: "crewDay.invitation.prices") {
+            CrewDayRows(rows: rows)
+        }
     }
 
     /// The crew's own page, one's own visit, or a price; then the quieter two.
@@ -138,17 +149,19 @@ struct CrewDayInvitationView: View {
                             .foregroundStyle(Theme.Color.appText)
                             .accessibilityIdentifier("crewDay.invitation.bookBy")
                     }
-                    Text("No card to ask. Pay after the work.").scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                    Text("No card needed to check. Pay after the work.").scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             }
-            if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
-                CrewDayIconButton(title: "Ask \(offer.crew?.name ?? "the crew")", icon: .messageCircle) { model.open(.ask) }
-                    .accessibilityIdentifier("crewDay.invitation.ask")
+            FittingColumns(minimum: 130, spacing: Spacing.s2) {
+                if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
+                    CrewDayIconButton(title: "Ask the crew", icon: .messageCircle) { model.open(.ask) }
+                        .accessibilityIdentifier("crewDay.invitation.ask")
+                }
+                if canPrice { CrewDayShareButton(offer: offer, title: "Share") }
             }
-            if canPrice { CrewDayShareButton(offer: offer) }
         }
     }
 
@@ -227,7 +240,7 @@ private struct CrewDayPriceSheet: View {
     private var button: String {
         if !isOpen { return "Join the waitlist" }
         return details.answer?.priceCents == nil && details.answer?.inArea == true && !details.optionId.isEmpty
-            ? "Request my quote" : "Continue with this price"
+            ? "Request my quote" : "Continue"
     }
 
     var body: some View {
@@ -240,12 +253,14 @@ private struct CrewDayPriceSheet: View {
             onClose: model.close
         ) {
             CrewDayHomeDetails(model: details)
-            CrewDayProblemNote(text: model.problem ?? details.asksFor)
-            PrimaryButton(title: button, isLoading: model.isSending) {
-                if details.press(), let visit = await model.send(details.body) { onDone(visit) }
-            }
-            .accessibilityIdentifier("crewDay.price.send")
-            CrewDayWords(text: "This doesn't reserve a spot or use a card.", isQuiet: true)
+        } dock: {
+            CrewDayPriceDock(
+                model: details,
+                title: button,
+                problem: model.problem,
+                isSending: model.isSending,
+                identifier: "crewDay.price.send"
+            ) { if let visit = await model.send(details.body) { onDone(visit) } }
         }
     }
 }
