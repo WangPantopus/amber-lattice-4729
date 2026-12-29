@@ -7,8 +7,9 @@
  *
  * Who is searched: published businesses within the radius, found by the same read business search uses
  * (find_businesses_nearby), so a business that keeps its address private is measured to the point it shows, to the
- * nearest 100 m, and nothing here carries an address or coordinates. Order: best text match, then what can be bought
- * now, then nearest. Nothing paid. How many are left of an item never leaves the server: `in_stock` alone.
+ * nearest 100 m, and nothing here carries an address or coordinates. A thing of a shop with several places is as far as the
+ * nearest one that sells it (itemPlaces.js), and past the radius it isn't here. Order: best text match, then what can be
+ * bought now, then nearest. Nothing paid. How many are left of an item never leaves the server: `in_stock` alone.
  *
  * The read itself knows nobody. A caller acting for a signed-in person hands in the businesses to leave out
  * (`viewerExclusions`: the ones they blocked or are blocked by, and their own); a public caller hands in none.
@@ -17,9 +18,12 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
+const { inStock } = require('../businessCommerce/storefront');
 const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
+const itemPlaces = require('./itemPlaces');
+const nearbyShops = require('./nearbyShops');
 
 const DEFAULT_RADIUS_MILES = 10;
 const MAX_RADIUS_MILES = 30;
@@ -65,17 +69,23 @@ async function viewerExclusions(userId) {
  * @param {boolean} [args.inStockOnly=false]    leave out what is sold out
  * @param {number} [args.page=1]
  * @param {number} [args.pageSize=20]
+ * @param {string[]|null} [args.itemIds]  only these items, every one of them that matches
+ * @param {number} [args.most=200]  how many of the best are kept in all
+ * @param {boolean} [args.withShops=false]  when the first page has little that can still be had, also name a few shops near
+ *   the point that may carry it (nearbyShops.js): `shops`, or `shops_unread: true` when they couldn't be read
  * @param {Set<string>|Promise<Set<string>>|null} [args.exclude]  business ids to leave out (viewerExclusions), or a
  *   promise of them so they are read beside the businesses; null for a public read
- * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean }>} the
+ * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
  *   image_url, is_orderable, in_stock, bookable, can_ask_quote, business { id, name, username, logo_url, verified,
- *   average_rating, review_count, distance_miles, open_now, ordering_enabled }.
+ *   average_rating, review_count, distance_miles, open_now, ordering_enabled }, and for a shop with several places
+ *   `location` { id, name }: the nearest that sells it, which `distance_miles` and `open_now` are about. `few`: fewer than three of all of them can
+ *   still be had; then `names_business` when the words ask for a kind of business, not for a thing.
  * @throws when the businesses, the catalog or `exclude` cannot be read
  */
 async function searchItems({
   lat, lon, text, radiusMiles = DEFAULT_RADIUS_MILES, kinds = null, orderableOnly = false, inStockOnly = false,
-  page = 1, pageSize = DEFAULT_PAGE_SIZE, exclude = null,
+  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, itemIds = null, most = MAX_RESULTS, exclude = null,
 }) {
   const [{ data: nearby, error: nearbyError }, left] = await Promise.all([
     supabaseAdmin.rpc('find_businesses_nearby', {
@@ -100,23 +110,33 @@ async function searchItems({
   const ordering = await storefrontItems.orderingOn(ids);
   // Only what can be ordered: only the businesses that take orders are asked, and only for their orderable items.
   // What is sold out is left out by the database too, so it never uses up the rows one read may answer.
-  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly, inStockOnly });
-  const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id));
-  const distance = (item) => parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0;
+  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly, inStockOnly, itemIds });
+  const placeOf = await itemPlaces.placesOf(matches, { lat, lon });
+  // Sold at none of the shop's places any more, there is nowhere to pick it up (as the shop's page has it).
+  const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id)) && !placeOf(item)?.nowhere;
+  const distance = (item) => placeOf(item)?.meters ?? (parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0);
   const ranked = matches
     .filter((item) => businesses.has(String(item.business_user_id)) && (!orderableOnly || canOrder(item))
-      && (!inStockOnly || item.in_stock !== false))
+      && (placeOf(item)?.meters ?? 0) <= radiusMiles * MILES_TO_METERS
+      && (!inStockOnly || inStock(item)))
     .sort((a, b) => storefrontItems.textRank(b, text) - storefrontItems.textRank(a, text)
-      || Number(canOrder(b) && b.in_stock !== false) - Number(canOrder(a) && a.in_stock !== false)
+      || Number(canOrder(b) && inStock(b)) - Number(canOrder(a) && inStock(a))
       || distance(a) - distance(b)
       || String(a.id).localeCompare(String(b.id)))
-    .slice(0, MAX_RESULTS);
+    .slice(0, most);
 
+  // What is sold out, or sold nowhere any more, is listed, but it is no answer to somebody who wants one.
+  const few = ranked.filter((item) => inStock(item) && !placeOf(item)?.nowhere).length < nearbyShops.FEW;
   const shown = ranked.slice((page - 1) * pageSize, page * pageSize);
-  const bookable = await storefrontItems.bookableIds(shown.map((item) => item.id));
+  const [bookable, open, near] = await Promise.all([
+    storefrontItems.bookableIds(shown.map((item) => item.id)),
+    itemPlaces.openAt(shown.map(placeOf).filter((place) => place?.id && !place.main)),
+    withShops && few && page === 1 ? nearbyShops.shopsFor({ lat, lon, text, radiusMiles, businesses: nearby || [], now }) : null,
+  ]);
   const items = shown.map((item) => {
     const business = businesses.get(String(item.business_user_id));
     const orderable = canOrder(item);
+    const place = placeOf(item)?.id ? placeOf(item) : null;
     const isBookable = bookable.has(String(item.id));
     return {
       id: item.id,
@@ -127,7 +147,7 @@ async function searchItems({
       price_text: storefrontItems.priceText(item),
       image_url: item.image_url || null,
       is_orderable: orderable,
-      in_stock: item.in_stock !== false,
+      in_stock: inStock(item),
       bookable: isBookable,
       can_ask_quote: ASKABLE_KINDS.includes(item.kind),
       business: {
@@ -139,13 +159,16 @@ async function searchItems({
         average_rating: parseFloat(business.average_rating) || null,
         review_count: parseInt(business.review_count, 10) || 0,
         distance_miles: Math.round((distance(item) / MILES_TO_METERS) * 10) / 10,
-        open_now: business.is_open_now ?? null,
+        open_now: (place && !place.main ? open.get(place.id) : business.is_open_now) ?? null,
         ordering_enabled: ordering.has(String(item.business_user_id)),
+        ...(place ? { location: { id: place.id, name: place.name } } : {}),
       },
     };
   });
 
-  return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length };
+  return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length, few,
+    ...(few && nearbyShops.namesABusiness(text) ? { names_business: true } : {}),
+    ...(near && (near.unread ? { shops_unread: true } : { shops: near.shops })) };
 }
 
 module.exports = {

@@ -36,8 +36,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayOfferView
@@ -71,6 +73,9 @@ fun CrewDayPreviewScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f)) {
                 CrewDayColumn(padded = false) {
+                    Box(modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s4)) {
+                        CrewDayCreateSteps(CrewDayEditorViewModel.LOOK)
+                    }
                     val offer = day.offer()
                     CrewDayOfferView(offer, onOpenBusiness = null) {
                         offer.bookByLine?.let {
@@ -99,6 +104,11 @@ fun CrewDayPreviewScreen(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 CrewDayProblem(problem)
+                CrewDayPaused(day.paidRoutes)
+                day.rainCheck?.text?.let { said ->
+                    val text = "Rain date${day.rainDate?.let { ", ${it.dateText}" }.orEmpty()}: ${said.replaceFirstChar(Char::lowercase)}"
+                    if (day.rainCheck?.free == true) CrewDayQuiet(text, Modifier.fillMaxWidth(), TextAlign.Center) else CrewDayCaution(text)
+                }
                 if (problem == null) CrewDayQuiet("Nobody sees it until you open it.", Modifier.fillMaxWidth(), TextAlign.Center)
                 CrewDayButton(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",
@@ -166,5 +176,6 @@ private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
         priceOptions = options,
         crew = crew,
         card = card,
+        rainDate = rainDate,
     )
 }
