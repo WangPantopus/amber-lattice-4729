@@ -191,6 +191,8 @@ async function pickupReason(ctx, viewer, totalCents) {
   if (!(await vouchedFor(viewer.id))) return 'verification_required';
   const [noShows, open] = await Promise.all([
     supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true }).eq('customer_user_id', viewer.id).eq('status', 'no_show')
+      // Closed by the clock because nobody typed a code: that is no word on whether they came.
+      .or('pickup_proof.is.null,pickup_proof.neq.unconfirmed')
       .gte('closed_at', new Date(Date.now() - NO_SHOW_WINDOW_MS).toISOString()),
     supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true }).eq('customer_user_id', viewer.id)
       .eq('payment_mode', 'pay_at_pickup').in('status', views.OPEN),
@@ -566,8 +568,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       ...(priced.coupon?.applied ? { coupon_redemption_id: priced.coupon.redemption.id } : {}),
       prep_minutes: priced.prepMinutes,
       ...(note ? { customer_note: note } : {}),
-      // The buyer's app can show the four digits, so this order is handed over with them (pickupCode.js). Fixed from here on.
-      ...(body.pickup_code === true ? { pickup_code_required: true } : {}),
+      // Handed over with the customer's four digits (pickupCode.js): the server's decision, never the app's, and fixed from here on.
+      ...(pickupCode.forNewOrders() ? { pickup_code_required: true } : {}),
       accept_timeout_minutes: ctx.settings.accept_timeout_minutes,
       // A card order's deadline is set when its card is authorized (markAuthorized); one paid at pickup is sent now.
       ...(slot ? { scheduled_for_at: slot.scheduled_for_at, pickup_window_end_at: slot.pickup_window_end_at,
@@ -1702,7 +1704,8 @@ async function sweepStale({ limit = 50 } = {}) {
   for (const order of data || []) {
     try {
       const through = order.status === 'ready' ? { ok: true } : await transition(order.id, ['accepted', 'preparing'], 'ready', {});
-      const moved = through.ok ? await transition(order.id, ['ready'], 'completed', order.pickup_code_required ? { nobody_closed_it: true } : {}) : through;
+      const moved = through.ok ? await transition(order.id, ['ready'], order.pickup_code_required && order.payment_mode === 'pay_at_pickup' && !order.counter_paid_at ? 'no_show' : 'completed',
+        order.pickup_code_required ? { nobody_closed_it: true } : {}) : through;
       if (!moved.ok || !moved.changed) continue;
       ended += 1;
       logger.info('businessOrders.closed_stale', { orderId: order.id, from: order.status });

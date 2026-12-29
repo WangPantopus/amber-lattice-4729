@@ -3,8 +3,9 @@
 /**
  * The four digits a customer says to collect their order (V2.1 M05; the founder, December 28, 2026).
  *
- *  - Which orders have one is fixed as they are placed (`pickup_code_required`): those whose buyer's app said it can show the code. Such an
- *    order is picked up by its code and in no other way, whichever app or endpoint asks. Any other keeps "Picked up" with a tap.
+ *  - Which orders have one is this server's decision alone, fixed as they are placed (`pickup_code_required`): never the buyer's or the
+ *    shop's app's. Such an order is picked up by its code and in no other way, whichever app or endpoint asks; a buyer whose app can't
+ *    show it reads it on pantopus.com. Any other order keeps "Picked up" with a tap.
  *  - The code is not in the database: it is worked out here from the order, `pickup_code_version` and the server's key. So nothing the shop's
  *    team can read has it, and no notice, email or log line does either. The buyer's own page shows it once the order is ready.
  *  - Five wrong tries close the order's handover for 15 minutes (hand_over_business_order counts them under the row lock).
@@ -19,6 +20,11 @@ const shared = require('../businessMoney/shared');
 const { keys } = require('../guestCheckout');
 
 const fail = (status, code, message, details = null) => Object.assign(new Error(message), { statusCode: status, code, ...(details ? { details } : {}) });
+
+// Not yet: the shop's side reaches web, iOS and Android first. Turning this on is one change here, for every new order at once.
+const NEW_ORDERS_HAVE_ONE = false;
+/** Whether an order placed now gets a pickup code. */
+const forNewOrders = () => NEW_ORDERS_HAVE_ONE;
 
 function digits(order, key) {
   const made = crypto.createHmac('sha256', key).update(`pantopus:pickup-code:v1:${order.id}:${order.pickup_code_version}`).digest();
@@ -91,4 +97,4 @@ const codeNeeded = (order) => fail(409, 'PICKUP_CODE_REQUIRED', order.status ===
   ? "This order needs the customer's 4-digit code. Type it in the newest Pantopus app or on pantopus.com."
   : 'Mark this order ready first. The customer gets a 4-digit code to say at pickup.');
 
-module.exports = { codeFor, handOver, counterPayment, replace, codeNeeded };
+module.exports = { forNewOrders, codeFor, handOver, counterPayment, replace, codeNeeded };

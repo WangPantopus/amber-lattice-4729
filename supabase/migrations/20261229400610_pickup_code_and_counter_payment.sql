@@ -6,7 +6,8 @@
 --   * The code is never in the database. The server works it out from the order, `pickup_code_version` and its own key, compares it, and asks
 --     hand_over_business_order, which counts the tries under the order's row lock: five wrong ones close it for 15 minutes.
 --   * `pickup_proof` tells how an order came to be picked up: `code`; `none`, an order without a code; `unconfirmed`, one with a code that nobody
---     closed for a day. Null: before this migration.
+--     closed for a day. Null: before this migration. An unconfirmed one whose money was never recorded at the counter ends as `no_show`, so
+--     no sale, visit, review or spending counts it anywhere; it isn't held against the customer either.
 --
 -- Backwards compatible: yes. New columns with constant defaults or none, three new functions, and new bodies for place_business_order and
 -- transition_business_order with the same names, arguments, answers and privileges. A backend that sends none of the new keys gets what it always
@@ -200,7 +201,7 @@ AS $function$
 DECLARE
   p jsonb := coalesce(p_patch, '{}'::jsonb);
   o "BusinessOrder"; v_unknown text; v_legal boolean; v_restored jsonb := '[]'::jsonb; v_prep integer;
-  v_now timestamptz := now();
+  v_now timestamptz := now(); v_stale boolean := coalesce((p_patch->>'nobody_closed_it')::boolean, false);
 BEGIN
   IF jsonb_typeof(p) <> 'object' THEN RAISE EXCEPTION 'transition_business_order: p_patch must be an object'; END IF;
   SELECT string_agg(k, ', ' ORDER BY k) INTO v_unknown FROM jsonb_object_keys(p) k
@@ -233,11 +234,14 @@ BEGIN
       RETURN jsonb_build_object('ok', false, 'error', 'ILLEGAL_TRANSITION', 'current_status', o.status, 'order', to_jsonb(o)); END IF;
   END IF;
 
-  -- An order with a pickup code is picked up by its code (hand_over_business_order) and in no other way, whoever asks. The one exception is
-  -- the clock's: a day after it was accepted and past its pickup time, one that nobody closed is closed as never confirmed.
+  -- An order with a pickup code is picked up by its code (hand_over_business_order) and in no other way, whoever asks. The clock alone may
+  -- close one that nobody did, a day after it was accepted and past its pickup time, as never confirmed; and as completed only when
+  -- its money is known to be in: by card or gift card, or recorded at the counter.
+  IF v_stale AND NOT (o.pickup_code_required AND o.accepted_at <= v_now - interval '1 day'
+                      AND coalesce(o.pickup_window_end_at, o.accepted_at) <= v_now - interval '1 day') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'NOT_STALE', 'current_status', o.status, 'order', to_jsonb(o)); END IF;
   IF p_to_status = 'completed' AND o.pickup_code_required
-     AND NOT (coalesce((p->>'nobody_closed_it')::boolean, false) AND o.accepted_at <= v_now - interval '1 day'
-              AND coalesce(o.pickup_window_end_at, o.accepted_at) <= v_now - interval '1 day') THEN
+     AND NOT (v_stale AND (o.payment_mode = 'prepaid' OR o.counter_paid_at IS NOT NULL)) THEN
     RETURN jsonb_build_object('ok', false, 'error', 'PICKUP_CODE_REQUIRED', 'current_status', o.status, 'order', to_jsonb(o)); END IF;
   -- Money taken at the counter is given back, and taken off the order, before the order can end without it.
   IF p_to_status IN ('cancelled', 'no_show') AND o.counter_paid_at IS NOT NULL THEN
@@ -294,7 +298,7 @@ BEGIN
     location_id = CASE WHEN p ? 'location_id' THEN (p->>'location_id')::uuid ELSE b.location_id END,
     fee_basis = CASE WHEN p ? 'fee_basis' THEN p->>'fee_basis' ELSE b.fee_basis END,
     way_in = CASE WHEN p ? 'way_in' THEN p->>'way_in' ELSE b.way_in END,
-    pickup_proof = CASE WHEN p_to_status = 'completed' THEN CASE WHEN b.pickup_code_required THEN 'unconfirmed' ELSE 'none' END ELSE b.pickup_proof END,
+    pickup_proof = CASE WHEN v_stale AND p_to_status IN ('completed', 'no_show') THEN 'unconfirmed' WHEN p_to_status = 'completed' THEN 'none' ELSE b.pickup_proof END,
     handed_over_by_user_id = CASE WHEN p ? 'handed_over_by_user_id' THEN (p->>'handed_over_by_user_id')::uuid ELSE b.handed_over_by_user_id END,
     placed_at = CASE WHEN p_to_status = 'placed' THEN coalesce(b.placed_at, v_now) ELSE b.placed_at END,
     accepted_at = CASE WHEN p_to_status = 'accepted' THEN v_now ELSE b.accepted_at END,

@@ -107,6 +107,7 @@ const NO_CARD_WORDS = { authorized: 'Nothing charged yet', released: 'Not charge
 
 function buyerStatusText(order, businessName, pickupText = null) {
   const name = businessName || 'the business';
+  if (order.pickup_proof === 'unconfirmed') return 'Closed';
   switch (order.status) {
     case 'pending_payment': return 'Finish paying to send your order';
     case 'placed': return `Waiting for ${name} to accept`;
@@ -151,7 +152,7 @@ const CARD_WORDS = {
  * Null for an order that was never sent.
  */
 function liveCard(order, timeZone) {
-  const words = order.placed_at ? CARD_WORDS[order.status] : null;
+  const words = !order.placed_at ? null : order.pickup_proof === 'unconfirmed' ? ['ended', 'Order closed'] : CARD_WORDS[order.status];
   if (!words) return null;
   const [step, title, said = null] = words;
   const coming = step === 'accepted' || step === 'preparing';
@@ -380,7 +381,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
-    status_text: BUSINESS_STATUS_WORDS[order.status] || order.status,
+    status_text: order.pickup_proof === 'unconfirmed' ? 'Closed' : BUSINESS_STATUS_WORDS[order.status] || order.status,
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
       is_guest: !order.customer_user_id,
