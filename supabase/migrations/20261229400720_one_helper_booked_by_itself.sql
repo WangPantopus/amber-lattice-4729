@@ -180,9 +180,16 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public.booking_guard_work() FROM PUBLIC, anon, authenticated;
-CREATE TRIGGER booking_guard_work_trg
+-- Alphabetical order: range, staff, time. Lock the people in UUID order
+-- (including the business on a legacy row) before the class check takes
+-- its single host lock. A buffer edit can consume real time on either side.
+CREATE TRIGGER booking_guard_staff_trg
  BEFORE INSERT OR UPDATE OF host_user_id, owner_type, owner_id, status, start_at, end_at, buffer_before_min, buffer_after_min
  ON public."Booking" FOR EACH ROW EXECUTE FUNCTION public.booking_guard_work();
+CREATE OR REPLACE TRIGGER booking_guard_time_trg
+ BEFORE INSERT OR UPDATE OF start_at, end_at, status, host_user_id, enforce_exclusive,
+   event_type_id, owner_type, buffer_before_min, buffer_after_min
+ ON public."Booking" FOR EACH ROW EXECUTE FUNCTION public.booking_guard_class_time();
 
 -- Serialize a new or moved private block with the last hiring read. Blocking
 -- time never cancels work, discloses the reason or requires a free calendar.
