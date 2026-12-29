@@ -37,6 +37,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [sharing, setSharing] = useState(false);
+  // Somebody who has a visit here already, asking for a second home of theirs.
+  const [another, setAnother] = useState(false);
   // Somebody pressed on while something was missing: each field then says so.
   const [pressed, setPressed] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -136,7 +138,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const actions = (
     <Card className="space-y-3">
       {crewSide ? <Link href={crewSide} className={primaryButton}>Open your Crew Day</Link>
-        : mine ? <Link href={mine} className={primaryButton}>Open my visit</Link>
+        : mine && !another ? <><Link href={mine} className={primaryButton}>Open my visit</Link>{canPrice && day.viewer?.booking_ids && <button type="button" className={secondaryButton} onClick={() => { setAnother(true); go('price'); }}>Check another home</button>}</>
           : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}</button> : <Link href={signedIn ? '/app/crew-days' : '/crew-day'} className={calledOff ? primaryButton : secondaryButton}>{signedIn ? 'Your Crew Days' : 'How Crew Days work'}</Link>}
       {canPrice && !crewSide && !mine && <p className="text-center text-sm leading-6 text-app-text-secondary">{signedIn ? '' : 'No account needed. '}No card needed to {isOpen ? 'check' : 'join'}.{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}</p>}
       <div className="flex flex-wrap gap-2.5 empty:hidden">
@@ -172,7 +174,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{day.card.title}. {day.card.body}</p>}
               </div>
               {!plain && <StateCard tone={day.card.tone} title={day.card.title} body={day.card.body}>{day.card.progress && <Progress {...day.card.progress} />}</StateCard>}
-              {paused && <StateCard tone="neutral" title="Reserving is paused" body={paused} />}
+              {paused && <StateCard tone="neutral" title="Reserving isn't open right now" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>
             {!calledOff && <Card title="What's included" className="order-4">
