@@ -148,6 +148,13 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     void queryClient.invalidateQueries({ queryKey: mailboxKeys.vaultFolders() });
   }, [redeemed, refreshLists, queryClient]);
 
+  // A checkout took the coupon while its code was on screen: that code is no use at the counter, so it goes at once, the typed one too.
+  useEffect(() => {
+    if (!held) return;
+    setQrOpen(false);
+    setQr(null);
+  }, [held]);
+
   // The QR is good for five minutes: ask for the next one while it stays on screen.
   const qrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Whether a code is still wanted: an answer that lands after the panel closed starts no renewal.
@@ -159,6 +166,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const loadQr = useCallback(async () => {
     try {
       const next = await mailCoupons.getOfferQr(deliveryId);
+      if (!qrWanted.current) return false;
       setQr(next);
       setQrProblem('');
       renewQrIn(Math.max(30, next.refresh_after_seconds) * 1000, () => { void loadQr(); });
@@ -194,10 +202,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   // Closing the panel stops the renewals; leaving the screen does too. (Opening it must not: the first code's
   // timer is armed just before the panel shows.)
   useEffect(() => {
-    if (qrOpen && !redeemed && !expired) return;
+    if (qrOpen && !redeemed && !expired && !held) return;
     qrWanted.current = false;
     if (qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
-  }, [qrOpen, redeemed, expired]);
+  }, [qrOpen, redeemed, expired, held]);
   useEffect(() => () => { qrWanted.current = false; if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
   // The code opens under the ticket, below the fold when the offer has a photo: bring all of it into view.
   const qrPanel = useRef<HTMLDivElement | null>(null);
@@ -293,6 +301,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     qrWanted.current = true;
     const ok = await loadQr();
     setBusy(null);
+    if (!qrWanted.current) return;
     setQrOpen(true);
     if (ok) {
       // Asking for the QR clips the coupon for the home.
@@ -486,14 +495,17 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
       {live && held ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-app-border bg-app-surface-sunken px-3 py-2.5 text-sm text-app-text">
-          <span>A checkout is holding this coupon{redemption?.reserved_until ? ` until ${clock(redemption.reserved_until)}` : ''}.</span>
-          <button type="button" onClick={() => void release()} disabled={busy !== null} className="font-semibold text-primary-600 hover:underline disabled:opacity-50">
-            {busy === 'release' ? 'Letting it go…' : 'Cancel that checkout'}
-          </button>
+          {/* With no end time an order that was sent has it: that is called off from the order, never from here. */}
+          <span>{redemption?.reserved_until ? `A checkout is holding this coupon until ${clock(redemption.reserved_until)}.` : 'An order is using this coupon. If the order ends without it, the coupon comes back.'}</span>
+          {redemption?.reserved_until ? (
+            <button type="button" onClick={() => void release()} disabled={busy !== null} className="min-h-[44px] font-semibold text-primary-600 hover:underline disabled:opacity-50">
+              {busy === 'release' ? 'Letting it go…' : 'Cancel that checkout'}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
-      {live && qrOpen ? (
+      {live && qrOpen && !held ? (
         <div ref={qrPanel} className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-4 sm:flex-row" data-testid="offer-qr">
           {qr && !qrOver ? (
             <>

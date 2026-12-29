@@ -404,7 +404,7 @@ extension LocalOfferDetailViewModel {
             try await fetchQR()
             // Asking for the QR clips the coupon when nobody had.
             if offer?.redemption == nil { await reread() }
-            return true
+            return qr != nil
         } catch {
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't load the QR. Try again."), kind: .error)
             await reread()
@@ -414,6 +414,7 @@ extension LocalOfferDetailViewModel {
 
     private func fetchQR() async throws {
         let answer: OfferQRResponse = try await api.request(MailOffersEndpoints.qr(deliveryId: deliveryId))
+        guard offer?.redemption?.isHeld != true else { return }
         qr = answer
         qrCameAt = .now
         // The server's code outlasts the time to ask for the next one by a minute. This phone's own clock may be wrong,

@@ -449,7 +449,8 @@ class LocalOfferViewModel
             askedAt: Long,
         ) {
             qrAskedAt = askedAt
-            updateContent { it.copy(qr = code, qrExpired = false) }
+            // An answer that lands after a checkout took the coupon shows nothing.
+            updateContent { if (it.offer.redemption?.isHeld == true) it else it.copy(qr = code, qrExpired = false) }
         }
 
         /** While the QR shows: the page flips to Redeemed when staff scan it, and the code is renewed before it expires. */

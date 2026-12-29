@@ -66,7 +66,6 @@ import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.orders.clockWords
-import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -541,14 +540,17 @@ private fun RedeemedCard(offer: LocalOfferDto) {
 
 /** The in-store code: a bright QR inside a slowly turning border, the code a cashier can type, and what to do. */
 @OptIn(ExperimentalFoundationApi::class)
-/** Why the coupon can't be used now, until when if that is known, and the way to have it back. */
+/**
+ * Why the coupon can't be used now, and the way to have it back. With no end time an order that was sent has it: that is called
+ * off from the order, never from here.
+ */
 @Composable
 private fun HeldByCheckout(
     until: String?,
     working: OfferAction?,
     onCancel: () -> Unit,
 ) {
-    val end = commerceInstant(until)?.takeIf { it.toEpochMilli() > System.currentTimeMillis() }?.let { clockWords(until) }
+    val end = clockWords(until)
     Column(
         modifier =
             Modifier
@@ -560,18 +562,21 @@ private fun HeldByCheckout(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         Text(
-            "A checkout is holding this coupon${end?.let { " until $it" }.orEmpty()}.",
+            end?.let { "A checkout is holding this coupon until $it." }
+                ?: "An order is using this coupon. If the order ends without it, the coupon comes back.",
             color = PantopusColors.appText,
             fontSize = 14.sp,
             lineHeight = 20.sp,
         )
-        GhostButton(
-            title = "Cancel that checkout",
-            onClick = onCancel,
-            isLoading = working == OfferAction.Release,
-            isEnabled = working == null,
-            modifier = Modifier.fillMaxWidth().testTag("localOffer.cancelCheckout"),
-        )
+        if (end != null) {
+            GhostButton(
+                title = "Cancel that checkout",
+                onClick = onCancel,
+                isLoading = working == OfferAction.Release,
+                isEnabled = working == null,
+                modifier = Modifier.fillMaxWidth().testTag("localOffer.cancelCheckout"),
+            )
+        }
     }
 }
 
