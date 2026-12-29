@@ -4,6 +4,7 @@ package app.pantopus.android.data.crewday
 
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
@@ -25,6 +26,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.net.NetworkResult
@@ -233,6 +237,27 @@ open class CrewDayCrewRepository
         ): NetworkResult<CrewDayHomeDto> = homeOf { api.onTheWay(homeId, CrewDayEtaBody(etaStart, etaEnd)) }
 
         open suspend fun startWork(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.startWork(homeId) }
+
+        /** `here`, `skip`, `access-restored` or `resume`. */
+        open suspend fun homeStep(
+            homeId: String,
+            step: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.homeStep(homeId, step) }
+
+        open suspend fun stopWork(
+            homeId: String,
+            body: CrewDayStopBody,
+        ): NetworkResult<CrewDayStopResponse> = crewDayCall { api.stopWork(homeId, body) }
+
+        open suspend fun reportStopped(
+            homeId: String,
+            body: CrewDayStopReportBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportStopped(homeId, body) }
+
+        open suspend fun noteDamage(
+            homeId: String,
+            body: CrewDayDamageBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.noteDamage(homeId, body) }
 
         open suspend fun cantGetIn(
             homeId: String,

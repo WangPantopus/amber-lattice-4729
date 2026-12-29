@@ -349,13 +349,15 @@ async function letGo(booking) {
   }
 }
 
-/** Changes a home's `extra` from what it is now, again when something else changed it in between. */
+/** Changes a home's `extra` from what it is now, again when something else changed it in between. `change` answers null to leave it. */
 async function patchExtra(bookingId, change) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
     const now = await readBooking(bookingId);
-    const done = now && await patch(bookingId, { extra: change(now.extra || {}) }, (q) => q.eq('updated_at', now.updated_at));
-    if (done || !now) return done;
+    const extra = now && change(now.extra || {});
+    if (!extra) return null;
+    const done = await patch(bookingId, { extra }, (q) => q.eq('updated_at', now.updated_at));
+    if (done) return done;
     /* eslint-enable no-await-in-loop */
   }
   throw store.unavailable('extra_write', new Error('it kept changing'));
@@ -491,8 +493,11 @@ async function mayCapture(invoice) {
     // hold go and asks for the one agreed.
     if (booking.invoice_id !== invoice.id || invoice.total_cents !== rules.basePart(booking).price_cents || rules.extraHolds(booking).some((h) => !h.paid)) return false;
   } else if (invoice.total_cents !== extra.amount_cents) return false;
-  return Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
+  return reviewed(booking);
 }
+
+/** The household said yes, or had its 24 hours. */
+const reviewed = (booking) => Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
 
 async function claimCharge(booking) {
   return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
@@ -505,7 +510,8 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
   if (!booking) return readBooking(row.id);
   const day = await store.getDay(booking.crew_day_id);
   const freed = () => patch(booking.id, { charge_claimed_at: null });
-  if (booking.problem_status === 'open') return freed();
+  // The clock read it a while ago: a problem or a later time since then goes first.
+  if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return freed();
   try {
     for (const hold of rules.extraHolds(booking).filter((h) => !h.paid)) {
       const refused = await chargeExtra(day, booking, hold); // eslint-disable-line no-await-in-loop -- one card at a time
@@ -677,108 +683,105 @@ async function resumePayout(booking) {
 // ── The clock ──────────────────────────────────────────────────
 
 // Below the four minutes a run may keep its lock, with room for what follows it.
-const HOLDS_RUN_MS = 150 * 1000;
-// Visits whose hold went wrong here for something other than the card, until it goes well.
-const stumbled = new Set();
+const RUN_MS = 150 * 1000;
+// Letting go comes after the new holds, in the time that is left.
+const STRAYS_MS = 30 * 1000;
+// What went wrong here for something other than the card, until it goes well.
+const later = { holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
+const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
-/** Every ten minutes: homes whose visit is within 48 hours have their card held, on days that are going ahead. */
+/** Every ten minutes: homes whose visit is within 48 hours have their card held, on days that are going ahead. The soonest first. */
 async function runHolds({ now = new Date() } = {}) {
   const at = DateTime.fromJSDate(now);
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
-    .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()).order('service_date').order('window_start').order('id'), 'holds_due');
+    .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()), 'holds_due');
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
   const due = rows.filter((booking) => {
     const day = days.get(String(booking.crew_day_id));
     return day?.confirmed_at && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
       && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.HOLD_WITHIN_HOURS;
-  });
+  }).sort(by((b) => b.service_date, (b) => b.window_start));
   const result = { looked: 0, placed: 0, failed: 0, left: 0, strays: 0 };
-  // The soonest first; one that went wrong last time waits behind those nobody has asked yet.
-  const order = [...due.filter((b) => !stumbled.has(b.id)), ...due.filter((b) => stumbled.has(b.id))];
-  result.left = await clock.lanes(order, async (booking) => {
+  result.left = await clock.through('holds', due, async (booking) => {
     result.looked += 1;
-    try {
-      const after = await placeHold(booking, days.get(String(booking.crew_day_id)));
-      stumbled.delete(booking.id);
-      if (after?.hold_state === 'placed') result.placed += 1;
-      else if (after?.hold_state === 'failed') result.failed += 1;
-    } catch (err) {
-      stumbled.add(booking.id);
-      logger.warn('crewDay.hold_next_run', { bookingId: booking.id, error: err.message });
-    }
-  }, { ms: HOLDS_RUN_MS });
-  if (result.left) logger.warn('crewDay.holds_left_for_next_run', { left: result.left });
-  // Gone from the list: answered, moved or over.
-  const still = new Set(due.map((b) => b.id));
-  for (const id of stumbled) if (!still.has(id)) stumbled.delete(id);
+    const after = await placeHold(booking, days.get(String(booking.crew_day_id)));
+    if (after?.hold_state === 'placed') result.placed += 1;
+    else if (after?.hold_state === 'failed') result.failed += 1;
+  }, { ms: RUN_MS, later: later.holds });
   // After the new ones: a card to hold is never kept waiting by one to let go.
   result.strays = await releaseStrays(now);
   return result;
 }
 
-/** Holds no home points at any more (a release that failed, a run that stopped halfway): let go. */
+/** Whether a home still points at this hold. */
+const stands = (payment, booking) => Boolean(booking) && invoicesOf(booking).includes(payment.metadata.invoice_id) && !rules.ENDED.includes(booking.status);
+
+/** Holds no home points at any more (a release that failed, a run that stopped halfway): let go, the oldest first. */
 async function releaseStrays(now = new Date()) {
-  const { data, error } = await supabaseAdmin.from('Payment').select('id, metadata').eq('payment_status', 'authorized')
-    .not('metadata->>crew_day_booking_id', 'is', null).lte('updated_at', new Date(now.getTime() - 20 * 60 * 1000).toISOString()).limit(100);
-  if (error) {
-    logger.warn('crewDay.strays_unread', { error: error.message });
-    return 0;
-  }
+  const before = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
   let released = 0;
-  for (const payment of data || []) {
-    try {
-      const booking = await readBooking(payment.metadata.crew_day_booking_id); // eslint-disable-line no-await-in-loop
-      const stands = booking && invoicesOf(booking).includes(payment.metadata.invoice_id) && !rules.ENDED.includes(booking.status);
-      if (stands) continue;
-      await closeInvoice(payment.metadata.invoice_id); // eslint-disable-line no-await-in-loop
-      await rail().undoPayment(payment.id, 'void'); // eslint-disable-line no-await-in-loop
+  try {
+    const held = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, updated_at').eq('payment_status', 'authorized')
+      .not('metadata->>crew_day_booking_id', 'is', null).lte('updated_at', before), 'strays');
+    // Most of these are the holds of the visits to come: their homes are read together, and only what no home points at goes on.
+    const homes = await store.inParts([...new Set(held.map((payment) => payment.metadata.crew_day_booking_id))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, status, invoice_id, extra').in('id', some));
+    if (homes.error) throw store.unavailable('strays_homes', homes.error);
+    const homeOf = new Map(homes.data.map((b) => [String(b.id), b]));
+    const strays = held.filter((payment) => !stands(payment, homeOf.get(String(payment.metadata.crew_day_booking_id)))).sort(by((payment) => Date.parse(payment.updated_at)));
+    await clock.through('strays', strays, async (payment) => {
+      // Read once more: a home may point at it since.
+      if (stands(payment, await readBooking(payment.metadata.crew_day_booking_id))) return;
+      await closeInvoice(payment.metadata.invoice_id);
+      await rail().undoPayment(payment.id, 'void');
+      // A bank that doesn't answer is only written to the log there: such a hold still stands, and waits behind the rest.
+      const { data: now, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
+      if (error || now?.payment_status === 'authorized') throw error || new Error('the hold still stands');
       released += 1;
-    } catch (err) {
-      logger.warn('crewDay.stray_left', { paymentId: payment.id, error: err.message });
-    }
+    }, { ms: STRAYS_MS, later: later.strays });
+  } catch (err) {
+    logger.warn('crewDay.strays_unread', { error: err.message });
   }
-  return released + await releaseUnfinished(now);
+  return released + await releaseUnfinished(before);
 }
 
 /** Invoices whose card was asked by a run that stopped before it wrote the payment down: any hold Stripe placed is let go. */
-async function releaseUnfinished(now) {
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, created_at').not('crew_day_booking_id', 'is', null).is('payment_id', null)
-    .in('status', ['sent', 'viewed']).lte('created_at', new Date(now.getTime() - 20 * 60 * 1000).toISOString()).limit(50);
-  if (error) {
-    logger.warn('crewDay.unfinished_unread', { error: error.message });
-    return 0;
-  }
+async function releaseUnfinished(before) {
   let released = 0;
-  for (const invoice of data || []) {
-    try {
-      const booking = await readBooking(invoice.crew_day_booking_id); // eslint-disable-line no-await-in-loop
-      if (booking) await releaseUnrecorded(invoice, booking); // eslint-disable-line no-await-in-loop
-      await closeInvoice(invoice.id); // eslint-disable-line no-await-in-loop
+  try {
+    const open = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, created_at').not('crew_day_booking_id', 'is', null).is('payment_id', null)
+      .in('status', ['sent', 'viewed']).lte('created_at', before), 'unfinished');
+    await clock.through('unfinished', open.sort(by((invoice) => Date.parse(invoice.created_at))), async (invoice) => {
+      const booking = await readBooking(invoice.crew_day_booking_id);
+      if (booking) await releaseUnrecorded(invoice, booking);
+      await closeInvoice(invoice.id);
       released += 1;
-    } catch (err) {
-      logger.warn('crewDay.unfinished_left', { invoiceId: invoice.id, error: err.message });
-    }
+    }, { ms: STRAYS_MS, later: later.unfinished });
+  } catch (err) {
+    logger.warn('crewDay.unfinished_unread', { error: err.message });
   }
   return released;
 }
 
-/** Every ten minutes: finished homes whose 24 hours passed, or that the household confirmed, with no open problem. */
-async function runCharges({ now = new Date(), limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'done')
-    .or('problem_status.is.null,problem_status.neq.open')
-    .or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`).order('charge_due_at', { ascending: true }).limit(limit);
-  if (error) throw store.unavailable('charges_due', error);
-  const result = { due: (data || []).length, paid: 0, failed: 0, waiting: 0 };
-  for (const booking of data || []) {
-    // One that keeps failing for something other than its card waits longer between tries; Pantopus was told.
-    if (booking.charge_attempts > QUIET_TRIES && now - Date.parse(booking.updated_at) < 6 * 60 * 60 * 1000) { result.waiting += 1; continue; }
-    const after = await charge(booking); // eslint-disable-line no-await-in-loop -- one card at a time
+/**
+ * Every ten minutes: finished homes whose 24 hours passed, or that the household confirmed, with no open problem. The one
+ * due longest first; one that was tried before waits behind those nobody has tried yet.
+ */
+async function runCharges({ now = new Date() } = {}) {
+  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, charge_attempts, charge_due_at, updated_at').eq('status', 'done')
+    .or('problem_status.is.null,problem_status.neq.open').or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`), 'charges_due');
+  // One that keeps failing for something other than its card waits longer between tries; Pantopus was told.
+  const due = rows.filter((b) => !(b.charge_attempts > QUIET_TRIES && now - Date.parse(b.updated_at) < 6 * 60 * 60 * 1000))
+    .sort(by((b) => Number(b.charge_attempts > 0), (b) => Date.parse(b.charge_due_at) || 0));
+  const result = { due: rows.length, paid: 0, failed: 0, waiting: 0, left: 0 };
+  // Each is claimed by the tries it had when it was read: whoever comes second, in this run or on another server, finds that changed and asks no card.
+  result.left = await clock.through('charges', due, async (booking) => {
+    const after = await charge(booking);
     if (after?.status === 'paid') result.paid += 1;
     else if (after?.status === 'payment_failed') result.failed += 1;
-    else result.waiting += 1;
-  }
+  }, { ms: RUN_MS, later: later.charges });
+  result.waiting = result.due - result.paid - result.failed;
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
