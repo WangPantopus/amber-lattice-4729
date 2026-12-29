@@ -158,6 +158,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -221,6 +222,7 @@ fun BusinessProfileScreen(
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    var replacing by remember { mutableStateOf<Job?>(null) }
     // Whoever opened the link: what it brings never goes into somebody else's bag.
     var linkOwner by rememberSaveable { mutableStateOf<String?>(null) }
     // The page's own: the question's would end with it, and "Replace" with nothing done.
@@ -654,13 +656,18 @@ fun BusinessProfileScreen(
                     bag = bag,
                     businessName = loaded.header.displayName,
                     onReplace = {
-                        asksToReplace = false
-                        scope.launch {
-                            if (!viewModel.findFurther(opening.wantedIds())) {
-                                viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
-                                return@launch
-                            }
-                            showsBag = takesLink(loaded.businessId)
+                        // The question goes once it is done: turned meanwhile, the phone asks again. A second tap does nothing.
+                        if (replacing?.isActive != true) {
+                            replacing =
+                                scope.launch {
+                                    val knowsMenu = viewModel.findFurther(opening.wantedIds())
+                                    if (knowsMenu) {
+                                        showsBag = takesLink(loaded.businessId)
+                                    } else {
+                                        viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
+                                    }
+                                    asksToReplace = false
+                                }
                         }
                     },
                     onKeep = {
