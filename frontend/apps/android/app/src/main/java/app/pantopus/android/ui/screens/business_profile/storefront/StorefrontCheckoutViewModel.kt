@@ -37,6 +37,8 @@ import app.pantopus.android.data.paylinks.PendingCheckoutStore
 import app.pantopus.android.data.rewards.Offered
 import app.pantopus.android.data.rewards.RewardsRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.orders.Became
+import app.pantopus.android.ui.screens.orders.became
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -154,23 +156,30 @@ data class StorefrontCheckoutUi(
     val tipWrong: Boolean
         get() = isPrepaid && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
 
-    /** Their coupon can't be kept for the pickup time that was picked. */
-    private val couponNotForThen: Boolean
-        get() =
-            (bag.offerDeliveryId != null || bag.couponCode != null) &&
-                preview?.coupon?.applied == false && preview.coupon.reason == "not_for_later"
-
     /** What a card would be asked for now. */
     val dueCents: Int? get() = preview?.let { it.amountDueCents ?: it.totalCents }
 
     /**
-     * The coupon they counted on doesn't come off: the total without it needs a yes first. The yes is for that total and that
-     * pickup time, and stands when the bag is opened again.
+     * The coupon they counted on doesn't come off: the total without it needs a yes first. The yes is for just what was on screen
+     * ([asked]), and stands when the bag is opened again.
      */
     val couponOut: Boolean
         get() =
-            isPrepaid && !pricing && preview != null && (couponNotForThen || bag.couponLost) &&
-                !(bag.agreedCents == dueCents && bag.agreedPickupAt == pickup.chosen?.startAt)
+            isPrepaid && !pricing && preview != null && bag.expectsLess && preview.coupon?.applied != true && bag.agreedTo != asked
+
+    /** What a yes is for: what a card and a gift card pay, where and when it is picked up, and without which coupon. */
+    val asked: String
+        get() =
+            listOf(
+                dueCents,
+                preview?.totalCents,
+                preview?.giftCard?.appliedCents,
+                placeId,
+                pickup.chosen?.startAt,
+                pickup.chosen?.endAt,
+                bag.offerDeliveryId,
+                bag.couponCode,
+            ).joinToString("|")
 
     val canPlace: Boolean
         get() =
@@ -238,6 +247,7 @@ class StorefrontCheckoutViewModel
 
         private val accountId: String get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
         private val subject: String get() = "order:$businessId"
+        private val last = LastOrder(orders, pending, { accountId }, { subject })
 
         /** The bag came up: price it, offer the person's coupons, and finish what was started here before. */
         fun open(
@@ -434,26 +444,14 @@ class StorefrontCheckoutViewModel
             change { it.copy(note = text.take(MAX_NOTE)) }
         }
 
-        fun useCoupon(deliveryId: String?) =
-            change {
-                it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = it.useReward && deliveryId == null, couponLost = false)
-            }
+        fun useCoupon(deliveryId: String?) = change { it.withCoupon(deliveryId = deliveryId) }
 
-        fun useCode(code: String) =
-            change {
-                it.copy(
-                    couponCode = code.trim().ifEmpty { null },
-                    offerDeliveryId = null,
-                    useReward = it.useReward && code.isBlank(),
-                    couponLost = false,
-                )
-            }
+        fun useCode(code: String) = change { it.withCoupon(code = code.trim().ifEmpty { null }) }
 
         /** Yes to the total on screen, without the coupon, for the pickup time that is chosen. */
         fun agreeToTotal() {
             val ui = _ui.value
-            val cents = ui.dueCents
-            if (cents != null && ui.couponOut) change { it.copy(agreedCents = cents, agreedPickupAt = ui.pickup.chosen?.startAt) }
+            if (ui.couponOut) change { it.copy(agreedTo = ui.asked) }
         }
 
         /** The punch card's reward, on or off this bag. An order takes one discount, so a coupon makes way for it. */
@@ -463,7 +461,7 @@ class StorefrontCheckoutViewModel
             if (on && ui.modes != null && !ui.takesCards) return
             // A reward comes off a card order: using it moves the bag to paying by card where the store takes cards.
             if (on && !ui.isPrepaid && ui.takesCards) _ui.update { it.copy(payMode = OrderPaymentMode.PREPAID, notice = null) }
-            change { if (on) it.copy(useReward = true, offerDeliveryId = null, couponCode = null) else it.copy(useReward = false) }
+            change { if (on) it.withCoupon().copy(useReward = true) else it.copy(useReward = false) }
         }
 
         // ---- a gift card ----
@@ -616,11 +614,17 @@ class StorefrontCheckoutViewModel
                 )
             }
             if (refreshCards) viewModelScope.launch { readGiftCards() }
+            countOn(preview)
             if (other != null) price()
             viewModelScope.launch {
                 val bag = _ui.value.bag
                 if (bag.pricedAs(preview.items.orEmpty()) != bag) bags.update(businessId) { it.pricedAs(preview.items.orEmpty()) }
             }
+        }
+
+        /** Their coupon came off: from here on they count on it. */
+        private fun countOn(preview: OrderPreviewDto) {
+            if (preview.coupon?.applied == true && !_ui.value.bag.expectsLess) change { it.copy(expectsLess = true) }
         }
 
         /** The phone is verified: the bag goes straight on with paying at pickup. */
@@ -665,10 +669,6 @@ class StorefrontCheckoutViewModel
 
         // ---- placing it ----
 
-        /** The one thing somebody wants to know at that moment. */
-        private fun notCharged(words: String): String =
-            if (words.contains("charged", ignoreCase = true)) words else "${words.trimEnd('.', ' ')}. You weren't charged."
-
         /** One order at a time: the button is off from the first tap until the server has answered. */
         fun place() {
             val ui = _ui.value
@@ -676,7 +676,8 @@ class StorefrontCheckoutViewModel
             if (!ui.canPlace || preview == null) return
             _ui.update { it.copy(placing = true, notice = null) }
             viewModelScope.launch {
-                var started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) } ?: return@launch refusedWith(MAYBE_PLACED)
+                // Null: what was ordered here before stands in the way, and they were told why.
+                var started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) } ?: return@launch
                 val body =
                     CreateOrderRequest(
                         clientRequestId = started.requestId,
@@ -699,8 +700,10 @@ class StorefrontCheckoutViewModel
                     )
                 var sent = orders.create(businessId, body)
                 // The same request answers the order it made before, even one that came to nothing since (its time ran
-                // out, it was let go): this tap is then an order of its own.
-                if ((sent as? NetworkResult.Success)?.data?.order?.let(::cameToNothing) == true) {
+                // out, it was let go): this tap is then an order of its own, unless that one still has their card.
+                val before = (sent as? NetworkResult.Success)?.data?.order?.takeIf(::cameToNothing)
+                if (before != null) {
+                    last.whyNotAfter(before)?.let { return@launch refusedWith(it) }
                     started = PendingCheckout(amountCents = started.amountCents, memo = started.memo)
                     withContext(Dispatchers.IO) { pending.save(accountId, subject, started) }
                     sent = orders.create(businessId, body.copy(clientRequestId = started.requestId))
@@ -711,7 +714,7 @@ class StorefrontCheckoutViewModel
                         val order = result.data.order
                         val payment = result.data.payment
                         if (cameToNothing(order)) {
-                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                            last.whyNotAfter(order)
                             return@launch refusedWith("Couldn't start your order. Try again.")
                         }
                         withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = order.id)) }
@@ -726,9 +729,7 @@ class StorefrontCheckoutViewModel
         }
 
         /** An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go. */
-        private fun cameToNothing(order: BuyerOrderDto): Boolean =
-            order.status == OrderStatus.CANCELLED ||
-                (order.paymentMode == OrderPaymentMode.PREPAID && order.status in setOf(OrderStatus.EXPIRED, OrderStatus.DECLINED))
+        private fun cameToNothing(order: BuyerOrderDto): Boolean = order.became != Became.In && order.became != Became.Open
 
         /**
          * The order as it is kept: the one already started while the bag, the way of paying and the total are the same,
@@ -746,15 +747,17 @@ class StorefrontCheckoutViewModel
             // One whose answer never came may be in: its request goes along whatever changed since, and the server says which it is.
             val same = before?.memo == cart && before.amountCents == totalCents
             if (before != null && (same || before.invoiceId == null)) return before
-            before?.invoiceId?.let { callOff(it) }
-            if (before?.invoiceId != null && pending.read(accountId, subject) != null) return null
+            before?.invoiceId?.let { last.inTheWay(it) }?.let {
+                refusedWith(it)
+                return null
+            }
             return PendingCheckout(amountCents = totalCents, memo = cart).also { pending.save(accountId, subject, it) }
         }
 
         private suspend fun refused(error: NetworkError) {
             val problem = error.commerceProblem("That didn't go through. Try again.")
             // A refused request answers only the order it began, which has ended: the next tap is one of its own.
-            if (!problem.mayPassLater) withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+            if (!problem.mayPassLater && problem.code != CommerceCode.REQUEST_REUSED) last.wasRefused()
             when (problem.code) {
                 CommerceCode.PRICE_CHANGED -> refusedWith(problem.message, repriced = true)
                 CommerceCode.OUT_OF_STOCK -> {
@@ -765,7 +768,7 @@ class StorefrontCheckoutViewModel
                 in CommerceCode.WINDOW_GONE -> windowGone(problem.message, full = problem.code == CommerceCode.SLOT_FULL)
                 CommerceCode.COUPON_INVALID -> {
                     // The price they saw had the coupon in it: the one without it needs a yes.
-                    bags.update(businessId) { it.copy(offerDeliveryId = null, couponCode = null, couponLost = true, agreedCents = null) }
+                    bags.update(businessId) { it.losingCoupon() }
                     refusedWith(problem.message, repriced = true)
                 }
                 CommerceCode.REWARD_UNAVAILABLE -> {
@@ -785,12 +788,7 @@ class StorefrontCheckoutViewModel
                     // Its balance moved somewhere else: what is offered says the new one.
                     viewModelScope.launch { readGiftCards() }
                 }
-                CommerceCode.REQUEST_REUSED -> {
-                    withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                    refusedWith(
-                        "Your bag changed while the last order was going through. Check Orders, bookings & rewards first, then try again.",
-                    )
-                }
+                CommerceCode.REQUEST_REUSED -> reused(problem.orderId)
                 CommerceCode.CANNOT_RECEIVE ->
                     refusedWith(
                         if (_ui.value.takesPickupPay) {
@@ -804,9 +802,17 @@ class StorefrontCheckoutViewModel
                 CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
                     refusedWith(problem.message, repriced = true)
                 // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
-                null -> refusedWith(if (problem.mayPassLater) MAYBE_PLACED else problem.message)
+                null -> refusedWith(if (problem.mayPassLater) LastOrder.MAYBE_PLACED else problem.message)
                 else -> refusedWith(problem.message)
             }
+        }
+
+        /** An order was made with another bag under this request: what became of that one comes first. */
+        private suspend fun reused(orderId: String?) {
+            val made = orderId ?: last.read()?.invoiceId
+            val why = made?.let { last.inTheWay(it) }
+            if (why == null) last.forget()
+            refusedWith(why ?: "Your bag changed while the last order was starting. Place your order again.")
         }
 
         private fun refusedWith(
@@ -846,30 +852,9 @@ class StorefrontCheckoutViewModel
                 }
                 // Only once the server says that the hold is gone is it said that nothing was charged. The order stays on file
                 // until the server has said what became of it: the next tap then finds it, and never makes a second one.
-                val ended = orderId?.let { callOff(it) }
-                refusedWith(if (ended?.paymentState == "released") notCharged(message) else message, repriced = true)
-            }
-        }
-
-        /** Calls the order off. Null when the server gave no order back; off file only once it has answered about it. */
-        private suspend fun callOff(orderId: String): BuyerOrderDto? {
-            val result = orders.cancel(orderId)
-            val settled =
-                when (result) {
-                    is NetworkResult.Success -> cameToNothing(result.data)
-                    is NetworkResult.Failure ->
-                        result.error == NetworkError.NotFound || result.error.commerceProblem("").code == CommerceCode.ALREADY_CLOSED
-                }
-            if (settled) withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-            return (result as? NetworkResult.Success)?.data
-        }
-
-        /** An order that ended before it was sent: what is known of its card, and never more than that. */
-        private suspend fun endedWords(orderId: String): String {
-            val order = (orders.order(orderId) as? NetworkResult.Success)?.data
-            return when (order?.paymentState) {
-                "released" -> "That order ended and your card wasn't charged. Place it again."
-                else -> "That order ended before it was sent. Orders, bookings & rewards says how your card stands."
+                val order = orderId?.let { last.callOff(it) }
+                if (order?.became == Became.In) return@launch finish(order)
+                refusedWith(if (order?.paymentState == "released") last.notCharged(message) else message, repriced = true)
             }
         }
 
@@ -883,10 +868,7 @@ class StorefrontCheckoutViewModel
                     is NetworkResult.Success -> return finish(result.data)
                     is NetworkResult.Failure -> {
                         val problem = result.error.commerceProblem("")
-                        if (problem.code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) {
-                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                            return refusedWith(endedWords(orderId))
-                        }
+                        if (problem.code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) return ended(orderId)
                         if (!sure && problem.code == CommerceCode.NOT_AUTHORIZED) {
                             return refusedWith(
                                 "Your card wasn't charged. Your bag is still here.",
@@ -897,6 +879,12 @@ class StorefrontCheckoutViewModel
                 delay(CONFIRM_WAIT_MS * (attempt + 1))
             }
             _ui.update { it.copy(placing = false, unheard = true) }
+        }
+
+        /** It isn't waiting for a card any more: the business has it, or it ended before it was sent. */
+        private suspend fun ended(orderId: String) {
+            val order = last.asItIs(orderId)
+            if (order?.became == Became.In) finish(order) else refusedWith(last.endedWords(order))
         }
 
         fun checkAgain() {
@@ -915,10 +903,10 @@ class StorefrontCheckoutViewModel
                 }
                 is NetworkResult.Failure -> {
                     val code = result.error.commerceProblem("").code
-                    if (code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) {
-                        withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                    }
-                    false
+                    val over = code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound
+                    val order = if (over) last.asItIs(orderId) else null
+                    if (order?.became == Became.In) finish(order)
+                    order?.became == Became.In
                 }
             }
         }
@@ -950,7 +938,6 @@ class StorefrontCheckoutViewModel
             const val MAX_NOTE = 300
             const val CONFIRM_TRIES = 4
             const val CONFIRM_WAIT_MS = 900L
-            const val MAYBE_PLACED = "We don't know yet if your order went through. Try again: it can't be ordered twice."
             const val WINDOW_GONE = "That pickup time is no longer available. Choose another time."
             const val NO_LATER = "This store isn't taking orders for a later time right now."
 

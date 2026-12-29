@@ -66,20 +66,16 @@ struct StorefrontBag: Codable, Hashable {
         var words: String
     }
 
-    /// The coupon they counted on came off: the total without it needs a yes, for that total and that pickup time. It stands
-    /// when the bag is opened again.
-    struct NewTotal: Codable, Hashable {
-        /// It only can't be kept for a later pickup time, and stays saved; otherwise it can't be used on this order.
-        let isForLater: Bool
-        var agreedCents: Int?
-        var agreedPickupAt: String?
-    }
-
     let businessId: String
     var businessName: String
     var lines: [StorefrontBagLine] = []
     var coupon: Coupon?
-    var newTotal: NewTotal?
+    /// They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves.
+    var expectsLess: Bool?
+    /// Theirs, but it can't be kept for the pickup time that is chosen: back on the bag when that changes.
+    var setAside: Coupon?
+    /// What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again.
+    var agreedTo: String?
     /// A note for the whole order.
     var note = ""
     /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
@@ -98,6 +94,12 @@ struct StorefrontBag: Codable, Hashable {
 
     var count: Int {
         lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Another pickup time: the coupon that couldn't be kept for the last one is tried again.
+    mutating func takeCouponBack() {
+        guard let setAside, coupon == nil else { return }
+        (coupon, self.setAside) = (setAside, nil)
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -237,37 +239,48 @@ final class StorefrontBags {
         let wayIn = BusinessPageSource.mailCoupon.rawValue
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.coupon = coupon
-            bag.newTotal = nil
+            (bag.expectsLess, bag.setAside, bag.agreedTo) = (true, nil, nil)
             bag.usesReward = nil
             bag.wayIn = wayIn
         }
     }
 
-    /// One thing comes off an order: a coupon puts a reward back on its card.
+    /// Another coupon, or none, by their own hand: none is their choice to pay without one. One thing comes off an order: a coupon
+    /// puts a reward back on its card.
     func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
         edit(businessId) { bag in
             bag.coupon = coupon
-            bag.newTotal = nil
+            bag.expectsLess = coupon?.deliveryId != nil || (coupon != nil && bag.expectsLess == true) ? true : nil
+            (bag.setAside, bag.agreedTo) = (nil, nil)
             if coupon != nil { bag.usesReward = nil }
         }
     }
 
-    /// Their coupon comes off for a reason of its own, not by their hand: the total without it is asked about.
-    func loseCoupon(forLater: Bool, businessId: String) {
+    /// Their coupon comes off this order, as the server names it.
+    func countCoupon(as label: String, businessId: String) {
         edit(businessId) { bag in
-            bag.coupon = nil
-            bag.newTotal = .init(isForLater: forLater)
+            bag.coupon?.label = label
+            bag.expectsLess = true
         }
     }
 
-    func setNewTotal(_ newTotal: StorefrontBag.NewTotal?, businessId: String) {
-        edit(businessId) { $0.newTotal = newTotal }
+    /// Their coupon doesn't come off. A code that never did is only refused; one they count on is set aside, for another pickup
+    /// time, or gone.
+    func loseCoupon(forLater: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.setAside = forLater ? bag.coupon : nil
+            (bag.coupon, bag.agreedTo) = (nil, nil)
+        }
+    }
+
+    func agree(to asked: String, businessId: String) {
+        edit(businessId) { $0.agreedTo = asked }
     }
 
     func setReward(_ on: Bool, businessId: String) {
         edit(businessId) { bag in
             bag.usesReward = on ? true : nil
-            if on { bag.coupon = nil }
+            if on { (bag.coupon, bag.expectsLess, bag.setAside) = (nil, nil, nil) }
         }
     }
 
@@ -285,11 +298,15 @@ final class StorefrontBags {
             bag.locationId = locationId
             bag.pickup = nil
             bag.seenCents = nil
+            bag.takeCouponBack()
         }
     }
 
     func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
-        edit(businessId) { $0.pickup = pickup }
+        edit(businessId) { bag in
+            if bag.pickup?.startAt != pickup?.startAt { bag.takeCouponBack() }
+            bag.pickup = pickup
+        }
     }
 
     func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {

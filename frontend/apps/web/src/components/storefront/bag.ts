@@ -32,15 +32,15 @@ export interface Bag {
   locationId: string | null;
   /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
   seenCents: number | null;
-  /** A coupon they had on it turned out to be gone when the order was placed: the total without it needs a yes. */
-  couponLost: boolean;
-  /** The total without their coupon that they said yes to, and the pickup time it was for. Another one is asked again. */
-  agreed: { cents: number; at: string | null } | null;
+  /** They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves. */
+  expectsLess: boolean;
+  /** What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again. */
+  agreedTo: string | null;
 }
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, couponLost: false, agreed: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, expectsLess: false, agreedTo: null };
 const PREFIX = 'pantopus.bag.';
 const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
 const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
@@ -68,8 +68,7 @@ function parse(text: string | null): Bag {
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
-      couponLost: kept.couponLost === true,
-      agreed: Number.isInteger(kept.agreed?.cents) ? { cents: kept.agreed!.cents, at: typeof kept.agreed!.at === 'string' ? kept.agreed!.at : null } : null };
+      expectsLess: kept.expectsLess === true, agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
   } catch {
     return EMPTY;
   }
@@ -144,18 +143,24 @@ export function setQuantity(businessId: string, key: string, quantity: number): 
   }));
 }
 
-export function setCoupon(businessId: string, offerDeliveryId: string | null): void {
-  change(businessId, (bag) => ({ ...bag, offerDeliveryId, couponLost: false }));
+/** Another coupon, or none, by their own hand: none is their choice to pay without one. `typed`: a code is tried in its place. */
+export function setCoupon(businessId: string, offerDeliveryId: string | null, typed = false): void {
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId, expectsLess: offerDeliveryId !== null || (typed && bag.expectsLess), agreedTo: null }));
+}
+
+/** A coupon came off this bag: from here on they count on it. */
+export function countOnCoupon(businessId: string): void {
+  change(businessId, (bag) => ({ ...bag, expectsLess: true }));
 }
 
 /** Their coupon went somewhere else before the order was in: the total without it is asked about. */
 export function loseCoupon(businessId: string): void {
-  change(businessId, (bag) => ({ ...bag, offerDeliveryId: null, couponLost: true, agreed: null }));
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId: null, expectsLess: true, agreedTo: null }));
 }
 
-/** Yes to this total without the coupon, for this pickup time (null: as soon as it is ready). */
-export function agreeToTotal(businessId: string, cents: number, at: string | null): void {
-  change(businessId, (bag) => ({ ...bag, agreed: { cents, at } }));
+/** Yes to what is on screen without the coupon. */
+export function agreeToTotal(businessId: string, asked: string): void {
+  change(businessId, (bag) => ({ ...bag, agreedTo: asked }));
 }
 
 export function setPickup(businessId: string, pickup: BagPickup | null): void {

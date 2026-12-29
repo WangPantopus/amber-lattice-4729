@@ -73,6 +73,35 @@ private val BuyerOrderDto.backText: String
         return known ?: if (paymentState == "refunded") "Your money" else "Part"
     }
 
+/** What became of an order that was started from a bag before. */
+internal enum class Became {
+    /** Its card isn't authorized yet. */
+    Open,
+
+    /** The business has it, or had it. */
+    In,
+
+    /** It came to nothing, and nothing of it is left on a card. */
+    Over,
+
+    /** It came to nothing, and nobody knows yet that its card hold is gone. */
+    Settling,
+
+    /** It came to nothing, and money that was charged isn't all back. */
+    Charged,
+}
+
+internal val BuyerOrderDto.became: Became
+    get() =
+        when {
+            status == OrderStatus.PENDING_PAYMENT -> Became.Open
+            // One paid at pickup that the business declined, or never answered, did reach it.
+            status != OrderStatus.CANCELLED && !(isPrepaid && status in setOf(OrderStatus.EXPIRED, OrderStatus.DECLINED)) -> Became.In
+            !isPrepaid || paymentState == "released" || paymentState == "refunded" -> Became.Over
+            paymentState == "paid" || paymentState == "partially_refunded" -> Became.Charged
+            else -> Became.Settling
+        }
+
 /** It ended, and its card isn't settled yet: worth asking about again. */
 internal val BuyerOrderDto.isSettling: Boolean
     get() = step == null && isPrepaid && paymentState in setOf("releasing", "paid")

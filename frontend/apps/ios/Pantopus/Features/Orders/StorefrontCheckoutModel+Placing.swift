@@ -9,22 +9,24 @@
 import Foundation
 
 extension StorefrontCheckoutModel {
-    /// What a card would be asked for now.
-    private var dueCents: Int? {
-        preview.map { $0.amountDueCents ?? $0.totalCents }
+    /// What a yes is for: what a card and a gift card pay, and where and when it is picked up.
+    private var asked: String? {
+        guard let preview else { return nil }
+        let money = [preview.amountDueCents ?? preview.totalCents, preview.totalCents, preview.giftCard?.appliedCents ?? 0]
+        return (money.map(String.init) + [bag?.locationId ?? "", bag?.pickup?.startAt ?? "", bag?.pickup?.endAt ?? ""])
+            .joined(separator: "|")
     }
 
-    /// The coupon they counted on doesn't come off: the total without it needs a yes first, for this total and this pickup time.
+    /// The coupon they counted on doesn't come off: the total without it needs a yes first, for just what is on screen.
     var asksForNewTotal: Bool {
-        guard mode == .prepaid, let newTotal = bag?.newTotal, let dueCents else { return false }
-        return newTotal.agreedCents != dueCents || newTotal.agreedPickupAt != bag?.pickup?.startAt
+        guard mode == .prepaid, !isPricing, let bag, let preview, bag.expectsLess == true,
+              preview.coupon?.applied != true else { return false }
+        return bag.agreedTo != asked
     }
 
     func agreeToNewTotal() {
-        guard asksForNewTotal, !isPricing, var newTotal = bag?.newTotal else { return }
-        newTotal.agreedCents = dueCents
-        newTotal.agreedPickupAt = bag?.pickup?.startAt
-        bags.setNewTotal(newTotal, businessId: businessId)
+        guard asksForNewTotal, let asked else { return }
+        bags.agree(to: asked, businessId: businessId)
     }
 
     /// Said for as long as an order from this bag may have gone in without an answer, also after the sheet was closed.
@@ -49,7 +51,11 @@ extension StorefrontCheckoutModel {
             answer = try await send(request, as: attempt)
             // The same request answers the order it made before, even one that came to nothing since: this tap is
             // then an order of its own.
-            if Self.cameToNothing(answer.order) {
+            if answer.order.became != .in, answer.order.became != .open {
+                // Unless that one still has their card.
+                if let why = whyNot(after: answer.order) { notice = why
+                    return
+                }
                 attempt = .init(requestId: UUID().uuidString.lowercased(), orderId: nil)
                 answer = try await send(request, as: attempt)
             }
@@ -59,8 +65,8 @@ extension StorefrontCheckoutModel {
         } catch {
             return
         }
-        guard !Self.cameToNothing(answer.order) else {
-            bags.setAttempt(nil, businessId: businessId)
+        guard answer.order.became == .in || answer.order.became == .open else {
+            _ = whyNot(after: answer.order)
             notice = "Couldn't start your order. Please try again."
             return
         }
@@ -95,12 +101,6 @@ extension StorefrontCheckoutModel {
         request.clientRequestId = attempt.requestId
         bags.setAttempt(attempt, businessId: businessId)
         return try await StorefrontAPI.send(StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api)
-    }
-
-    /// An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go.
-    /// (One paid at pickup that the business declined, or never answered, did reach it: that one is shown.)
-    private static func cameToNothing(_ order: StorefrontOrderDTO) -> Bool {
-        order.status == .cancelled || (order.paymentMode == .prepaid && (order.status == .expired || order.status == .declined))
     }
 
     /// An order on file may have gone in: its request id goes along whatever has changed in the bag since. The server answers
@@ -156,18 +156,13 @@ extension StorefrontCheckoutModel {
     }
 
     /// Nothing was held, or the person backed out: the stock and the coupon are free again and the bag is as it was.
-    /// True when the server says the order is over, with the hold on the card gone. Until it has answered, the order stays on file.
+    /// True when the server says the order is over, with the hold on the card gone. Until it has, the order stays on file.
     @discardableResult
     private func letGo(_ orderId: String, saying text: String?) async -> Bool {
         notice = text
-        do {
-            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
-            bags.setAttempt(nil, businessId: businessId)
-            return answer.order.status == .cancelled && answer.order.paymentState == .released
-        } catch {
-            if (error as? StorefrontFailure)?.settlesOrder == true { bags.setAttempt(nil, businessId: businessId) }
-            return false
-        }
+        guard let order = await callOff(orderId) else { return false }
+        if order.became == .in { finish(order) }
+        return order.became == .over && order.paymentState == .released
     }
 
     func finish(_ order: StorefrontOrderDTO) {
@@ -181,7 +176,8 @@ extension StorefrontCheckoutModel {
     private func notPlaced(_ failure: StorefrontFailure, wasOpen: Bool) async {
         // Without a plain no it may have gone through, a fault at the server included: it stays on file (`unknownOrder`).
         guard failure.isPlainNo, let refusal = failure.refusal else { return }
-        if failure.settlesOrder || !wasOpen { bags.setAttempt(nil, businessId: businessId) }
+        if failure.code == .requestReused { return await reused(refusal.details?.orderId) }
+        if failure.settlesOrder || !wasOpen { await wasRefused() }
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,
@@ -209,8 +205,6 @@ extension StorefrontCheckoutModel {
             await price(saying: read.text)
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text, full: failure.code == .slotFull)
-        case .requestReused:
-            notice = "Your bag changed while the last order was going through. Check Orders, bookings & rewards first, then try again."
         case .validation, nil:
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:

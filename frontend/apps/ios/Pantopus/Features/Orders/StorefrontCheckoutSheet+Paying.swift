@@ -361,9 +361,9 @@ extension StorefrontCheckoutSheet {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     StorefrontNotice(
                         icon: .info,
-                        text: model.bag?.newTotal?.isForLater == false
-                            ? "Your coupon can\u{2019}t be used on this order. You\u{2019}d pay \(total)."
-                            : "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved.",
+                        text: model.bag?.setAside != nil
+                            ? "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved."
+                            : "Your coupon doesn\u{2019}t come off this order. You\u{2019}d pay \(total).",
                         tone: .warning
                     )
                     .accessibilityIdentifier("checkout.newTotal")

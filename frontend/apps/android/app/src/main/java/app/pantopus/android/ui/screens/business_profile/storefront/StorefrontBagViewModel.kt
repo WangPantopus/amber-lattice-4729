@@ -78,7 +78,7 @@ class StorefrontBagViewModel
             deliveryId: String?,
             wayIn: String? = null,
         ) = change {
-            it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = false, couponLost = false, wayIn = wayIn ?: it.wayIn)
+            it.withCoupon(deliveryId = deliveryId).copy(useReward = false, wayIn = wayIn ?: it.wayIn)
         }
 
         private fun change(edit: (StorefrontBag) -> StorefrontBag) {

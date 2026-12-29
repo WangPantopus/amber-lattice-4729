@@ -23,9 +23,9 @@ import useViewerHome from '@/hooks/useViewerHome';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself, stillSignedIn } from './asMyself';
-import { agreeToTotal, emptyBag, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity } from './bag';
+import { agreeToTotal, countOnCoupon, emptyBag, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
-import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
+import { asItIs, became, callOff, forgetCheckout, letGoOf, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
 import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
@@ -42,12 +42,8 @@ const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6'
 /** An order's page: in the app for someone signed in, on its own for someone without an account. */
 const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
 
-/**
- * An order this bag made before that came to nothing: its card never started, its time ran out, or it was taken back.
- * (One paid at pickup that the business declined, or never answered, did reach it: that one is shown.)
- */
-const cameToNothing = ({ status, payment_mode }: BuyerOrder) =>
-  status === 'cancelled' || (payment_mode === 'prepaid' && (status === 'expired' || status === 'declined'));
+/** An order this bag made before that came to nothing: its card never started, its time ran out, or it was taken back. */
+const cameToNothing = (order: BuyerOrder) => !['open', 'in'].includes(became(order));
 
 /** Where a card is being authorized, for an order the server holds. */
 interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string }
@@ -71,8 +67,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
-  const { offerDeliveryId, wayIn, pickup, seenCents, couponLost, agreed } = store?.bag
-    ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, couponLost: false, agreed: null };
+  const { offerDeliveryId, wayIn, pickup, seenCents, expectsLess, agreedTo } = store?.bag
+    ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
   // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
@@ -217,6 +213,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   }, [bagScope, businessId, rereadRewards, router, signedIn]);
 
   // A card form left open the last time (the tab was closed): its order went through, or is let go, before this bag is priced.
+  // The ended order they were told of whose money isn't back yet: another tap after that is their own choice.
+  const toldOf = useRef<string | null>(null);
+  const couponApplied = settled && priced?.coupon?.applied === true;
+  useEffect(() => { if (couponApplied && !expectsLess && businessId) countOnCoupon(businessId); }, [couponApplied, expectsLess, businessId]);
   const settledOnce = useRef(false);
   useEffect(() => {
     if (!settling || signedIn === null || settledOnce.current) return;
@@ -252,13 +252,48 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const open = storeLine(commerce);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
-  // The coupon they counted on doesn't come off: it can't be kept for the pickup time that was picked, or it is gone. The total
-  // without it needs a yes before anything is ordered. The yes is for that total and that time, and outlives a reload.
-  const notForThen = coupon !== null && priced?.coupon?.applied === false && priced.coupon.reason === 'not_for_later';
-  const dueCents = priced ? priced.amount_due_cents ?? priced.total_cents : null;
-  const dueAt = slot?.start_at ?? null;
-  const couponOut = mode === 'prepaid' && settled && dueCents !== null && (notForThen || couponLost) && !(agreed?.cents === dueCents && agreed.at === dueAt);
+  // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on
+  // screen, which is what a card and a gift card pay, and where and when it is picked up. It outlives a reload.
+  const askedFor = priced ? [priced.amount_due_cents ?? priced.total_cents, priced.total_cents, priced.gift_card?.applied_cents ?? 0,
+    locationId, slot?.start_at, slot?.end_at, coupon?.deliveryId, coupon?.code].map((part) => part ?? '').join('|') : null;
+  const couponOut = mode === 'prepaid' && settled && askedFor !== null && expectsLess && priced?.coupon?.applied !== true && agreedTo !== askedFor;
+  const notForThen = priced?.coupon?.reason === 'not_for_later';
   const canPlace = !couponOut && Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null && (!scheduling || slot !== null);
+
+  /** Why no new order may follow this one that came to nothing; null when one may, and this tab has forgotten it. */
+  const whyNotAfter = (order: BuyerOrder): string | null => {
+    const charged = became(order) === 'charged';
+    if (became(order) === 'over' || (charged && toldOf.current === order.id)) { letGoOf(businessId, order.id); return null; }
+    toldOf.current = order.id;
+    return charged ? 'Your last order here ended, and your payment isn’t back yet: Orders, bookings & rewards says how it stands. To order again all the same, tap once more.'
+      : 'Your last order here ended, and its card hold is still being let go. Try again in a minute.';
+  };
+
+  /** Refused, or over: this tab forgets the request, and what it had begun once nothing of that is left on a card. */
+  const forgetIfOver = async () => {
+    const begun = unfinishedCheckout(businessId);
+    if (!begun) { dropPurchase(bagScope); return; }
+    const order = await asItIs(begun, keptPurchase(`order:${begun}`)?.receiptToken ?? null);
+    if (order === 'gone' || (order && became(order) === 'over')) letGoOf(businessId, begun);
+  };
+
+  /** An order was made with another bag under this request: what became of that one comes first. Answers what to say. */
+  const reused = async (orderId: string | null): Promise<string> => {
+    const again = 'Your bag changed while the last order was starting. Place your order again.';
+    const made = orderId ?? unfinishedCheckout(businessId);
+    if (!made) { letGoOf(businessId, null); return again; }
+    const token = keptPurchase(`order:${made}`)?.receiptToken ?? keptPurchase(bagScope)?.receiptToken ?? null;
+    let order = await asItIs(made, token);
+    // Nobody authorized a card for it: it is given up for the new one.
+    if (order && order !== 'gone' && became(order) === 'open') order = await callOff(made, token);
+    if (order === 'gone') { letGoOf(businessId, made); return again; }
+    if (!order || became(order) === 'open') return MAYBE_ORDERED;
+    if (became(order) === 'in') {
+      letGoOf(businessId, null);
+      return 'Your last order here went through: it’s in Orders, bookings & rewards. What’s in your bag now is another order.';
+    }
+    return whyNotAfter(order) ?? again;
+  };
 
   const place = async () => {
     if (!priced || !canPlace) return;
@@ -275,7 +310,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // is worth money: what this tab keeps has its last four only.)
     const what = JSON.stringify([{ ...order, ...(order.gift_card_code ? { gift_card_code: priced.gift_card?.last4 ?? '' } : {}) }, priced.total_cents, note.trim()]);
     const kept = keptPurchase(bagScope);
-    let purchase = kept?.what === what && kept.email.toLowerCase() === email.toLowerCase() ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
+    // One whose answer never came, or whose card isn't settled, may be in: its request goes along whatever changed in the bag
+    // since, and the server says which it is.
+    let purchase = kept && kept.email.toLowerCase() === email.toLowerCase() ? { ...kept, what, email, name } : { requestId: requestId(), what, email, name };
     const send = () => {
       keepPurchase(bagScope, purchase);
       return asMyself(() => storefrontOrders.createOrder(businessId, {
@@ -289,13 +326,16 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     };
     try {
       let made = await send();
-      // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own.
+      // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own, unless
+      // that one still has their card.
       if (cameToNothing(made.order)) {
+        const why = whyNotAfter(made.order);
+        if (why) { setMessage({ tone: 'error', text: why }); return; }
         purchase = { ...purchase, requestId: requestId(), receiptToken: undefined };
         made = await send();
       }
       if (cameToNothing(made.order)) {
-        dropPurchase(bagScope);
+        whyNotAfter(made.order);
         setMessage({ tone: 'error', text: 'We couldn’t start your order. Please try again.' });
         return;
       }
@@ -316,13 +356,14 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         return;
       }
       const problem = orderProblem(error);
+      if (problem.code === 'ORDER_REQUEST_REUSED') { setMessage({ tone: 'error', text: await reused(problem.details?.order_id ?? null) }); return; }
       if (problem.code === 'COUPON_INVALID') { setTypedCode(null); loseCoupon(businessId); }
       if (problem.code.startsWith('SLOT_')) loseSlot(problem.text, problem.code);
       if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
       if (problem.code === 'GIFT_CARD_INVALID') setGiftCard(null);
       // Refused, the order is over: the next tap makes one of its own. (One that only went unanswered is asked about again.)
       const refused = !!problem.status && problem.status >= 400 && problem.status < 500 && problem.status !== 408;
-      if (refused) dropPurchase(bagScope);
+      if (refused) await forgetIfOver();
       // No word from our own server (it says what it couldn't do, with a code): the shop may have it already. The next tap brings
       // that same order, never a second one.
       const lost = !refused && !(problem.status && (error as { data?: { code?: string } } | null)?.data?.code);
@@ -338,7 +379,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     setMessage(null);
     if (next) setWantsReward(false);
     setTypedCode(next?.code ?? null);
-    setCoupon(businessId, next?.deliveryId ?? null);
+    setCoupon(businessId, next?.deliveryId ?? null, Boolean(next?.code));
   };
   const dropCoupon = () => { setTypedCode(null); setCoupon(businessId, null); };
   const changeReward = (next: boolean) => {
@@ -352,9 +393,11 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     if (!paying || cardBusy) return;
     const { orderId, guestToken } = paying;
     setPaying(null);
-    dropPurchase(bagScope);
-    // If it can't be called off now, the bag tries again the next time it is opened.
-    await asMyself(() => storefrontOrders.cancelOrder(orderId, guestToken)).then(() => { forgetCheckout(businessId); dropPurchase(`order:${orderId}`); }, () => undefined);
+    // It stays remembered until nothing of it is left on a card: the bag asks again the next time it is opened, and the next tap is
+    // still the same request.
+    const order = await callOff(orderId, guestToken);
+    if (order === 'gone' || (order && became(order) === 'over')) letGoOf(businessId, orderId);
+    else if (order && became(order) === 'in') { openOrder(orderId); return; }
     rereadRewards();
     void preview.refetch();
   };
@@ -392,7 +435,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             confirm={() => asMyself(() => storefrontOrders.confirmOrderAuth(paying.orderId, paying.guestToken))}
             onPaid={({ order }) => openOrder(order.id)}
             onBusy={setCardBusy}
-            onOver={() => dropPurchase(bagScope)}
+            onOver={() => void forgetIfOver()}
             onCancel={() => void backToBag()}
           />
         </div>
@@ -449,10 +492,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           {said}
           {couponOut && priced && (
             <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="coupon-out">
-              <p><span className="font-semibold">{couponLost ? 'Your coupon can’t be used on this order.' : 'Your coupon can’t be used for this pickup time.'}</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>.{couponLost ? '' : ' Your coupon stays saved.'}</p>
+              <p><span className="font-semibold">{notForThen ? 'Your coupon can’t be used for this pickup time.' : 'Your coupon doesn’t come off this order.'}</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>.{notForThen ? ' Your coupon stays saved.' : ''}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" onClick={() => { if (dueCents !== null) agreeToTotal(businessId, dueCents, dueAt); }} data-testid="coupon-out-agree" className="min-h-11 rounded-lg bg-violet-600 px-4 font-semibold text-white hover:bg-violet-700">Agree to {priced.amount_due_text ?? priced.total_text}</button>
-                {!closedNow && !couponLost && <button type="button" onClick={() => { setLater(false); setPickup(businessId, null); setSlotProblem(null); }} className="min-h-11 rounded-lg border border-app-border bg-app-surface px-4 font-semibold text-app-text hover:bg-app-hover">Pick up as soon as possible</button>}
+                <button type="button" onClick={() => { if (askedFor !== null) agreeToTotal(businessId, askedFor); }} data-testid="coupon-out-agree" className="min-h-11 rounded-lg bg-violet-600 px-4 font-semibold text-white hover:bg-violet-700">Agree to {priced.amount_due_text ?? priced.total_text}</button>
+                {!closedNow && notForThen && <button type="button" onClick={() => { setLater(false); setPickup(businessId, null); setSlotProblem(null); }} className="min-h-11 rounded-lg border border-app-border bg-app-surface px-4 font-semibold text-app-text hover:bg-app-hover">Pick up as soon as possible</button>}
               </div>
             </div>
           )}
