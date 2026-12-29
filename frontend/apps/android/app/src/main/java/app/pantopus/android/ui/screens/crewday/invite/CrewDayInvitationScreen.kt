@@ -267,7 +267,18 @@ private fun OfferActions(
     val crew = day.crew?.takeIf { day.viewer?.role == "crew" }
     when {
         crew != null -> CrewDayButton("Open your Crew Day", { actions.onOpenDay(crew.businessUserId, day.id) })
-        visit != null -> CrewDayButton("Open my visit", { actions.onOpenVisit(visit, false) }, Modifier.testTag("crewDay.openVisit"))
+        visit != null -> {
+            CrewDayButton("Open my visit", { actions.onOpenVisit(visit, false) }, Modifier.testTag("crewDay.openVisit"))
+            // Someone with two homes on the street books each; a server that knows this lists every visit.
+            if (canPrice && day.viewer.bookingIds != null) {
+                CrewDayButton(
+                    "Check another home",
+                    { viewModel.go(CrewDayInviteStep.Price) },
+                    Modifier.testTag("crewDay.checkAnother"),
+                    CrewDayButtonStyle.Secondary,
+                )
+            }
+        }
         canPrice -> {
             CrewDayButton(
                 if (isOpen) "Check my price" else "Join the waitlist",
