@@ -26,9 +26,11 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         @KeptPart var note: String?
         @KeptList var photos: [CrewDayPhotoDTO]
         @KeptPart var answerByText: String?
+        /// Beside accepting a lower price that asks the card anew.
+        @KeptPart var pay: CrewDayPayDTO?
 
         private enum CodingKeys: String, CodingKey {
-            case id, kind, status, note, photos
+            case id, kind, status, note, photos, pay
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case backCents = "back_cents"

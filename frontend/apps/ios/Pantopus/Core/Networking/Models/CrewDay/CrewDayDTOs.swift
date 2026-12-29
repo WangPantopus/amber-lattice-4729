@@ -330,9 +330,12 @@ struct CrewDayDatesDTO: Decodable, Hashable {
     @KeptPart var note: String?
     @Kept var deadlineText: String
     @KeptList var dates: [Day]
+    /// What a pick does to the card: "We'll hold $217.60 on Visa ending 4242 again before the new date."
+    @KeptPart var cardText: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, note, dates
+        case cardText = "card_text"
         case deadlineText = "deadline_text"
     }
 }

@@ -111,6 +111,9 @@ struct CrewDayVisitView: View {
         CrewDayDock {
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
             anotherCard
+            if let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
+                CrewDayPayWords(pay: pay)
+            }
             // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
             let layout = WideLayout.isBigScreen
                 ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
@@ -198,6 +201,14 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         state(visit).id(Self.top).crewDaySection(.leading, 0)
+        if let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
+        if let another = anotherCardFirst(visit) {
+            VStack(spacing: Spacing.s3) {
+                if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+                CrewDayActionButton(action: another, busy: model.busy) { model.open(.card) }
+            }
+            .crewDaySection(.leading, 0)
+        }
         // What waits for an answer comes before what they have seen already.
         if let problem = visit.problem { theCase(problem, visit: visit, order: 1) }
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
@@ -342,7 +353,10 @@ extension CrewDayVisitView {
 
     /// The actions that stand among the page's steps: the others are at its foot, or in a section of their own.
     private func offered(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
-        let elsewhere = (docked + Self.foot(visit)).map(\.key) + (Stage(visit) == .receipt ? ["receipt", "report"] : [])
+        var elsewhere: [String] = (docked + Self.foot(visit)).map(\.key)
+        if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
+        // A payment that waits has both its buttons in a panel of its own.
+        if visit.payBeside("pay") != nil || anotherCardFirst(visit) != nil { elsewhere.append("fix_card") }
         let shown = visit.actions.filter { !elsewhere.contains($0.key) }
         // What leads stands first, wherever the server lists it.
         return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
@@ -350,13 +364,24 @@ extension CrewDayVisitView {
 
     /// With nothing to do or say the section goes, its gap with it.
     private func hasSteps(_ visit: CrewDayVisitDTO) -> Bool {
-        !offered(visit).isEmpty || visit.day.card != nil || (model.problem != nil && docked.isEmpty)
+        !offered(visit).isEmpty || visit.day.card != nil || (model.problem != nil && saysProblemInSteps(visit))
+    }
+
+    /// What went wrong stands beside the button that was pressed: at the foot, with a waiting payment, or here.
+    private func saysProblemInSteps(_ visit: CrewDayVisitDTO) -> Bool {
+        docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil
+    }
+
+    /// The card was refused: another one is the only thing left to do, so it stands right under those words.
+    private func anotherCardFirst(_ visit: CrewDayVisitDTO) -> CrewDayActionDTO? {
+        guard visit.status == "payment_failed", visit.payBeside("pay") == nil else { return nil }
+        return visit.actions.first { $0.key == "fix_card" }
     }
 
     /// What the household can do now, the most useful first. While the day still needs homes, sharing it comes first.
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s3) {
-            if model.sheet == nil, docked.isEmpty {
+            if model.sheet == nil, saysProblemInSteps(visit) {
                 CrewDayProblemNote(text: model.problem)
                 anotherCard
             }
@@ -368,6 +393,7 @@ extension CrewDayVisitView {
             }
             ForEach(offered(visit)) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
+                    if action.key == "looks_good", let pay = visit.payBeside("looks_good") { CrewDayPayWords(pay: pay) }
                     CrewDayActionButton(action: action, busy: model.busy, perform: perform)
                 }
             }

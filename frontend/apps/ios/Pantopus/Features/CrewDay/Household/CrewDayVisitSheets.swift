@@ -178,7 +178,8 @@ private struct CrewDayCardSheet: View {
     }
 
     private var total: String? {
-        (visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
+        // What is due where a payment waits: extras that are paid already aren't in it.
+        (visit.pay?.totalCents ?? visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
     }
 
     var body: some View {
@@ -299,6 +300,7 @@ private struct CrewDayPickDateSheet: View {
                     CrewDayChoice(title: day.dateText, detail: day.windowText, isOn: choice == day.date) { choice = day.date }
                 }
             }
+            if let card = proposal.cardText, !card.isEmpty { CrewDayQuietLine(icon: .creditCard, text: card) }
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
                 await model.run(

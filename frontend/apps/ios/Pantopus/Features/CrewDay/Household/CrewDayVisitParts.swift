@@ -117,6 +117,39 @@ struct CrewDayPaidPanel<Buttons: View>: View {
     }
 }
 
+/// The server's sentence beside a tap that asks the card anew: the sum, the card and what became of the earlier hold.
+struct CrewDayPayWords: View {
+    let pay: CrewDayPayDTO
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.creditCard, size: 15, color: Theme.Color.appText).accessibilityHidden(true)
+            CrewDayWords(text: pay.text)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("crewDay.pay.text")
+    }
+}
+
+/// A payment that waits for its household: the first thing on the page to do.
+struct CrewDayPayPanel: View {
+    let pay: CrewDayPayDTO
+    let model: CrewDayVisitModel
+
+    var body: some View {
+        let isFree = model.busy == nil && !model.isPaySettling
+        CrewDayPanel(identifier: "crewDay.pay") {
+            CrewDayPayWords(pay: pay)
+            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            PrimaryButton(title: pay.button, isLoading: model.busy == "pay", isEnabled: isFree) { await model.pay(pay) }
+                .accessibilityIdentifier("crewDay.pay.button")
+            CrewDayIconButton(title: "Use another card", icon: .creditCard) { model.open(.card) }
+                .disabled(!isFree)
+                .accessibilityIdentifier("crewDay.pay.anotherCard")
+        }
+    }
+}
+
 /// What the household reported, and what came of it.
 struct CrewDayReportPanel: View {
     let problem: CrewDayProblemDTO
