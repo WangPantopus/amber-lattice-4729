@@ -232,6 +232,22 @@ data class CrewDayLineDto(
     @Json(name = "price_cents") val priceCents: Int = 0,
 )
 
+/** One step of a visit, or of what happens to the card: `state` is `done`, `now`, `next` or `failed`. A new [key] is drawn too. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStepDto(
+    val key: String = "",
+    val title: String = "",
+    val text: String? = null,
+    val state: String = "next",
+)
+
+/** One line on who sees the address or the access instructions, and from when; [key] picks its picture. */
+@JsonClass(generateAdapter = true)
+data class CrewDayWhoSeesDto(
+    val key: String = "",
+    val text: String = "",
+)
+
 /** The quote waiting for a yes, or the agreement as it stands: what is paid, for what, and the words that go with it. */
 @JsonClass(generateAdapter = true)
 data class CrewDayTermsDto(
@@ -250,6 +266,11 @@ data class CrewDayTermsDto(
     /** What another card does at this moment, as a whole sentence. */
     @Json(name = "card_change_text") val cardChangeText: String? = null,
     val holds: List<CrewDayHoldDto> = emptyList(),
+    /** "When your card is used", step by step. */
+    @Json(name = "card_steps") val cardSteps: List<CrewDayStepDto>? = null,
+    @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
+    /** Beside the tick that this person may arrange the work. */
+    @Json(name = "permission_text") val permissionText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -299,6 +320,7 @@ data class CrewDayAccessDto(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayWorkDto(
+    @Json(name = "received_text") val receivedText: String? = null,
     val summary: String? = null,
     val photos: List<CrewDayPhotoDto> = emptyList(),
 )
@@ -350,6 +372,8 @@ data class CrewDayCaseCanDto(
     val propose: Boolean = false,
     @Json(name = "lower_price") val lowerPrice: Boolean = false,
     @Json(name = "finish_done") val finishDone: Boolean = false,
+    /** Opened by mistake, and nothing was said yet: it can be taken back. */
+    val withdraw: Boolean = false,
     /** Coming back to put it right; null from an older server. */
     val finish: Boolean? = null,
 )
@@ -420,6 +444,8 @@ data class CrewDayVisitDto(
     @Json(name = "extra_last") val extraLast: CrewDayExtraLastDto? = null,
     val proposal: CrewDayDatesDto? = null,
     val access: CrewDayAccessDto? = null,
+    val steps: List<CrewDayStepDto>? = null,
+    @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
     val work: CrewDayWorkDto? = null,
     val problem: CrewDayProblemDto? = null,
     @Json(name = "problem_kinds") val problemKinds: List<CrewDayKindDto> = emptyList(),
@@ -591,6 +617,7 @@ data class CrewDayCardBody(
     @Json(name = "quote_no") val quoteNo: Int? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     val consent: Boolean? = null,
+    @Json(name = "may_arrange") val mayArrange: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

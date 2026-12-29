@@ -164,6 +164,11 @@ data class CrewDayHomeDto(
     @Json(name = "extra_waiting") val extraWaiting: CrewDayExtraDto? = null,
     /** Whether this reader sees amounts; null from an older server. */
     @Json(name = "sees_money") val seesMoney: Boolean? = null,
+    /** "Started at 10:05 AM". */
+    @Json(name = "started_text") val startedText: String? = null,
+    /** By when the report is due, or that it is late and can still be sent; null: no limit is known. */
+    @Json(name = "report_by_text") val reportByText: String? = null,
+    @Json(name = "report_late") val reportLate: Boolean = false,
     /** Extra work the household approved, in that order; null from an older server. */
     val extras: List<CrewDayApprovedExtraDto>? = null,
     // Its own page only.
@@ -393,6 +398,8 @@ data class CrewDayEtaBody(
 data class CrewDayDoneBody(
     @Json(name = "photo_paths") val photoPaths: List<String>,
     val summary: String,
+    /** When the phone took the photos, kept beside the time the report arrived. It decides nothing. */
+    @Json(name = "captured_at") val capturedAt: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

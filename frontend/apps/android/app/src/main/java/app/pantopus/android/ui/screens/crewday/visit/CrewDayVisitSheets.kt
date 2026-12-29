@@ -38,6 +38,8 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
+import app.pantopus.android.ui.screens.crewday.CrewDayWhoSees
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -73,6 +75,7 @@ internal fun CrewDayVisitSheets(
 
 /** Everything reserving means, together, before the card: who, where, when, what, the total, paying and cancelling. */
 @Composable
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun ReserveSheet(
     visit: CrewDayVisitDto,
     quote: CrewDayTermsDto,
@@ -86,8 +89,15 @@ private fun ReserveSheet(
     val terms = "${quote.no}|${quote.totalCents}|${quote.consentText}"
     var agreedTo by rememberSaveable { mutableStateOf<String?>(null) }
     var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var mayArrange by rememberSaveable { mutableStateOf(false) }
     val agreed = agreedTo == terms
     val asked = askedFor == terms
+    val missing =
+        when {
+            quote.permissionText != null && !mayArrange -> "Tick that you may arrange this work."
+            quote.consentText != null && !agreed -> "Tick the box to agree to the hold and the charge."
+            else -> null
+        }
     val button = "Reserve for ${crewDollars(quote.totalCents)}"
     CrewDaySheet(
         "Review and reserve",
@@ -95,12 +105,20 @@ private fun ReserveSheet(
         "crewDay.reserve",
         foot = {
             quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
-            CrewDayProblem(
-                problem ?: "Tick the box to agree to the hold and the charge.".takeIf { asked && !agreed && quote.consentText != null },
-            )
+            CrewDayProblem(problem ?: missing.takeIf { asked })
             CrewDayButton(
                 button,
-                { if (agreed || quote.consentText == null) viewModel.useCard(quote, button) else askedFor = terms },
+                {
+                    if (missing == null) {
+                        viewModel.useCard(
+                            quote,
+                            button,
+                            mayArrange.takeIf { quote.permissionText != null },
+                        )
+                    } else {
+                        askedFor = terms
+                    }
+                },
                 Modifier.testTag("crewDay.reserve.button"),
                 busy = busy == CrewDayVisitViewModel.CARD,
             )
@@ -125,6 +143,18 @@ private fun ReserveSheet(
             quote.cancelText?.let { CrewDayNamed("Canceling", it) }
             day.rainDate?.let { CrewDayNamed("Rain", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.") }
             quote.ifShortText?.let { CrewDayNamed("If it falls short", it) }
+        }
+        CrewDayTimeline("When your card is used", quote.cardSteps)
+        if (!quote.whoSees.isNullOrEmpty()) CrewDayCard(title = "Who sees your address") { CrewDayWhoSees(quote.whoSees) }
+        quote.permissionText?.let { words ->
+            CrewDayChoice(
+                checked = mayArrange,
+                onPick = { mayArrange = !mayArrange },
+                title = words,
+                multiple = true,
+                titleStyle = PantopusTextStyle.small,
+                modifier = Modifier.testTag("crewDay.permission"),
+            )
         }
         quote.consentText?.let { consent ->
             CrewDayChoice(
@@ -217,11 +247,14 @@ private fun AccessSheet(
             value = note,
             onValue = { note = it },
             placeholder = "The side gate will be unlocked.",
-            hint = "Only the people on the route see this, from the evening before. It's deleted when the work is done.",
+            hint =
+                "Only the people on the route see this, from the evening before. It's deleted when the work is done."
+                    .takeIf { visit.whoSees.isNullOrEmpty() },
             lines = 3,
             enabled = busy == null,
             testTag = "crewDay.access.note",
         )
+        CrewDayWhoSees(visit.whoSees?.filter { it.key == "access" || it.key == "after" })
         CrewDayProblem(problem)
         CrewDayButton(
             if (note.isNotBlank() || saved.isBlank()) "Save instructions" else "Remove instructions",
@@ -343,6 +376,15 @@ private fun ReportSheet(
             CrewDayHeading("Photos (optional)", style = smallBold)
             CrewDayPhotoPicker(photos, viewModel.reportPhotos, enabled = busy == null)
             CrewDayQuiet("Only from a safe place.")
+        }
+        if (visit.problem?.can?.withdraw == true) {
+            CrewDayButton(
+                "It was a mistake. Unpause.",
+                viewModel::unpause,
+                Modifier.testTag("crewDay.report.unpause"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDayVisitViewModel.UNPAUSE,
+            )
         }
     }
 }

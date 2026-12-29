@@ -63,13 +63,24 @@ internal fun Report(
         CrewDayComingBack(back)
         if (back.status == "reported" && report.can.answer) IsItRight(busy, viewModel)
     }
-    CrewDayCard(title = "Your report") {
-        if (report.isBare) CrewDayQuiet("You haven't told us what's wrong yet. Add it whenever you're ready.")
-        report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
+    // Opened by Pantopus over the crew's late report: the household said nothing, and nothing is missing from it.
+    val theirs = !report.isBare || report.can.withdraw || report.photos.isNotEmpty()
+    CrewDayCard(title = if (theirs) "Your report" else report.kindLabel ?: "Under review") {
+        if (report.can.withdraw) CrewDayQuiet("You haven't told us what's wrong yet. Add it whenever you're ready.")
+        report.kindLabel?.takeIf { theirs }?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(report.photos, "Photo from your report")
         report.moneyText?.let { CrewDayQuiet(it) }
         report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
+        if (report.can.withdraw) {
+            CrewDayButton(
+                "It was a mistake. Unpause.",
+                viewModel::unpause,
+                Modifier.testTag("crewDay.case.unpause"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDayVisitViewModel.UNPAUSE,
+            )
+        }
         if (report.can.help) {
             CrewDayButton(
                 "Ask Pantopus to step in",

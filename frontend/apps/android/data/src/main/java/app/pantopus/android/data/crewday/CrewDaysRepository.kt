@@ -143,6 +143,8 @@ open class CrewDaysRepository
             body: CrewDaySettleBody,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.settleProblem(id, body) }
 
+        open suspend fun withdrawProblem(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.withdrawProblem(id) }
+
         open suspend fun appealProblem(
             id: String,
             note: String,

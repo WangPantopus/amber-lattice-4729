@@ -198,7 +198,8 @@ open class CrewDayCrewRepository
             homeId: String,
             photoPaths: List<String>,
             summary: String,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary)) }
+            capturedAt: String? = null,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt)) }
 
         open suspend fun uploadWorkPhoto(
             homeId: String,
