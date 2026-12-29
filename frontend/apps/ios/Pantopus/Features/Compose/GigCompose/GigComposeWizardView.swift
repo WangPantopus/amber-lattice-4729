@@ -91,17 +91,18 @@ public struct GigComposeWizardView: View {
         // `.sheet(item:)`.
         @Bindable var bindable = viewModel
         // Each step starts at its top: the review would open halfway down after a long one.
-        return WizardShell(model: viewModel, scrollResetID: viewModel.usesScope ? viewModel.currentStep : nil) {
-            if let gone = viewModel.photosGone { PhotosGoneNote(gone: gone) }
-            stepContent
+        let reset = "\(viewModel.currentStep.rawValue)-\(viewModel.errorMessage != nil)"
+        return WizardShell(model: viewModel, scrollResetID: reset) {
             if let info = viewModel.infoMessage {
                 GigComposeInfoBanner(message: info)
             }
-            if let note = viewModel.noteMessage {
-                GigComposeNoteBanner(message: note)
-            }
             if let error = viewModel.errorMessage {
                 GigComposeErrorBanner(message: error)
+            }
+            if let gone = viewModel.photosGone { PhotosGoneNote(gone: gone) }
+            stepContent
+            if let note = viewModel.noteMessage {
+                GigComposeNoteBanner(message: note)
             }
         }
         // On a big screen wide enough, the task as helpers will see it, beside the step.
@@ -1620,6 +1621,7 @@ private struct OptionFieldRow: View {
 
 private struct SuccessStep: View {
     @Bindable var viewModel: GigComposeViewModel
+    @Environment(\.livePreviewIsShown) private var showsPreviewBeside
     @ScaledMetric(relativeTo: .title) private var ringSize: CGFloat = 82
 
     var body: some View {
@@ -1636,6 +1638,14 @@ private struct SuccessStep: View {
                 countdown(seconds: viewModel.undoSecondsRemaining)
             } else {
                 SuccessHeroBlock(headline: "Task received", subcopy: "Open your task to check its status.")
+            }
+            if !showsPreviewBeside {
+                ReviewSummaryBlock([
+                    ReviewSummaryRow(label: "Your task", value: viewModel.form.title),
+                    ReviewSummaryRow(label: "Schedule", value: viewModel.whenSummary ?? "—"),
+                    ReviewSummaryRow(label: "How long", value: viewModel.effortSummary ?? "—"),
+                    ReviewSummaryRow(label: "Price", value: viewModel.priceSummary ?? "—")
+                ])
             }
             GigInstructionsNote(viewModel: viewModel)
         }
