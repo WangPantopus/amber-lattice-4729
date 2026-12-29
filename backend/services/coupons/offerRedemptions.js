@@ -485,7 +485,7 @@ const first = (data) => (Array.isArray(data) ? data[0] : data) || {};
 
 /**
  * Holds the coupon for a checkout's PaymentIntent (ten minutes). The same intent asking again keeps its hold.
- * Answers { ok, error?, reserved_until }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
+ * Answers { ok, error?, reserved_until, reservation_version? }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
  * 'not_valid', or 'unavailable' (the database couldn't be asked).
  */
 async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes = HOLD_MINUTES }) {
@@ -513,7 +513,13 @@ async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes
   if (Object.keys(links).length) {
     await supabaseAdmin.from('OfferRedemption').update(links).eq('id', redemptionId).eq('reserved_payment_intent_id', paymentIntentId);
   }
-  return { ok: true, reserved_until: row.redemption?.reserved_until || null };
+  // Bind cleanup to the reservation returned under the lock. Reading again here
+  // could give a delayed checkout the version of a newer payment.
+  return {
+    ok: true,
+    reserved_until: row.redemption?.reserved_until || null,
+    reservation_version: row.redemption ? deliveries.reservationVersion(row.redemption) : null,
+  };
 }
 
 /** Lets a checkout's hold go (only that checkout's: another intent's hold is untouched). Never throws. */
