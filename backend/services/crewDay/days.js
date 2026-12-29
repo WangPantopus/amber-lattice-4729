@@ -634,6 +634,18 @@ async function jobsOn(businessUserId, userId, date) {
   return jobsFor(businessUserId, date);
 }
 
+/** Visits away from their day's own date, as jobs: homes of one day that share a time are one job. */
+function movedJobs(rows) {
+  const jobs = new Map();
+  for (const { id, day, window_start: from, window_end: to } of rows) {
+    const [start, end] = [rules.hhmm(from), rules.hhmm(to)];
+    const key = `${day.id} ${start} ${end}`;
+    if (jobs.has(key)) jobs.get(key).homes += 1;
+    else jobs.set(key, { id, what: day.title, start, end, crew_day_id: day.id, homes: 1 });
+  }
+  return [...jobs.values()];
+}
+
 async function jobsFor(businessUserId, date) {
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('primary_location_id').eq('business_user_id', businessUserId).maybeSingle();
   const { data: place } = profile?.primary_location_id
@@ -641,15 +653,18 @@ async function jobsFor(businessUserId, date) {
   const zone = place?.timezone && DateTime.now().setZone(place.timezone).isValid ? place.timezone : rules.DEFAULT_TIMEZONE;
   const from = DateTime.fromISO(date, { zone });
   const [start, end] = [from.toUTC().toISO(), from.plus({ days: 1 }).toUTC().toISO()];
-  const [bookings, asked, days] = await Promise.all([
+  const [bookings, asked, days, moved] = await Promise.all([
     supabaseAdmin.from('Booking').select('id, start_at, end_at').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .lt('start_at', end).gt('end_at', start).order('start_at').limit(100),
     supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
       .lt('scheduled_start_at', end).gt('scheduled_end_at', start).order('scheduled_start_at').limit(100),
     supabaseAdmin.from('CrewDay').select('id, title, window_start, window_end').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
       .eq('service_date', date).order('window_start').limit(100),
+    // Visits that moved here from their Crew Day's own date.
+    supabaseAdmin.from('CrewDayBooking').select('id, window_start, window_end, day:crew_day_id!inner(id, title, service_date, business_user_id)').eq('day.business_user_id', businessUserId)
+      .eq('service_date', date).in('status', ['booked', 'on_the_way']).order('window_start').order('id').limit(100),
   ]);
-  for (const result of [bookings, asked, days]) if (result.error) throw store.unavailable('jobs', result.error);
+  for (const result of [bookings, asked, days, moved]) if (result.error) throw store.unavailable('jobs', result.error);
   const local = (iso, edge) => {
     const at = DateTime.fromISO(iso).setZone(zone);
     return at.toISODate() === date ? at.toFormat('HH:mm') : edge;
@@ -658,6 +673,7 @@ async function jobsFor(businessUserId, date) {
     ...bookings.data.map((b) => ({ id: b.id, what: 'Booking', start: local(b.start_at, '00:00'), end: local(b.end_at, '23:59') })),
     ...asked.data.map((d) => ({ id: d.id, what: 'Accepted request', start: local(d.scheduled_start_at, '00:00'), end: local(d.scheduled_end_at, '23:59') })),
     ...days.data.map((d) => ({ id: d.id, what: d.title, start: rules.hhmm(d.window_start), end: rules.hhmm(d.window_end) })),
+    ...movedJobs(moved.data.filter((b) => b.day.service_date !== date)),
   ].filter((job) => job.end > job.start).sort((a, b) => a.start.localeCompare(b.start));
   return { date, timezone: zone, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
 }
@@ -666,7 +682,7 @@ async function jobsFor(businessUserId, date) {
 async function rainClashes(day) {
   const rain = day.pilot?.rain_date;
   if (!rain) return [];
-  return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
+  return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
 }
 
 /** The crew's own services with one clear price, to show a saving against. */
