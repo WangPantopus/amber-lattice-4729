@@ -64,6 +64,7 @@ final class CrewDayHomeModel {
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
             guard busy == nil else { return }
+            CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])

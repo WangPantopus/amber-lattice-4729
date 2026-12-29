@@ -204,6 +204,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
+    /// Only on the home's own page.
+    @KeptPart var managerPhone: CrewDayPhoneDTO?
 
     /// What can be done here. A late report is the one thing left to do, however quietly the server lists it.
     var steps: [CrewDayActionDTO] {
@@ -243,6 +245,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case existingDamage = "existing_damage"
         case timeText = "time_text"
         case paysNowCents = "pays_now_cents"
+        case managerPhone = "manager_phone"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"
@@ -416,6 +419,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var canEdit: Bool
     /// The reader works this route; nil from a server that doesn't say.
     @KeptPart var onRoute: Bool?
+    @KeptPart var managerPhone: CrewDayPhoneDTO?
     @Kept var editableFields: [String]
     @Kept var assignedUserIds: [String]
     @KeptPart var money: CrewDayMoneyDTO?
@@ -440,6 +444,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
+        case managerPhone = "manager_phone"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
         case assignedUserIds = "assigned_user_ids"
@@ -460,6 +465,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _discoverable = try container.decode(Kept<Bool>.self, forKey: .discoverable)
         _canEdit = try container.decode(Kept<Bool>.self, forKey: .canEdit)
         _onRoute = try container.decode(KeptPart<Bool>.self, forKey: .onRoute)
+        _managerPhone = try container.decode(KeptPart<CrewDayPhoneDTO>.self, forKey: .managerPhone)
         _editableFields = try container.decode(Kept<[String]>.self, forKey: .editableFields)
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)

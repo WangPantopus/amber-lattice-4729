@@ -196,6 +196,7 @@ struct CrewDayCantNow: View {
             }
             CrewDayIconButton(title: "Message this home", icon: .messageCircle) { onOpen(.messages) }
                 .accessibilityIdentifier("crewDay.next.message")
+            CrewDayCallManager(dayId: model.dayId)
             if home.offers("stop") {
                 CrewDayIconButton(title: "Damage that was already here", icon: .alertCircle) { onOpen(.damage) }
                     .accessibilityIdentifier("crewDay.next.damage")
@@ -225,7 +226,7 @@ struct CrewDayStoppedStop: View {
 
     var body: some View {
         if let stop = home.stop {
-            CrewDayStoppedWork(stop: stop, place: home.shownName) {
+            CrewDayStoppedWork(stop: stop, dayId: model.dayId, place: home.shownName) {
                 ForEach(steps(stop)) { action in
                     CrewDayActionButton(action: action, busy: model.busy) {
                         if action.key == "resume" {

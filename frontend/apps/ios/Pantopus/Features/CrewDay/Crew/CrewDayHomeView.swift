@@ -360,7 +360,7 @@ private extension CrewDayHomeView {
             VStack(spacing: Spacing.s3) { CrewDayKeptStops(homeId: home.id, homes: [home]) }.crewDaySection(.leading, 1)
         }
         if let stop = home.stop {
-            CrewDayStoppedWork(stop: stop) { EmptyView() }.crewDaySection(.leading, 1)
+            CrewDayStoppedWork(stop: stop, dayId: page.day.id) { EmptyView() }.crewDaySection(.leading, 1)
             if let report = stop.report { CrewDayStoppedReport(report: report).crewDaySection(.leading, 2) }
         }
     }
