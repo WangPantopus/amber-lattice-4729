@@ -557,11 +557,17 @@ async function claimCharge(booking) {
 
 // Their own tap, on a card given or approved this moment.
 const JUST_GIVEN = ['new_card', 'approved'];
+/** What the household agreed to when it reserved is exactly what is due. */
+async function reservedFor(booking) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'quote_accepted').order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw store.unavailable('reserved_for', error);
+  return data?.data?.total_cents === booking.price_cents;
+}
 /** Still being taken when we last looked: finished as that before anything else is asked. */
 const beingTaken = async (invoice) => Boolean(invoice?.payment_id) && (await rail().readPayment(invoice.payment_id))?.payment_status === 'capture_pending';
 
 /**
- * Charges a finished home now: its hold, or its saved card when that was never held. A card that was held once is asked anew
+ * Charges a finished home now: its hold, or its saved card when that was never held and the sum is the one it reserved for. A card that was held once is asked anew
  * only with its household's yes (./again.js); without it the visit waits. Answers the booking as it is after.
  */
 async function charge(row, { reason = 'due', quiet = false } = {}) {
@@ -571,7 +577,7 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
   const freed = () => patch(booking.id, { charge_claimed_at: null });
   // The clock read it a while ago: a problem or a later time since then goes first.
   if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return freed();
-  const mayAsk = JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.neverHeld(booking));
+  const mayAsk = JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.asReserved(booking) && await reservedFor(booking));
   const held = again.heldCents(booking);
   try {
     for (const hold of rules.extraHolds(booking).filter((h) => !h.paid)) {
@@ -658,7 +664,7 @@ async function waitForYes(day, booking, held) {
     const now = await readBooking(booking.id);
     if (!['done', 'payment_failed'].includes(now?.status)) return now;
     const pay = again.payOf(now);
-    const waiting = await patch(now.id, { status: 'payment_failed', charge_failure: pay?.why || again.WHY.ended, charge_claimed_at: null, invoice_id: null, hold_state: null, hold_expires_at: null,
+    const waiting = await patch(now.id, { status: 'payment_failed', charge_failure: pay?.why || (again.neverHeld(booking) ? again.WHY.changed : again.WHY.ended), charge_claimed_at: null, invoice_id: null, hold_state: null, hold_expires_at: null,
       proposal: again.withPay(now, { held_cents: pay?.held_cents ?? held, asked_at: nowIso(), approved: null, reminded_at: null, support_at: null }) }, (q) => q.eq('updated_at', now.updated_at));
     if (waiting) {
       await store.addEvent({ day, booking: waiting, actorRole: 'system', kind: 'payment_waits', data: { why: waiting.charge_failure, due_cents: rules.dueCents(waiting) }, visibleTo: 'operator' });

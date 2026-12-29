@@ -17,7 +17,7 @@ const rules = require('./rules');
 const cards = require('./cards');
 
 const { CrewDayError } = rules;
-const WHY = { ended: 'hold_ended', lower: 'price_lowered' };
+const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
 /**
@@ -31,8 +31,10 @@ const payOf = (b) => b.proposal?.pay || null;
 const withPay = (b, fields) => ({ ...(b.proposal || {}), pay: { ...payOf(b), ...fields } });
 /** Waiting for the household to approve its payment. */
 const waits = (b) => b.status === 'payment_failed' && Object.values(WHY).includes(b.charge_failure);
-/** Finished work whose card was never held: the first agreement still covers its one charge. */
+/** Finished work whose card was never held. */
 const neverHeld = (b) => !b.invoice_id && !b.hold_state && !payOf(b);
+/** The same, and nothing was added or taken off since: what was agreed at reservation covers its one charge (money.reservedFor has the sum). */
+const asReserved = (b) => neverHeld(b) && !(b.line_items || []).some((item) => ['extra', 'credit'].includes(item.kind));
 
 /** Every hold of this visit still stands, for all that is agreed. */
 function stands(b, now = Date.now()) {
@@ -53,7 +55,8 @@ function asks(b, total = b.price_cents) {
   if (waits(b)) return b.charge_failure;
   // A card that was refused: another one pays what is due, and a new price is a new question.
   if (b.status === 'payment_failed') return total === b.price_cents ? null : WHY.lower;
-  if (b.status !== 'done' || (total === b.price_cents && neverHeld(b))) return null;
+  if (b.status !== 'done') return null;
+  if (neverHeld(b)) return total !== b.price_cents ? WHY.lower : asReserved(b) ? null : WHY.changed;
   if (!stands(b)) return WHY.ended;
   return total === b.price_cents || (total < b.price_cents && takesLess()) ? null : WHY.lower;
 }
@@ -82,7 +85,7 @@ function words(b, total = b.price_cents, { accepting = false } = {}) {
   const due = dueFor(b, total);
   const button = `${accepting ? 'Accept and pay' : 'Pay'} ${m(due)}`;
   const held = heldCents(b);
-  const then = why === WHY.ended ? ' Your bank ended the earlier hold, so nothing was charged.' : held ? ` The earlier hold of ${m(held)} is let go.` : '';
+  const then = why === WHY.ended ? ' Your bank ended the earlier hold, so nothing was charged.' : why === WHY.changed ? ' The total changed after you reserved.' : held ? ` The earlier hold of ${m(held)} is let go.` : '';
   return { total_cents: due, card_last4: b.card_last4, card_text: cards.label(b), button, text: `${button} with ${cards.label(b)}.${then}` };
 }
 
@@ -107,9 +110,10 @@ function household(b, crewName, gone) {
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. Nothing was charged.${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
   const how = b.card_last4 ? `Pay with ${cards.label(b)}, or use another card.` : 'Add a card to pay.';
   if (b.charge_failure === WHY.ended) return { title: 'Approve your payment again', body: `The work is done and ${due} is due to ${crewName}. Your bank ended the hold on your card, so nothing was charged. ${how}` };
+  if (b.charge_failure === WHY.changed) return { title: 'Approve your payment', body: `The work is done and ${due} is due to ${crewName}. The total changed after you reserved, so nothing was charged yet. ${how}` };
   return { title: 'Approve your payment again', body: `${pay?.by === 'household' ? `You accepted ${due}` : `Pantopus support lowered the price to ${due}`}. Nothing was charged.${hold} ${how}` };
 }
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { WHY, takesLess, payOf, withPay, waits, neverHeld, stands, endsAt, heldCents, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, endsAt, heldCents, asks, mark, approved, words, yesFrom, household, CREW };
