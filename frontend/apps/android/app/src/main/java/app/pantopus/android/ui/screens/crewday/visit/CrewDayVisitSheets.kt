@@ -289,7 +289,7 @@ private fun ReportSheet(
             if (paid) {
                 "Pantopus support takes it from here."
             } else {
-                "The charge waits while Pantopus support looks into it. Only your home is paused."
+                "Sending this pauses the charge while Pantopus support looks into it. Only your home is paused."
             },
         foot = {
             CrewDayProblem(problem ?: missing.takeIf { pressed })

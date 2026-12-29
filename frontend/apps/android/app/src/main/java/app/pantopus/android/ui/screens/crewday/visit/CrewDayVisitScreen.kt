@@ -190,6 +190,8 @@ fun CrewDayVisitScreen(
                         // A question is a conversation first: its answer is right under the buttons.
                         val talksFirst = page.status == "question"
                         if (talksFirst) Conversation(page, viewModel, thread)
+                        // Done, and settled for nothing: the photos and words stay readable.
+                        Work(page, "The finished work")
                         PriceCard(page)
                         Included(page)
                         PricePhotos(page, viewModel)
@@ -204,6 +206,9 @@ fun CrewDayVisitScreen(
                 CrewDayBottomBar {
                     CrewDayProblem(problem.takeIf { showing == null })
                     foot.forEach { StepButton(it, busy, demoted = false, onStep) }
+                    if (page.status == "done" && foot.any { it.key == "report" }) {
+                        CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
+                    }
                 }
             }
         }
@@ -347,12 +352,19 @@ private val KNOWN =
         "cancel_dates", "gate_ready", "looks_good", "approve_extra", "decline_extra", "receipt", "ask_another_day",
     )
 
+private fun priceTitle(visit: CrewDayVisitDto): String =
+    when {
+        visit.agreement == null -> "Your price"
+        visit.status == "cancelled" && visit.work != null -> "What you first agreed"
+        else -> "Your agreement"
+    }
+
 /** What it costs and for what: the price to reserve, then the agreement as it stands. */
 @Composable
 private fun PriceCard(visit: CrewDayVisitDto) {
     val agreement = visit.agreement
     val terms = visit.quote ?: agreement ?: return
-    CrewDayCard(title = if (agreement != null) "Your agreement" else "Your price", modifier = Modifier.testTag("crewDay.price")) {
+    CrewDayCard(title = priceTitle(visit), modifier = Modifier.testTag("crewDay.price")) {
         CrewDayRows(visitRows(visit) + priceRows(terms) + cardRows(agreement), lined = true)
         TaxInside(terms)
         terms.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
