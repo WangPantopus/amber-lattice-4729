@@ -31,6 +31,10 @@ const store = require('./store');
 const notices = require('./notices');
 const { fail, notFound, unavailable, invalidState, validation, isUuid, same } = require('./errors');
 
+const paidRoutes = () => require('../crewDay/paidRoutes');
+/** Nothing new is paid for while Crew Days take no paid commitments (crewDay/paidRoutes.js); what is booked carries on. */
+const mayCommit = (cents = 0) => paidRoutes().mustBeOpen('household', { cents }).catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
+
 const MAX_HOMES = 8;
 const JOIN_METERS = 483;          // 0.3 mile between a joining home and a home already in the group
 const HOUR = 60 * 60 * 1000;
@@ -114,6 +118,7 @@ function metersBetween(a, b) {
  */
 async function openNear({ user, home, category }) {
   try {
+    if (!(await paidRoutes().view('household')).open) return null;
     if (!Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return null;
     // Only homes around this one are read (a square a little wider than the 0.3 mile a joining home may be from one
     // of the group), newest move first: the limit then cuts among homes nearby, never among every city's.
@@ -172,6 +177,7 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
     if (row.status === 'routing' && row.route_mode === 'crew_day') return row;
     throw invalidState(row.id, 'This request was already sent.');
   }
+  await mayCommit();
   row = await require('./requests').plainDraft(row);
   const packet = require('./requests').editedPacket(row, scopeEdits, groupId ? undefined : preferredWindow);
   const licenseRequired = trades.licenseRequiredFor(packet.category, packet.prompt, packet.summary);
@@ -327,6 +333,7 @@ async function approve({ user, dispatch, invite, termsDigest, access = null }) {
     return { dispatchId: dispatch.id, pay: null };
   }
   if (!invite || invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
+  await mayCommit(invite.quote_cents);
   const approved = await require('./quoteLink').approveInDatabase(dispatch, invite, termsDigest);
   let now = approved.dispatch;
   if (access && ['routing', 'offers_ready'].includes(now.status) && (!approved.replayed || !now.access_expires_at)) {

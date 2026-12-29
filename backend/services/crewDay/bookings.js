@@ -27,6 +27,7 @@ const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
 const access = require('./access');
+const paidRoutes = require('./paidRoutes');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -505,6 +506,14 @@ async function reserve(bookingId, who, body = {}) {
   }
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
   const card = await cards.chosen(booking, body);
+  // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
+  const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+  try {
+    await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
+  } catch (err) {
+    await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
+    throw err;
+  }
   let reserved;
   try {
     reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: null, consent_at: nowIso(),
@@ -523,7 +532,7 @@ async function reserve(bookingId, who, body = {}) {
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));
     } else if (held.hold_state === 'failed') {
-      await transition(held, ['booked'], { status: 'price_offered', quote_accepted_at: null, hold_state: null, hold_failure: null, hold_fix_by: null,
+      await transition(held, ['booked'], { status: 'price_offered', quote_accepted_at: null, consent_at: null, hold_state: null, hold_failure: null, hold_fix_by: null,
         payment_method_id: null, card_brand: null, card_last4: null });
       throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(reserved)} was declined. Nothing was charged and your price still stands. Try another card.`);
     } else if (!held.unread) reserved = held;

@@ -20,6 +20,7 @@ const { checkBusinessPermission } = require('../../utils/businessPermissions');
 const rules = require('./rules');
 const store = require('./store');
 const notices = require('./notices');
+const paidRoutes = require('./paidRoutes');
 
 const { CrewDayError } = rules;
 
@@ -339,6 +340,7 @@ async function update(day, fields, statuses = [day.status]) {
 async function open(day, userId, { reviewed = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
+  await paidRoutes.mustBeOpen('crew');
   parseForm({}, day); // still ahead, with booking open long enough
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
@@ -384,7 +386,8 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day);
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
-  return body.open && !operatorId ? open(day, userId) : day;
+  // While paid routes are closed the day stays the draft it is.
+  return body.open && !operatorId && (await paidRoutes.view('crew')).open ? open(day, userId) : day;
 }
 
 /** Only people on the business's team can be put on a route. */
