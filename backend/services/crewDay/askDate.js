@@ -164,6 +164,8 @@ async function answerCrew(booking, day, userId, body = {}) {
     await notices().dateRefused(day, refused).catch(() => {});
     return refused;
   }
+  // Extra work is agreed for the visit it was proposed at: that comes first.
+  if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'This home hasn\'t answered your extra work yet. Take that back or wait for the answer, then agree to a day.');
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
   const busy = await clash(day, to);
@@ -195,6 +197,7 @@ async function answerHome(booking, day, who, body = {}) {
     return kept;
   }
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
+  if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!termsFrom(booking, body.card_ok)) throw invalid('Check the amount and the card, then say yes.', 'card_ok');
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   const { moved, failure } = await move(booking, day, asked.offer);
