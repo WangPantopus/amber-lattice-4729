@@ -303,9 +303,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     return () => { ignore = true; };
   }, [currentUser?.id, business?.id]);
 
+  // Signing in comes back to what they were looking at, and still says where they came from.
+  const signIn = () => {
+    const back = new URLSearchParams(window.location.search);
+    const from = pageOrigin();
+    if (from && from !== 'direct_link') back.set('source', from);
+    router.push(authPageHref('/login', back.size ? `${pathname}?${back}` : pathname));
+  };
+
   const handleFollow = async () => {
     if (!currentUser) {
-      router.push(authPageHref('/login', pathname));
+      signIn();
       return;
     }
     if (!business?.id || currentUser.id === business.id) return;
@@ -371,7 +379,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
-    if (!currentUser) { router.push(authPageHref('/login', pathname)); return; }
+    if (!currentUser) { signIn(); return; }
     if (!business?.id) return;
     setOpeningChat(true);
     try {
@@ -386,7 +394,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   };
   // The page's contact form: the typed message is sent into the same inquiry chat, which then opens.
   const handleSendContactMessage = async (text: string): Promise<boolean> => {
-    if (!currentUser) { router.push(authPageHref('/login', pathname)); return false; }
+    if (!currentUser) { signIn(); return false; }
     if (!business?.id) return false;
     try {
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
@@ -1053,7 +1061,7 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
     <div className={shop ? 'space-y-4' : 'space-y-6'}>
       {first && renderItem(first)}
       <MenuFilters menu={menu} />
-      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
+      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">{menu.words.trim() ? `Nothing here matches “${menu.words.trim()}”.` : 'Nothing is for sale here right now.'}</p>}
       {/* What has no group of its own comes after those that have one. */}
       {Object.entries(grouped).sort(([a], [b]) => {
         if (shop && lead && (a === leadGroup || b === leadGroup)) return Number(b === leadGroup) - Number(a === leadGroup);
