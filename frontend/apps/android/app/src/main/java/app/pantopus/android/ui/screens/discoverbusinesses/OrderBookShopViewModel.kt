@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.discoverbusinesses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoverySearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
