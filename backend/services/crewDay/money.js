@@ -360,7 +360,7 @@ async function placeHold(row, day, { quiet = false, first = false } = {}) {
 async function keepHold(day, booking, { invoice, payment }, before, fields = {}) {
   const right = invoice.total_cents === rules.basePart(booking).price_cents;
   const held = right && await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
-    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null) : q.in('status', rules.ON_ROUTE)).eq('price_cents', booking.price_cents));
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at) : q.in('status', rules.ON_ROUTE)).eq('price_cents', booking.price_cents));
   if (!held) {
     // Cancelled, moved or priced anew while the card was being asked: this hold is nobody's.
     await closeInvoice(invoice.id);
@@ -377,6 +377,9 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
  * When the new date is near enough to be held now, its hold is placed first: refused, nothing has changed. The old hold is let go
  * only once the visit has moved, and kept when it covers the new date too. With extra work held apart, all holds go after the
  * move and the whole is held as one; a card refused then is asked for as before any visit.
+ *
+ * `booking` is as it was read. Whatever is written to the visit while the bank is asked wins (the ask taken back, a no, a stop):
+ * then nothing moves, and the new hold is let go.
  */
 async function moveVisit(booking, day, fields) {
   const next = { ...booking, ...fields };

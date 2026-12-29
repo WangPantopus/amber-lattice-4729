@@ -44,8 +44,8 @@ const lastMoment = (b, day) => DateTime.fromISO(b.service_date, { zone: day.time
 /** What both sides wait for now ends at this time, or sooner at the last moment. */
 const dueIn = (b, day, hours) => DateTime.min(DateTime.now().plus({ hours }), lastMoment(b, day)).toUTC().toISO();
 
-/** The sentence beside a tap that lets the card be held again. */
-const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)} again before the new date.`;
+/** The sentence beside a tap that lets the card be held for another date. */
+const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}${b.hold_state === 'placed' ? ' again' : ''} before the new date.`;
 const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]))).digest('hex').slice(0, 16);
 
 /** Whether this visit can ask to move now. */
@@ -115,10 +115,19 @@ async function ask(booking, day, who, body = {}) {
 }
 
 const inPart = (part, start) => part === 'any' || (part === 'morning' ? start < '12:00' : start >= '12:00');
-/** Whether the crew's own calendar has something else then. */
+const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/**
+ * What the crew's own calendar has then, or null. Homes of this same Crew Day that moved to that time may share it as long as
+ * the crew's minutes for each home fit; when it never said how long a home takes, one at a time.
+ */
 async function clash(day, to) {
   const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date);
-  return jobs.find((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start) || null;
+  const then = jobs.filter((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start);
+  const other = then.find((job) => job.crew_day_id !== day.id);
+  if (other || !then.length) return other || null;
+  const homes = then.reduce((sum, job) => sum + job.homes, 1);
+  const span = Math.max(...[to.window_end, ...then.map((job) => job.end)].map(minutesOf)) - Math.min(...[to.window_start, ...then.map((job) => job.start)].map(minutesOf));
+  return day.minutes_per_home && homes * day.minutes_per_home <= span ? null : then[0];
 }
 
 /** Moves the visit, or says why it couldn't: { moved } or { failure }. */
@@ -163,7 +172,8 @@ async function answerCrew(booking, day, userId, body = {}) {
   const why = named ? asksAgain(booking, asked.terms) : 'other_time';
   const note = noteFrom(body.note);
   if (why) return offer(booking, day, to, { why, note });
-  const { moved, failure } = await move(booking, day, to);
+  // The crew never reads that it was the card, also not when the bank gave no answer.
+  const { moved, failure } = await move(booking, day, to).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
   if (moved) return moved;
   // Read again: another tap may have finished it meanwhile, or the home taken it back. Only a card that was refused is a question.
   const now = await bookings().loadBooking(booking.id);
