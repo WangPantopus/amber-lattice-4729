@@ -259,12 +259,18 @@ const lapse = async (booking, day) => (booking.extra?.status === 'open' && !rule
 // A reminder somebody is sending is left alone this long: the server that claimed it may have stopped.
 const REMINDING_MS = 90 * 1000;
 
-/** A reminder that is due and that nobody is sending right now. */
+/** A reminder that is due and that nobody is sending right now: from its claim, and again from when it began to send. */
 const reminderDue = ({ extra }, now = Date.now()) => Boolean(extra?.remind_at) && Date.parse(extra.remind_at) <= now && !extra.reminded_at
-  && !(Date.parse(extra.reminding_at) > now - REMINDING_MS);
+  && ![extra.reminding_at, extra.sending_at].some((at) => Date.parse(at) > now - REMINDING_MS);
 
-/** Writes down what became of a reminder, on its own proposal alone, whatever happened to that meanwhile. */
-const noteReminder = (booking, fields) => money.patchExtra(booking.id, (extra) => (extra.id === booking.extra.id ? { ...extra, reminding_at: null, sending_at: null, ...fields } : extra));
+/**
+ * Writes down what became of a reminder, whatever happened to its proposal meanwhile, but only while the claim in `booking`
+ * still stands: one that another server took over is that server's to finish. Null then.
+ */
+const noteReminder = (booking, fields) => money.patchExtra(booking.id, (extra) => (extra.id === booking.extra.id && extra.reminding_at === booking.extra.reminding_at
+  ? { ...extra, reminding_at: null, sending_at: null, ...fields } : null));
+/** The row still says what was read of one of the reminder's times. */
+const asReadAt = (query, key, at) => (at ? query.eq(`extra->>${key}`, at) : query.is(`extra->>${key}`, null));
 
 /**
  * One more word to the household, once, while there is still time. It is claimed first, and the proposal is looked at again in
@@ -281,17 +287,23 @@ async function remind(bookingId) {
     return false;
   }
   const claimed = await money.patch(booking.id, { extra: { ...extra, reminding_at: nowIso(), sending_at: null } }, (q) => {
-    const mine = money.unclaimed('hold_claimed_at')(sameOpen(extra.id)(q)).is('extra->>reminded_at', null);
-    return extra.reminding_at ? mine.eq('extra->>reminding_at', extra.reminding_at) : mine.is('extra->>reminding_at', null);
+    const open = money.unclaimed('hold_claimed_at')(sameOpen(extra.id)(q)).is('extra->>reminded_at', null);
+    // Both as read: a sender that seemed to have stopped may have begun to send since.
+    return asReadAt(asReadAt(open, 'reminding_at', extra.reminding_at), 'sending_at', extra.sending_at);
   });
   if (!claimed) return false;
   const leaving = async () => {
     const now = await money.patch(booking.id, { extra: { ...claimed.extra, sending_at: nowIso() } }, (q) => money.unclaimed('hold_claimed_at')(sameOpen(extra.id)(q)).eq('extra->>reminding_at', claimed.extra.reminding_at));
     return Boolean(now) && rules.extraOpen(now);
   };
-  const became = await notices.extraReminder(await store.getDay(claimed.crew_day_id), claimed, leaving);
+  // An account's email waits behind others after its notice: asked once more in the moment it leaves.
+  const stillOpen = async () => {
+    const now = await money.readBooking(booking.id);
+    return Boolean(now) && now.extra?.id === extra.id && rules.extraOpen(now) && !money.claimLive(now.hold_claimed_at);
+  };
+  const became = await notices.extraReminder(await store.getDay(claimed.crew_day_id), claimed, leaving, stillOpen);
   if (became === 'closed') return false;
-  await noteReminder(booking, became === 'arrived' ? { reminded_at: nowIso() } : {});
+  await noteReminder(claimed, became === 'arrived' ? { reminded_at: nowIso() } : {});
   return became === 'arrived';
 }
 
