@@ -195,22 +195,11 @@ function normalizeMagicPostLocation(location) {
   };
 }
 
-function mapPrivacyToEnum(privacyLevel) {
-  switch (privacyLevel) {
-    case 'exact_immediately': return 'exact_place';
-    case 'approx': return 'neighborhood_only';
-    case 'exact_after_accept':
-    default: return 'approx_area';
-  }
-}
-
-function mapPrivacyToReveal(privacyLevel) {
-  switch (privacyLevel) {
-    case 'exact_immediately': return 'public';
-    case 'approx': return 'never_public';
-    case 'exact_after_accept':
-    default: return 'after_assignment';
-  }
+// Older drafts may send exact_immediately. A draft is never permission to publish a street address.
+function taskLocationPrivacy(location, privacyLevel) {
+  if (!location) return { location_precision: 'none', reveal_policy: 'never_public' };
+  if (privacyLevel === 'approx') return { location_precision: 'neighborhood_only', reveal_policy: 'never_public' };
+  return { location_precision: 'approx_area', reveal_policy: 'after_assignment' };
 }
 
 // ── SMART TEMPLATES LIBRARY (static, no auth required) ──────
@@ -439,7 +428,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
   const { text, draft, location, beneficiary_user_id, source_flow, engagement_mode, task_format, ai_confidence, ai_draft_json } = req.body;
   const userId = req.user.id;
 
-  logger.info('Magic post', { userId, title: draft.title, source_flow });
+  logger.info('Magic post', { userId, source_flow });
 
   // As on POST /api/gigs: a chosen start or deadline must still be ahead, and the window must end after it starts.
   const scheduleError = gigScheduleError(draft, draft, { ...GIG_SCHEDULE_FIELDS, time_window_end: 'deadline' });
@@ -564,8 +553,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
         ? formatLocationForDB(approx.latitude, approx.longitude)
         : null,
       // Privacy
-      location_precision: normalizedLocation ? mapPrivacyToEnum(draft.privacy_level) : 'none',
-      reveal_policy: normalizedLocation ? mapPrivacyToReveal(draft.privacy_level) : 'never_public',
+      ...taskLocationPrivacy(normalizedLocation, draft.privacy_level),
       visibility_scope: 'city',
       radius_miles: 10,
       // Policy defaults
