@@ -17,7 +17,7 @@ type Tab = crewDays.AdminCrewDayTab | 'queue';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
-export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit) => void }) {
+export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
   const [note, setNote] = useState('');
   const [cents, setCents] = useState<number | null>(null);
   // What stands in the amount's box, read or not: only an empty one means all of it.
@@ -41,8 +41,13 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       // The sum that was just confirmed, also when it is all of it: never an amount left for the server to fill in.
       onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left } : {}) })).visit);
       setNote('');
-      toast.success('Done. Both sides were told.');
-    } catch (error) { setProblem(apiError(error).message); }
+      toast.success(action === 'clear' ? 'Done. The crew was told.' : action === 'note' ? 'Sent to the household.' : 'Done. Both sides were told.');
+    } catch (error) {
+      setProblem(apiError(error).message);
+      // Refused: somebody else may have moved this money meanwhile. The case is read again and shows what is so now; a new
+      // sum is only ever sent after a new question about it.
+      if (apiError(error).status) onChange(null);
+    }
     setBusy('');
   };
   return (
@@ -65,9 +70,9 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       {(open || visit.can_refund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
           <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : 'Money back'}</p>
-          <Field label="Note to the household and the crew" hint="Needed for every decision. Both sides read it.">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+          <Field label="Your note" hint={visit.stop?.reason === 'wrong_home' ? 'This household may not know about the wrong home. A note goes to the household; "Work may go on" tells only the crew.' : waits ? 'Needed. A note goes to the household, and the crew can read it too. "Work may go on" tells only the crew.' : 'Needed for every decision. A note goes to the household, and the crew can read it too.'}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
-          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send a note'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(visit.status === 'done' && visit.charge_due_text ? [['resolve', visit.charge_due_text] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
+          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send to the household'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(visit.status === 'done' && visit.charge_due_text ? [['resolve', visit.charge_due_text] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
           {visit.can_refund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={(text) => { setTyped(text); setProblem(''); return parseDollars(text); }} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off and charge the rest' : 'Cancel the charge'}</Busy></button></div>}
         </div>
       )}

@@ -76,7 +76,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
       setSheet(null);
       if (done) toast.success(done);
     } catch (error) {
-      setProblem(apiError(error).message);
+      setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
     } finally { setBusy(''); }
   };
@@ -119,6 +119,14 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
     setBusy('');
   };
 
+  /** A report that didn't get through pauses nothing, and says so; with no answer at all, what is so is read again. */
+  const notPaused = (error: unknown) => {
+    const { message, status } = apiError(error);
+    if (visit.status !== 'done' || visit.problem?.status === 'open') return message;
+    if (status) return `${message} The charge isn't paused.`;
+    crewDays.readVisit(id, who).then((r) => { setVisit(r.booking); if (r.booking.problem?.status === 'open') setProblem(''); }).catch(() => {});
+    return "We couldn't confirm that the charge is paused. Check your connection and try again.";
+  };
   /** One press while the charge is near: the money waits first, and what is wrong is asked after. */
   const reportNow = async () => {
     if (visit.status !== 'done' || visit.problem?.status === 'open') { open('report'); return; }
@@ -127,7 +135,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
     setProblem('');
     try { setVisit((await crewDays.pauseForProblem(id, who)).booking); } catch (error) {
       // An older server wants the words first: the form asks for them, and pauses when it is sent.
-      if (apiError(error).code !== 'VALIDATION') { setProblem(apiError(error).message); setBusy(''); return; }
+      if (apiError(error).code !== 'VALIDATION') { setProblem(notPaused(error)); setBusy(''); return; }
     }
     setBusy('');
     setPressed(false);
@@ -343,7 +351,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
           </div>
         )}
       </BottomSheet>
-      <BottomSheet open={sheet === 'report'} onClose={() => setSheet(null)} title={visit.problem?.status === 'open' && visit.problem.note ? 'Add to your report' : "What's wrong?"} subhead={visit.status === 'paid' ? 'Pantopus support takes it from here.' : visit.problem?.status === 'open' ? 'The charge is paused. Take your time with the details.' : 'The charge waits while Pantopus support looks into it. Only your home is paused.'} tall>
+      <BottomSheet open={sheet === 'report'} onClose={() => setSheet(null)} title={visit.problem?.status === 'open' && visit.problem.note ? 'Add to your report' : "What's wrong?"} subhead={visit.status === 'paid' ? 'Pantopus support takes it from here.' : visit.problem?.status === 'open' ? 'The charge is paused. Take your time with the details.' : visit.status === 'done' ? 'Sending this pauses the charge for your home.' : 'The crew and Pantopus support hear about it.'} tall>
         <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)); }}>
           {!(visit.problem?.status === 'open' && visit.problem.note) && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined}>{pressed && !choice && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
           <Field label="What happened?" error={pressed && !note.trim() ? 'Say what happened, so it can be put right.' : null} hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>

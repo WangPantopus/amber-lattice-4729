@@ -40,11 +40,13 @@ export function OfferBody({ problem, side, paid }: { problem: Case; side: 'house
   if (back) return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<Photos photos={visit.photos} label="Photo of the return visit" lead /></div>;
   if (!offer) return null;
   const total = offer.total_cents;
+  // What went back before this offer: without it the sums below don't add up.
+  const before = total !== null && problem.original_total_cents && offer.back_cents !== null ? problem.original_total_cents - total - offer.back_cents : 0;
   return (
     <div className="space-y-3">
       {offer.kind === 'finish' && offer.visit_text && <p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{offer.visit_text}, at no extra cost</p>}
       {offer.kind === 'lower_price' && total !== null && (
-        <Rows rows={[...(problem.original_total_cents ? [{ label: 'Agreed total', value: dollars(problem.original_total_cents) }] : []),
+        <Rows rows={[...(problem.original_total_cents ? [{ label: 'Agreed total', value: dollars(problem.original_total_cents) }] : []), ...(before > 0 ? [{ label: side === 'household' ? 'Already back to your card' : 'Already given back', value: `−${dollars(before)}` }] : []),
           { label: <>{side === 'household' ? 'You pay' : 'They pay'}{offer.tax_cents ? <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(offer.tax_cents)} sales tax</span> : null}</>, value: dollars(total), strong: true },
           ...(offer.back_cents ? [{ label: side === 'household' ? (paid ? 'Back to your card' : 'Taken off') : 'Taken off, or given back if they paid', value: dollars(offer.back_cents) }] : []), ...(offer.you_keep_cents !== undefined ? [{ label: 'You keep', value: dollars(offer.you_keep_cents) }] : [])]} />
       )}
