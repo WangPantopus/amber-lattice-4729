@@ -418,7 +418,7 @@ async function dateAsked(day, booking, text) {
 }
 async function visitMoved(day, booking) {
   await household(day, booking, { type: visit('visit_moved'), title: `Your visit moved to ${rules.formatDay(booking.service_date)}`,
-    body: `${await crewName(day)} agreed. Same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : `We'll hold it on ${cards.label(booking)} before the new date.`}` });
+    body: `${await crewName(day)} agreed.${booking.proposal?.date_ask?.crew_note ? ` ${booking.proposal.date_ask.crew_note}` : ''} Same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : `We'll hold it on ${cards.label(booking)} before the new date.`}` });
 }
 async function dateOffered(day, booking, text) {
   await household(day, booking, { type: visit('date_offered'), title: `${await crewName(day)} can come ${text}`, body: `Say yes and your visit moves. Until then it stays as it is. Answer by ${by(booking.proposal.date_ask.due_at, day)}.`, button: 'See the new day' });
