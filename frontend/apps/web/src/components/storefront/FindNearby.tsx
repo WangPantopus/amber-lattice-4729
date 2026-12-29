@@ -31,7 +31,7 @@ function Search({ draft, onClose }: { draft: string; onClose: () => void }) {
   const area = useAreaPicker((message) => toast.error(message));
   const point = area.viewingLat != null && area.viewingLng != null ? { lat: area.viewingLat, lng: area.viewingLng } : null;
   return (
-    <BottomSheet open onClose={onClose} title="Find it nearby" subhead="Only you see what you look for.">
+    <BottomSheet open onClose={onClose} title="Find it nearby" subhead="Nobody on the plan sees what you look for.">
       <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (text.trim().length >= 2) setAsked(text.trim()); }}>
         <label htmlFor={box} className="sr-only">What to look for</label>
         <input id={box} type="search" value={text} maxLength={80} autoComplete="off" onChange={(event) => setText(event.target.value)}
