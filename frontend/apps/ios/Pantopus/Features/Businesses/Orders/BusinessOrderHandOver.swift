@@ -110,6 +110,10 @@ struct BusinessOrderHandOver: View {
                     if digits != typed { code = digits }
                     if !digits.isEmpty { problem = nil }
                 }
+                // The box rests while the server answers, which closes the keyboard: after a wrong code it is open for the next.
+                .onChange(of: isBusy) { _, busy in
+                    if !busy, problem != nil { isTyping = true }
+                }
             if let problem {
                 Text("\(problem) Nothing was handed over.")
                     .scaledFont(14)
@@ -129,10 +133,7 @@ struct BusinessOrderHandOver: View {
         let said = code
         problem = await actions.onCode(said)
         code = ""
-        guard let problem else {
-            isTyping = false
-            return
-        }
+        guard let problem else { return }
         isTyping = true
         AccessibilityNotification.Announcement(problem).post()
     }
