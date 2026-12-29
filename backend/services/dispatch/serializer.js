@@ -417,7 +417,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     // eslint-disable-next-line no-unused-vars
     quotes: quotes.map(({ _deposit_state, _deposit_invoice_id, ...quote }) => quote),
     fulfiller,
-    pending_approval: pending,
+    pending_approval: home ? pending : null,
     home_log_id: home && context.records.has(dispatch.id) ? dispatch.home_log_id : null,
     terms_digest: dispatch.terms_digest || null,
     address: addressOf(home) || undefined,
@@ -425,9 +425,10 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     access: !home || (closed && !dispatch.access_kind) ? undefined : accessOf(dispatch, withNote),
     actions: {
       ...NO_ACTIONS,
-      route: status === 'drafting',
+      route: Boolean(home) && status === 'drafting',
       // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
-      approve: (status === 'offers_ready' && quotes.length > 0) || (status === 'changed' && dispatch.route_mode === 'crew_day'),
+      approve: Boolean(home) && ((status === 'offers_ready' && quotes.length > 0)
+        || (status === 'changed' && dispatch.route_mode === 'crew_day')),
       // With a deposit paid, calling the job off is the business's (it refunds it): the requester messages them.
       cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid && !billed),
       // A hold of the requester's own that still wants its card (paid help not sent yet; a Crew Day quote chosen).

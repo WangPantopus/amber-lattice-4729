@@ -161,7 +161,7 @@ function Body({ value, answer, businessId }: {
       ) : (
         <>
           {value.crew_day?.text ? <p data-testid="dispatch.crewDayText" className="text-[15px] text-app-text">{value.crew_day.text}</p> : null}
-          <ReapproveChanged value={value} />
+          {value.actions?.approve ? <ReapproveChanged value={value} /> : null}
           <HoldOwed value={value} />
           {!fulfiller && status === 'routing' && PERSON_POOLS.has(value.route_mode ?? '') ? (
             <div data-testid="dispatch.asked" className={CARD}>
@@ -178,7 +178,7 @@ function Body({ value, answer, businessId }: {
             </div>
           ) : null}
 
-          {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare value={value} /> : null}
+          {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare key={`${value.id}:${value.home_id ?? ''}`} value={value} /> : null}
 
           {fulfiller ? <RunnerPickup value={value} /> : null}
           <JobCard key={`${value.id}:${value.home_id ?? ''}`} value={value} />

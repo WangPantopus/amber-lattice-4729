@@ -27,7 +27,7 @@ const DISPATCH_NON_RESIDENT_ROLES = new Set([...NON_RESIDENT_ROLES, 'restricted_
  */
 async function residentAccess(homeId, userId) {
   try {
-    const access = await checkHomePermission(homeId, userId);
+    const access = await checkHomePermission(homeId, userId, 'home.view');
     const occupancy = access?.occupancy || null;
     const resident = Boolean(access?.hasAccess) && isVerifiedResident(access)
       && (!occupancy || currentOccupancy(occupancy))
