@@ -8412,9 +8412,13 @@ function fulfillmentDetails(value) {
 // A reassignment can leave the previous urgent_details on the row.
 // Legacy statuses can lack timestamps. Never carry a known older leg forward.
 function priorAssignment(gig, details) {
-  const changed = details.fulfillment_status_updated_at;
-  if (!gig.accepted_at || !changed) return false;
-  return !(Date.parse(changed) >= Date.parse(gig.accepted_at));
+  if (details.fulfillment_status_updated_at == null) return false;
+  const { timestampMicros } = require('../services/chatReadState');
+  const changed = timestampMicros(details.fulfillment_status_updated_at);
+  if (changed == null || changed > BigInt(Date.now()) * 1000n) return true;
+  if (gig.accepted_at == null) return false;
+  const accepted = timestampMicros(gig.accepted_at);
+  return accepted == null || changed < accepted;
 }
 
 function canAdvanceFulfillment(previous, status) {
