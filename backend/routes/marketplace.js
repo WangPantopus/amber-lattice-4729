@@ -189,10 +189,13 @@ const createSavedSearchSchema = Joi.object({
     shops: Joi.boolean().allow(null),
   }).default({}),
   label: Joi.string().trim().max(100).allow('', null),
-  latitude: Joi.number().min(-90).max(90).required(),
-  longitude: Joi.number().min(-180).max(180).required(),
+  latitude: Joi.number().min(-90).max(90),
+  longitude: Joi.number().min(-180).max(180),
   radius_miles: Joi.number().greater(0).max(savedSearchService.MAX_RADIUS_MILES).required(),
   notify: Joi.boolean().default(true),
+  // Only a shop watch may leave its point out: it is around the person's home then, as item search looks.
+}).and('latitude', 'longitude').when(Joi.object({ filters: Joi.object({ shops: Joi.valid(true).required() }).unknown().required() }).unknown(), {
+  otherwise: Joi.object({ latitude: Joi.required(), longitude: Joi.required() }),
 });
 
 /**
@@ -202,7 +205,18 @@ const createSavedSearchSchema = Joi.object({
  */
 router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), async (req, res) => {
   try {
-    const { query, filters, label, latitude, longitude, radius_miles: radiusMiles, notify } = req.body;
+    const { query, filters, label, radius_miles: radiusMiles, notify } = req.body;
+    let { latitude, longitude } = req.body;
+    if (latitude === undefined) {
+      const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
+      const homeId = await resolveViewerHomeId(req.user.id);
+      const home = homeId ? await resolveHomeLocation(homeId) : null;
+      if (home?.lat == null || home?.lon == null) {
+        return res.status(400).json({ error: 'Add your home, or share where you are, to watch for things nearby.', code: 'LOCATION_REQUIRED' });
+      }
+      latitude = home.lat;
+      longitude = home.lon;
+    }
     const { search, updated } = await savedSearchService.createSavedSearch({
       userId: req.user.id, query, filters, label, latitude, longitude, radiusMiles, notify,
     });
