@@ -168,14 +168,11 @@ internal fun ShopAreaSheet(
     val label by picker.locationLabel.collectAsStateWithLifecycle()
     val notice by picker.sheetNotice.collectAsStateWithLifecycle()
     val locating by picker.isLocating.collectAsStateWithLifecycle()
-    // Closed by the choice itself.
+    // Closed by the choice itself; before it was seen open, "not open" only means not yet.
     var opened by remember { mutableStateOf(false) }
     SideEffect { picker.onChange = onChanged }
-    LaunchedEffect(Unit) {
-        picker.openSwitcher()
-        opened = true
-    }
-    LaunchedEffect(open, opened) { if (opened && !open) onClose() }
+    LaunchedEffect(Unit) { picker.openSwitcher() }
+    LaunchedEffect(open) { if (open) opened = true else if (opened) onClose() }
     val context = LocalContext.current
     val question =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->

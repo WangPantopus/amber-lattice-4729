@@ -137,8 +137,8 @@ data class OrderBookShopState(
 
 /** Why "Use my location" found nowhere, as the page says it. */
 enum class NoLocation(val words: String) {
-    Refused("Location is off for Pantopus. You can add your home instead."),
-    NotFound("We couldn't find where you are. Try again, or add your home."),
+    Refused("Location is off for Pantopus. Choose an area, or add your home."),
+    NotFound("We couldn't find where you are. Try again, choose an area, or add your home."),
 }
 
 /** One search of the businesses and of what they sell. */
