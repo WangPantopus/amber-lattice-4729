@@ -25,6 +25,7 @@ const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const dayTime = require('./dayTime');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const PRICE_MINUTES = 15;
@@ -128,7 +129,7 @@ async function mustTake(day, { exceptId = null, optionId = null } = {}) {
   if (!found) bookings().mustBeTaking(day);
   if (!found.open) throw new CrewDayError(409, 'NO_TIME_TODAY', REFUSED[found.reason], { reason: found.reason });
   if (optionId && (day.price_options || []).find((one) => one.id === optionId)?.needs_look) throw new CrewDayError(409, 'NEEDS_LOOK', 'The crew has to look at this one first, so it can\'t join today. Ask for another day.');
-  if (!(await require('./paidRoutes').view('household')).open) bookings().mustBeTaking(day);
+  if (!pilot.within(await require('./paidRoutes').view('household'), 'household', day).open) bookings().mustBeTaking(day);
   return true;
 }
 /** A walk-up's price stands for a quarter of an hour, and never past the day. */
