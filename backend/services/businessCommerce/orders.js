@@ -1730,7 +1730,7 @@ const IN_HAND = ['refunded_partial', 'disputed', 'transfer_pending', 'transferre
 /**
  * Ended card orders whose payment is still neither let go nor returned, `older` than a day or not: settled now. Some can't be yet, so
  * no run may stop at those: the ids are cut into parts of about `limit`, and each minute takes the next part whole. An older one has
- * its turn once an hour. Answers how many were looked at.
+ * its turn once an hour, one that failed too. Answers how many were looked at.
  */
 async function settleTurn({ older, limit, now }) {
   const dayAgo = new Date(now - DAY_MS).toISOString();
@@ -1745,12 +1745,23 @@ async function settleTurn({ older, limit, now }) {
   const rounds = older ? 60 : 1;
   const parts = rounds * 2 ** Math.max(0, Math.ceil(Math.log2(count / (limit * rounds))));
   const part = Math.floor(now / 60000) % parts;
-  let asked = ended('*, payment:payment_id!inner(payment_status, dispute_id)').gte('id', partEdge(part, parts));
-  if (part + 1 < parts) asked = asked.lt('id', partEdge(part + 1, parts));
-  const { data, error } = await asked.order('id').limit(limit * 10);
-  if (error) throw new Error(error.message);
-  for (const { payment: _payment, ...order } of data || []) await payments.settleClosed(order);
-  return (data || []).length;
+  const page = limit * 10;
+  let looked = 0;
+  for (let last = null; ;) {
+    let asked = ended('*, payment:payment_id!inner(payment_status, dispute_id)');
+    asked = last ? asked.gt('id', last) : asked.gte('id', partEdge(part, parts));
+    if (part + 1 < parts) asked = asked.lt('id', partEdge(part + 1, parts));
+    const { data, error } = await asked.order('id').limit(page);
+    if (error) throw new Error(error.message);
+    for (const { payment: _payment, ...order } of data || []) {
+      // One that fails is left for its next turn, and the ones after it have theirs now.
+      await payments.settleClosed(order)
+        .catch((err) => logger.warn('businessOrders.unsettled_order_failed', { orderId: order.id, error: err.message }));
+    }
+    looked += (data || []).length;
+    if ((data || []).length < page) return looked;
+    last = data[data.length - 1].id;
+  }
 }
 
 /**
