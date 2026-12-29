@@ -10,8 +10,8 @@
  *  - Two servers can never both give away the last room, without a lock and without a table (`take`). Each writes its claim on
  *    its own row first, and only then adds everything up, other claims included. Both have written before either counts, so
  *    whoever counts last sees both. When both are refused, each takes its claim back, waits a moment by chance and tries again.
- *  - A claim is good for two minutes. What makes the commitment does it only while its own claim still stands (`stands`): one
- *    that ran out while a bank was asked commits nothing.
+ *  - A claim counts until it became a commitment, its own attempt took it back, or somebody found out what became of it
+ *    (./claims.js). Time alone never gives room back, and a server that wakes up late can't commit on an old one.
  *  - The two older ways, a day asked for through a request (dispatch/crewDays.js) and a street's payment link
  *    (businessMoney/crewDayLinks.js), take nothing new at all. What is on them counts.
  *  - A record that can't be read counts as closed.
@@ -25,9 +25,6 @@ const store = require('./store');
 const commitment = require('./commitment');
 
 const { CrewDayError } = rules;
-const CLAIM_MS = 2 * 60 * 1000;
-// The last moment a claim may still become a commitment: what is written then arrives while everybody still counts it.
-const CLAIM_USABLE_MS = CLAIM_MS - 15 * 1000;
 const TRIES = 4;
 const REVIEWED = 'exposure_review';
 // A day asked for through a request: booked and not settled, then settled.
@@ -42,7 +39,6 @@ const money = () => require('./money');
 
 // ── What counts ────────────────────────────────────────────────
 
-const claimed = (at, now) => Boolean(at) && now - Date.parse(at) < CLAIM_MS;
 const isDisputed = (p) => p.payment_status === 'disputed' || (Boolean(p.dispute_id) && !DECIDED.includes(p.dispute_status));
 /** Something on it is still open: a report, a refund on its way, or the time to appeal. */
 function openCase(booking) {
@@ -75,19 +71,21 @@ async function taken() {
   });
 }
 
-/** Homes that reserved and haven't paid, those whose card is being asked, and extra work being approved, each charge for itself. */
-async function promised(now) {
-  const waiting = rules.COMMITTED.filter((status) => status !== 'paid').join(',');
-  const since = new Date(now - CLAIM_MS).toISOString();
-  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, consent_at, extra')
-    .or(`status.in.(${waiting}),and(status.eq.price_offered,consent_at.gte.${since})`), 'exposure_promised');
+/** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
+async function promised() {
+  const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
+  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra')
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null`), 'exposure_promised');
   return homes.flatMap((b) => {
     const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, ...more });
-    const asking = b.status === 'price_offered';
-    const adding = b.extra?.status === 'open' && claimed(b.extra.claimed_at, now);
-    return [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: asking ? 'Its card is being asked' : 'Reserved, not paid', claim: asking }),
-      ...rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })),
-      ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, why: 'Extra work being approved', claim: true })] : [])];
+    const committed = waiting.includes(b.status);
+    const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
+    const adding = b.extra?.claim;
+    const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
+    return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
+      : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })] : []),
+    ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
+    ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });
 }
 
@@ -109,7 +107,7 @@ async function reviews() {
 async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
-  const waiting = await promised(now);
+  const waiting = await promised();
   const [charges, others, seen] = await Promise.all([taken(), asked(config, now), reviews()]);
   const counted = [...waiting, ...others, ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
     .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until }))]
@@ -138,21 +136,21 @@ async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0 } = {}) {
 
 /**
  * Room for one commitment of `cents`, or a refusal. `key` names it as `promised` does. `claim()` writes the claim on its own row and
- * answers the time it wrote, `letGo(at)` takes that one back. Answers the time: what commits has to check it (`stands`).
+ * answers its mark, `letGo(mark)` takes that one back. Answers the mark: what commits writes only where it still stands (./claims.js).
  */
 async function take({ key, cents, charges = 1, reader = 'household', claim, letGo }) {
   for (let left = TRIES; ; left -= 1) {
     /* eslint-disable no-await-in-loop -- one try after the other */
-    const at = await claim();
+    const mark = await claim();
     let now;
     try {
       now = await standing();
     } catch (err) {
-      await letGo(at);
+      await letGo(mark);
       throw err;
     }
-    if (now.state !== 'closed' && !now.stopped.length && roomFor(now, key, cents, charges)) return at;
-    await letGo(at);
+    if (now.state !== 'closed' && !now.stopped.length && roomFor(now, key, cents, charges)) return mark;
+    await letGo(mark);
     // Somebody else is being asked this very moment: one of the two may go, or give its room back.
     const rival = now.counted.some((one) => one.claim && one.key !== key);
     if (now.state === 'closed' || now.stopped.length || !rival || left <= 1) throw refusal(now.state, reader);
@@ -160,11 +158,6 @@ async function take({ key, cents, charges = 1, reader = 'household', claim, letG
     /* eslint-enable no-await-in-loop */
   }
 }
-/** Claims from before this moment have run out. */
-const claimsSince = () => new Date(Date.now() - CLAIM_MS).toISOString();
-/** Whether a claim may still become a commitment. */
-const stands = (at) => Date.now() - Date.parse(at) < CLAIM_USABLE_MS;
-
 /** The two older ways take nothing new, whatever else is open. */
 const olderWay = (reader = 'household') => refusal('paused', reader);
 
@@ -196,7 +189,7 @@ async function exposure() {
   const { config } = now;
   const newest = now.reviews[0] || null;
   return { state: now.state, reasons: now.reasons, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
-    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, counted: now.counted.sort((a, b) => b.risk_cents - a.risk_cents).slice(0, 200).map(({ claim: _claim, ...one }) => one), losses: now.losses,
+    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, counted: now.counted.sort((a, b) => b.risk_cents - a.risk_cents).slice(0, 200).map(({ claim, ...one }) => ({ ...one, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null })), losses: now.losses,
     stops: now.stopped, review: newest, review_waits_for_founder: Boolean(now.stopped.length && newest && !(config.reopened_at && config.reopened_at >= Date.parse(newest.at))), review_fields: commitment.REVIEW, next_review: newest?.next_review || null,
     limits: config.limits && { reserve_cents: config.limits.funded_cents, max_outstanding_cents: now.ceiling_cents, contingency_cents: config.limits.protected_cents, max_loss_cents: config.max_loss_cents } };
 }
@@ -216,4 +209,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { take, stands, claimsSince, mustBeOpen, olderWay, mustNotBeStopped, view, exposure, review };
+module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, view, exposure, review };

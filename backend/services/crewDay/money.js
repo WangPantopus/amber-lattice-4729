@@ -906,10 +906,12 @@ async function runHolds({ now = new Date() } = {}) {
  * Whether the bank has said what became of every card this visit asked before, but for the hold it has now. What isn't needed is
  * let go on the way. False while the bank doesn't answer for one of them: until then nobody knows whether a hold exists.
  */
-async function allKnown(booking) {
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, created_at').eq('crew_day_booking_id', booking.id).neq('status', 'paid').order('created_at').limit(100);
+async function allKnown(booking, { cents = null, since = null } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, total_cents, created_at').eq('crew_day_booking_id', booking.id).neq('status', 'paid').order('created_at').limit(100);
   if (error) throw store.unavailable('holds_known', error);
-  for (const invoice of (data || []).filter((one) => !invoicesOf(booking).includes(one.id))) {
+  // Of extra work only its own: another card check of this home may be under way. A minute for clocks that differ.
+  const about = (one) => cents === null || (one.total_cents === cents && Date.parse(one.created_at) >= Date.parse(since) - 60 * 1000);
+  for (const invoice of (data || []).filter((one) => !invoicesOf(booking).includes(one.id) && about(one))) {
     /* eslint-disable no-await-in-loop -- a few */
     if (!invoice.payment_id && invoice.status === 'void') continue; // eslint-disable-line no-continue
     try {
