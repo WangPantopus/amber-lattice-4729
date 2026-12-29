@@ -188,7 +188,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
         <div className="space-y-5">
           <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>
           {!sheet && <Problem>{problem}</Problem>}
-          {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="New bookings are paused" body={day.paid_routes.text} />}
+          {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={day.paid_routes.text} />}
           {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('open', () => crewDays.openDay(day.id), () => 'Your Crew Day is open. Share the link.')}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
           {can.confirm_early && <button type="button" className={crewButton} onClick={() => open('confirm')}>Confirm with {day.committed} {day.committed === 1 ? 'home' : 'homes'}</button>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}

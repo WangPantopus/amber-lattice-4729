@@ -62,7 +62,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
             {list.readiness.missing.includes('set_up_payouts') && <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={`${secondaryButton} !w-auto`}>Set up payouts</Link>}</div>
         </StateCard>
       )}
-      {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="New bookings are paused" body={list.paid_routes.text} />}
+      {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={list.paid_routes.text} />}
       {group('Needs you', list.needs_you)}
       {group('Coming up', list.active)}
       {list.requests.length > 0 && (
