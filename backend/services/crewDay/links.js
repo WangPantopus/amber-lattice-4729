@@ -8,6 +8,7 @@
  *    the mail that goes to that address.
  *  - The link it carries is a new one. The old one ends when the new one is opened, which takes the mailbox: nobody who only
  *    knows the address can cut a guest off.
+ *  - A link ends some time after its visit is over (./linkEnd.js). A visit of any age gets a new one here.
  *  - Another address is proven with a code before it is used. From then on the old link is off, and the old address is told.
  *  - The code is bound to the address it went to. It lives in the columns the first proof used, which are free since then.
  *  - Whether a home is the crew's own customer keeps going by the address its visit began with (`firstAddress`): a change of
@@ -21,12 +22,11 @@ const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
 const guests = require('./guests');
+const linkEnd = require('./linkEnd');
 
 const { CrewDayError } = rules;
 const nowIso = () => new Date().toISOString();
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Visits that are over stay reachable this long.
-const PAST_DAYS = 90;
 const MAILS_AT_ONCE = 5;
 const LINK_WAIT_MS = 10 * 60 * 1000;
 const LINKS_A_DAY = 5;
@@ -58,11 +58,11 @@ async function mayMail(anchor, ids) {
 
 async function mailLinks(email) {
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('contact_email', email).not('status', 'in', '(unverified,cancelled,declined)')
-    .gte('service_date', new Date(Date.now() - PAST_DAYS * DAY_MS).toISOString().slice(0, 10)).order('service_date').limit(50);
+    .order('service_date', { ascending: false }).limit(50);
   if (error) throw store.unavailable('link_again', error);
   const today = new Date().toISOString().slice(0, 10);
   // What is still to come first, the soonest first; then what is over, the latest first.
-  const visits = [...(data || []).filter((b) => b.service_date >= today), ...(data || []).filter((b) => b.service_date < today).reverse()];
+  const visits = [...(data || []).filter((b) => b.service_date >= today).reverse(), ...(data || []).filter((b) => b.service_date < today)];
   if (!visits.length || !await mayMail(visits[0], visits.map((b) => b.id))) return;
   const days = await store.daysById(visits.map((b) => b.crew_day_id));
   for (const booking of visits.slice(0, MAILS_AT_ONCE)) {
@@ -165,6 +165,7 @@ async function confirmEmail(booking, day, body = {}) {
     throw refused ? store.unavailable('email_change', refused) : new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   }
   await forgetUnproven((q) => q.eq('booking_id', booking.id)).catch(() => {});
+  await linkEnd.noteSent(moved, moved.link_version).catch((err) => logger.warn('crewDay.link_sent_unsaved', { error: err.message }));
   await require('./notices').emailChanged(day, moved, booking.contact_email).catch(() => {});
   return moved;
 }
