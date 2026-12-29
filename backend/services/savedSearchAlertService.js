@@ -7,8 +7,7 @@
  * fan-out failure must never fail the post.
  *
  * Matching dimensions (NULL = unconstrained): category (case-insensitive;
- * a native key such as "petcare" matches its label), price window, schedule_type, pay_type, keyword (substring
- * of title/description), and haversine distance within radius_miles of
+ * a native key such as "petcare" matches its label), price window, schedule_type, pay_type, words across the task text, and haversine distance within radius_miles of
  * the saved center. Per-search alerts are throttled to one per
  * `THROTTLE_MINUTES` via `last_notified_at`. Nobody is told of a task from
  * somebody across a block from them, as the task list leaves it out.
@@ -17,15 +16,13 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
-const { createNotification } = require('./notificationService');
-const parsePoint = require('../utils/parsePostGISPoint');
+const { createNotification, pushStoredNotification } = require('./notificationService');
+const { pushWindow } = require('./heldPushes');
+const { savedSearchAudience } = require('./gig/publication');
 const { isLaunchNotificationHidden } = require('../utils/featureFlags');
-const { clinicalDirectoryOnly } = require('../utils/clinicalDirectory');
-const { blockedUserIds } = require('./blockService');
 const logger = require('../utils/logger');
 const { typedWords, holdsWord } = require('../utils/typedWords');
 const { canonicalGigCategory } = require('./magicTaskService');
-const { gigShownPoint } = require('../utils/locationPrivacy');
 
 const THROTTLE_MINUTES = 30;
 const EARTH_RADIUS_MILES = 3958.8;
@@ -61,89 +58,85 @@ function matches(search, gig, gigLat, gigLon) {
   return haversineMiles(search.latitude, search.longitude, gigLat, gigLon) <= radius;
 }
 
-/**
- * Everybody across a block, either way, from the task's poster: the account it is posted as, and the person who posted it
- * for a business. If the blocks can't be read this throws, and no alert goes out.
- */
-async function acrossABlock(gig) {
-  const posters = [...new Set([gig.user_id, gig.created_by].filter(Boolean))];
-  const blocked = await Promise.all(posters.map(blockedUserIds));
-  return new Set(blocked.flatMap((ids) => [...ids].map(String)));
-}
-
-// The insert result is a hint, never permission to notify. In particular Magic
-// posts are open during Undo. Use the same visible point as the task list.
-async function currentPost(post) {
-  const { data: gig, error } = await supabaseAdmin.from('Gig')
-    .select('id,user_id,created_by,status,title,description,category,price,tags,schedule_type,pay_type,scope_version,undo_expires_at,deadline,exact_location,location_precision,reveal_policy')
+// The insert result is a hint, never permission to notify. Preserve the actor
+// and published revision even when an edit did not advance the scope version.
+async function samePost(post) {
+  const { data, error } = await supabaseAdmin.from('Gig')
+    .select('user_id,created_by,title,updated_at')
     .eq('id', post.id).eq('status', 'open').eq('scope_version', post.scope_version).maybeSingle();
   if (error) throw error;
-  if (!gig || gig.user_id !== post.user_id || gig.created_by !== post.created_by || gig.title !== post.title ||
-      (gig.undo_expires_at ?? null) !== (post.undo_expires_at ?? null) ||
-      (gig.deadline && !(Date.parse(gig.deadline) > Date.now())) ||
-      (gig.undo_expires_at && !(Date.parse(gig.undo_expires_at) < Date.now())) ||
-      clinicalDirectoryOnly(gig.title, gig.description, ...(gig.tags || []))) return null;
-  const point = parsePoint(gig.exact_location);
-  if (!Number.isFinite(point?.latitude) || !Number.isFinite(point?.longitude)) return null;
-  const coords = gigShownPoint(point, gig);
-  return coords ? { gig, coords } : null;
+  return data && data.user_id === post.user_id && data.created_by === post.created_by
+    && data.title === post.title && (!post.updated_at || data.updated_at === post.updated_at);
 }
 
-function eligible(search, { gig, coords }) {
-  return search.notify && search.user_id !== gig.user_id && search.user_id !== gig.created_by &&
-    (!search.last_notified_at || Date.parse(search.last_notified_at) < Date.now() - THROTTLE_MINUTES * 60000) &&
-    matches(search, gig, coords.latitude, coords.longitude);
+const TYPE = 'gig_saved_search_match';
+
+// Recheck the actual matching searches for this person. Another active alert
+// cannot stand in for a paused, removed or moved search.
+async function stillClaimed(key, post, userId, ids, stamp) {
+  for await (const { searchIds } of savedSearchAudience({ ...key, recipientId: userId }, matches)) {
+    const current = ids.filter(id => searchIds.includes(id));
+    if (!current.length || !(await samePost(post))) return [];
+    const { data, error } = await supabaseAdmin.from('GigSavedSearch').select('id')
+      .eq('user_id', userId).eq('notify', true).eq('last_notified_at', stamp).in('id', current);
+    if (error) throw error;
+    return data.map(row => row.id);
+  }
+  return [];
 }
 
-// One conditional write claims the matching searches of one recipient. An
-// opt-out or a competing alert wins over this scan. Never roll back a newer
-// claim or another person's search if a notice was suppressed.
-async function notifyMatches(post, userId, hits) {
-  const claimedAt = new Date().toISOString();
+// Claim all matching searches together. The unique notification key prevents
+// another effect even after a restart or a later replay outside the throttle.
+async function notifyMatches(key, post, { recipientId: userId, searchIds }) {
   const cutoff = new Date(Date.now() - THROTTLE_MINUTES * 60000).toISOString();
-  const { data: claimed, error } = await supabaseAdmin.from('GigSavedSearch')
-    .update({ last_notified_at: claimedAt }).in('id', hits.map((s) => s.id))
-    .eq('user_id', userId).eq('notify', true)
-    .or(`last_notified_at.is.null,last_notified_at.lt.${cutoff}`).select('id');
+  const available = query => query.eq('user_id', userId).eq('notify', true)
+    .or(`last_notified_at.is.null,last_notified_at.lt.${cutoff}`);
+  const { data: hits, error: readError } = await available(supabaseAdmin.from('GigSavedSearch')
+    .select('id,last_notified_at').in('id', searchIds));
+  if (readError) throw readError;
+  if (!hits.length || !(await samePost(post))) return false;
+  const claimedAt = new Date().toISOString();
+  const { data: claimed, error } = await available(supabaseAdmin.from('GigSavedSearch')
+    .update({ last_notified_at: claimedAt }).in('id', hits.map(s => s.id))).select('id');
   if (error) throw error;
-  if (!claimed?.length) return false;
+  if (!claimed.length) return false;
   const keep = new Set();
   try {
-    if ((await acrossABlock(post)).has(String(userId))) return false;
-    const [latest, searches] = await Promise.all([
-      currentPost(post),
-      supabaseAdmin.from('GigSavedSearch').select('*').eq('user_id', userId).eq('notify', true)
-        .eq('last_notified_at', claimedAt).in('id', claimed.map((s) => s.id)),
-    ]);
-    if (!latest || searches.error) return false;
-    const { gig, coords } = latest;
-    const matching = searches.data.filter((search) => matches(search, gig, coords.latitude, coords.longitude));
-    const search = matching[0];
-    if (!search) return false;
-
+    const matching = await stillClaimed(key, post, userId, claimed.map(row => row.id), claimedAt);
+    if (!matching.length || isLaunchNotificationHidden(TYPE, 'personal')) return false;
     const id = randomUUID();
     const notice = await createNotification({
-      id, userId,
-      type: 'gig_saved_search_match',
+      id, userId, type: TYPE, sendPush: false,
       title: 'New task matches your saved search',
-      body: search.name ? `${search.name}: ${gig.title}` : gig.title,
+      body: 'Open the task to see the details.',
       icon: 'search',
-      link: `/gigs/${gig.id}`,
-      metadata: { gig_id: gig.id, saved_search_id: search.id },
-      idempotencyKey: `gig-search:${gig.id}:${gig.scope_version}:${userId}`,
+      link: `/gigs/${key.gigId}`,
+      metadata: { gig_id: key.gigId, saved_search_id: matching[0] },
+      idempotencyKey: `gig-search:${key.gigId}:${key.scopeVersion}:${userId}`,
     });
     // A socket error can follow a successful insert. Only this attempt's
-    // stored row counts here. Push delivery is asynchronous and independent.
+    // own stored row counts. Never repeat transport on an ambiguous answer.
     if (!notice) {
       const saved = await supabaseAdmin.from('Notification').select('id').eq('id', id).eq('user_id', userId).maybeSingle();
       if (!saved.data) return false;
     }
-    matching.forEach((s) => keep.add(s.id));
+    matching.forEach(searchId => keep.add(searchId));
+    if (notice) {
+      try {
+        // A suggestion skipped during quiet hours has no catch-up push.
+        const { until } = await pushWindow(userId);
+        if (!until && (await stillClaimed(key, post, userId, matching, claimedAt)).length) {
+          await pushStoredNotification(notice);
+        }
+      } catch (err) {
+        logger.warn('Saved search push unconfirmed', { code: err.code });
+      }
+    }
     return true;
   } finally {
     for (const row of claimed) {
       if (keep.has(row.id)) continue;
-      const old = hits.find((s) => s.id === row.id);
+      const old = hits.find(s => s.id === row.id);
       const { error: reset } = await supabaseAdmin.from('GigSavedSearch')
         .update({ last_notified_at: old.last_notified_at }).eq('id', row.id)
         .eq('user_id', userId).eq('last_notified_at', claimedAt);
@@ -156,35 +149,21 @@ async function notifyMatches(post, userId, hits) {
 async function alertMatchingSavedSearches(post, place) {
   let notified = 0;
   try {
-    if (!post?.id || !post.scope_version || !Number.isFinite(place?.latitude) || !Number.isFinite(place?.longitude) ||
-        isLaunchNotificationHidden('gig_saved_search_match', 'personal')) return { notified };
-    if (post.undo_expires_at) {
-      const remaining = Date.parse(post.undo_expires_at) - Date.now();
+    if (!post?.id || !post.scope_version || !Number.isFinite(place?.latitude) || !Number.isFinite(place?.longitude)
+      || isLaunchNotificationHidden(TYPE, 'personal')) return { notified };
+    const key = { gigId: post.id, scopeVersion: post.scope_version, expectedCutoff: post.undo_expires_at ?? null };
+    if (key.expectedCutoff !== null) {
+      const remaining = Date.parse(key.expectedCutoff) - Date.now();
+      if (!Number.isFinite(remaining) || remaining > 2147483646) return { notified };
       if (remaining >= 0) await delay(remaining + 1, undefined, { ref: false });
     }
-    const current = await currentPost(post);
-    if (!current) return { notified };
-
-    const maxRadiusDeg = 100 / 69;
-    const { data: candidates, error } = await supabaseAdmin.from('GigSavedSearch').select('*')
-      .eq('notify', true).neq('user_id', current.gig.user_id)
-      .gte('latitude', current.coords.latitude - maxRadiusDeg)
-      .lte('latitude', current.coords.latitude + maxRadiusDeg).limit(500);
-    if (error) throw error;
-    const recipients = new Map();
-    for (const hit of candidates || []) {
-      if (!eligible(hit, current)) continue;
-      if (!recipients.has(hit.user_id)) recipients.set(hit.user_id, []);
-      recipients.get(hit.user_id).push(hit);
-    }
-    const groups = [...recipients.entries()];
-    for (let i = 0; i < groups.length; i += 8) {
-      const results = await Promise.allSettled(groups.slice(i, i + 8).map(
-        ([userId, hits]) => notifyMatches(current.gig, userId, hits)
-      ));
-      for (const result of results) {
-        if (result.status === 'rejected') logger.warn('Saved search alert failed', { code: result.reason?.code });
-        else if (result.value) notified++;
+    // The publication service pages by recipient and search, checks audience
+    // and uses the shown point. Finish each claim before advancing the cursor.
+    for await (const candidate of savedSearchAudience(key, matches)) {
+      try {
+        if (await notifyMatches(key, post, candidate)) notified++;
+      } catch (err) {
+        logger.warn('Saved search alert failed', { code: err.code });
       }
     }
   } catch (err) {
