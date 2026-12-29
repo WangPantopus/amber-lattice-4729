@@ -273,6 +273,7 @@ private fun HomeFacts(
                     home.netCents?.takeIf { back == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
                 ),
             )
+            home.fee?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         }
     }
     CrewDayDamageNoted(home.existingDamage)

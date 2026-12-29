@@ -299,6 +299,8 @@ data class CrewDayHomeDto(
     @Json(name = "extra_note") val extraNote: CrewDayExtraNoteDto? = null,
     /** To someone who reads no amounts: an extra the household is still deciding on. */
     @Json(name = "extra_waiting") val extraWaiting: CrewDayExtraDto? = null,
+    /** Why this home costs what it does; null without a price. */
+    val fee: CrewDayFeeDto? = null,
     /** Whether this reader sees amounts; null from an older server. */
     @Json(name = "sees_money") val seesMoney: Boolean? = null,
     /** "Started at 10:05 AM". */
@@ -349,6 +351,14 @@ data class CrewDayRouteDto(
     val total: Int = 0,
 )
 
+/** What a customer costs the crew: one Pantopus brought (`pantopus`, card processing included), or one it had before (`own`). */
+@JsonClass(generateAdapter = true)
+data class CrewDayFeeDto(
+    val basis: String = "",
+    /** "Paid you before: 2% and the card's fee". */
+    val text: String = "",
+)
+
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @JsonClass(generateAdapter = true)
 data class CrewDayMoneyDto(
@@ -358,7 +368,13 @@ data class CrewDayMoneyDto(
     /** Homes pay different rates: then no one percent is true. */
     @Json(name = "fee_mixed") val feeMixed: Boolean = false,
     @Json(name = "customer_total_cents") val customerTotalCents: Int = 0,
+    /** All that isn't the crew's: Pantopus's fee, and for customers it had before the card's as well. */
     @Json(name = "fee_cents") val feeCents: Int = 0,
+    /** The two apart; null from a server that adds them up. */
+    @Json(name = "commission_cents") val commissionCents: Int? = null,
+    @Json(name = "card_fee_cents") val cardFeeCents: Int? = null,
+    /** One for each rate that these homes pay. */
+    val rates: List<CrewDayFeeDto> = emptyList(),
     @Json(name = "projected_net_cents") val projectedNetCents: Int = 0,
     @Json(name = "collected_cents") val collectedCents: Int = 0,
     @Json(name = "awaiting_payout_cents") val awaitingPayoutCents: Int = 0,
