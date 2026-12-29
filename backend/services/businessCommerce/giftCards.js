@@ -349,6 +349,7 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
     .eq('business_user_id', businessUserId).eq('client_request_id', want.requestId).maybeSingle();
   if (earlierError) throw unavailable();
   let card = earlier;
+  let isNew = false;
   if (card) {
     const payment = await readPayment(card.purchase_payment_id);
     const theirs = payment ? guestCheckout.isPayerOf(payment, viewer) : (card.purchaser_user_id || null) === (viewer.id || null);
@@ -393,6 +394,7 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
       throw unavailable("We couldn't start this purchase. Please try again.");
     }
     card = made;
+    isNew = true;
   }
 
   // Who brought this buyer, as for a storefront order (`way_in`, the same values an order takes).
@@ -400,8 +402,10 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
   const wayIn = pricing.wayInOf(body.way_in);
   const basis = await shared.feeBasisFor({ businessUserId, customerUserId: viewer.id || null, discovered: pricing.DISCOVERED.has(wayIn) });
   // Noted beside the sale, as for an order (saleOrigin), and used for nothing yet.
-  void require('./saleOrigin').observe({ kind: 'gift_card', saleId: card.id, at: card.created_at, businessId: businessUserId, userId: viewer.id || null,
-    wayIn, discovered: pricing.DISCOVERED.has(wayIn), mark: body.origin_mark });
+  if (isNew) {
+    void require('./saleOrigin').observe({ kind: 'gift_card', saleId: card.id, at: card.created_at, businessId: businessUserId, userId: viewer.id || null,
+      wayIn, discovered: pricing.DISCOVERED.has(wayIn), mark: body.origin_mark });
+  }
   let made;
   try {
     made = await stripeService().createPaymentIntentForGig({

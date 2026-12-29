@@ -59,7 +59,9 @@ function readMark(mark, { businessId, userId, locationId = null, now = Date.now(
   // A guest buys with no account: whose mark it was can't be known.
   if (!userId) return { outcome: 'unbound', channel };
   if (said.u !== personIn(key, userId)) return { outcome: 'other_person', channel };
-  if (said.l && locationId && !same(said.l, locationId)) return { outcome: 'other_place', channel };
+  // A mark for one place says nothing about a sale at another, or about one whose place isn't known (a gift card has none).
+  if (said.l && !locationId) return { outcome: 'place_unknown', channel };
+  if (said.l && !same(said.l, locationId)) return { outcome: 'other_place', channel };
   return { outcome: 'shown', channel };
 }
 
@@ -69,7 +71,9 @@ function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
   if (wayIn === 'mail_coupon') {
     return { channel: wayIn, outcome: coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id) ? 'mail_redeemed' : 'missing' };
   }
-  return { channel: wayIn, outcome: readMark(mark, sale).outcome };
+  // Shown in search is no evidence for a sale that says the map: neither takes the other's place.
+  const read = readMark(mark, sale);
+  return { channel: wayIn, outcome: read.outcome === 'shown' && read.channel !== wayIn ? 'other_channel' : read.outcome };
 }
 
 /** The same sale has the same id, whoever asks again. */
@@ -79,8 +83,9 @@ function eventId(kind, saleId) {
 }
 
 /**
- * Notes how the evidence stood when a sale was placed. Nobody waits for it and it never throws: a sale is never held up,
- * changed or refused for a note.
+ * Notes how the evidence stood when a sale was placed: called by the request that made it, never by a repeat, whose evidence
+ * may be another. A note that was lost stays lost. Nobody waits for it and it never throws: a sale is never held up, changed
+ * or refused for a note.
  * @param {{ kind: 'order'|'gift_card', saleId: string, businessId: string, at?: string|null }} sale
  */
 async function observe({ kind, saleId, at = null, ...sale }) {
