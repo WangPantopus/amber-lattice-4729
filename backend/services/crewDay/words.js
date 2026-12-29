@@ -91,6 +91,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
     case 'declined':
       return state('declined', 'neutral', `${crewName} can't take your home this time`, `${b.cancel_reason ? `${b.cancel_reason} ` : ''}You owe nothing.`, null);
     default:
+      if (rules.doneFree(b)) return state('refunded', 'good', 'The work is done. You pay nothing.', `${endedText(b)} Nothing was charged.`, null);
       return state('cancelled', 'neutral', 'Your visit was cancelled', `${endedText(b)} You owe nothing.`, null);
   }
 }
@@ -176,7 +177,9 @@ function crewHome(b, day, { needsReply = false, money = true } = {}) {
       : state('reported', b.refunded_cents ? 'Partly refunded' : 'Paid', 'good', null);
     case 'refunded': return state('reported', 'Refunded', 'neutral', null);
     case 'declined': return state('ended', 'You declined', 'neutral', null);
-    default: return state('ended', { household: 'Left', crew: 'Released', operator: 'Cancelled', system: 'Closed' }[b.cancelled_by] || 'Closed', 'neutral', null);
+    default:
+      if (rules.doneFree(b)) return state('reported', 'Done, no charge', 'neutral', b.cancel_reason === 'waived' ? 'Pantopus support cancelled the charge.' : 'You took the whole price off.');
+      return state('ended', { household: 'Left', crew: 'Released', operator: 'Cancelled', system: 'Closed' }[b.cancelled_by] || 'Closed', 'neutral', null);
   }
 }
 
@@ -203,7 +206,7 @@ function crewActions(b, day, { canEdit, today }) {
 }
 
 /** How many homes the crew has started or finished: calling off the day leaves those as they are. */
-const worked = (rows) => rows.filter((b) => rules.WORK_DONE.includes(b.status) || (b.started_at && rules.ON_ROUTE.includes(b.status))).length;
+const worked = (rows) => rows.filter((b) => rules.workDone(b) || (b.started_at && rules.ON_ROUTE.includes(b.status))).length;
 /** Homes calling off the day would still end. */
 const callable = (rows) => rows.filter((b) => rules.LEAVABLE.includes(b.status) && !b.started_at).length;
 
@@ -238,7 +241,7 @@ function crewDay(day, rows) {
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met'
     ? state('fell_through', 'Closed', 'neutral', 'Minimum not reached', 'We told every home, and nobody was charged.')
     : state('cancelled', 'Cancelled', 'neutral', 'This day was called off', `${day.cancelled_by === 'operator' && day.cancel_reason ? `${day.cancel_reason} ` : ''}${worked(rows) ? 'Homes you had started or finished stay as they were. Nobody else was charged.' : 'Nobody was charged.'}`);
-  if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status)).length, 'home')} served.`);
+  if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b)).length, 'home')} served.`);
   if (rows.some((b) => b.status === 'new_dates')) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;
     return state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, 'The original visit is off for them until they pick a date.');
@@ -250,7 +253,7 @@ function crewDay(day, rows) {
   if (day.status === 'in_progress') {
     const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
     if (todo) return state('in_progress', 'Under way', 'good', 'You\'re on the route', `${count(todo, 'home')} still to do.`);
-    return !rows.some((b) => rules.WORK_DONE.includes(b.status))
+    return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
       : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', 'Each household has 24 hours to look before its card is charged.');
   }
