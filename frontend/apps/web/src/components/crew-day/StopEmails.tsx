@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { crewDays } from '@pantopus/api';
+import { crewDays, getAuthToken } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
 import PublicFrame from './PublicFrame';
@@ -26,11 +26,13 @@ export default function StopEmails({ token }: { token: string }) {
   const read = useCallback(() => crewDays.readStopEmails(token).then((view) => { setNow(view); setProblem(''); }).catch(failed), [token, failed]);
   useEffect(() => { void read(); }, [read]);
   const [tapped, setTapped] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => setSignedIn(getAuthToken() !== null), []);
   useEffect(() => { if (tapped && (now?.stopped || bad)) answer.current?.focus(); }, [tapped, now, bad]);
   const press = async (what: () => Promise<unknown>) => { if (busy) return; setBusy(true); setProblem(''); await what(); setBusy(false); };
-  const stop = () => crewDays.stopEmails(token).then((view) => { setTapped(true); setNow(view); }).catch(failed);
+  const stop = () => { setTapped(true); return crewDays.stopEmails(token).then(setNow).catch(failed); };
   return (
-    <PublicFrame signInTo={null}>
+    <PublicFrame signInTo={signedIn ? null : '/app/crew-days'}>
       <div className="mx-auto max-w-md space-y-5 px-4 py-6 sm:py-10">
         {bad ? <div ref={answer} tabIndex={-1} className="space-y-3 outline-none"><StateCard heading="h1" tone="neutral" title={bad.title} body={bad.text} /><p className="text-sm leading-5 text-app-text-secondary">Write to <a href={`mailto:${SUPPORT}`} className="font-semibold text-app-link hover:underline">{SUPPORT}</a></p></div>
           : now?.stopped ? <div ref={answer} tabIndex={-1} className="outline-none"><StateCard heading="h1" tone="good" title={now.title} body={now.text} /></div>
