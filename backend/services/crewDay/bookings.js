@@ -668,13 +668,6 @@ async function setAccess(bookingId, who, body = {}) {
   return updated;
 }
 
-/** PATCH /bookings/:id { remind_next_season } */
-async function remindNextSeason(bookingId, who, on) {
-  const { booking } = await householdBooking(bookingId, who);
-  if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
-  return transition(booking, ['paid'], { remind_next_season: Boolean(on) });
-}
-
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
 async function useCard(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
@@ -705,6 +698,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard, payAgain,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

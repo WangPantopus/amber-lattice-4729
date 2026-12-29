@@ -13,6 +13,7 @@ const blockService = require('../blockService');
 const rules = require('./rules');
 const linkEnd = require('./linkEnd');
 const hearAgain = require('./hearAgain');
+const season = require('./season');
 const dayTime = require('./dayTime');
 const again = require('./again');
 const store = require('./store');
@@ -261,7 +262,7 @@ async function householdPage(booking, given = null) {
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
     pay: payView(booking),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
-    receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season, hear_again: await hearAgain.view(booking, day, crewName),
+    receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season, reminder: await season.view(booking, day), hear_again: await hearAgain.view(booking, day, crewName),
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
     calendar: reserved && booking.status !== 'new_dates' && !rules.workDone(booking) ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
