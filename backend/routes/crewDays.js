@@ -21,6 +21,7 @@ const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
+const hearAgain = require('../services/crewDay/hearAgain');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
 const statement = require('../services/crewDay/statement');
@@ -44,6 +45,10 @@ const router = express.Router();
 const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
   message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const startLimiter = limiter('start', 10 * 60 * 1000, 20);
+// Stopping an email goes by its own link: a mail provider's machines send many people's from one address, and none may be lost.
+const stopLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `crew-day-stop:${guests.stopsFor(req.params.token || req.body?.token || req.headers['x-crew-day-token']) || clientIpKey(req)}`,
+  message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const codeLimiter = limiter('code', 10 * 60 * 1000, 40);
 const privateLimiter = limiter('private', 60 * 1000, 120);
 // Asking tells local businesses, so one person asks a few times a day, however often they take it back.
@@ -83,6 +88,10 @@ const seen = async (booking) => (review.waits(booking) ? review.start(booking.id
 
 // A guest who lost the link. The answer never says whether that address has a visit.
 router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
+// "Stop these emails": from the page the email leads to, and from a mail app's own button. Looking at a link stops nothing.
+router.get('/hear-again/stop', privateLimiter, answer('hear_again_read', (req) => hearAgain.stopView(req.headers['x-crew-day-token'])));
+router.post('/hear-again/stop', stopLimiter, answer('hear_again_stop', (req) => hearAgain.stop(req.body?.token || req.headers['x-crew-day-token'])));
+router.post('/hear-again/stop/:token', stopLimiter, answer('hear_again_stop', (req) => hearAgain.stop(req.params.token)));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
@@ -143,6 +152,7 @@ router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
+router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
 router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
 
 // Into the home's shared record, only when asked: who reads it first, then the save.
@@ -209,6 +219,7 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
   const extra = await fn(req.params.id, req.user.id, req.body || {});
   return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
 });
+router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) => hearAgain.list(req.params.id, req.user.id)));
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 // Every dollar of the day by home, for whoever may see money there, and the same as a file.
 router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
@@ -223,7 +234,8 @@ router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
 router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
-router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => changes.invitePast(id, userId)));
+router.post('/:id/invite-chosen', verifyToken, crewDay('invite_chosen', (id, userId, body) => hearAgain.inviteChosen(id, userId, body)));
+router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => hearAgain.invite(id, userId)));
 router.post('/:id/route/order', verifyToken, crewDay('route_order', (id, userId, body) => dayOf.order(id, userId, body)));
 router.post('/:id/running-late', verifyToken, crewDay('running_late', (id, userId, body) => dayOf.runningLate(id, userId, body)));
 
