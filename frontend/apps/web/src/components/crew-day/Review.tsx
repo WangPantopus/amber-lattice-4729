@@ -16,6 +16,8 @@ type Visit = crewDays.CrewDayVisit;
 export default function Review({ visit, who, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> }; who: crewDays.CrewDayHousehold; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
   const { id, day, quote } = visit;
   const crewName = day.crew?.name ?? 'the crew';
+  // Joining on the day itself: the crew's next arrival, held right now, in the server's own words.
+  const walk = visit.walk_up?.state === 'price' ? visit.walk_up : null;
   const address = visit.address ? [visit.address.line, visit.address.city].filter(Boolean).join(', ') : null;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { window.scrollTo({ top: 0 }); title.current?.focus({ preventScroll: true }); }, []);
@@ -42,19 +44,27 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
       if (now?.agreement) return { booking: now };
       if (!now && !status) { setUnknown('waiting'); throw error; }
       if (now) onVisit(now);
-      if (now && !now.quote) onClose(message);
+      // Nothing is left to reserve: no price, or no time today.
+      if (now && (!now.quote || now.walk_up?.state === 'closed')) onClose(message);
       throw error;
     }
+  };
+
+  /** The bank said yes, and another home had the last opening, or no hold stands: the visit's page says how it is now. */
+  const over = async (message: string) => {
+    const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+    if (now) onVisit(now);
+    onClose(message);
   };
 
   return (
     <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:max-w-5xl lg:pb-8 ${who ? '' : besideRound} ${aboveFoot}`}>
       <button type="button" className={`${quietButton} -ml-3`} onClick={() => onClose()}><ArrowLeft className="h-4 w-4" aria-hidden />Your price</button>
-      <h1 ref={title} tabIndex={-1} className="mb-5 mt-1 text-2xl font-bold tracking-tight text-app-text outline-none">Review and reserve</h1>
+      <h1 ref={title} tabIndex={-1} className="mb-5 mt-1 text-2xl font-bold tracking-tight text-app-text outline-none">{walk ? "Hold today's visit" : 'Review and reserve'}</h1>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10">
         <div className="space-y-5">
           <Card>
-            <Rows rows={[{ label: 'Crew', value: crewName }, ...(address ? [{ label: 'Home', value: address }] : []), { label: 'Arrives', value: visit.visit.text },
+            <Rows rows={[{ label: 'Crew', value: crewName }, ...(address ? [{ label: 'Home', value: address }] : []), ...(walk?.arrives_text ? [{ label: 'Crew arrives', value: walk.arrives_text }, ...(walk.done_by_text ? [{ label: 'Done by', value: walk.done_by_text }] : [])] : [{ label: 'Arrives', value: visit.visit.text }]),
               ...quote.items.map((item) => ({ label: item.label, value: dollars(item.price_cents) })), { label: totalLabel(quote.tax_cents), value: dollars(quote.total_cents), strong: true }]} />
           </Card>
           <section aria-label="What you agree to" className="space-y-3">
@@ -64,7 +74,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
               {day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}
               {day.prep_note && <Term name="Before the visit">{day.prep_note}</Term>}
               <Term name="Canceling">{quote.cancel_text}</Term>
-              {day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
+              {walk ? null : day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
             </div>
           </section>
         </div>
@@ -81,7 +91,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
               <button type="button" className={primaryButton} disabled={unknown === 'asking'} onClick={() => void readAgain()}><Busy on={unknown === 'asking'}>Check my reservation</Busy></button>
             </StateCard>
           ) : (
-            <CardForm page bookingId={id} who={who} consent={quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={quote.pay_text} button={`Reserve for ${dollars(quote.total_cents)}`} send={reserve} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm page bookingId={id} who={who} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>
