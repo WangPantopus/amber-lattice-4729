@@ -28,8 +28,10 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
@@ -43,6 +45,7 @@ import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.launch
@@ -60,6 +63,7 @@ fun CrewDayHomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val held by viewModel.held.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val scope = rememberCoroutineScope()
@@ -97,6 +101,8 @@ fun CrewDayHomeScreen(
 
     fun open(key: String?) {
         viewModel.clearProblem()
+        // Photos of one thing never go out with another.
+        if (key in STOP_SHEETS) viewModel.answerPhotos.clear()
         sheet = key
     }
     CrewDayPage(
@@ -112,14 +118,20 @@ fun CrewDayHomeScreen(
         CrewDayColumn(stands = home.state.key) {
             HomeHead(home)
             if (sheet == null) CrewDayProblem(problem)
+            StoppedWork(home)
             HowToGetIn(home)
+            home.timeText?.let { CrewDayCaution(it, icon = PantopusIcon.Clock) }
             if (home.state.group in AGREED_GROUPS) ExtraNow(home)
-            HomeSteps(home, busy, viewModel::onTheWay) { key ->
-                when (key) {
-                    "start" -> viewModel.startWork()
-                    CrewDayHomeViewModel.DONE -> report(home)
-                    "withdraw_extra" -> viewModel.withdrawExtra()
-                    else -> open(key)
+            // Stopped on this phone and not sent yet: nothing here asks to go on.
+            if (home.id !in held) {
+                HomeSteps(home, busy, viewModel::onTheWay) { key ->
+                    when (key) {
+                        "start" -> viewModel.startWork()
+                        CrewDayHomeViewModel.DONE -> report(home)
+                        "withdraw_extra" -> viewModel.withdrawExtra()
+                        in SIMPLE_STEPS -> viewModel.simple(key)
+                        else -> open(key)
+                    }
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
@@ -159,9 +171,12 @@ private fun HomeHead(home: CrewDayHomeDto) {
 
 /** The steps this build knows; a new one from the server is left out. */
 internal val CREW_SHEETS =
-    setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") + CASE_SHEETS
+    setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") + CASE_SHEETS + STOP_SHEETS
 private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
-private val CREW_STEPS = CREW_SHEETS + setOf("start", "withdraw_extra", "done")
+private val CREW_STEPS = CREW_SHEETS + SIMPLE_STEPS.keys + setOf("start", "withdraw_extra", "done")
+
+/** They stand with the way there, not in the list. */
+private val TOOLS = setOf(BLOCKED, STOP)
 
 /**
  * What can be done now. On the day it is one step at a time, large, with the way there beside it; what is only for when
@@ -178,8 +193,8 @@ private fun HomeSteps(
     val now = known.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }
     if (now == null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            known.filter { it.key != BLOCKED }.forEach { StepButton(it, busy, onStep = onStep) }
-            StopTools(home) { onStep(BLOCKED) }
+            known.filter { it.key !in TOOLS }.forEach { StepButton(it, busy, onStep = onStep) }
+            StopTools(home, onStep)
         }
         return
     }
@@ -187,12 +202,20 @@ private fun HomeSteps(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (now.key == "on_the_way") ArrivalPicker(minutes) { minutes = it }
         StepButton(now, busy, Modifier.heightIn(min = 56.dp)) { if (it == "on_the_way") onArriving(minutes) else onStep(it) }
-        StopTools(home) { onStep(BLOCKED) }
+        StopTools(home, onStep)
     }
-    val others = known.filter { it.key != now.key && it.key != BLOCKED }
+    val others = known.filter { it.key != now.key && it.key !in TOOLS }
     if (others.isEmpty()) return
     CrewDayCard(title = "If something's off", modifier = Modifier.testTag("crewDay.off")) {
         others.forEach { StepButton(it, busy, onStep = onStep) }
+        if (home.has(STOP)) {
+            CrewDayButton(
+                "Damage that was already here",
+                { onStep(DAMAGE) },
+                Modifier.testTag("crewDay.step.$DAMAGE"),
+                CrewDayButtonStyle.Quiet,
+            )
+        }
         // Someone who forgot to tap Start still sends what they did; a newer server offers that step itself.
         if (home.has("start") && !home.has(CrewDayHomeViewModel.DONE)) {
             CrewDayButton(
@@ -245,6 +268,7 @@ private fun HomeFacts(
             )
         }
     }
+    CrewDayDamageNoted(home.existingDamage)
     HomeCase(home, onStep)
     if (home.photos.isNotEmpty()) {
         CrewDayCard(title = "Your report") {

@@ -52,6 +52,8 @@ const SERVICE_KEYS = Object.keys(SERVICES);
 const COMMITTED = ['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'];
 const ASKING = ['price_pending', 'price_offered'];
 const ENDED = ['cancelled', 'declined', 'refunded'];
+// A day in one of these never opened: once its date is over it holds no request any more.
+const NOT_OPENED = ['draft', 'declined', 'awaiting_crew', 'pending_review'];
 // Everything still going on, asked or committed.
 const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
 // Before the crew has started the work: what a household can still leave free.
@@ -262,10 +264,11 @@ function addressKey(address) {
   return `${line}|${String(address.zip || address.city || '').toLowerCase().slice(0, 40)}`.slice(0, 240);
 }
 
-/** Words passed between strangers, without a phone number or an email address in them. */
+/** Words passed between strangers, without a phone number or an email address in them: "Call [removed]." Null when nothing else was said. */
 function withoutContact(text) {
   if (!text) return text || null;
-  return text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '').replace(/\s{2,}/g, ' ').trim() || null;
+  const said = text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[removed]').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[removed]').replace(/\s{2,}/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(said.replaceAll('[removed]', '')) ? said : null;
 }
 
 function inArea(day, point) {
@@ -297,6 +300,7 @@ module.exports = {
   COMMITTED,
   ASKING,
   ENDED,
+  NOT_OPENED,
   LIVE,
   LEAVABLE,
   ON_ROUTE,

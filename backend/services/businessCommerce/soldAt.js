@@ -79,7 +79,8 @@ function placeName({ label, address, city }) {
 
 /**
  * The business's locations by name (id → "Downtown, Camas"), for saying which one an order is for. Empty for a business with
- * one place to pick up at, which needn't be told. Never throws: unread is empty.
+ * one place to pick up at, which needn't be told, but for one it has switched off: an order still open there is not for the one it has.
+ * Never throws: unread is empty.
  */
 async function pickupNames(businessId) {
   try {
@@ -88,7 +89,7 @@ async function pickupNames(businessId) {
     if (error) throw new Error(error.message);
     const rows = data || [];
     const open = rows.filter((row) => row.is_active && row.address && !NOT_VISITED.has(row.location_type));
-    return open.length > 1 ? new Map(rows.map((row) => [row.id, placeName(row)])) : new Map();
+    return new Map(rows.filter((row) => open.length > 1 || !row.is_active).map((row) => [row.id, placeName(row)]));
   } catch (err) {
     logger.warn('businessCommerce.pickup_names_unread', { businessId, error: err.message });
     return new Map();

@@ -43,13 +43,14 @@ class CrewDayReportWorker(
         val done = signedIn && entry.reports().deliver(homeId) == CrewDayReports.Delivery.DONE
         return when {
             done -> Result.success()
-            runAttemptCount + 1 >= MAX_RUNS -> Result.failure()
+            runAttemptCount + 1 >= inputData.getInt(KEY_RUNS, MAX_RUNS) -> Result.failure()
             else -> Result.retry()
         }
     }
 
     companion object {
         private const val KEY_HOME = "homeId"
+        private const val KEY_RUNS = "runs"
         private const val TAG = "crew-day-report"
         private const val DAILY = "crew-day-report-daily"
 
@@ -60,7 +61,12 @@ class CrewDayReportWorker(
         private const val MAX_RUNS = 12
         private const val BACKOFF_SECONDS = 30L
 
+        /** A stop is tried again half a minute later than the time before, for most of a day. */
+        private const val STOP_RUNS = 60
+
         private fun name(homeId: String) = "crew-day-report-$homeId"
+
+        private fun stopName(homeId: String) = "crew-day-stop-$homeId"
 
         /** Gives the report its job, which runs once there is a connection; one already waiting is kept. */
         fun schedule(
@@ -76,6 +82,31 @@ class CrewDayReportWorker(
                     .build()
             runCatching { WorkManager.getInstance(context).enqueueUniqueWork(name(homeId), ExistingWorkPolicy.KEEP, request) }
                 .onFailure { Timber.w(it, "Couldn't give a Crew Day report its job") }
+        }
+
+        /** A stop has a job of its own, so it never waits out the pauses of a report. [fresh]: begun again at a person's tap. */
+        fun scheduleStop(
+            context: Context,
+            homeId: String,
+            fresh: Boolean,
+        ) {
+            val policy = if (fresh) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            val request =
+                OneTimeWorkRequestBuilder<CrewDayReportWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, BACKOFF_SECONDS, TimeUnit.SECONDS)
+                    .setInputData(workDataOf(KEY_HOME to homeId, KEY_RUNS to STOP_RUNS))
+                    .addTag(TAG)
+                    .build()
+            runCatching { WorkManager.getInstance(context).enqueueUniqueWork(stopName(homeId), policy, request) }
+                .onFailure { Timber.w(it, "Couldn't give a Crew Day stop its job") }
+        }
+
+        fun cancelStop(
+            context: Context,
+            homeId: String,
+        ) {
+            runCatching { WorkManager.getInstance(context).cancelUniqueWork(stopName(homeId)) }
         }
 
         /** Looks after what this phone keeps once a day, until there is nothing: a report is never forgotten there. */

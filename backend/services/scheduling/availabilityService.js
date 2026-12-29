@@ -483,7 +483,12 @@ async function readBusinessHosts(businessId, eventType, hostUserId) {
   const onTeam = new Set((team.data || []).filter((m) => m.role_base !== 'viewer').map((m) => m.user_id));
   const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
   const assigned = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id)).filter((id) => onTeam.has(id));
-  if (eventType.assignment_mode === 'collective' && assigned.length !== (assignees.data || []).length) return () => [];
+  // Opening hours cannot replace a missing team. A business id and its
+  // owner can refer to the same person.
+  if (eventType.assignment_mode === 'collective') {
+    const distinctHosts = new Set(assigned).size;
+    if (distinctHosts < 2 || distinctHosts !== assignees.data?.length) return () => [];
+  }
   // A customer who picked a person can only move to that person's openings. Even by opening hours,
   // never substitute the owner if that person is gone, no longer does the service or can only view.
   if (eventType.requireSelectedHost) {
@@ -784,6 +789,24 @@ function minutesOf(eventType, durationMin) {
   return durationMin && allowed.includes(durationMin) ? durationMin : eventType.default_duration;
 }
 
+// Moving a visit moves the reservations already on it. A change to the
+// service cannot substitute a different team or drop a co-host.
+// Changing the team requires a new agreement.
+async function keepsReservedTeam(businessId, bookingId, eventType, memberIds) {
+  const rows = await calendarRows(() => supabaseAdmin.from('Booking')
+    .select('id, cohost_of_booking_id, host_user_id, event_type_id, status, start_at, end_at', { count: 'exact' })
+    .eq('owner_type', 'business').eq('owner_id', businessId)
+    .or(`id.eq.${bookingId},cohost_of_booking_id.eq.${bookingId}`));
+  const primary = rows.find((b) => b.id === bookingId && !b.cohost_of_booking_id);
+  if (!primary) return false;
+  if (eventType.assignment_mode !== 'collective') return rows.length === 1;
+  const team = new Set(rows.map((r) => r.host_user_id));
+  return team.size === rows.length && team.size === memberIds.length &&
+    memberIds.every((id) => team.has(id)) &&
+    rows.every((b) => b.event_type_id === eventType.id && b.status === primary.status &&
+      b.start_at === primary.start_at && b.end_at === primary.end_at);
+}
+
 /**
  * Main entry. Returns slots in the viewer's timezone plus UTC instants. `hostUserId`: the host of the booking being
  * moved, or the teammate asked about (a business's only).
@@ -810,6 +833,8 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   const scheduled = memberIds.filter((id) => schedules[id]);
   const activeMemberIds = eventType.requireSelectedHost ? scheduled.filter((id) => id === hostUserId) : scheduled;
   if (!activeMemberIds.length) return [];
+  if (ownerType === 'business' && excludeBookingId &&
+      !(await keepsReservedTeam(ownerId, excludeBookingId, eventType, memberIds))) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
   if (mode === 'collective' && requiredMemberIds.some((id) => !schedules[id])) return [];
