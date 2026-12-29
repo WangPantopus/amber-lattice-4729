@@ -71,7 +71,11 @@ private struct CrewDayReserveSheet: View {
                 problem: model.card.problem,
                 mayArrange: $mayArrange,
                 onClose: model.close
-            ) { isReviewing = true }
+            ) {
+                // It was read on this page; the next one starts without it.
+                model.card.problem = nil
+                isReviewing = true
+            }
         } else {
             review
         }

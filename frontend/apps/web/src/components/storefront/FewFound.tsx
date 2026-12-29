@@ -158,6 +158,9 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
   );
 }
 
+/** "Camas, Camas, WA", as a picked town is kept, is "Camas, WA". */
+export const areaName = (label: string) => [...new Set(label.split(', '))].join(', ');
+
 /** Where the search looked, and the way to look somewhere else. */
 export interface SearchedArea {
   label: string | null;
@@ -191,7 +194,7 @@ export default function FewFound({ nearby, area, found, inCard = false, ...ask }
       {none && <p className="border-b border-app-border-subtle p-3 text-xs text-app-text-secondary">{found ? 'We don’t know of other shops near there that sell it.' : 'We don’t know of a shop near there that sells it.'}</p>}
       {area && (
         <p className="border-b border-app-border-subtle px-3 py-2 text-xs text-app-text-secondary">
-          Looked within {mi(milesOf(ask.radiusMiles))} of {area.label ?? 'your area'}.{' '}
+          Looked within {mi(milesOf(ask.radiusMiles))} of {area.label ? areaName(area.label) : 'your area'}.{' '}
           <button type="button" onClick={area.change} className="-my-2 inline-flex min-h-[44px] items-center font-semibold text-primary-600 hover:underline">Change area</button>
         </p>
       )}
