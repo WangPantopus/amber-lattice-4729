@@ -2110,6 +2110,14 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (re
     if (suppressionError) throw suppressionError;
     if (suppressed) return unavailable();
   }
+  // Keep the request waiting without disclosing this customer's other bookings.
+  try {
+    await bookingService.assertWaitlistInvitee(et, { user_id: entry.invitee_user_id, email: entry.invitee_email });
+  } catch (err) {
+    if (err.code === 'PER_BOOKER_CAP_REACHED' || err.code === 'TOO_MANY_BOOKINGS_FOR_EMAIL') return unavailable();
+    throw err;
+  }
+  await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
   const { title, body, link, html } = waitlistNotice(page.slug, et.slug);
   // Two operators may see the same opening. Only one may send this notice.
   const at = new Date().toISOString();
