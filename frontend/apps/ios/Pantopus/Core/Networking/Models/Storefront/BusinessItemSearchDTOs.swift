@@ -62,6 +62,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         public let distanceMiles: Double
         public let openNow: Bool?
         public let website: String?
+        public let phone: String?
         /// The day its listing was last renewed ("2025-08-19").
         public let listedOn: String?
 
@@ -69,6 +70,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case id, name, category, lat, lng, website
             case distanceMiles = "distance_miles"
             case openNow = "open_now"
+            case phone = "phone_e164"
             case listedOn = "listed_on"
         }
     }

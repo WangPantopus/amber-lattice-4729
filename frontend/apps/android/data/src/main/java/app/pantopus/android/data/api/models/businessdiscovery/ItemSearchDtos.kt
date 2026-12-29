@@ -61,6 +61,7 @@ data class NearbyShopDto(
     @Json(name = "distance_miles") val distanceMiles: Double? = null,
     @Json(name = "open_now") val openNow: Boolean? = null,
     val website: String? = null,
+    @Json(name = "phone_e164") val phone: String? = null,
     /** The day its listing was last renewed ("2025-08-19"). */
     @Json(name = "listed_on") val listedOn: String? = null,
 )

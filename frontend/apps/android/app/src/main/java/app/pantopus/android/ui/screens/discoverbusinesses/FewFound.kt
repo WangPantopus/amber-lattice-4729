@@ -149,8 +149,13 @@ private fun ShopRow(
                     onMap(BusinessMapOpening.Link(shop.id, ReinventedPoint(shop.lat, shop.lng)))
                 }
             }
-            shop.site()?.let { site ->
-                Way("Website", PantopusIcon.Globe, "${shop.name}'s website") { context.openSite(site) }
+            val site = shop.site()
+            val phone = shop.phone?.takeIf { it.isNotBlank() }
+            if (site != null) {
+                Way("Website", PantopusIcon.Globe, "${shop.name}'s website") { context.open(Intent(Intent.ACTION_VIEW, site)) }
+            } else if (phone != null) {
+                // Without a website, the one other way to ask them.
+                Way("Call", PantopusIcon.Phone, "Call ${shop.name}") { context.open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }
             }
             Way("Directions", PantopusIcon.Navigation, "Directions to ${shop.name}") {
                 context.openInMapsApp(MapsPlace.point(shop.lat, shop.lng, shop.name))
@@ -159,9 +164,9 @@ private fun ShopRow(
     }
 }
 
-/** "Bakery · 1.6 mi · Open now", and how old an older listing is: the shop may have changed since. */
+/** "Bakery · 1.6 mi · Open now", and how old its listing is: the shop may have changed since. */
 private fun NearbyShopDto.facts(): String {
-    val listed = listedOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it.isBefore(LocalDate.now().minusYears(1)) }
+    val listed = listedOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     return listOfNotNull(
         category,
         distanceWords(distanceMiles),
@@ -177,11 +182,11 @@ private fun NearbyShopDto.site(): Uri? {
     return link.takeIf { it.scheme?.lowercase(Locale.US) in setOf("https", "http") }
 }
 
-private fun Context.openSite(site: Uri) {
+private fun Context.open(intent: Intent) {
     try {
-        startActivity(Intent(Intent.ACTION_VIEW, site))
+        startActivity(intent)
     } catch (e: ActivityNotFoundException) {
-        Timber.w(e, "No app opens a website")
+        Timber.w(e, "No app for a shop's website or number")
     }
 }
 

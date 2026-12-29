@@ -104,6 +104,9 @@ struct FewFoundSection: View {
         }
         if let site = shop.website.flatMap(Self.site) {
             way("Website", icon: .globe, spoken: "\(shop.name)\u{2019}s website") { openURL(site) }
+        } else if let number = shop.phone.flatMap(BusinessMapOpen.call) {
+            // Without a website, the one other way to ask them.
+            way("Call", icon: .phone, spoken: "Call \(shop.name)") { openURL(number) }
         }
         MapsAsk { ask in
             way("Directions", icon: .navigation, spoken: "Directions to \(shop.name)") {
@@ -132,7 +135,7 @@ struct FewFoundSection: View {
         .accessibilityLabel(spoken)
     }
 
-    /// "Bakery · 1.6 mi · Open now", and how old an older listing is: the shop may have changed since.
+    /// "Bakery · 1.6 mi · Open now", and how old its listing is: the shop may have changed since.
     private static func facts(_ shop: BusinessItemSearchResponse.Shop) -> String {
         let hours = shop.openNow.map { $0 ? "Open now" : "Closed now" }
         return [
@@ -142,8 +145,7 @@ struct FewFoundSection: View {
     }
 
     private static func listed(_ day: String?) -> String? {
-        guard let day, let date = try? Date(day, strategy: .iso8601.year().month().day()),
-              date.timeIntervalSinceNow < -365 * 24 * 60 * 60 else { return nil }
+        guard let day, let date = try? Date(day, strategy: .iso8601.year().month().day()) else { return nil }
         return "listing from \(date.formatted(.dateTime.month(.wide).year()))"
     }
 
