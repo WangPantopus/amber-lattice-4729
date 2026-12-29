@@ -10,7 +10,7 @@
  * (endTradesOf) all ask that one row before any listing changes. So a trade that is completed was still standing, and one that ended can't be.
  *
  * A listing is only changed here as it was read (`updated_at`, which every change of the row moves), and it is read before who holds it: whoever comes to hold it after that has
- * changed it, and then nothing is written over them. A page that was only looked at moves it too, so it is read and tried again a few times.
+ * changed it, and then nothing is written over them. A page that was only looked at moves it too, so it is read and tried again, up to TRIES times.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -77,7 +77,7 @@ async function heldForOthers(trade) {
   return new Set([...offers.map((offer) => offer.listing_id), ...later.flatMap(listingIdsOf)].filter((id) => ids.includes(id)));
 }
 
-const TRIES = 5;
+const TRIES = 20;
 const readKept = async (ids) => {
   const { data, error } = await supabaseAdmin.from('Listing').select('id, updated_at').in('id', ids).eq('status', 'pending_pickup');
   if (error) throw new Error(`Listings read failed: ${error.message}`);
