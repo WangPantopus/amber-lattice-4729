@@ -18,12 +18,14 @@ import { BankAsks, NO_ANSWER, PayAgain, PayUnsure, chargeOk, nobodyKnows } from 
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Review from './Review';
 import ShareSheet from './ShareSheet';
+import WhereUpdatesGo from './WhereUpdatesGo';
+import { goneLink, type GoneLink } from './LinkAgain';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
-type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | null;
+type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | null;
 
 /** How often an open page looks again: sooner while something is about to happen. */
 const EVERY_MS = 20_000;
@@ -33,7 +35,7 @@ const EVERY_MS = 20_000;
  * conversation. The same page for a guest (`who`: their private link's token) and an account (null). Everything it says
  * and offers is the server's.
  */
-export default function VisitPage({ first, who, onGone }: { first: Visit; who: crewDays.CrewDayHousehold; onGone?: () => void }) {
+export default function VisitPage({ first, who, onGone, onToken }: { first: Visit; who: crewDays.CrewDayHousehold; onGone?: (why: GoneLink) => void; /** The visit has another private link from now on. */ onToken?: (token: string) => void }) {
   const [visit, setVisit] = useState(first);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
@@ -52,7 +54,10 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   const { day, state } = visit;
   const crewName = day.crew?.name ?? 'the crew';
   const working = useRef(false);
-  working.current = Boolean(busy) || sheet === 'reserve' || sheet === 'card' || sheet === 'extra_card';
+  working.current = Boolean(busy) || sheet === 'reserve' || sheet === 'card' || sheet === 'extra_card' || sheet === 'updates';
+  // An answer to a question that went out with the link before says nothing about this one.
+  const key = useRef(who);
+  key.current = who;
   const asking = useRef(false);
   asking.current = bank !== null;
 
@@ -60,12 +65,14 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
     if (working.current || document.visibilityState !== 'visible') return;
     try {
       const { booking } = await crewDays.readVisit(id, who);
+      if (key.current !== who) return;
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
       setBank(null);
       setVisit(booking);
     } catch (error) {
-      if (apiError(error).status === 404) onGone?.();
+      const gone = goneLink(error);
+      if (gone && key.current === who && !working.current) onGone?.(gone);
     }
   }, [id, who, onGone]);
   useEffect(() => {
@@ -86,6 +93,8 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
       setSheet(null);
       if (done) toast.success(done);
     } catch (error) {
+      const gone = who ? goneLink(error) : null;
+      if (gone && gone.why !== 'unknown') { onGone?.(gone); return; }
       if (pays) { await notPaid(error); return; }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
@@ -377,7 +386,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
               {day.can_share && !day.card && <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p>}
             </div>
           )}
-          {who && visit.contact?.email && <p className="order-9 flex items-start gap-2 text-sm leading-5 text-app-text-secondary"><Mail className="mt-0.5 h-4 w-4 flex-none" aria-hidden /><span className="min-w-0 break-words">Updates go to {visit.contact.email}. Your private link is in them.</span></p>}
+          {who && visit.contact?.email && <p className="order-9 flex items-start gap-2 text-sm leading-5 text-app-text-secondary"><Mail className="mt-0.5 h-4 w-4 flex-none" aria-hidden /><span className="min-w-0 break-words">Updates go to {visit.contact.email}. Your private link is in them.{visit.contact.can_change_email && <button type="button" className={`${quietButton} -ml-3 !flex`} onClick={() => open('updates')}>{visit.contact.email_change ? 'Enter the code for your new email' : 'Send it again, or change the email'}</button>}</span></p>}
           {who && agreement && (
             <Card title="Keep this in one place" className="order-10">
               <p className="mb-3 text-sm leading-5 text-app-text-secondary">This page is private to whoever has its link. With a free Pantopus account, your visits and receipts are together. Use the same email address.</p>
@@ -390,6 +399,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
         </div>
       </div>
 
+      {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
       <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={agreement?.card_change_text} tall fill className={longSheet}>
         <div className="pb-4"><CardForm bookingId={id} who={who} button={visit.status !== 'payment_failed' ? 'Use this card' : visit.pay ? `Pay ${dollars(visit.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card'} send={(setupId) => crewDays.changeCard(id, { setup_intent_id: setupId }, who)} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} onUnsure={visit.status === 'payment_failed' ? (error) => notKnown(error, true) : undefined} /></div>
