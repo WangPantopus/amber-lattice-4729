@@ -431,16 +431,10 @@ function viewerFrom(user, guest, receipt) {
   return guestCheckout.guestPayer(guest, receipt);
 }
 
-/** Of an order that ended: whether nothing of it is left on a card. Unread, it isn't known to be. */
-async function cardSettled(order) {
-  const payment = order.payment_id ? await payments.readPayment(order.payment_id).catch(() => null) : null;
-  return ['released', 'refunded', 'not_collected'].includes(views.paymentState(order, payment));
-}
-
 /**
  * The order this buyer's same request already made at this business, or null. A request id used before by someone
- * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would. Its own buyer is told how that
- * one stands, and a guest what opens it: whoever has the request id is the browser that made it.
+ * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would. Its own buyer is told which
+ * one and how far it is, and a guest what opens it: whoever has the request id is the browser that made it.
  */
 async function earlierRequest(businessUserId, body, viewer, mode, want = null, token = null) {
   const { data: order, error } = await supabaseAdmin.from('BusinessOrder').select('*')
@@ -450,13 +444,12 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null, t
   const reused = (orderId, more = {}) => fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: orderId, ...more } });
   const theirs = viewer.id ? order.customer_user_id === viewer.id : !order.customer_user_id && order.guest_token_hash === viewer.guest.hash;
   if (!theirs) throw reused(null);
-  const another = async () => reused(order.id, {
+  const another = () => reused(order.id, {
     current_status: order.status,
-    ...(views.RELEASED.includes(order.status) ? { card_settled: await cardSettled(order) } : {}),
     ...(token ? { guest_receipt_token: token } : {}),
   });
   // Typed again for another address, it would send that order's receipt to the first one.
-  if (viewer.guest && String(order.guest_email || '').toLowerCase() !== String(viewer.guest.email || '').toLowerCase()) throw await another();
+  if (viewer.guest && String(order.guest_email || '').toLowerCase() !== String(viewer.guest.email || '').toLowerCase()) throw another();
   const bag = pricing.bagFrom(body.items);
   const lines = (await views.itemsOf([order.id])).get(order.id) || [];
   const key = (id, quantity, options, note) => JSON.stringify([String(id).toLowerCase(), quantity, [...options].map((o) => String(o).split(':').pop()).sort(), note || null]);
@@ -467,9 +460,9 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null, t
   // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
-  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw await another();
+  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
   // The same reward and the same gift card, too: either would make it another order.
-  if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw await another();
+  if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw another();
   return order;
 }
 
@@ -504,9 +497,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
     // A guest's checkout shows the bag they just typed. Once it was sent, or ended, a repeat of the request shows what their link
-    // alone does: whoever has this request may not read the email it was ordered with. Of one that ended it also says whether anything is
-    // left on the card, which the browser that made it needs before it may begin another; the link by itself never says that.
-    const [view] = token && fresh.status !== 'pending_payment' ? [{ ...await outlineForGuest(fresh), ...(views.RELEASED.includes(fresh.status) ? { card_settled: await cardSettled(fresh) } : {}) }]
+    // alone does: whoever has this request may not read the email it was ordered with.
+    const [view] = token && fresh.status !== 'pending_payment' ? [await outlineForGuest(fresh)]
       : await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
     return { status, body: { order: token && fresh.status === 'pending_payment' ? views.withoutPickup(view) : view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
