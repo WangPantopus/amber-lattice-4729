@@ -360,7 +360,7 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
     }
     // Only seats in the same class share time. A service may have changed
     // length since an earlier seat was booked, including on a personal page.
-    if (groupTimes && groupTimes.some((t) => (t.startAt !== s || t.endAt !== e)
+    if (groupTimes && groupTimes.some((t) => (t.shareable === false || t.startAt !== s || t.endAt !== e)
       && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
@@ -674,32 +674,40 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   //    A business's older bookings are hosted by the business itself, not by one of its people: nobody can say whose
   //    time they take, so they take everyone's.
   const businessHostId = ownerType === 'business' ? ownerId : null;
-  let bookingsQuery = supabaseAdmin
-    .from('Booking')
-    .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
-    .in('host_user_id', businessHostId ? [...memberIds, businessHostId] : memberIds)
-    .in('status', ['pending', 'confirmed'])
-    .lt('start_at', toIso)
-    .gt('end_at', fromIso);
-  // When rescheduling, ignore the booking being moved so it doesn't block its own new time —
-  // including its collective co-host reservation shadows, which move with it.
-  if (excludeBookingId) {
-    bookingsQuery = bookingsQuery
-      .neq('id', excludeBookingId)
-      .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
-  }
-  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromMs, toMs)]);
+  const hosts = businessHostId ? [...memberIds, businessHostId] : memberIds;
+  const bookingRows = calendarRows(() => {
+    let query = supabaseAdmin
+      .from('Booking')
+      .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
+      .in('status', ['pending', 'confirmed'])
+      .lt('start_at', toIso)
+      .gt('end_at', fromIso);
+    // A change of instructor does not vacate an existing seat. Include just this
+    // event's bookings for other hosts, never their unrelated appointments.
+    query = groupEventTypeId
+      ? query.or(`host_user_id.in.(${hosts.join(',')}),event_type_id.eq.${groupEventTypeId}`)
+      : query.in('host_user_id', hosts);
+    // A moved booking and its own co-host reservations travel together.
+    if (excludeBookingId) {
+      query = query.neq('id', excludeBookingId)
+        .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
+    }
+    return query;
+  });
+  const [bookings, tasks] = await Promise.all([bookingRows, taskIntervals(memberIds, fromMs, toMs)]);
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
-  const bookings = checked(bookingRows);
   for (const b of bookings || []) {
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
     // a seat_cap of 10 could only ever sell 1.
-    if (groupEventTypeId && b.event_type_id === groupEventTypeId && b.enforce_exclusive === false) {
+    if (groupEventTypeId && b.event_type_id === groupEventTypeId) {
       const startMs = Date.parse(b.start_at);
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
       const endMs = Date.parse(b.end_at);
       groupTimes.push({
+        // Group bookings use the first active host. Old exclusive seats and
+        // sessions with another instructor cannot be shared with this one.
+        shareable: !b.enforce_exclusive && b.host_user_id === memberIds[0],
         startAt: startMs, endAt: endMs,
         start: startMs - (b.buffer_before_min || 0) * MIN_MS,
         end: endMs + (b.buffer_after_min || 0) * MIN_MS,
