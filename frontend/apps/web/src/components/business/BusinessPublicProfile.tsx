@@ -945,13 +945,14 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
   const grouped: Record<string, CatalogItem[]> = Object.create(null);
   // Keep keyboard and screen-reader order aligned with the first visible product.
   const shown = shop && lead ? [lead, ...menu.shown.filter((item) => item !== lead)] : menu.shown;
+  const groupOf = (item: CatalogItem) => byCategory ? item.category_name?.trim() || '' : item.kind || 'other';
   for (const item of shown) {
-    const k = byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
+    const k = groupOf(item);
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(item);
   }
 
-  const leadGroup = lead && (byCategory ? lead.category_name?.trim() || 'other' : lead.kind || 'other');
+  const leadGroup = lead && groupOf(lead);
   const showGroups = !shop || Object.keys(grouped).length > 1;
   const kindLabels: Record<string, string> = {
     service: 'Services',
@@ -971,11 +972,11 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
       {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
       {/* What has no group of its own comes after those that have one. */}
       {Object.entries(grouped).sort(([a], [b]) => {
-        if (shop && leadGroup && (a === leadGroup || b === leadGroup)) return Number(b === leadGroup) - Number(a === leadGroup);
-        return byCategory ? Number(a === 'other') - Number(b === 'other') : 0;
+        if (shop && lead && (a === leadGroup || b === leadGroup)) return Number(b === leadGroup) - Number(a === leadGroup);
+        return byCategory ? Number(!a) - Number(!b) : 0;
       }).map(([group, items]) => (
         <div key={group}>
-          {showGroups && <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[group] || group}</h3>}
+          {showGroups && <h3 className="text-lg font-semibold text-app-text mb-3">{byCategory ? group || 'Other' : kindLabels[group] || group}</h3>}
           <div className={shop ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'}>
             {items.map((item: CatalogItem) => {
               const featured = shop && item === lead;
