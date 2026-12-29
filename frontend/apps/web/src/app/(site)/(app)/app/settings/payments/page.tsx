@@ -534,6 +534,7 @@ function EarningsCard() {
  * ───────────────────────────────────────────── */
 function TransactionHistory() {
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [heldItems, setHeldItems] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -542,9 +543,13 @@ function TransactionHistory() {
       setError(null);
       setLoading(true);
       const result = await api.payments.getTransactionHistory();
-      setTransactions(
-        (result as any)?.transactions || (result as any)?.payments || [],
-      );
+      const rows: any[] = (result as any)?.transactions || (result as any)?.payments || [];
+      setTransactions(rows);
+      // Which item a held card is for, only the list of payments says: read when there is one, and the history is there all the same without it.
+      if (rows.some((tx) => tx._isSender && tx.payment_status === "authorized" && tx.payment_type === "gig_payment" && !tx.gig)) {
+        const held = await api.payments.getPaymentHistory({ type: "sent", status: "authorized", limit: 100 }).catch(() => null);
+        setHeldItems(new Map((held?.payments || []).flatMap((payment) => { const path = heldItemPath(payment); return path ? [[payment.id, path] as const] : []; })));
+      }
     } catch (err: any) {
       // Only show error if we have no existing data to display.
       // Use functional updater to check current state without stale closure.
@@ -658,8 +663,8 @@ function TransactionHistory() {
                         {tx.refund_note ? `· ${REFUND_CAME_BACK.toLowerCase()}` : words ? `· ${words}` : ""}
                       </p>
                       <RefundNote note={tx.refund_note} className="text-xs" />
-                      {heldItemPath(tx) && (
-                        <Link href={heldItemPath(tx)} className="text-xs font-semibold text-app-text underline" data-testid="history.heldItem">
+                      {heldItems.has(tx.id) && (
+                        <Link href={heldItems.get(tx.id)!} className="text-xs font-semibold text-app-text underline" data-testid="history.heldItem">
                           Confirm or cancel
                         </Link>
                       )}
@@ -684,9 +689,9 @@ function TransactionHistory() {
 }
 
 /** Where something of the Marketplace whose card is held is confirmed or canceled, also while the Marketplace is hidden. */
-const heldItemPath = (tx: any): string | null => {
-  const { type, listing_id: listingId, offer_id: offerId } = tx.metadata || {};
-  return type === "listing_offer_checkout" && tx.payment_status === "authorized" && listingId && offerId ? handoverPath(listingId, offerId) : null;
+const heldItemPath = (payment: any): string | null => {
+  const { type, listing_id: listingId, offer_id: offerId } = payment.metadata || {};
+  return type === "listing_offer_checkout" && listingId && offerId ? handoverPath(listingId, offerId) : null;
 };
 
 /** A payment that never took money: canceled, refused or not finished. */
