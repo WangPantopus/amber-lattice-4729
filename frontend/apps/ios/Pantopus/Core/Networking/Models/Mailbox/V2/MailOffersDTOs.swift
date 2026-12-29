@@ -364,6 +364,8 @@ public struct LocalOfferRedemptionDTO: Decodable, Sendable, Hashable {
     /// `clipped`, `reserved`, `redeemed`, `expired` or `cancelled`.
     public let status: String
     public let reservedUntil: String?
+    /// Names the hold as it stands, for "Cancel that checkout" to cancel that one only.
+    public let reservationVersion: String?
     public let redeemedAt: String?
     public let discountAppliedCents: Int?
     public let orderTotalCents: Int?
@@ -373,6 +375,7 @@ public struct LocalOfferRedemptionDTO: Decodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case id, status
         case reservedUntil = "reserved_until"
+        case reservationVersion = "reservation_version"
         case redeemedAt = "redeemed_at"
         case discountAppliedCents = "discount_applied_cents"
         case orderTotalCents = "order_total_cents"
@@ -381,6 +384,16 @@ public struct LocalOfferRedemptionDTO: Decodable, Sendable, Hashable {
 
     public var isRedeemed: Bool {
         status == "redeemed"
+    }
+
+    /// A checkout, or an order that waits for its answer, has it: it can't be ordered with or shown meanwhile.
+    public var isHeld: Bool {
+        status == "reserved"
+    }
+
+    /// The home has it to use: nobody holds it, and it wasn't used and didn't run out.
+    public var isReady: Bool {
+        status == "clipped"
     }
 }
 

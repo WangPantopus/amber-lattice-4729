@@ -91,11 +91,14 @@ function backOrSay(booking) {
 }
 
 async function settle(booking, day, operatorId, resolution, note, { pay = null, ...fields } = {}) {
+  const own = await require('./caseFile').ownAppeal(booking, operatorId);
   const now = booking.proposal?.case || {};
-  const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) }, ...(pay ? { pay: { ...again.payOf(booking), ...pay } } : {}) };
+  const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', decided: { by: operatorId, at: nowIso() }, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) }, ...(pay ? { pay: { ...again.payOf(booking), ...pay } } : {}) };
   const updated = await bookings.transition(booking, [booking.status], { proposal, problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(), ...fields },
   (q) => asRead(booking)(['done', 'payment_failed'].includes(booking.status) ? money.unclaimed('charge_claimed_at')(q) : q));
   await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'problem_resolved', data: { resolution, ...(note ? { note } : {}) }, visibleTo: 'both' });
+  // Allowed, and written down for staff.
+  if (own) await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'own_appeal', visibleTo: 'operator' });
   return updated;
 }
 
@@ -126,6 +129,8 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   const note = bookings.text(body.note, 1000);
   const tell = (after, line) => notices.problemUpdate(day, after, [line, note].filter(Boolean).join(' ')).catch(() => {});
   const open = booking.problem_status === 'open';
+  if (body.action === 'take') return require('./caseFile').take(booking, day, operatorId);
+  if (body.action === 'hand_over') return require('./caseFile').handOver(booking, day, operatorId, body);
   if (body.action === 'note') {
     if (!note) throw invalid('Write the note.', 'note');
     await store.addEvent({ day, booking, actorUserId: operatorId, actorRole: 'operator', kind: 'operator_note', data: { note }, visibleTo: 'both' });

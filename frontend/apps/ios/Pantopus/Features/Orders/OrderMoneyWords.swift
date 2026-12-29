@@ -32,18 +32,32 @@ enum OrderMoneyWords {
 
     /// Declined, or nobody answered in time.
     static func letGo(_ order: StorefrontOrderDTO) -> String {
-        (order.needsNoCard ? nothingCharged(order) : "The hold on your card was let go: nothing was charged." + giftCardToo(order))
-            + rewardToo(order)
+        if order.needsNoCard { return nothingCharged(order) + rewardToo(order) }
+        guard order.paymentState == .released else { return cancelled(order) }
+        return "The hold on your card was let go: nothing was charged." + giftCardToo(order) + rewardToo(order)
     }
 
     static func cancelled(_ order: StorefrontOrderDTO) -> String {
-        if order.needsNoCard { return letGo(order) }
+        // To be paid at the counter: no card was ever asked for.
+        if order.paymentMode == .payAtPickup { return "Nothing was charged." }
+        if order.needsNoCard { return nothingCharged(order) + rewardToo(order) }
         let card = switch order.paymentState {
-        case .refunded, .partiallyRefunded: "Your payment was sent back. Your bank can take a few days."
-        case .paid: "Your payment is being sent back."
-        default: "Nothing was charged."
+        case .refunded: "Your payment was sent back. Your bank can take a few days."
+        case .partiallyRefunded: "\(order.refundedText ?? "Part") of your payment was sent back. Your bank can take a few days."
+        // Charged, and none of it back yet: a refund that is still to come, or a question at the bank.
+        case .paid: "Your card was charged, and nothing has come back yet. This page says when it does."
+        case .released: "Nothing was charged."
+        case .releasing: "The hold on your card is being let go. This page says when it's done."
+        // Not confirmed yet, or a word this app doesn't know: said as it is, never as done.
+        default: "Your card is still being settled. This page says when it's done."
         }
         return card + giftCardToo(order) + rewardToo(order)
+    }
+
+    /// It ended, and its card isn't settled yet: worth asking about again.
+    static func isSettling(_ order: StorefrontOrderDTO) -> Bool {
+        let ended: Set<StorefrontOrderStatus> = [.declined, .expired, .cancelled]
+        return ended.contains(order.status) && [.releasing, .paid].contains(order.paymentState)
     }
 
     private static func nothingCharged(_ order: StorefrontOrderDTO) -> String {

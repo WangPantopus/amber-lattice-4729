@@ -2,9 +2,11 @@
 //  CrewDayPhotos.swift
 //  Pantopus
 //
-//  Photos sent one at a time as they are picked or taken, and the ones already there, which open large.
+//  Photos sent (or, for a crew's report, written down on the phone) one at a time as they are picked or taken, and the ones
+//  already there, which open large.
 //
 
+import ImageIO
 import PhotosUI
 import SwiftUI
 
@@ -13,24 +15,37 @@ import SwiftUI
 final class CrewDayPhotoTray {
     struct Photo: Identifiable, Equatable {
         let id = UUID()
-        /// Where the server keeps it, once it went up.
+        /// Where it is kept: the server's path once it went up, or its name on this phone.
         var path: String?
         var preview: UIImage?
         /// One sent earlier.
         var url: String?
+        /// When it was taken: now for the camera, else what the picture says of itself; nil where it says nothing.
+        var takenAt: Date?
     }
 
+    /// The phone couldn't write a picture down.
+    struct NoRoom: Error {}
+
     let most: Int
-    private let place: CrewDayPhotoPlace
+    /// Puts a picture where it is kept, and answers where.
+    private let store: @MainActor (Data) async throws -> String
     private(set) var photos: [Photo]
     private(set) var isSending = false
     var isReceiving = false
     private(set) var problem: String?
 
     init(place: CrewDayPhotoPlace, most: Int, kept: [CrewDayPhotoDTO] = []) {
-        self.place = place
         self.most = most
+        store = { try await MultipartUploader.shared.uploadCrewDayPhoto($0, to: place) }
         photos = kept.map { Photo(path: $0.path, url: $0.url) }
+    }
+
+    /// Pictures kept somewhere else than on the server.
+    init(most: Int, kept: [Photo], store: @escaping @MainActor (Data) async throws -> String) {
+        self.most = most
+        self.store = store
+        photos = kept
     }
 
     var paths: [String] {
@@ -47,7 +62,7 @@ final class CrewDayPhotoTray {
 
     /// Each picture small enough to send, up, and in the tray. Answers whether any went up.
     @discardableResult
-    func add(_ count: Int, _ read: (Int) async -> Data?) async -> Bool {
+    func add(_ count: Int, isJustTaken: Bool = false, _ read: (Int) async -> Data?) async -> Bool {
         guard !isSending, count > 0 else { return false }
         isSending = true
         problem = nil
@@ -58,18 +73,33 @@ final class CrewDayPhotoTray {
                 problem = "That picture couldn't be read."
                 continue
             }
-            let photo = Photo(preview: preview)
+            let photo = Photo(preview: preview, takenAt: isJustTaken ? Date() : Self.takenAt(data))
             photos.append(photo)
             do {
-                let path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: place)
+                let path = try await store(jpeg)
                 if let at = photos.firstIndex(where: { $0.id == photo.id }) { photos[at].path = path }
                 added = true
             } catch {
                 photos.removeAll { $0.id == photo.id }
-                problem = CrewDayErrors.message(error)
+                problem = error is NoRoom ? "This device has no room left for the photo." : CrewDayErrors.message(error)
             }
         }
         return added
+    }
+
+    private static func takenAt(_ data: Data) -> Date? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let all = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let exif = all[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        if let offset = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String {
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
+            return formatter.date(from: taken + offset)
+        }
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return formatter.date(from: taken)
     }
 
     func remove(_ photo: Photo) {
@@ -81,6 +111,8 @@ final class CrewDayPhotoTray {
 struct CrewDayPhotoPicker: View {
     let tray: CrewDayPhotoTray
     var label = "Add photos"
+    /// Said on each picture: where it is.
+    var tag: String?
     /// The tray changed by the person's hand, once a photo is up or gone.
     var onChange: (@MainActor () -> Void)?
     @State private var picked: [PhotosPickerItem] = []
@@ -132,7 +164,7 @@ struct CrewDayPhotoPicker: View {
         }
         .fullScreenCover(isPresented: $takesPhoto) {
             SystemCameraPicker(isPresented: $takesPhoto) { image in
-                Task { if await tray.add(1, { _ in image.jpegData(compressionQuality: 0.9) }) { onChange?() } }
+                Task { if await tray.add(1, isJustTaken: true, { _ in image.jpegData(compressionQuality: 0.9) }) { onChange?() } }
             }
             .ignoresSafeArea()
             .sheetLeavesScreenColumn()
@@ -155,6 +187,18 @@ struct CrewDayPhotoPicker: View {
                 .allowsHitTesting(false)
             }
             .overlay { if photo.path == nil { ProgressView() } }
+            .overlay(alignment: .bottomLeading) {
+                if let tag, photo.path != nil {
+                    Text(tag)
+                        .scaledFont(11, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Theme.Color.appSurface.opacity(0.94), in: RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .padding(Spacing.s1)
+                        .accessibilityHidden(true)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 Button {
@@ -172,7 +216,7 @@ struct CrewDayPhotoPicker: View {
                 .accessibilityLabel("Remove photo \(number)")
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Photo \(number)")
+            .accessibilityLabel(["Photo \(number)", tag].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

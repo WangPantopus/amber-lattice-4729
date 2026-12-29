@@ -46,6 +46,11 @@ struct CrewDayListDTO: Decodable, Hashable {
         @Kept var ready: Bool
         /// `publish_page`, `set_up_payouts`.
         @Kept var missing: [String]
+        @KeptPart var documentsVerified: Bool?
+        private enum CodingKeys: String, CodingKey {
+            case ready, missing
+            case documentsVerified = "documents_verified"
+        }
     }
 
     struct Street: Decodable, Hashable, Identifiable {
@@ -64,11 +69,19 @@ struct CrewDayListDTO: Decodable, Hashable {
         @KeptPart var detail: String?
         /// Who hears, and what they said: read while the crew sets up a day for it.
         @KeptPart var setupNote: String?
+        /// This crew's own offer to it, wherever that stands.
+        @KeptPart var myOffer: CrewDayProposalDTO?
+        /// A home asks whether the crew is still free: a new offer says yes.
+        @Kept var askedAgain: Bool
+        @Kept var canOffer: Bool
 
         private enum CodingKeys: String, CodingKey {
             case id, service, city, state, months, note, center, detail
             case anyCrew = "any_crew"
             case setupNote = "setup_note"
+            case myOffer = "my_offer"
+            case askedAgain = "asked_again"
+            case canOffer = "can_offer"
             case serviceLabel = "service_label"
             case streetLabel = "street_label"
         }
@@ -115,17 +128,21 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptList var requests: [Street]
     /// With no street waiting: how one gets here.
     @KeptPart var requestsNote: String?
+    @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     @KeptList var usualPrices: [UsualPrice]
     @KeptList var services: [Service]
+    /// The crew's usual terms by kind of work; nil from a server that keeps none.
+    @KeptPart var templates: [CrewDayTemplateDTO]?
     let limits: Limits
 
     private enum CodingKeys: String, CodingKey {
-        case readiness, active, drafts, past, requests, services, limits
+        case readiness, active, drafts, past, requests, services, limits, templates
         case canEdit = "can_edit"
         case feePct = "fee_pct"
         case needsYou = "needs_you"
         case usualPrices = "usual_prices"
         case requestsNote = "requests_note"
+        case paidRoutes = "paid_routes"
     }
 }
 
@@ -143,18 +160,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         @KeptPart var line: String?
     }
 
-    struct Problem: Decodable, Hashable {
-        @Kept var kindLabel: String
-        @KeptPart var note: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case note
-            case kindLabel = "kind_label"
-        }
-    }
-
     @Kept var id: String
     @Kept var label: String
+    @Kept var status: String
     let state: State
     @KeptList var actions: [CrewDayActionDTO]
     @KeptPart var details: String?
@@ -166,7 +174,38 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var address: CrewDayAddressDTO?
     @KeptPart var accessNote: String?
     @Kept var hasAccessNote: Bool
-    @KeptPart var problem: Problem?
+    @KeptPart var problem: CrewDayProblemDTO?
+    /// When its address, and how to get in, open for this reader; nil once open, or when they won't.
+    @KeptPart var addressOpensText: String?
+    @KeptPart var accessOpensText: String?
+    /// False while the household keeps its house number from a crew that prices it.
+    @KeptPart var addressShared: Bool?
+    /// Whether this reader sees amounts; nil from a server that doesn't say.
+    @KeptPart var seesMoney: Bool?
+    @KeptPart var extra: CrewDayExtraDTO?
+    /// The same proposal for a reader who sees no amounts.
+    @KeptPart var extraWaiting: CrewDayExtraDTO?
+    @KeptPart var extraLast: CrewDayExtraLastDTO?
+    @KeptPart var extraNote: CrewDayExtraNoteDTO?
+    /// By when the report is due, or that it is late; nil where there is no limit to name.
+    @KeptPart var reportByText: String?
+    @Kept var reportLate: Bool
+    @KeptPart var startedText: String?
+
+    /// What can be done here. A late report is the one thing left to do, however quietly the server lists it.
+    var steps: [CrewDayActionDTO] {
+        guard reportLate else { return actions }
+        return actions.map { action in
+            guard action.key == "done" else { return action }
+            var main = action
+            main.style = "primary"
+            return main
+        }
+    }
+
+    var opensText: String? {
+        addressOpensText ?? accessOpensText
+    }
 
     /// Its address while the server opens it, else "Home A".
     var shownName: String {
@@ -174,11 +213,21 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, state, actions, details, note, scope, unread, address, problem
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra
+        case addressShared = "address_shared"
+        case seesMoney = "sees_money"
+        case extraWaiting = "extra_waiting"
+        case extraLast = "extra_last"
+        case extraNote = "extra_note"
+        case reportByText = "report_by_text"
+        case reportLate = "report_late"
+        case startedText = "started_text"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"
         case hasAccessNote = "has_access_note"
+        case addressOpensText = "address_opens_text"
+        case accessOpensText = "access_opens_text"
     }
 }
 
@@ -309,6 +358,12 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         }
     }
 
+    /// Whether the rain date is still free, read now. It is never held.
+    struct RainCheck: Decodable, Hashable {
+        @Kept var free: Bool
+        @Kept var text: String
+    }
+
     /// What the crew may do about the day now.
     struct Can: Decodable, Hashable {
         @Kept var confirmEarly: Bool
@@ -363,12 +418,16 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var capacity: Int
     @Kept var discoverable: Bool
     @Kept var canEdit: Bool
+    /// The reader works this route; nil from a server that doesn't say.
+    @KeptPart var onRoute: Bool?
     @Kept var editableFields: [String]
     @Kept var assignedUserIds: [String]
     @KeptPart var money: CrewDayMoneyDTO?
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
     @KeptPart var rain: Rain?
+    @KeptPart var rainCheck: RainCheck?
+    @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     let can: Can
     /// The words of the question before calling the day off.
     @KeptPart var cancelText: String?
@@ -383,10 +442,13 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case status, capacity, discoverable, money, groups, routes, rain, can
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
+        case onRoute = "on_route"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
         case assignedUserIds = "assigned_user_ids"
         case pastCustomers = "past_customers"
+        case rainCheck = "rain_check"
+        case paidRoutes = "paid_routes"
         case invitationsOpened = "invitations_opened"
     }
 
@@ -400,12 +462,15 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _capacity = try container.decode(Kept<Int>.self, forKey: .capacity)
         _discoverable = try container.decode(Kept<Bool>.self, forKey: .discoverable)
         _canEdit = try container.decode(Kept<Bool>.self, forKey: .canEdit)
+        _onRoute = try container.decode(KeptPart<Bool>.self, forKey: .onRoute)
         _editableFields = try container.decode(Kept<[String]>.self, forKey: .editableFields)
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)
         _rain = try container.decode(KeptPart<Rain>.self, forKey: .rain)
+        _rainCheck = try container.decode(KeptPart<RainCheck>.self, forKey: .rainCheck)
+        _paidRoutes = try container.decode(KeptPart<CrewDayPaidRoutesDTO>.self, forKey: .paidRoutes)
         can = try container.decode(Can.self, forKey: .can)
         _cancelText = try container.decode(KeptPart<String>.self, forKey: .cancelText)
         _pastCustomers = try container.decode(Kept<Int>.self, forKey: .pastCustomers)
@@ -432,28 +497,4 @@ struct CrewDayDetailAnswer: Decodable {
 
 struct CrewDayHomeAnswer: Decodable {
     let home: CrewDayHomePageDTO
-}
-
-/// Hours a crew is busy on its day, "09:00" to "11:30".
-struct CrewDayBusy: Codable, Hashable {
-    var start: String
-    var end: String
-}
-
-/// `GET /business/:id/jobs`: the crew's other jobs on a date.
-struct CrewDayJobsDTO: Decodable, Hashable {
-    struct Job: Decodable, Hashable, Identifiable {
-        @Kept var id: String
-        @Kept var what: String
-        @Kept var start: String
-        @Kept var end: String
-        @Kept var timeText: String
-
-        private enum CodingKeys: String, CodingKey {
-            case id, what, start, end
-            case timeText = "time_text"
-        }
-    }
-
-    @KeptList var jobs: [Job]
 }
