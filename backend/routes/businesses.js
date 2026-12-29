@@ -4918,6 +4918,8 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
     }
 
     res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
+    // A Task outreach draft is unsent. Only chat can confirm an actual request.
+    if (req.body?.source === 'gig_outreach') return;
     // "Ask for a quote" (the app says so, or names a service) is a quote request in the business's Insights (Wave F),
     // and where the person opened the conversation from (`source`, allowlisted) becomes their way in if they become a
     // customer (quotes.recordQuoteCustomer).
