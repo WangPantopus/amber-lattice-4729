@@ -661,8 +661,7 @@ async function jobsFor(businessUserId, date) {
 }
 
 /** What the crew already has while a rain date would run, read now: [] when it is free. */
-async function rainClashes(day) {
-  const rain = day.pilot?.rain_date;
+async function rainClashes(day, rain = day.pilot?.rain_date) {
   if (!rain) return [];
   return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
 }
