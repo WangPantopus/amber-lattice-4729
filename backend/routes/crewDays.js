@@ -20,6 +20,7 @@ const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
+const links = require('../services/crewDay/links');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -77,6 +78,8 @@ const seen = async (booking) => (review.waits(booking) ? review.start(booking.id
 
 // ── A household ────────────────────────────────────────────────
 
+// A guest who lost the link. The answer never says whether that address has a visit.
+router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
@@ -104,6 +107,13 @@ router.post('/visits/:id/share-address', visit('share_address', (id, who, body) 
 router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   return messages.fromHousehold(day, booking, who, body.text);
+}));
+router.post('/visits/:id/link-again', visit('link_again', async (id, who) => { const { booking, day } = await own(id, who); return links.againFor(booking, day); }));
+// Updates to another address: a code goes there first, then the old link is off and the new one's token comes back.
+router.post('/visits/:id/email', codeLimiter, visit('email', async (id, who, body) => { const { booking, day } = await own(id, who); return links.askEmail(booking, day, body); }));
+router.post('/visits/:id/email-code', codeLimiter, answer('visit_email_code', async (req) => {
+  const { booking, day } = await own(req.params.id, req.who);
+  return page(await links.confirmEmail(booking, day, req.body || {}), { withToken: true });
 }));
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));

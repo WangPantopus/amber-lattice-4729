@@ -22,8 +22,8 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
-import { emptyBag, reorder } from './bag';
-import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
+import { reorder } from './bag';
+import { finishBag, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -71,7 +71,9 @@ export default function OrderTracker({ id }: { id: string }) {
     // Signed in, changes arrive over the socket; this is the safety net, and all a guest has.
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
-      if (!status || CLOSED.has(status)) return false;
+      if (!status) return false;
+      // Over, but its card isn't settled yet: this page says when it is.
+      if (CLOSED.has(status)) return ['releasing', 'paid'].includes(query.state.data?.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show' ? 20_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
@@ -96,9 +98,7 @@ export default function OrderTracker({ id }: { id: string }) {
     asked.current = true;
     setChecking(true);
     asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
-      emptyBag(businessId);
-      forgetCheckout(businessId);
-      dropPurchase(`bag:${businessId}`);
+      finishBag(businessId, orderId);
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
@@ -112,9 +112,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const sent = Boolean(order?.placed_at);
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
-    emptyBag(businessId);
-    forgetCheckout(businessId);
-    dropPurchase(`bag:${businessId}`);
+    finishBag(businessId, orderId);
   }, [sent, orderId, businessId]);
 
   const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
