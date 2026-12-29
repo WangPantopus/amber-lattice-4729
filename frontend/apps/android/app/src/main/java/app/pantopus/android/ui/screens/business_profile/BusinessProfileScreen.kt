@@ -280,6 +280,9 @@ fun BusinessProfileScreen(
             couldNotFind = false
         }
     }
+
+    fun opensBag(businessId: String) = opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(businessId))
+
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
     LaunchedEffect(loadedId, storefront != null) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
@@ -339,7 +342,8 @@ fun BusinessProfileScreen(
             showsBag = true
         } else if (item?.canAdd == true) {
             choosing = item.id
-        } else if (opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(loaded.businessId))) {
+        } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
+            // An item that isn't on the page comes before the bag, which waits until it is known.
             showsBag = true
         }
         // Behind them, or with nothing to open yet: the menu itself, not the top of the page.
@@ -353,6 +357,9 @@ fun BusinessProfileScreen(
     // few times, only while the page is in front; after that a "Try again" stands over the menu. Nobody hears "not for sale"
     // about something nobody could check.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // The page was read again (the phone was turned) without the item whose sheet is open: looked for the same way.
+    val lost = choosing.takeIf { storefront != null && !storefront.isUnread && storefront.item(it) == null }
+    LaunchedEffect(lost) { if (lost != null) looksFor = lost }
     LaunchedEffect(looksFor, loadedId, storefront?.isUnread, couldNotFind) {
         val wanted = looksFor
         val canAsk = loadedId != null && storefront?.isUnread != true
@@ -368,15 +375,19 @@ fun BusinessProfileScreen(
             val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content ?: return@repeatOnLifecycle
             val found = shown.storefront?.item(wanted)
             when {
-                shown.services.none { it.id.equals(wanted, ignoreCase = true) } ->
+                shown.services.none { it.id.equals(wanted, ignoreCase = true) } -> {
                     // Said once, not each time they come back to the page.
                     if (marked != wanted) viewModel.showToast(notForSale(shown))
+                    if (choosing == wanted) choosing = null
+                }
                 opening.marksItem -> Unit
                 found?.inStock == false -> viewModel.showToast("${found.name} is sold out right now.")
                 // Never over something they opened meanwhile.
                 found?.canAdd == true && !showsBag && choosing == null -> choosing = found.id
             }
-            if (opening.marksItem) marked = wanted
+            if (wanted == toMark) marked = wanted
+            val wasLinked = wanted == opening.itemId && !opening.marksItem
+            if (wasLinked && choosing == null && opensBag(shown.businessId)) showsBag = true
         }
     }
     LaunchedEffect(reviewCheck) {
