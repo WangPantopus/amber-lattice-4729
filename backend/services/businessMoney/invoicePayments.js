@@ -494,18 +494,23 @@ async function holdCoupon(coupon, made, invoice, _viewer, { letGo = true } = {})
 
 /**
  * A house on a Crew Day's link pays only while the street takes payments. While it doesn't, a payment prepared earlier is
- * settled first: recorded when it had gone through after all, else let go, so that nothing is charged.
+ * settled first, and the answer is what is known of it: paid after all, let go (nothing was charged), or not known yet.
  */
 async function checkStreetOpen(invoice) {
+  const links = require('./crewDayLinks');
   try {
-    await require('./crewDayLinks').mustTakePayments(invoice.total_cents);
+    await links.mustTakePayments(invoice.total_cents);
   } catch (err) {
     if (err.code !== 'PAID_ROUTES_PAUSED' || !invoice.payment_id) throw err;
-    const { outcome, paymentStatus } = await finalize(invoice.id, { paymentId: invoice.payment_id, source: 'pay' });
-    if (outcome === 'paid') throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
-    if (paymentStatus === PAYMENT_STATES.CAPTURE_PENDING) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
-    if (outcome === 'not_paid') await undoPayment(invoice.payment_id, 'refused');
-    throw err;
+    const isPaid = () => finalize(invoice.id, { paymentId: invoice.payment_id, source: 'pay' }).then(({ outcome }) => outcome === 'paid', (failed) => {
+      logger.warn('invoicePayments.street_payment_unread', { invoiceId: invoice.id, error: failed.message });
+      return false;
+    });
+    if (await isPaid()) throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
+    if (await links.letGo(invoice.payment_id)) throw err;
+    // A capture that got there first is recorded now; anything else is still open, and said so.
+    if (await isPaid()) throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
+    throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
   }
 }
 
