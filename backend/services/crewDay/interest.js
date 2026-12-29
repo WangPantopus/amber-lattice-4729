@@ -16,6 +16,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
 const store = require('./store');
+const scopes = require('./scopes');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -43,14 +44,24 @@ function monthsFrom(value, timezone, fallback = ['any']) {
   return months.sort();
 }
 
-/** What helps a crew tell which visits go together. "Not sure" is kept as null: that home gets a private price. */
-function fitFrom(value) {
-  if (value == null) return {};
+/**
+ * What helps a crew tell which visits go together: the days, and the answers to the questions of this kind of work (scopes).
+ * "Not sure" is kept as null: that home gets a private price. A question an app doesn't know keeps the answer it had (`before`).
+ */
+function fitFrom(value, service, before = {}) {
+  if (value == null) return before || {};
   const { stories = null, guards = null, days = 'any' } = value;
   if (![null, 1, 2, 3].includes(stories)) throw invalid('Say how many stories, or that you\'re not sure.', 'fit.stories');
   if (![null, true, false].includes(guards)) throw invalid('Say whether there are gutter guards, or that you\'re not sure.', 'fit.guards');
   if (!['any', 'weekday', 'weekend'].includes(days)) throw invalid('Pick any day, weekdays or weekends.', 'fit.days');
-  return { stories, guards, days };
+  const answers = {};
+  for (const { key, ask } of scopes.questions(service).filter((one) => !['stories', 'guards'].includes(one.key))) {
+    const said = value[key] !== undefined ? value[key] : before?.[key];
+    if (said === undefined) continue;
+    if (!scopes.isAnswer(service, key, said)) throw invalid(`Answer "${ask}", or say that you're not sure.`, `fit.${key}`);
+    answers[key] = said;
+  }
+  return { stories, guards, days, ...answers };
 }
 
 const STORIES = { 1: 'one story', 2: 'two stories', 3: 'three stories' };
@@ -58,7 +69,7 @@ const STORIES = { 1: 'one story', 2: 'two stories', 3: 'three stories' };
  * What the homes of a street said about themselves, for a crew: together and without a number of homes, so nobody is told
  * apart. Null when nobody said anything.
  */
-function fitText(fits) {
+function fitText(fits, service) {
   const said = fits.filter((fit) => fit && Object.keys(fit).length);
   const stories = [...new Set(said.map((fit) => fit.stories).filter(Boolean))].sort();
   const guards = [...new Set(said.map((fit) => fit.guards).filter((one) => one !== null && one !== undefined))];
@@ -66,6 +77,7 @@ function fitText(fits) {
   const parts = [
     stories.map((n) => STORIES[n]).join(' and '),
     guards.length === 2 ? 'gutter guards on some' : guards.length ? (guards[0] ? 'gutter guards' : 'no gutter guards') : '',
+    ...scopes.together(service, said, ['stories', 'guards']),
     days.length === 1 && days[0] !== 'any' ? { weekday: 'weekdays suit them', weekend: 'weekends suit them' }[days[0]] : '',
   ].filter(Boolean).join(', ');
   return parts ? `${parts[0].toUpperCase()}${parts.slice(1)}` : null;
@@ -164,9 +176,11 @@ async function join(requestId, userId, body = {}) {
   const { request, homes } = await forNeighbor(requestId, userId);
   const home = body.home_id ? homes.find((h) => String(h.id) === String(body.home_id)) : homes[0];
   if (!home) throw invalid('Pick one of your homes near this street.', 'home_id');
-  const before = await countFor(request);
-  const { error } = await supabaseAdmin.from('CrewDayInterest').upsert({ request_id: request.id, user_id: userId, home_id: home.id, address_key: rules.addressKey(home),
-    latitude: home.point.latitude, longitude: home.point.longitude, months: monthsFrom(body.months, request.timezone, request.request_months || ['any']), fit: fitFrom(body.fit), updated_at: new Date().toISOString() },
+  const key = rules.addressKey(home);
+  const [before, rows] = await Promise.all([countFor(request), rowsOf([request.id])]);
+  const mine = rows.get(String(request.id)).find((row) => String(row.user_id) === String(userId) && row.address_key === key);
+  const { error } = await supabaseAdmin.from('CrewDayInterest').upsert({ request_id: request.id, user_id: userId, home_id: home.id, address_key: key,
+    latitude: home.point.latitude, longitude: home.point.longitude, months: monthsFrom(body.months, request.timezone, request.request_months || ['any']), fit: fitFrom(body.fit, request.service, mine?.fit), updated_at: new Date().toISOString() },
   { onConflict: 'request_id,user_id,address_key' });
   if (error) throw store.unavailable('interest_join', error);
   // The second home makes it a street: crews hear once.
