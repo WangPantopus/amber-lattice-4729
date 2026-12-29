@@ -333,8 +333,8 @@ struct CrewDayMoneyCard: View {
 /// What isn't the crew's, never the card's fee under Pantopus's name.
 private enum CrewDayFees {
     static func rows(_ money: CrewDayMoneyDTO) -> [CrewDayRows.Row] {
-        // One percent isn't true for homes that pay different rates.
-        let rate = money.feePct > 0 && !money.feeMixed ? " (\(money.feePct.formatted())% before tax)" : ""
+        // One percent isn't true for homes that pay different rates, and before the first home nobody knows which it will be.
+        let rate = money.homes > 0 && money.feePct > 0 && !money.feeMixed ? " (\(money.feePct.formatted())% before tax)" : ""
         if let commission = money.commissionCents, let card = money.cardFeeCents {
             let own = CrewDayRows.Row(label: "Pantopus fee\(rate)", value: CrewDayMoney.text(-commission))
             return card > 0 ? [own, .init(label: "Card fees", value: CrewDayMoney.text(-card))] : [own]
