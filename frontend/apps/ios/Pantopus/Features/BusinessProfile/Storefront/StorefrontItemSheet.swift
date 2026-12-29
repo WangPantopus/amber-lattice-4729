@@ -147,6 +147,12 @@ struct StorefrontItemSheet: View {
                         .padding(.top, Spacing.s5)
                         .placeColumn(index < places.choicesLeft ? .leading : .trailing, order: 2 + index, trimsTop: Spacing.s5)
                 }
+                // Before the note: at half height it is what shows.
+                if let shop {
+                    StorefrontHowToGet(item: item, shop: shop)
+                        .padding(.top, Spacing.s5)
+                        .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
+                }
                 PantopusTextField(
                     "Anything to say about it? (optional)",
                     text: $note,
@@ -155,7 +161,7 @@ struct StorefrontItemSheet: View {
                 )
                 .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
                 .padding(.top, Spacing.s5)
-                .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
+                .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
                 HStack {
                     Text("How many")
                         .scaledFont(14, weight: .semibold)
@@ -164,12 +170,7 @@ struct StorefrontItemSheet: View {
                     StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
                 }
                 .padding(.top, Spacing.s5)
-                .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
-                if let shop {
-                    StorefrontHowToGet(item: item, shop: shop)
-                        .padding(.top, Spacing.s5)
-                        .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
-                }
+                .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
             } else {
                 Text(soldOutWords)
                     .scaledFont(14)
