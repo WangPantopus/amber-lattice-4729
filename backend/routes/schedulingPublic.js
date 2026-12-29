@@ -433,11 +433,13 @@ async function bookedWhere(booking, eventType) {
   return { where_text: bookingWhere(booking, eventType, await placesFor([booking]), 'customer') };
 }
 
-async function nearestAlternatives(eventType, aroundIso, tz, host = null) {
+async function nearestAlternatives(eventType, aroundIso, tz, host, durationMin) {
   try {
     const from = new Date(Date.parse(aroundIso)).toISOString();
     const to = new Date(Date.parse(aroundIso) + 3 * 24 * 60 * 60 * 1000).toISOString();
-    const slots = await availabilityService.computeSlots({ ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType, from, to, viewerTimezone: tz });
+    const slots = await availabilityService.computeSlots({
+      ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType, from, to, viewerTimezone: tz, durationMin,
+    });
     return slots.filter((s) => !host || s.eligibleHosts.includes(host.userId)).slice(0, 4).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal }));
   } catch (_e) {
     return [];
@@ -645,9 +647,10 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
-    if (err.statusCode === 409 && ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL', 'HOST_UNAVAILABLE'].includes(err.code)) {
-      const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone, host);
-      return res.status(409).json({ error: err.code, message: takenWords(err, eventType, inviteeUserId), alternatives });
+    const code = err.code === 'DAILY_CAP_REACHED' ? 'SLOT_UNAVAILABLE' : err.code;
+    if (err.statusCode === 409 && ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL', 'HOST_UNAVAILABLE'].includes(code)) {
+      const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone, host, req.body.duration_min);
+      return res.status(409).json({ error: code, message: takenWords({ code, message: err.message }, eventType, inviteeUserId), alternatives });
     }
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
     logger.error('[schedulingPublic] create booking failed', { error: err.message });
