@@ -215,6 +215,20 @@ final class StorefrontBags {
         }
     }
 
+    /// The same thing with other options, in its place: with a line that is already the same, they become one.
+    func change(_ lineId: String, to line: StorefrontBagLine, businessId: String) {
+        edit(businessId) { bag in
+            guard bag.lines.contains(where: { $0.id == lineId }) else { return }
+            bag.seenCents = nil
+            var line = line
+            if line.id != lineId, let twin = bag.lines.firstIndex(where: { $0.id == line.id }) {
+                line.quantity = min(StorefrontBagLine.mostOfOne, line.quantity + bag.lines[twin].quantity)
+                bag.lines.remove(at: twin)
+            }
+            if let index = bag.lines.firstIndex(where: { $0.id == lineId }) { bag.lines[index] = line }
+        }
+    }
+
     func remove(items ids: Set<String>, businessId: String) {
         edit(businessId) { bag in
             bag.lines.removeAll { ids.contains($0.itemId) }
