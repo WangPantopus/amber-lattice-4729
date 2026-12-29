@@ -264,10 +264,11 @@ function addressKey(address) {
   return `${line}|${String(address.zip || address.city || '').toLowerCase().slice(0, 40)}`.slice(0, 240);
 }
 
-/** Words passed between strangers, without a phone number or an email address in them. */
+/** Words passed between strangers, without a phone number or an email address in them: "Call [removed]." Null when nothing else was said. */
 function withoutContact(text) {
   if (!text) return text || null;
-  return text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '').replace(/\s{2,}/g, ' ').trim() || null;
+  const said = text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[removed]').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[removed]').replace(/\s{2,}/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(said.replaceAll('[removed]', '')) ? said : null;
 }
 
 function inArea(day, point) {
