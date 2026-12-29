@@ -15,32 +15,63 @@
 import PhotosUI
 import SwiftUI
 
-/// On the app's root: a task someone was writing, their private limit with it, doesn't wait in this window for the next
-/// composer once they have signed out or someone else is here.
+/// One unfinished task per window. Clear its private instructions and draft reference with the visible form.
+@MainActor
+private struct UnfinishedTask: DynamicProperty {
+    @SceneStorage("composeGigWizardFormV2") var form = ""
+    @SceneStorage("composeGigWizardFormOwner") var owner = ""
+    @SceneStorage("composeGigWizardFormDraft") var draft = ""
+    @SceneStorage("composeGigWizardFormKey") var key = ""
+
+    func forget() {
+        if !key.isEmpty { UnfinishedInstructions.keep(nil, for: key) }
+        form = ""
+        owner = ""
+        draft = ""
+        key = ""
+    }
+}
+
+/// Each window observes sign-out even when its composer isn't on screen.
 struct ForgetsUnfinishedTask: ViewModifier {
     @Environment(AuthManager.self) private var auth
-    @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
-    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
+    private var unfinished = UnfinishedTask()
 
-    func body(content: Content) -> some View {
-        content.onChange(of: auth.state, initial: true) { previous, now in
-            switch now {
-            case let .signedIn(user):
-                if storedFormOwner != user.id { forget() }
-            case .signedOut:
-                // A session the server ended leaves it for the same person; so does a start without a connection.
-                let isOver = auth.sessionEndReason == nil || auth.sessionEndReason == .accountDeletionUnconfirmed
-                if case .signedIn = previous, isOver { forget() }
-            case .unknown, .resumable:
-                break
-            }
+    private enum Session: Equatable {
+        case signedIn(String)
+        case signedOut
+        case ended
+        case waiting
+    }
+
+    private var session: Session {
+        switch auth.state {
+        case let .signedIn(user):
+            return .signedIn(user.id)
+        case .signedOut:
+            if auth.didSignOutDeliberately { return .ended }
+            // A plain expiry leaves the draft for the same account. A revocation clears it.
+            guard let reason = auth.sessionEndReason else { return .signedOut }
+            return reason == .expired ? .waiting : .ended
+        case .unknown, .resumable:
+            return .waiting
         }
     }
 
-    private func forget() {
-        guard !storedForm.isEmpty else { return }
-        storedForm = ""
-        storedFormOwner = ""
+    func body(content: Content) -> some View {
+        content.onChange(of: session, initial: true) { previous, now in
+            switch now {
+            case let .signedIn(id):
+                if unfinished.owner != id { unfinished.forget() }
+            case .ended:
+                unfinished.forget()
+            case .signedOut:
+                // Do not discard a draft just because the app started offline.
+                if case .signedIn = previous { unfinished.forget() }
+            case .waiting:
+                break
+            }
+        }
     }
 }
 
@@ -49,16 +80,8 @@ struct ForgetsUnfinishedTask: ViewModifier {
 /// wizard and routes to the new gig's detail via `onOpenGigDetail`.
 public struct GigComposeWizardView: View {
     @State private var viewModel: GigComposeViewModel
-    /// V2 — the A12.8 4-step form shape; stale 6-step V1 snapshots fail
-    /// decoding and are discarded.
-    @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
-    /// Whose form it is: the next person to sign in here starts with an empty one.
-    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
-    /// The saved draft it goes on with.
-    @SceneStorage("composeGigWizardFormDraft") private var storedFormDraft: String = ""
-    /// Under which its private instructions are kept (`UnfinishedInstructions`).
-    @SceneStorage("composeGigWizardFormKey") private var storedFormKey: String = ""
-    @State private var hasRestored = false
+    private var unfinished = UnfinishedTask()
+    @State private var openingSession: Int?
     @Environment(\.dismiss) private var dismiss
 
     private let preselectedCategory: GigComposeCategory?
@@ -192,19 +215,18 @@ public struct GigComposeWizardView: View {
     }
 
     private func restoreIfNeeded() {
-        guard !hasRestored else { return }
-        hasRestored = true
+        guard openingSession == nil, case let .signedIn(user) = AuthManager.shared.state else { return }
+        openingSession = AuthManager.shared.requestSessionGeneration
+        if unfinished.owner != user.id { unfinished.forget() }
         if viewModel.opensAskedDraft() { return }
         if let words, !words.isEmpty {
             viewModel.setDescribeText(words)
             return
         }
-        if storedFormOwner != ScreenStore.accountKey {
-            storedForm = ""
-        } else if let data = storedForm.data(using: .utf8),
-                  var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
-            UnfinishedInstructions.fill(&snapshot, for: storedFormKey)
-            viewModel.restore(from: snapshot, draftId: storedFormDraft.isEmpty ? nil : storedFormDraft)
+        if let data = unfinished.form.data(using: .utf8),
+           var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+            UnfinishedInstructions.fill(&snapshot, for: unfinished.key)
+            viewModel.restore(from: snapshot, draftId: unfinished.draft.isEmpty ? nil : unfinished.draft)
         }
         // Apply the route's preselected category last — `restore(from:)`
         // is a no-op if a snapshot already populated the form, so we
@@ -217,36 +239,37 @@ public struct GigComposeWizardView: View {
         }
     }
 
+    /// A form change or async completion from a retired screen must never write the next person's window.
+    private var stillEditing: Bool {
+        guard case .signedIn = AuthManager.shared.state else { return false }
+        return openingSession == AuthManager.shared.requestSessionGeneration
+    }
+
     private func persist() {
+        guard stillEditing else { return }
         var form = viewModel.form
-        if storedFormKey.isEmpty { storedFormKey = UUID().uuidString }
-        UnfinishedInstructions.keep(form.instructions, read: form.instructionsRead, for: storedFormKey)
+        if unfinished.key.isEmpty { unfinished.key = UUID().uuidString }
+        UnfinishedInstructions.keep(form.instructions, read: form.instructionsRead, for: unfinished.key)
         (form.instructions, form.instructionsRead) = (nil, nil)
         guard let data = try? JSONEncoder().encode(form),
               let json = String(data: data, encoding: .utf8)
         else { return }
-        storedForm = json
-        storedFormOwner = ScreenStore.accountKey
-        storedFormDraft = viewModel.queuedDraftId ?? ""
+        unfinished.form = json
+        unfinished.owner = ScreenStore.accountKey
+        unfinished.draft = viewModel.queuedDraftId ?? ""
     }
 
     private func handle(_ event: GigComposeOutboundEvent?) {
-        guard let event else { return }
+        guard let event, stillEditing else { return }
+        openingSession = nil
+        unfinished.forget()
         switch event {
         case .dismiss:
-            forgetStored()
             dismiss()
         case let .openGigDetail(gigId):
-            forgetStored()
             onOpenGigDetail(gigId)
         }
         viewModel.pendingEvent = nil
-    }
-
-    private func forgetStored() {
-        storedForm = ""
-        UnfinishedInstructions.keep(nil, for: storedFormKey)
-        storedFormKey = ""
     }
 }
 

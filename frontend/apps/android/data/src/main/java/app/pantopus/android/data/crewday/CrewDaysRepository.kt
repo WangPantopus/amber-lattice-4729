@@ -7,6 +7,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
@@ -14,8 +17,11 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestChangeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
@@ -75,6 +81,38 @@ open class CrewDaysRepository
         open suspend fun askForDay(body: CrewDayAskBody): NetworkResult<Unit> = crewDayCall { api.askForDay(body).close() }
 
         open suspend fun withdrawRequest(requestId: String): NetworkResult<Unit> = crewDayCall { api.withdrawRequest(requestId).close() }
+
+        // ── Asking, joining, and the crews' offers ──
+
+        open suspend fun request(requestId: String): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.request(requestId) }
+
+        open suspend fun changeRequest(
+            requestId: String,
+            body: CrewDayRequestChangeBody,
+        ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.changeRequest(requestId, body) }
+
+        open suspend fun join(
+            requestId: String,
+            body: CrewDayInterestBody,
+        ): NetworkResult<Unit> = crewDayCall { api.join(requestId, body).close() }
+
+        open suspend fun unjoin(
+            requestId: String,
+            homeId: String? = null,
+        ): NetworkResult<Unit> = crewDayCall { api.unjoin(requestId, homeId).close() }
+
+        open suspend fun notInterested(requestId: String): NetworkResult<Unit> = crewDayCall { api.notInterested(requestId).close() }
+
+        /** [step]: `choose`, `change-mind` or `ask-again`. */
+        open suspend fun answerOffer(
+            offerId: String,
+            step: String,
+        ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.answerOffer(offerId, step) }
+
+        open suspend fun recommend(
+            offerId: String,
+            on: Boolean,
+        ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.recommend(offerId, CrewDayRecommendBody(on)) }
 
         // ── One visit ──
 
@@ -142,6 +180,13 @@ open class CrewDaysRepository
             id: String,
             body: CrewDaySettleBody,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.settleProblem(id, body) }
+
+        open suspend fun homeSave(id: String): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.homeSave(id) }
+
+        open suspend fun saveToHome(
+            id: String,
+            showPrice: Boolean,
+        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice)) }
 
         open suspend fun withdrawProblem(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.withdrawProblem(id) }
 

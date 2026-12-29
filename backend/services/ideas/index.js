@@ -12,6 +12,7 @@ const logger = require('../../utils/logger');
 const metrics = require('../../utils/metrics');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { zoneFor } = require('../ai/plainTimes');
+const { money } = require('../businessMoney/shared');
 const { placeFor } = require('./where');
 const { within } = require('./words');
 const { toEat, toWalk, toRead } = require('./places');
@@ -156,7 +157,7 @@ const CHOICES = {
     if (failed.length) return { failed };
     const { ideas, more, seen, late } = of.order;
     const nothing = () => (late ? say('That time has passed today', 'Try a later one.')
-      : say('Nothing we can order for you nearby', 'No shop near you takes orders on Pantopus for that right now.'));
+      : say('Nothing we can order for you nearby', `No shop near you takes orders on Pantopus for that${ask.order.most_cents ? ` at ${money(ask.order.most_cents)} or less with tax` : ''} right now.`));
     const change = [button('change', 'Change my ask')];
     if (ideas.length) {
       // For a pickup time later today, the meal is that one's.

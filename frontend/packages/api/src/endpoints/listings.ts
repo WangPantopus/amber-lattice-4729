@@ -506,6 +506,13 @@ export async function createOffer(
   return post(`/api/listings/${listingId}/offers`, params);
 }
 
+/** Something of the Marketplace that the signed-in person's own card is held for, as their payment. */
+export interface HeldItem { id: string; payer_id: string; listing_id: string; offer_id: string; amount_total: number; description: string | null; created_at: string }
+/** All of them, newest first. */
+export async function getHeldItems(): Promise<{ held: HeldItem[] }> {
+  return get('/api/listings/offers/held');
+}
+
 export async function getListingOffers(listingId: string): Promise<{ offers: ListingOffer[] }> {
   return get(`/api/listings/${listingId}/offers`);
 }

@@ -5,6 +5,7 @@
 // buyer's own yes charges the card: here, or as a code they give the seller at a door without a connection.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dealItems, listings } from '@pantopus/api';
@@ -15,6 +16,7 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
+import { launchFeatures } from '@/lib/featureFlags';
 import { useMe } from '@/lib/me';
 import { useDealItems } from '@/lib/takenCareOf';
 import PurchaseReceipt from '../hold/PurchaseReceipt';
@@ -31,6 +33,9 @@ import HoldCard from './HoldCard';
 import { handoverPath, listingPath, offerPath } from './paths';
 import { useHandover } from './useHandover';
 import { INBOX_KEY } from './useItems';
+
+// Loaded when it is needed: it shows this file's card, too.
+const MyOffer = dynamic(() => import('./MyOffer'), { ssr: false });
 
 const TONE: Record<string, 'info' | 'warn' | 'good' | 'plain'> = { held: 'info', asked: 'info', problem: 'warn', checking: 'info', hold_ended: 'warn', paid: 'good', canceled: 'plain' };
 /** A seller who is asked something has to answer. */
@@ -172,11 +177,12 @@ function Quiet({ label, enabled = true, why, off, onPress, testId, danger = fals
   );
 }
 
-function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: string; offer: dealItems.SeenOffer; now: dealItems.HandoverNow; act: Act; busy: string | null; off: boolean }) {
+function BuyerPart({ listingId, title, offer, now, act, busy, off, onRead }: { title: string; /** The page as the server has it now. */ onRead: () => Promise<unknown>; listingId: string; offer: dealItems.SeenOffer; now: dealItems.HandoverNow; act: Act; busy: string | null; off: boolean }) {
   const { isOnline } = useOnlineStatus();
   const confirm = offer.checkout?.confirm ?? null;
   const price = dollarsOf(confirm?.total_cents ?? Math.round(Number(offer.amount ?? 0) * 100));
   const [sheet, setSheet] = useState<'problem' | 'cancel' | 'code' | null>(null);
+  const [againOpen, setAgainOpen] = useState(false);
   // The code is theirs for this hold and these terms, on this page alone. A yes that didn't go through uses it up.
   const [held, setHeld] = useState<{ key: string; code: dealItems.HandoverCode } | null>(null);
   const [used, setUsed] = useState(0);
@@ -217,7 +223,9 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
   };
   return (
     <>
-      {offer.view?.outdated ? <InfoCard tone="warn" title="Look at your offer again" line={offer.view.outdated.line} href={listingPath(listingId)} testId="handover.outdated" /> : null}
+      {offer.view?.outdated ? <InfoCard tone="warn" title="Look at your offer again" line={offer.view.outdated.line} {...(launchFeatures.marketplace ? { href: listingPath(listingId) } : { onPress: () => setAgainOpen(true) })} testId="handover.outdated" /> : null}
+      {/* While the Marketplace is hidden the listing's page isn't there to do it on. */}
+      {launchFeatures.marketplace ? null : <MyOffer listingId={listingId} title={title} offer={offer} zone={offer.view?.terms?.window?.zone ?? null} sellerId={offer.seller_id ?? null} open={againOpen && !!offer.view?.outdated} onClose={() => setAgainOpen(false)} onChanged={async () => { await onRead(); }} />}
       {confirm ? <ConfirmPart key={confirm.terms_key} confirm={confirm} why={early} off={off} busy={busy === 'yes'} onYes={() => { void pay(); }} /> : null}
       <div className="space-y-2.5">
         {now.code ? <Quiet label={now.code.label} enabled={now.code.enabled || (!!mine && Date.now() >= Date.parse(mine.show_from))} why={confirm && !now.code.enabled && early === now.code.why ? null : now.code.why} off={busy !== null} onPress={openCode} testId="handover.code" /> : null}
@@ -282,20 +290,23 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
 /** The hold has ended and it is still kept for them: the button the server's sentence speaks of, and the way to let it go. */
 function HoldAgain({ listingId, offer, title, act, busy, off, onRead }: { listingId: string; offer: dealItems.SeenOffer; title: string; act: Act; busy: string | null; off: boolean; /** The page as the server has it now. */ onRead: () => void }) {
   const [open, setOpen] = useState(false);
+  // (None while the Marketplace is closed: no card is held anew then. What is reserved can still be let go.)
   const pay = offer.reservation?.pay ?? null;
   const release = offer.reservation?.cancel ?? null;
   const letGo = async () => {
     if (release && await askFirst({ title: 'Release this reservation?', description: 'It’s on sale again, and the seller is told. Nothing was charged.', confirmLabel: release.label, cancelLabel: 'Keep it', variant: 'destructive' })) await act('letGo', () => dealItems.letGo(listingId, offer.id));
   };
-  if (!pay || offer.view?.outdated) return null;
+  if ((!pay && !release) || offer.view?.outdated) return null;
   return (
     <div className="space-y-2.5">
+      {pay ? <>
       <p className="px-1 text-[16px] leading-6 text-app-text" data-testid="handover.holdBefore">{pay.line}</p>
       <button type="button" onClick={() => setOpen(true)} disabled={off || offer.checkout?.can_continue === false} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.holdAgain">{pay.button}</button>
       <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{pay.note}</p>
+      </> : null}
       {release ? <Quiet label={busy === 'letGo' ? 'Saving…' : release.label} off={off} danger onPress={() => { void letGo(); }} testId="handover.release" /> : null}
-      <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={offer.view?.rows ?? []} pay={pay} warning={offer.reservation?.before_hold} open={open} onClose={() => setOpen(false)}
-        onHeld={() => { toast.success(`${dollarsOf(Math.round(Number(offer.amount ?? 0) * 100))} is held on your card. Nothing was charged.`); onRead(); }} onOver={(words) => { toast.info(words); setOpen(false); onRead(); }} />
+      {pay ? <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={offer.view?.rows ?? []} pay={pay} warning={offer.reservation?.before_hold} open={open} onClose={() => setOpen(false)}
+        onHeld={() => { toast.success(`${dollarsOf(Math.round(Number(offer.amount ?? 0) * 100))} is held on your card. Nothing was charged.`); onRead(); }} onOver={(words) => { toast.info(words); setOpen(false); onRead(); }} /> : null}
     </div>
   );
 }
@@ -308,7 +319,7 @@ function Nothing({ listingId, offer, seller, said }: { listingId: string; offer:
   return (
     <div className="space-y-3">
       {said ? <InfoCard tone="warn" title={said} status testId="handover.said" /> : null}
-      <InfoCard tone={kept && seller ? 'warn' : 'plain'} title={title} line={line} status testId="handover.none"><span className="flex flex-wrap gap-x-3"><Link href={listingPath(listingId)} className={TEXT_BUTTON}>See the listing</Link>{offer && !seller ? <PurchaseReceipt offer={offer} /> : null}</span></InfoCard>
+      <InfoCard tone={kept && seller ? 'warn' : 'plain'} title={title} line={line} status testId="handover.none"><span className="flex flex-wrap gap-x-3">{launchFeatures.marketplace ? <Link href={listingPath(listingId)} className={TEXT_BUTTON}>See the listing</Link> : null}{offer && !seller ? <PurchaseReceipt offer={offer} /> : null}</span></InfoCard>
     </div>
   );
 }
@@ -339,7 +350,10 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   // What is held keeps this page while items are switched off. Without it there is no trace of the page then.
   const nothing = query.data ? !now && !offer?.receipt : [403, 404].includes(statusOf(query.error) ?? 0);
   const away = nothing && !items.on;
-  useEffect(() => { if (away && items.known) router.replace(listingPath(listingId)); }, [away, items.known, router, listingId]);
+  // Up from here: the item and its offers, or, while the Marketplace is hidden, their own money.
+  const up = !launchFeatures.marketplace ? '/app/wallet' : seller ? offerPath(listingId, offerId) : listingPath(listingId);
+  const elsewhere = launchFeatures.marketplace ? listingPath(listingId) : '/app/wallet';
+  useEffect(() => { if (away && items.known) router.replace(elsewhere); }, [away, items.known, router, elsewhere]);
   /** One step, then the page as the server has it. True when it went. */
   const act: Act = async (what, send) => {
     // A suggestion that came or went in the meantime is no proof that something else went through.
@@ -386,7 +400,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   // A wrong code is said at its field, as long as that is there.
   const atField = said?.what === 'code' && !!now?.code?.enabled;
   return (
-    <PageFrame title={title} back={seller ? offerPath(listingId, offerId) : listingPath(listingId)} testId="handover.screen">
+    <PageFrame title={title} back={up} testId="handover.screen">
       {failed && ![403, 404].includes(statusOf(query.error) ?? 0) ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={query.isFetching} onRetry={() => { void query.refetch(); }} testId="handover.error" />
         : away || (!query.data && !failed) ? <RowsWaiting rows={3} label="Loading the handover" />
           : !offer || !now ? <Nothing listingId={listingId} offer={offer} seller={seller} said={said?.words ?? null} />
@@ -404,7 +418,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
                 {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
                 {offer.view?.rows.length ? <><Caption>{listing.data ?? 'The item'}</Caption><Lines rows={seller && now.you_receive_cents ? offer.view.rows.flatMap((row) => (row.strong ? [row, { label: 'You receive after the card fee', value: dollarsOf(now.you_receive_cents ?? 0) }] : [row])) : offer.view.rows} testId="handover.rows" /><ClockNote zone={zone} where="where it is" /></> : <Lines rows={[{ label: 'Payment total', value: dollarsOf(Math.round(Number(offer.amount ?? 0) * 100)) }]} testId="handover.rows" />}
                 {!seller && now.state === 'hold_ended' ? <HoldAgain listingId={listingId} offer={offer} title={listing.data ?? 'The item'} act={act} busy={busy} off={off} onRead={() => { void again(); }} /> : null}
-                {seller ? <SellerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} said={atField ? said?.words ?? null : null} /> : <BuyerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} />}
+                {seller ? <SellerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} said={atField ? said?.words ?? null : null} /> : <BuyerPart listingId={listingId} title={listing.data ?? 'The item'} onRead={again} offer={offer} now={now} act={act} busy={busy} off={off} />}
                 <HandoverTime time={now.time} zone={zone} steps={time} busy={busy} off={off} said={inSheet ? said?.words ?? null : null} onOpen={() => setSaid(null)} />
                 {partner ? <Link href={`/app/chat/conversation/${encodeURIComponent(partner)}`} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="handover.chat">{seller ? `Message ${other}` : 'Message the seller'}</Link> : null}
               </div>
