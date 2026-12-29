@@ -15,6 +15,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
@@ -30,8 +33,11 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPublicResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
+import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestChangeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
@@ -199,6 +205,18 @@ interface CrewDaysApi {
         @Body body: CrewDaySettleBody,
     ): CrewDayVisitResponse
 
+    /** What saving this visit to the home would keep, and who reads it. Route backend/routes/crewDays.js, `home-save` */
+    @GET("api/crew-days/visits/{id}/home-save")
+    suspend fun homeSave(
+        @Path("id") bookingId: String,
+    ): CrewDayHomeSaveDto
+
+    @POST("api/crew-days/visits/{id}/home-save")
+    suspend fun saveToHome(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayHomeSaveBody,
+    ): CrewDayHomeSaveDto
+
     /** Takes back a report opened by mistake. Route backend/routes/crewDays.js, `problem-withdraw` */
     @POST("api/crew-days/visits/{id}/problem-withdraw")
     suspend fun withdrawProblem(
@@ -247,6 +265,49 @@ interface CrewDaysApi {
         @Part("purpose") purpose: RequestBody,
         @Part photo: MultipartBody.Part,
     ): CrewDayUploadResponse
+
+    /** A request, as the home that asked, one that joined or one nearby reads it. Route backend/routes/crewDays.js, `requests/:id` */
+    @GET("api/crew-days/requests/{id}")
+    suspend fun request(
+        @Path("id") requestId: String,
+    ): CrewDayRequestPageDto
+
+    @POST("api/crew-days/requests/{id}/change")
+    suspend fun changeRequest(
+        @Path("id") requestId: String,
+        @Body body: CrewDayRequestChangeBody,
+    ): CrewDayRequestPageDto
+
+    /** Joins a request nearby: books, holds and charges nothing. */
+    @POST("api/crew-days/requests/{id}/interest")
+    suspend fun join(
+        @Path("id") requestId: String,
+        @Body body: CrewDayInterestBody,
+    ): ResponseBody
+
+    @DELETE("api/crew-days/requests/{id}/interest")
+    suspend fun unjoin(
+        @Path("id") requestId: String,
+        @Query("home_id") homeId: String?,
+    ): ResponseBody
+
+    @POST("api/crew-days/requests/{id}/not-interested")
+    suspend fun notInterested(
+        @Path("id") requestId: String,
+    ): ResponseBody
+
+    /** [step] `choose`, `change-mind` or `ask-again`. Choosing opens nothing and books nobody. */
+    @POST("api/crew-days/offers/{id}/{step}")
+    suspend fun answerOffer(
+        @Path("id") offerId: String,
+        @Path("step") step: String,
+    ): CrewDayRequestPageDto
+
+    @POST("api/crew-days/offers/{id}/recommend")
+    suspend fun recommend(
+        @Path("id") offerId: String,
+        @Body body: CrewDayRecommendBody,
+    ): CrewDayRequestPageDto
 
     /** Asks one crew, or any, for a day. Route backend/routes/crewDays.js:126 */
     @POST("api/crew-days/requests")

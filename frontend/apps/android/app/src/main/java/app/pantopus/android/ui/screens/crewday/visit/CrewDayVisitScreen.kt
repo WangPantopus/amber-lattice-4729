@@ -78,7 +78,7 @@ data class CrewDayVisitActions(
 /** The steps that open a sheet; the others are done with the tap. */
 
 /** [NoDate]: none of the offered dates work, which cancels the visit. */
-enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, Leave }
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave }
 
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
@@ -188,6 +188,7 @@ fun CrewDayVisitScreen(
                     }
                     CrewDayVisitStage.Receipt -> {
                         Receipt(page, said, busy, onStep, viewModel::remind, report)
+                        HomeSaveRow(viewModel) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()
                     }

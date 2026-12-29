@@ -24,6 +24,8 @@ import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationScreen
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationViewModel
 import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayScreen
 import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayViewModel
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayRequestScreen
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayRequestViewModel
 import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysActions
 import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysScreen
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitActions
@@ -55,6 +57,9 @@ object CrewDayRoutes {
     /** Your Crew Days. */
     const val MINE = "crew-days/mine"
 
+    /** One request for a day, with the crews' offers. */
+    const val REQUEST_PAGE = "crew-days/requests/{${CrewDayRequestViewModel.REQUEST_ID_KEY}}"
+
     /** Ask one crew, or any, for a day. */
     const val ASK = "crew-days/ask?$CREW={$CREW}&$CREW_NAME={$CREW_NAME}"
 
@@ -82,6 +87,8 @@ object CrewDayRoutes {
         bookingId: String,
         review: Boolean = false,
     ): String = "crew-days/visits/${Uri.encode(bookingId)}?$REVIEW=$review"
+
+    fun requestPage(requestId: String): String = "crew-days/requests/${Uri.encode(requestId)}"
 
     fun ask(
         crewId: String? = null,
@@ -257,8 +264,12 @@ private fun NavGraphBuilder.householdPages(
                 onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
                 onAsk = { nav.navigate(CrewDayRoutes.ask()) },
+                onOpenRequest = { nav.navigate(CrewDayRoutes.requestPage(it)) },
             ),
         )
+    }
+    composable(CrewDayRoutes.REQUEST_PAGE, CrewDayRoutes.words(CrewDayRequestViewModel.REQUEST_ID_KEY)) {
+        CrewDayRequestScreen(onBack = back, onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) })
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
         AskForCrewDayScreen(

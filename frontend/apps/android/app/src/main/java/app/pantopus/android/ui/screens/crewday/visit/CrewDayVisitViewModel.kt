@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
@@ -253,6 +254,26 @@ class CrewDayVisitViewModel
 
         fun appeal(note: String) = step(APPEAL, "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
 
+        private val _homeSave = MutableStateFlow<CrewDayHomeSaveDto?>(null)
+
+        /** What saving this visit to the home would keep; null until read, and from a server that can't. */
+        val homeSave: StateFlow<CrewDayHomeSaveDto?> = _homeSave.asStateFlow()
+
+        fun readHomeSave() {
+            viewModelScope.launch { (repository.homeSave(id) as? NetworkResult.Success)?.let { _homeSave.value = it.data } }
+        }
+
+        fun saveToHome(showPrice: Boolean) =
+            step(HOME_SAVE, "Saved to your home.") {
+                when (val saved = repository.saveToHome(id, showPrice)) {
+                    is NetworkResult.Success -> {
+                        _homeSave.value = saved.data
+                        repository.visit(id)
+                    }
+                    is NetworkResult.Failure -> saved
+                }
+            }
+
         fun remind(on: Boolean) = step("remind") { repository.remindNextSeason(id, on) }
 
         // ── The card ──
@@ -390,6 +411,7 @@ class CrewDayVisitViewModel
             const val NO_DATE = "cancel_dates"
             const val APPEAL = "appeal"
             const val UNPAUSE = "unpause"
+            const val HOME_SAVE = "home_save"
             const val SETTLE = "settle_"
             const val ACCEPT = "accept"
             const val HELP = "help"
