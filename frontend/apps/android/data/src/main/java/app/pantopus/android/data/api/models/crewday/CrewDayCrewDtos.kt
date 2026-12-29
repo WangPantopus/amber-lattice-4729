@@ -137,6 +137,9 @@ data class CrewDayHomeDto(
     val details: String? = null,
     val note: String? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
+    /** What went back so far, and what the household pays as things stand; null from an older server or without the right to see money. */
+    @Json(name = "refunded_cents") val refundedCents: Int? = null,
+    @Json(name = "pays_now_cents") val paysNowCents: Int? = null,
     val scope: String? = null,
     @Json(name = "visit_text") val visitText: String = "",
     val unread: Boolean = false,
