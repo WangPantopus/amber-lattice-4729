@@ -193,7 +193,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             )}
             {canPrice && <Card title="Rain, canceling and paying" className="order-5">
               <div className="space-y-2.5">
-                <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>
+                {day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
                 <Term name="Canceling">Free until the crew starts. If a neighbor cancels, your price stays the same.</Term>
                 <Term name="Paying">Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day. It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
               </div>
