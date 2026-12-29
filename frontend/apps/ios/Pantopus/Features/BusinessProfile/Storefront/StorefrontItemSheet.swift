@@ -313,7 +313,7 @@ struct StorefrontItemSheet: View {
             if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
             VStack(spacing: Spacing.s2) {
                 if !item.inStock {
-                    button(before == nil ? "Close" : "Back to your bag", enabled: true, filled: true) { dismiss() }
+                    ItemSheetButton(title: before == nil ? "Close" : "Back to your bag", enabled: true, filled: true) { dismiss() }
                         .accessibilityIdentifier("storefront.item.back")
                 } else {
                     buying
@@ -331,12 +331,12 @@ struct StorefrontItemSheet: View {
 
     @ViewBuilder private var buying: some View {
         if let onBuyNow {
-            button("Order now", enabled: missing == nil, filled: true) {
+            ItemSheetButton(title: "Order now", enabled: missing == nil, filled: true) {
                 onBuyNow(line)
             }
             .accessibilityIdentifier("storefront.item.buyNow")
         }
-        button(addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
+        ItemSheetButton(title: addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
             onAdd(line)
             dismiss()
         }
@@ -346,24 +346,6 @@ struct StorefrontItemSheet: View {
     private var addTitle: String {
         if let missing { return "Choose \(missing.name)" }
         return "\(before != nil ? "Update bag" : "Add to bag") \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
-    }
-
-    private func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .scaledFont(16, weight: .semibold)
-                .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(
-                    filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
-                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                )
-                .pointerLift()
-                .opacity(enabled ? 1 : 0.5)
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
     }
 }
 
@@ -484,5 +466,31 @@ private struct ItemSheetSize: ViewModifier {
         } else {
             content.presentationDragIndicator(.visible)
         }
+    }
+}
+
+/// A button of the bar under the item.
+private struct ItemSheetButton: View {
+    let title: String
+    let enabled: Bool
+    let filled: Bool
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
+                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                )
+                .pointerLift()
+                .opacity(enabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }
