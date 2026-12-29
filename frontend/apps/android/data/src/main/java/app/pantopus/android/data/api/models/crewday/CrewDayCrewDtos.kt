@@ -224,6 +224,24 @@ data class CrewDayStopDto(
     val report: CrewDayStopReportDto? = null,
 )
 
+/** A reason to stop. [beforeStart] false: only for work that has begun. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStopReasonDto(
+    val key: String = "",
+    val text: String = "",
+    val urgent: Boolean = false,
+    @Json(name = "before_start") val beforeStart: Boolean = false,
+)
+
+/** What the phone may offer at a home between [from] and [until] without having read anything that day. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOnDayDto(
+    val from: String = "",
+    val until: String = "",
+    val report: Boolean = false,
+    val stop: List<CrewDayStopReasonDto> = emptyList(),
+)
+
 /** A number to call: [text] is shown, [number] is dialed. */
 @JsonClass(generateAdapter = true)
 data class CrewDayPhoneDto(
@@ -290,6 +308,8 @@ data class CrewDayHomeDto(
     @Json(name = "time_text") val timeText: String? = null,
     /** The crew's manager, for the people on the route only; null where there is no number. */
     @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
+    /** For whoever is on the route of a day that goes ahead; null otherwise. */
+    @Json(name = "on_day") val onDay: CrewDayOnDayDto? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),

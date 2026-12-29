@@ -113,7 +113,11 @@ fun CrewDayHomeScreen(
         "crewDay.home",
         toast,
         crew = true,
-        above = { CrewDayUnsentReports(onReport, homeId = viewModel.id) },
+        above = {
+            CrewDayUnsentReports(onReport, homeId = viewModel.id)
+            val unread by viewModel.unread.collectAsStateWithLifecycle()
+            CrewDayWithoutSignal(unread, onReport, { it.homeId == viewModel.id && opened?.has(STOP) != true })
+        },
     ) { home ->
         CrewDayColumn(stands = home.state.key) {
             HomeHead(home)
