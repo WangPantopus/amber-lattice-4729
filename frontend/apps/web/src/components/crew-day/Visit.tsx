@@ -412,6 +412,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {settled && visit.status === 'paid' && !visit.is_guest && (
             <div className="order-4"><Choice type="checkbox" checked={visit.remind_next_season} onChange={() => void run('remind', () => crewDays.remindNextSeason(id, !visit.remind_next_season, who))} title="Remind me next season" detail="We ask first. Nothing is ever booked for you." /></div>
           )}
+          {visit.hear_again && <div className="order-4"><Choice type="checkbox" checked={visit.hear_again.on} disabled={busy === 'hear'} onChange={() => void run('hear', () => crewDays.hearAgain(id, !visit.hear_again?.on, who))} title={visit.hear_again.title} detail={visit.hear_again.text} /></div>}
           {settled && visit.status === 'paid' && !who && <div className="order-4"><HomeSave bookingId={id} /></div>}
           {settled && quiet.length > 0 && <Card title="Something wrong?" className="order-4"><p className="mb-3 text-sm leading-5 text-app-text-secondary">Tell Pantopus support about this visit. {crewName === 'the crew' ? 'The crew' : crewName} sees it too, so they can put it right.</p><div className="space-y-2">{quiet.map((action) => button({ ...action, style: 'secondary' }))}</div></Card>}
           {visit.who_sees && visit.who_sees.length > 0 && !settled && <WhoSees lines={visit.who_sees} className="order-5" />}

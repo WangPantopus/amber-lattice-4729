@@ -137,7 +137,7 @@ export interface CrewDayVisit {
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
   /** Every payment of the visit, the first one included. */
   receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string }[];
-  refunded_cents: number; remind_next_season: boolean; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
+  refunded_cents: number; remind_next_season: boolean; /** Whether this crew may write when it is back near; null while anything on the visit waits. */ hear_again?: { on: boolean; title: string; text: string } | null; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
   calendar: { title: string; location: string; notes: string } | null; created_at: string;
   paid_routes?: CrewDayPaidRoutes;
 }
@@ -251,6 +251,13 @@ export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo'
 export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
 export const endOwnAsk = (bookingId: string, askId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-end`, { id: askId }, as(who));
 export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
+/** The home's own yes to this crew's emails about new days. */
+export const hearAgain = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/hear-again`, { on }, as(who));
+/** From an email's "Stop these emails": whose they are. Reading it stops nothing. */
+export interface CrewDayStopEmails { stopped: boolean; title: string; text: string; button: string | null }
+export const readStopEmails = (token: string) => get<CrewDayStopEmails>(`${base}/hear-again/stop`, undefined, as(token));
+/** It only ever stops, and says the same the second time. */
+export const stopEmails = (token: string) => post<CrewDayStopEmails>(`${base}/hear-again/stop`, { token }, PUBLIC_PAGE);
 export const remindNextSeason = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => patch<Page>(visit(bookingId), { remind_next_season: on }, as(who));
 
 const upload = (url: string, file: File, fields: Record<string, string>, config: Record<string, unknown>) => {
@@ -388,7 +395,10 @@ export const confirmDay = (dayId: string) => post<Day>(`${day(dayId)}/confirm`, 
 export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
 export const moveDay = (dayId: string, data: CrewDayDatesInput) => post<Day>(`${day(dayId)}/propose-dates`, data);
 export const messageAll = (dayId: string, text: string) => post<Day & { result: { sent: number } }>(`${day(dayId)}/message-all`, { text });
-export const invitePast = (dayId: string) => post<Day & { result: { invited: number } }>(`${day(dayId)}/invite-past`, {});
+/** Past customers near a day who said they want to hear: a street, the work and a date, never a name or an address. */
+export interface CrewDayPastCustomers { homes: { id: string; street_text: string; service_text: string; last_text: string }[]; empty_title: string | null; empty_text: string | null }
+export const pastCustomers = (dayId: string) => get<CrewDayPastCustomers>(`${day(dayId)}/past-customers`);
+export const invitePast = (dayId: string, ids: string[]) => post<Day & { result: { invited: number; text: string } }>(`${day(dayId)}/invite-past`, { ids });
 export const setRouteOrder = (dayId: string, bookingIds: string[]) => post<Day>(`${day(dayId)}/route/order`, { booking_ids: bookingIds });
 export const runningLate = (dayId: string, minutes: number, date: string) => post<Day & { result: { moved: number } }>(`${day(dayId)}/running-late`, { minutes, date });
 /** The crew asked by name can't come (the household hears), or this business passes on an open request (nobody does). */
