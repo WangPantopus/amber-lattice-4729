@@ -41,7 +41,7 @@ function endedText(b) {
 }
 
 /** Where a household stands on its own page. */
-function household(b, day, crewName, { closing = false } = {}) {
+function household(b, day, crewName, { closing = false, paid = null } = {}) {
   const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body, who,
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
   const waiting = !day.confirmed_at && day.commitment === 'conditional';
@@ -57,6 +57,7 @@ function household(b, day, crewName, { closing = false } = {}) {
         ? state('reply_late', 'warn', `${crewName} is late with your price`, 'You can keep waiting, ask about another day, or close your request. You haven\'t reserved a spot and no card was used.', 'crew')
         : state('price_pending', 'info', 'Price requested', 'You haven\'t reserved a spot or added a card.', 'crew', b.reply_due_at, `${crewName} answers by`);
     case 'price_offered':
+      if (paid && !paid.open) return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, paid.text, null, b.quote_expires_at, 'Price good until');
       return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, `${b.tax_cents ? 'Including tax. ' : ''}${waiting ? `The day goes ahead with ${minimum}. If it falls short, you pay nothing.` : 'Reserve to take your spot. No payment today.'}`, 'you', b.quote_expires_at, 'Reserve by');
     case 'new_dates': {
       const why = { rain: 'Rain moved your visit', missed: 'A new time for your missed visit', blocked: 'Let\'s find another time', crew: 'The crew needs another time' }[b.proposal?.reason] || 'New dates for your visit';
@@ -97,7 +98,7 @@ const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `
 const problemState = (b, day, state, paused) => state('problem', 'warn', 'Pantopus support has your report', paused, 'pantopus', b.problem_due_at, 'We\'ll answer by');
 
 /** What a household can do now, most useful first. */
-function householdActions(b, day, { near = false, taking = false, reportable = false } = {}) {
+function householdActions(b, day, { near = false, taking = false, reserving = true, reportable = false } = {}) {
   const out = [];
   const leave = act('leave', 'Cancel free', 'quiet');
   if (b.status === 'question' && taking) out.push(act('check_price', 'Check my price', 'primary'));
@@ -105,7 +106,7 @@ function householdActions(b, day, { near = false, taking = false, reportable = f
   if (b.status === 'price_pending') {
     out.push(...(taking ? [act('edit_details', 'Change my details')] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
   }
-  if (b.status === 'price_offered') out.push(...(taking ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary'), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
+  if (b.status === 'price_offered') out.push(...(taking ? [...(reserving ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary')] : []), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
   if (b.status === 'new_dates') out.push(act('pick_date', 'Pick a date', 'primary'), act('cancel_dates', 'None of these, cancel free', 'quiet'));
   if (rules.ON_ROUTE.includes(b.status)) {
     if (b.hold_state === 'failed') out.push(act('fix_card', 'Update my card', 'primary'));
