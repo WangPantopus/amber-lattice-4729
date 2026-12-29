@@ -246,7 +246,7 @@ private fun RequestHead(request: CrewDayRequestDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         CrewDayHeading(listOfNotNull(request.serviceLabel, request.monthsText).joinToString(", "), style = PantopusTextStyle.h2)
         val where = listOf(request.streetLabel, request.city).filter(String::isNotBlank).joinToString(", ")
-        CrewDayQuiet("$where. Interested, not booked.")
+        CrewDayQuiet(listOf(where, "Interested, not booked.").filter(String::isNotBlank).joinToString(". "))
         request.homesText?.let { CrewDayQuiet("$it nearby. Each decides alone.") }
     }
     request.statusText?.let { status ->
