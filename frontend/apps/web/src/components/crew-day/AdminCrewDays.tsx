@@ -10,6 +10,7 @@ import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
+import Exposure from './AdminExposure';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -128,30 +129,6 @@ function CaseOwner({ visit, staff, onChange }: { visit: crewDays.AdminCrewDayVis
 }
 
 const NUMBERS: [string, string, 'n' | 'money' | 'min'][] = [['invitations_opened', 'Invitations opened', 'n'], ['quotes_sent', 'Quotes', 'n'], ['reserved', 'Reserved', 'n'], ['jobs_done', 'Jobs done', 'n'], ['problems', 'Problems', 'n'], ['collected_cents', 'Collected', 'money'], ['fee_cents', 'Pantopus fee', 'money'], ['card_fees_cents', 'Card fees', 'money'], ['travel_minutes_saved', 'Crew travel saved', 'min'], ['support_minutes', 'Support time', 'min'], ['outreach_minutes', 'Outreach time', 'min']];
-
-const EXPOSURE: Record<crewDays.AdminCrewDayExposure['state'], [crewDays.Tone, string]> = { open: ['good', 'Paid routes are open'], paused: ['warn', 'Paid routes are paused'], closed: ['neutral', 'Paid routes are closed'] };
-
-/** What is out on paid routes, against the limits set for the pilot. */
-function Exposure() {
-  const [now, setNow] = useState<crewDays.AdminCrewDayExposure | null>(null);
-  const [problem, setProblem] = useState('');
-  useEffect(() => { crewDays.adminExposure().then(setNow).catch((error) => setProblem(apiError(error).message)); }, []);
-  if (problem) return <Problem>{problem}</Problem>;
-  if (!now) return <p role="status" className="text-sm text-app-text-secondary">Reading what is at risk…</p>;
-  const [tone, title] = EXPOSURE[now.state] ?? EXPOSURE.closed;
-  const { limits } = now;
-  const set = (cents: number | null) => (cents === null ? 'Not set' : formatCents(cents));
-  const against = (cents: number, limit: number | null) => `${formatCents(cents)} of ${set(limit)}`;
-  return (
-    <section className="space-y-3" aria-labelledby="crew-day-exposure">
-      <h3 id="crew-day-exposure" className="text-base font-bold text-app-text">Money at risk</h3>
-      <StateCard tone={tone} title={title} heading="h2" body={now.reasons.join(' ') || 'Within every limit.'} />
-      <Card><Rows rows={[{ label: 'Outstanding', value: against(now.outstanding_cents, limits.max_outstanding_cents), strong: true }, { label: 'Unrecovered loss', value: against(now.loss_cents, limits.max_loss_cents), strong: true }, { label: 'Reserve set aside', value: set(limits.reserve_cents) }, { label: 'Kept for surprises', value: set(limits.contingency_cents) },
-        { label: 'Next review', value: now.next_review ? new Date(`${now.next_review}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'No date set' }]} />
-        <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">The limits are set on the server. Nothing here opens paid routes.</p></Card>
-    </section>
-  );
-}
 
 type Queue = { problems: crewDays.AdminCrewDayVisit[]; /** Those nobody answered for a day. */ payments: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
 
