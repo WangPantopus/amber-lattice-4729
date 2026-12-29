@@ -50,6 +50,21 @@ data class ItemSearchHitDto(
     val business: ItemSearchBusinessDto,
 )
 
+/** A shop of the business map near a search that found little: where to look, never what it has or what that costs. */
+@JsonClass(generateAdapter = true)
+data class NearbyShopDto(
+    val id: String,
+    val name: String = "",
+    val category: String? = null,
+    val lat: Double,
+    val lng: Double,
+    @Json(name = "distance_miles") val distanceMiles: Double? = null,
+    @Json(name = "open_now") val openNow: Boolean? = null,
+    val website: String? = null,
+    /** The day its listing was last renewed ("2025-08-19"). */
+    @Json(name = "listed_on") val listedOn: String? = null,
+)
+
 /** `GET /api/businesses/items/search`. */
 @JsonClass(generateAdapter = true)
 data class ItemSearchResponse(
@@ -57,4 +72,12 @@ data class ItemSearchResponse(
     val total: Int? = null,
     val page: Int? = null,
     @Json(name = "has_more") val hasMore: Boolean? = null,
+    /** Fewer than three of all of them can still be had. */
+    val few: Boolean? = null,
+    /** Then, the words ask for a kind of business ("dentist"), which a list of businesses answers better. */
+    @Json(name = "names_business") val namesBusiness: Boolean? = null,
+    /** Asked for (`shops=1`) with few found; null while the business map is off. */
+    val shops: List<NearbyShopDto>? = null,
+    /** They were asked for and couldn't be read, which isn't the same as none. */
+    @Json(name = "shops_unread") val shopsUnread: Boolean? = null,
 )

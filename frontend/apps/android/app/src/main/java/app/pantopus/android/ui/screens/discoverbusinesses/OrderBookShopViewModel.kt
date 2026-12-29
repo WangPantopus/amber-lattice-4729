@@ -55,6 +55,8 @@ data class OrderBookShopState(
     /** What local businesses sell that fits the words (two letters or more). */
     val items: List<ItemSearchHitDto> = emptyList(),
     val hasMoreItems: Boolean = false,
+    /** Fewer than three things near there can still be had, and the words ask for a thing. */
+    val few: Boolean = false,
     val showsAllItems: Boolean = false,
     val addingItems: Boolean = false,
     /** The businesses on Pantopus. */
@@ -101,6 +103,14 @@ data class OrderBookShopState(
                 item.fits(intent) && (listed == null || item.business.id in listed) &&
                     (!filters.openNow || item.business.openNow == true)
             }
+        }
+
+    /** A few shops to try and "Watch for this" follow. Not for a business looked for by its name: the lists here answer that. */
+    val showsFewFound: Boolean
+        get() {
+            if (!few || intent != null || filtered) return false
+            val names = businesses.map { it.name } + places.map { it.name }
+            return names.none { it.equals(searched, ignoreCase = true) || (' ' in searched && it.startsWith(searched, ignoreCase = true)) }
         }
 
     /** The map opened where this page looks, for these [words]. */
@@ -429,6 +439,7 @@ class OrderBookShopViewModel
                             searched = ask.words,
                             items = sold?.items.orEmpty(),
                             hasMoreItems = sold?.hasMore == true,
+                            few = sold?.few == true && sold.namesBusiness != true,
                             showsAllItems = same && it.showsAllItems,
                             businesses = businesses.data.results,
                             hasMoreBusinesses = businesses.data.pagination.hasMore,
@@ -447,6 +458,7 @@ class OrderBookShopViewModel
                             searched = ask.words,
                             items = sold?.items.orEmpty(),
                             hasMoreItems = false,
+                            few = false,
                             showsAllItems = false,
                             businesses = emptyList(),
                             hasMoreBusinesses = false,
