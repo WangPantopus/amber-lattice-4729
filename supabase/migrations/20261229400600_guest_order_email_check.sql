@@ -14,9 +14,10 @@ ALTER TABLE public."BusinessOrder" ADD COLUMN IF NOT EXISTS guest_proof jsonb;
 COMMENT ON COLUMN public."BusinessOrder".guest_proof IS
   'An order without an account: the check that whoever opens it reads its email. Hash of the six digits, tries and sends; never the digits.';
 
--- p_action: 'issue' (new digits, p_code_hash), 'unsent' (their email couldn't go out), 'check' (p_code_hash of what was typed), 'revoke'.
+-- p_action: 'issue' (new digits, p_code_hash), 'unsent' (their email couldn't go out), 'check' (p_code_hash of what was typed), 'revoke', and
+-- 'correct' (p_email takes a mistyped address's place, and every check made with the old one ends with it, in one change).
 -- Ten minutes, five tries, a minute between sends and six sends in a day.
-CREATE OR REPLACE FUNCTION public.guest_order_proof(p_order_id uuid, p_token_hash text, p_action text, p_code_hash text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.guest_order_proof(p_order_id uuid, p_token_hash text, p_action text, p_code_hash text DEFAULT NULL, p_email text DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_temp'
@@ -25,8 +26,9 @@ AS $function$
 DECLARE
   o "BusinessOrder"; g jsonb; v_now timestamptz; v_sends jsonb; v_last timestamptz; v_tries integer;
 BEGIN
-  IF p_action IS NULL OR p_action NOT IN ('issue', 'unsent', 'check', 'revoke') THEN RAISE EXCEPTION 'guest_order_proof: % is not an action', p_action; END IF;
+  IF p_action IS NULL OR p_action NOT IN ('issue', 'unsent', 'check', 'revoke', 'correct') THEN RAISE EXCEPTION 'guest_order_proof: % is not an action', p_action; END IF;
   IF p_action IN ('issue', 'check') AND nullif(p_code_hash, '') IS NULL THEN RAISE EXCEPTION 'guest_order_proof: % needs p_code_hash', p_action; END IF;
+  IF (p_action = 'correct') <> (nullif(p_email, '') IS NOT NULL) THEN RAISE EXCEPTION 'guest_order_proof: p_email goes with correct, and only with it'; END IF;
   SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
   -- Read after the lock, so a try that waited for another is timed when it counts.
   v_now := clock_timestamp();
@@ -60,12 +62,12 @@ BEGIN
   ELSE
     g := (g - 'code_hash' - 'code_at' - 'proven_at') || jsonb_build_object('tries', 0, 'epoch', coalesce((g->>'epoch')::integer, 0) + 1);
   END IF;
-  UPDATE "BusinessOrder" SET guest_proof = g WHERE id = o.id;
+  UPDATE "BusinessOrder" SET guest_proof = g, guest_email = coalesce(p_email, guest_email) WHERE id = o.id;
   RETURN jsonb_build_object('ok', true, 'epoch', coalesce((g->>'epoch')::integer, 0));
 END $function$;
-COMMENT ON FUNCTION public.guest_order_proof(uuid, text, text, text) IS
-  'The six emailed digits that open an order placed without an account: issue, unsent, check, revoke, under the order''s row lock.';
-REVOKE ALL ON FUNCTION public.guest_order_proof(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.guest_order_proof(uuid, text, text, text) TO service_role;
+COMMENT ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) IS
+  'The six emailed digits that open an order placed without an account: issue, unsent, check, revoke, correct, under the order''s row lock.';
+REVOKE ALL ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) TO service_role;
 
 COMMIT;
