@@ -8,6 +8,8 @@ const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { isIsoTime, isUuid } = require('../../utils/pagingValues');
 const parsePoint = require('../../utils/parsePostGISPoint');
 const { gigShownPoint } = require('../../utils/locationPrivacy');
+const { clinicalDirectoryOnly: directoryOnly } = require('../../utils/clinicalDirectory');
+const { typedWords } = require('../../utils/typedWords');
 const { checkHomePermission } = require('../../utils/homePermissions');
 const { getActiveMembership, hasPermission } = require('../../utils/businessPermissions');
 const { canonicalGigCategory, VALID_CATEGORIES } = require('../magicTaskService');
@@ -44,7 +46,8 @@ async function released({ gigId, scopeVersion, expectedCutoff }) {
   const { data, error } = await (classic
     ? query.eq('source_flow', 'classic').is('undo_expires_at', null)
     : query.eq('undo_expires_at', expectedCutoff).lte('undo_expires_at', 'now')).maybeSingle();
-  if (error || !data || data.id !== gigId || data.status !== 'open' || data.scope_version !== scopeVersion
+  if (error) throw new Error('Could not read Task publication');
+  if (!data || data.id !== gigId || data.status !== 'open' || data.scope_version !== scopeVersion
     || data.accepted_by !== null || data.cancelled_at !== null || !live(data)) return null;
   return data;
 }
@@ -225,15 +228,19 @@ async function excluded(gig, recipientId, checkIntake = true) {
     || data.some(row => canonicalGigCategory(row.category) === canonicalGigCategory(gig.category)));
 }
 
+function releaseKey({ gigId, scopeVersion, expectedCutoff }) {
+  if (isLaunchFeatureEnabled('open_gigs') !== true || !isUuid(gigId)
+    || !Number.isSafeInteger(scopeVersion) || scopeVersion < 1
+    || (expectedCutoff !== null && (!timestamp(expectedCutoff) || Date.parse(expectedCutoff) > Date.now()))) return null;
+  return { gigId: gigId.toLowerCase(), scopeVersion, expectedCutoff };
+}
+
 /** Boolean only. No send, release, claim or reservation. The directory guard is a trusted server function. */
 async function mayAlert(input) {
   try {
-    const { gigId, scopeVersion, expectedCutoff, recipientId, clinicalDirectoryOnly } = input;
-    if (typeof clinicalDirectoryOnly !== 'function' || isLaunchFeatureEnabled('open_gigs') !== true
-      || !isUuid(gigId) || !isUuid(recipientId) || !Number.isSafeInteger(scopeVersion) || scopeVersion < 1
-      || (expectedCutoff !== null && (!timestamp(expectedCutoff) || Date.parse(expectedCutoff) > Date.now()))) return false;
-
-    const key = { gigId: gigId.toLowerCase(), scopeVersion, expectedCutoff };
+    const { recipientId, clinicalDirectoryOnly } = input;
+    const key = releaseKey(input);
+    if (!key || typeof clinicalDirectoryOnly !== 'function' || !isUuid(recipientId)) return false;
     const recipient = recipientId.toLowerCase();
     const gig = await released(key);
     if (!gig || !ordinary(gig)) return false;
@@ -253,4 +260,78 @@ async function mayAlert(input) {
   }
 }
 
-module.exports = { mayAlert, inquiryTask };
+// Group by recipient across page breaks. Seek on both UUIDs, since several
+// searches for one person can straddle a page and pauses can remove rows.
+async function* activeSearches(point, recipient) {
+  let cursor;
+  for (;;) {
+    // Even the largest saved radius (100 miles) fits this latitude band.
+    // The precise check below uses the shown point and each search's radius.
+    let query = db.from('GigSavedSearch')
+      .select('id, user_id, name, category, search, min_price, max_price, schedule_type, pay_type, latitude, longitude, radius_miles')
+      .eq('notify', true)
+      .gte('latitude', point.latitude - 100 / 69).lte('latitude', point.latitude + 100 / 69)
+      .order('user_id').order('id').limit(200);
+    if (recipient) query = query.eq('user_id', recipient);
+    if (cursor) {
+      const { user_id: user, id } = cursor;
+      query = query.or(`user_id.gt.${user},and(user_id.eq.${user},id.gt.${id})`);
+    }
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) throw new Error('Could not read Task searches');
+    if (!data.length) return; // A server can return fewer rows than requested.
+    for (const row of data) {
+      if (!isUuid(row.id) || !isUuid(row.user_id) || (recipient && row.user_id !== recipient)
+        || (cursor && (row.user_id < cursor.user_id || (row.user_id === cursor.user_id && row.id <= cursor.id)))) {
+        throw new Error('Invalid Task search page');
+      }
+      cursor = row;
+      yield row;
+    }
+  }
+}
+
+function matchesSearch({ name, id, user_id, ...criteria }, task, point, matches) {
+  const { category, search, latitude, longitude, radius_miles: radius } = criteria;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180
+    || !(radius > 0 && radius <= 100) || (search && !typedWords(search).length)) return false;
+  const fields = [name, search, category];
+  if (directoryOnly(...fields) || fields.some(field => directoryOnly(field))) return false;
+  return matches(criteria, task, point.latitude, point.longitude) === true;
+}
+
+/**
+ * Internal candidates only. Pass the existing savedSearchAlertService.matches
+ * predicate. To recheck one person, supply recipientId. The delivery owner
+ * still checks current consent, throttle, channels and claim before sending.
+ */
+async function* savedSearchAudience(input, matches) {
+  const key = input && releaseKey(input);
+  if (!key || typeof matches !== 'function') return;
+  if (Object.hasOwn(input, 'recipientId') && !isUuid(input.recipientId)) return;
+  const gig = await released(key);
+  if (!gig || !ordinary(gig)) return;
+  const words = authored(gig);
+  if (directoryOnly(...words) || words.some(word => directoryOnly(word))) return;
+  const point = gigShownPoint(parsePoint(gig.exact_location), gig);
+  const { title, description, category, tags, price, schedule_type, pay_type } = gig;
+  const task = { title, description, category, tags, price, schedule_type, pay_type };
+  let previous;
+  for await (const row of activeSearches(point, input.recipientId?.toLowerCase())) {
+    const recipientId = row.user_id;
+    if (recipientId === previous || !matchesSearch(row, task, point, matches)) continue;
+    previous = recipientId;
+    if (!(await mayAlert({ ...key, recipientId, clinicalDirectoryOnly: directoryOnly }))) continue;
+
+    // Re-read the whole person's choices after eligibility checks. A paused
+    // or removed row must not grant contact through another, unrelated alert.
+    const searchIds = [];
+    for await (const current of activeSearches(point, recipientId)) {
+      if (matchesSearch(current, task, point, matches)) searchIds.push(current.id);
+    }
+    if (!isDeepStrictEqual(gig, await released(key)) || isLaunchFeatureEnabled('open_gigs') !== true) return;
+    if (searchIds.length) yield { recipientId, searchIds };
+  }
+}
+
+module.exports = { mayAlert, savedSearchAudience, inquiryTask };

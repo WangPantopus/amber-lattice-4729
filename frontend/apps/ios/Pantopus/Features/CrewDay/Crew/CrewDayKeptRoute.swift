@@ -18,6 +18,13 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var details: String?
     /// The work that was agreed, to be ticked.
     let asked: [String]
+    /// What Stop needs without the page: "Home B", whether work had begun, and whether the server took a stop when the route
+    /// was read. Nil in a route kept by an older version.
+    var label: String?
+    var isStarted: Bool?
+    var mayStop: Bool?
+    /// False for a home that was skipped: it can be stopped, and there is nothing to report.
+    var mayReport: Bool?
 
     var id: String {
         homeId
@@ -41,7 +48,7 @@ struct CrewDayKeptRoute: Codable, Hashable {
         // Today's first: yesterday's counts only while something of it is still to report.
         let left = Self.dates.compactMap { date in day.routes.first { $0.date == date } }.map { route in
             (date: route.date, stops: route.stops.enumerated().filter { _, home in
-                home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+                Self.canReport(home) || home.offers("stop")
             })
         }
         guard let (date, open) = left.first(where: { !$0.stops.isEmpty }) else { return nil }
@@ -54,9 +61,17 @@ struct CrewDayKeptRoute: Codable, Hashable {
                 dayId: day.id,
                 place: "Stop \(index + 1), \(home.label)",
                 details: home.details,
-                asked: day.offer.included
+                asked: day.offer.included,
+                label: home.label,
+                isStarted: home.isStarted,
+                mayStop: home.offers("stop"),
+                mayReport: Self.canReport(home)
             )
         }
+    }
+
+    private static func canReport(_ home: CrewDayHomeDTO) -> Bool {
+        home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
     }
 }
 
