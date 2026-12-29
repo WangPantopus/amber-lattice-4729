@@ -53,10 +53,11 @@ END $$;
 
 -- What somebody lacks for being matched by Pantopus itself: 'home', 'identity', both, or nothing. The same for whoever hires and whoever is hired. A home that is proven, and not one they were invited to or
 -- only claimed; the server asks more of it (services/deals/verified.js). Nobody we don't know has anything.
-CREATE FUNCTION public.hiring_lacks(p_user_id uuid) RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+CREATE FUNCTION public.hiring_lacks(p_user_id uuid) RETURNS text[] LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS at)
  SELECT array_remove(ARRAY[
-  CASE WHEN NOT EXISTS (SELECT FROM public."HomeOccupancy" o WHERE o.user_id = p_user_id AND o.is_active AND o.verification_status = 'verified' AND o.verification_source NOT IN ('household', 'claim') AND coalesce(o.start_at, '-infinity') <= now() AND coalesce(o.access_start_at, '-infinity') <= now()
-   AND coalesce(o.end_at, 'infinity') > now() AND coalesce(o.access_end_at, 'infinity') > now() AND coalesce(o.age_band::text, '') NOT IN ('child', 'teen')) THEN 'home' END,
+  CASE WHEN NOT EXISTS (SELECT FROM public."HomeOccupancy" o WHERE o.user_id = p_user_id AND o.is_active AND o.verification_status = 'verified' AND o.verification_source NOT IN ('household', 'claim') AND coalesce(o.start_at, '-infinity') <= (SELECT at FROM decision) AND coalesce(o.access_start_at, '-infinity') <= (SELECT at FROM decision)
+   AND coalesce(o.end_at, 'infinity') > (SELECT at FROM decision) AND coalesce(o.access_end_at, 'infinity') > (SELECT at FROM decision) AND coalesce(o.age_band::text, '') NOT IN ('child', 'teen')) THEN 'home' END,
   CASE WHEN NOT EXISTS (SELECT FROM public."User" u WHERE u.id = p_user_id AND u.identity_verified_at IS NOT NULL) THEN 'identity' END], NULL)
 $$;
 

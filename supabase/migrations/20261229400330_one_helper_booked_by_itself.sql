@@ -52,10 +52,15 @@ CREATE FUNCTION public.task_hours_agreed(g public."Gig", b public."GigBid") RETU
 $$;
 -- Whether they wrote anything to the poster since then: in the chat of the two, as a question on the task, or in a discussion that is open. Never what.
 CREATE FUNCTION public.helper_wrote_since(g public."Gig", p_helper uuid, p_since timestamptz) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT EXISTS (SELECT FROM public."GigQuestion" q WHERE q.gig_id = g.id AND q.asked_by = p_helper AND q.created_at > p_since)
+ -- An edit can confirm the latest task but cannot take back a question. Only a reply there counts.
+ SELECT p_since IS NULL OR EXISTS (SELECT FROM public."GigQuestion" q WHERE q.gig_id = g.id AND q.asked_by = p_helper AND q.created_at >= p_since
+    AND (q.answered_by IS DISTINCT FROM g.user_id OR q.answered_at IS NULL OR q.answered_at <= q.created_at OR nullif(btrim(q.answer), '') IS NULL))
   OR EXISTS (SELECT FROM public."DealThread" t WHERE t.subject_kind = 'gig' AND t.subject_id = g.id AND p_helper IN (t.opener_id, t.responder_id) AND t.state = 'open')
   OR EXISTS (SELECT FROM public."ChatParticipant" h JOIN public."ChatRoom" r ON r.id = h.room_id JOIN public."ChatParticipant" o ON o.room_id = r.id AND o.user_id = g.user_id JOIN public."ChatMessage" m ON m.room_id = r.id
-   WHERE h.user_id = p_helper AND (r.type = 'direct' OR r.gig_id = g.id) AND m.user_id = p_helper AND m.created_at > p_since AND NOT coalesce(m.deleted, false) AND m.type NOT IN ('system', 'gig_offer', 'listing_offer'))
+   WHERE h.user_id = p_helper AND (r.type = 'direct' OR r.gig_id = g.id) AND m.user_id = p_helper AND m.created_at >= p_since AND NOT coalesce(m.deleted, false) AND m.type NOT IN ('system', 'gig_offer', 'listing_offer')
+    AND NOT EXISTS (SELECT FROM public."ChatMessage" reply WHERE reply.room_id = m.room_id AND reply.user_id = g.user_id
+      AND reply.created_at > m.created_at AND NOT coalesce(reply.deleted, false) AND reply.type NOT IN ('system', 'gig_offer', 'listing_offer')
+      AND nullif(btrim(reply.message), '') IS NOT NULL))
 $$;
 -- Whether these hours are free: no other booked work, and nothing they promised or are being paid for.
 CREATE FUNCTION public.helper_is_free(p_helper uuid, p_gig_id uuid, p_hours tstzrange) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -114,7 +119,7 @@ $$;
 CREATE FUNCTION public.reserve_task_hold(p_watch_id uuid, p_bid_id uuid, p_bid_updated_at timestamptz, p_total_cents integer, p_key text, p_said jsonb, p_idle uuid[] DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE lacking text[]; s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; a public."AgentAttempt"; g public."Gig"; b public."GigBid"; q public."GigPaymentAcceptance"; c public."PaymentMethod";
- paused timestamptz; at timestamptz; per jsonb; clock jsonb; spent jsonb; hours tstzrange; begun jsonb; most integer; month_most integer; person uuid; rule uuid; snapshot jsonb;
+ paused timestamptz; at timestamptz; per jsonb; clock jsonb; spent jsonb; hours tstzrange; begun jsonb; most integer; month_most integer; person uuid; rule uuid; snapshot jsonb; helper_free boolean;
 BEGIN
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('deal_auto_hold', 0));
  SELECT * INTO s FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hire' FOR SHARE;
@@ -159,7 +164,9 @@ BEGIN
  IF b.read_key IS NULL OR b.read_at IS NULL OR b.read_key IS DISTINCT FROM per->>'read_key' THEN RETURN jsonb_build_object('ok', false, 'code', 'BEFORE_CHANGE', 'unsaid', b.read_key IS NULL); END IF;
  hours := public.task_hours_agreed(g, b);
  IF hours IS NULL OR isempty(hours) THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_HOURS', 'other', b.starts_at IS NOT NULL); END IF;
- IF public.helper_wrote_since(g, b.user_id, b.read_at) THEN RETURN jsonb_build_object('ok', false, 'code', 'HELPER_WROTE'); END IF;
+ IF lower(btrim(coalesce(b.message, ''), E' \t\n\r')) !~ '^(happy to help[!.]?)?$'
+    OR (b.starts_at IS NULL AND btrim(coalesce(b.proposed_time, '')) <> '')
+    OR public.helper_wrote_since(g, b.user_id, b.created_at) THEN RETURN jsonb_build_object('ok', false, 'code', 'HELPER_WROTE'); END IF;
  -- Both, also for work that needs no visit: a verified home and a verified identity. What the helper lacks is never said to the poster.
  lacking := public.hiring_lacks(person);
  IF cardinality(lacking) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', CASE WHEN 'home' = ANY(lacking) AND g.task_format::text IS DISTINCT FROM 'remote' THEN 'HOME_LOST' ELSE 'NOT_VERIFIED' END); END IF;
@@ -167,7 +174,8 @@ BEGIN
  -- The helper. Why it isn't sure is never said to the poster.
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = person AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = person)) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'block'); END IF;
  IF public.helper_cannot_be_paid(b.user_id) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'payouts'); END IF;
- IF NOT public.helper_is_free(b.user_id, g.id, hours) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'hours'); END IF;
+ helper_free := public.helper_is_free(b.user_id, g.id, hours);
+ IF helper_free IS NOT TRUE THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'hours'); END IF;
  IF EXISTS (SELECT FROM public."GigStopRequest" WHERE gig_id = g.id AND action IN ('worker_release', 'reopen_bidding') AND terms->>'workerId' = b.user_id::text) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'left_before'); END IF;
  IF public.helper_rests_until(b.user_id, at) IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'rests'); END IF;
  -- The poster.
@@ -200,7 +208,7 @@ BEGIN
  IF begun ? 'error' THEN RETURN jsonb_build_object('ok', false, 'code', 'BY_HAND'); END IF;
  -- (Its own sweep finds what a stop of the server left: services/deals/spend/taskHold.js.)
  UPDATE public."GigPaymentAcceptance" SET recovery_after = at + interval '100 years' WHERE id = (begun->'attempt'->>'id')::uuid;
- snapshot := jsonb_build_object('gig_id', g.id, 'bid_id', b.id, 'acceptance_id', begun->'attempt'->>'id', 'helper_id', b.user_id, 'helper_name', left(p_said->>'helper_name', 80), 'poster_name', left(p_said->>'poster_name', 80), 'title', g.title, 'why', left(p_said->>'why', 600), 'when', left(p_said->>'when', 120),
+ snapshot := jsonb_build_object('helper_free', helper_free, 'gig_id', g.id, 'bid_id', b.id, 'acceptance_id', begun->'attempt'->>'id', 'helper_id', b.user_id, 'helper_name', left(p_said->>'helper_name', 80), 'poster_name', left(p_said->>'poster_name', 80), 'title', g.title, 'why', left(p_said->>'why', 600), 'when', left(p_said->>'when', 120),
   'total_cents', p_total_cents, 'most_cents', most, 'policy', coalesce(g.cancellation_policy, 'standard'), 'remote', g.task_format::text IS NOT DISTINCT FROM 'remote', 'hours', jsonb_build_object('start', lower(hours), 'end', upper(hours)), 'read_key', per->>'read_key', 'scope_version', g.scope_version,
   'task', jsonb_build_object('title', g.title, 'description', g.description, 'category', g.category, 'requirements', g.requirements, 'estimated_duration', g.estimated_duration, 'home_id', g.origin_home_id),
   'offer', jsonb_build_object('amount', b.bid_amount, 'message', b.message, 'scope', b.scope, 'scope_version', b.scope_version, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'read_at', b.read_at, 'sent_by_rule', b.sent_by_rule),
@@ -289,7 +297,9 @@ BEGIN
   WHEN 'home' = ANY(public.hiring_lacks(a.user_id)) AND g.task_format::text IS DISTINCT FROM 'remote' THEN 'HOME_LOST' WHEN cardinality(public.hiring_lacks(a.user_id)) > 0 THEN 'NOT_VERIFIED'
   WHEN round(b.bid_amount * 100) <> a.reserved_cents OR b.starts_at IS DISTINCT FROM (a.terms_snapshot->'offer'->>'starts_at')::timestamptz OR b.ends_at IS DISTINCT FROM (a.terms_snapshot->'offer'->>'ends_at')::timestamptz OR b.scope IS DISTINCT FROM nullif(a.terms_snapshot->'offer'->'scope', 'null'::jsonb) OR b.read_key IS DISTINCT FROM w.permission->>'read_key' THEN 'OFFER_CHANGED'
   WHEN EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = a.user_id AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = a.user_id)) THEN 'NOT_SURE'
-  WHEN public.helper_wrote_since(g, b.user_id, b.read_at) THEN 'HELPER_WROTE'
+  WHEN lower(btrim(coalesce(b.message, ''), E' \t\n\r')) !~ '^(happy to help[!.]?)?$'
+    OR (b.starts_at IS NULL AND btrim(coalesce(b.proposed_time, '')) <> '')
+    OR public.helper_wrote_since(g, b.user_id, b.created_at) THEN 'HELPER_WROTE'
   WHEN cardinality(public.hiring_lacks(b.user_id)) > 0 OR public.helper_cannot_be_paid(b.user_id) OR NOT public.helper_is_free(b.user_id, g.id, tstzrange(a.occurrence_start_at, a.occurrence_end_at, '[)')) OR public.helper_rests_until(b.user_id, at) IS NOT NULL THEN 'NOT_SURE'
   WHEN p_why IS NOT NULL THEN p_why
   -- (The offer may have run out while the bank was asked: whoever sent it was told that somebody is paying for it.)
@@ -412,9 +422,20 @@ BEGIN
  RETURN jsonb_build_object('go', true, 'payment_id', p.id);
 END $$;
 
--- The address is a booking's own: gone with it.
-CREATE FUNCTION public.forget_address_from() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$ BEGIN NEW.address_from := NULL; RETURN NEW; END $$;
-CREATE TRIGGER forget_address_from BEFORE UPDATE OF accepted_by ON public."Gig" FOR EACH ROW WHEN (OLD.accepted_by IS NOT NULL AND NEW.accepted_by IS DISTINCT FROM OLD.accepted_by) EXECUTE FUNCTION public.forget_address_from();
+-- A new assignee has a new booking. A cancelled or finished booking can keep its helper in history.
+-- If it ended before disclosure, the previous release time must never open the place later.
+CREATE FUNCTION public.forget_address_from() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+ IF NEW.accepted_by IS DISTINCT FROM OLD.accepted_by THEN
+  NEW.address_from := NULL;
+ ELSIF OLD.address_from IS NOT NULL AND (NEW.status IN ('cancelled', 'completed', 'open', 'draft') OR NEW.cancelled_at IS NOT NULL)
+   AND least(clock_timestamp(), NEW.cancelled_at, NEW.worker_completed_at) <= OLD.address_from THEN
+  NEW.address_from := 'infinity'::timestamptz;
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER forget_address_from BEFORE UPDATE OF accepted_by, status, cancelled_at, worker_completed_at ON public."Gig"
+ FOR EACH ROW WHEN (OLD.accepted_by IS NOT NULL) EXECUTE FUNCTION public.forget_address_from();
 
 -- What only a task has ends its permission, but not the row that Pantopus itself opens for it (reserve_task_hold).
 CREATE OR REPLACE FUNCTION public.end_permission_of_chosen_task() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$

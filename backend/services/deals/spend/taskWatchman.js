@@ -111,8 +111,9 @@ function faultsOf({ identities, attempt, payment, watch, gig, offers, others, pa
   if ((agreed.task?.requirements || []).some((one) => one.by !== 'poster' && answers.get(one.key)?.answer !== 'included' && answers.get(one.key)?.by !== 'poster')) found.push('MISSING');
   const named = [ms(agreed.offer?.starts_at), ms(agreed.offer?.ends_at)];
   if (!(end > start) || (Number.isFinite(named[0]) && (named[0] !== start || named[1] !== end)) || (!Number.isFinite(named[0]) && !(Number(agreed.task?.estimated_duration) > 0))) found.push('NO_HOURS');
-  // Booked before this one, and still theirs.
-  if (offers.some((one) => one.gig_id !== allowed.gig_id && one.user_id === payment.payee_id && one.gig?.accepted_by === payment.payee_id && ['assigned', 'in_progress', 'completed'].includes(one.gig.status) && ms(one.gig.accepted_at) < sent - CLOCKS && ms(one.starts_at) < end && ms(one.ends_at) > start)) found.push('NOT_FREE');
+  // A later cancellation or change of hours says nothing about availability when this was sent.
+  // Use the reservation's check of both other bookings and slot claims, for these exact hours.
+  if (agreed.helper_free !== true || ms(agreed.hours?.start) !== start || ms(agreed.hours?.end) !== end) found.push('NOT_FREE');
   const days = 30 * 24 * HOUR;
   if (lates.some((second) => second < sent && second > sent - days + CLOCKS && lates.some((first) => first < second && first > second - days)) || helperRests) found.push('RESTING');
   const free = payment.payment_status !== 'authorized' || (gig?.payment_id === payment.id);
@@ -130,7 +131,7 @@ async function judge(attempt, now) {
   const pair = `and(blocker_user_id.eq.${payment.payer_id},blocked_user_id.eq.${helper}),and(blocker_user_id.eq.${helper},blocked_user_id.eq.${payment.payer_id})`;
   const [[watch], [gig], offers, others, payments, blocks, [prefs], [person], flags, stops, incidents] = await Promise.all([
     rows(supabaseAdmin.from('AgentWatch').select('id, user_id, permission, status, created_at, updated_at').eq('id', attempt.watch_id), 'The permission'), rows(supabaseAdmin.from('Gig').select('id, title, user_id, accepted_by, payment_id, status, started_at, task_format').eq('id', gigId), 'The task'),
-    rows(supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, read_key, read_at, starts_at, ends_at, gig:gig_id(accepted_at, accepted_by, status)').eq('user_id', helper).or(`id.eq.${attempt.provider_ref},status.eq.accepted`).limit(500), 'The offers'),
+    rows(supabaseAdmin.from('GigBid').select('id, user_id, read_key, read_at').eq('id', attempt.provider_ref), 'The offers'),
     all(() => supabaseAdmin.from('AgentAttempt').select('id, watch_id, reserved_at, reservation_state, events, terms_snapshot').eq('user_id', payment.payer_id).eq('provider_kind', 'pantopus_native').in('spend_category', ['shopping', 'home_service']).gte('created_at', new Date(ms(attempt.reserved_at) - 90 * 24 * HOUR).toISOString()), 'Their holds'),
     rows(supabaseAdmin.from('Payment').select(PAYMENT).eq('payer_id', payment.payer_id).in('payment_status', [...HELD, ...PAID]).order('created_at', { ascending: false }).limit(1000), 'Their payments'),
     rows(supabaseAdmin.from('UserBlock').select('created_at').or(pair), 'Blocks'), rows(supabaseAdmin.from('UserNotificationPreferences').select('autopilot_paused_at').eq('user_id', payment.payer_id), 'The pause'), rows(supabaseAdmin.from('User').select('id, role').eq('id', payment.payer_id), 'The poster'),
@@ -245,6 +246,14 @@ async function watch(now = Date.now()) {
         const [known] = await rows(supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id), 'The payment');
         const [writing] = await rows(supabaseAdmin.from('AgentAttempt').select('id').eq('id', intent.metadata.agent_attempt_id).eq('dispatch_state', 'claiming'), 'The booking');
         if (known || writing) continue;
+        // A renewal replaces the payment's intent before releasing the original. The renewal worker owns
+        // that release. Its receipt can also finish between listing the holds and reading this payment.
+        const [renewed] = await rows(supabaseAdmin.from('GigLegacyAuthorization')
+          .select('id, payment:Payment!inner(gig_id, metadata)')
+          .eq('renews_intent_id', intent.id).in('renewal_state', ['stands', 'done'])
+          .eq('payment.gig_id', intent.metadata.gig_id)
+          .eq('payment.metadata->>was_automatic', intent.metadata.agent_attempt_id).limit(1), 'The renewed hold');
+        if (renewed) continue;
         await turnOff('NOT_RECORDED');
         done.stopped += 1;
         await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `task-watchman:${intent.id}` });
