@@ -144,7 +144,7 @@ function claimTokenFor({ kind, row, days = CLAIM_DAYS, proof = null }) {
 
 const proveAgain = () => fail(403, 'PROVE_EMAIL', "Open your order from the link in your email and confirm it's you. You can save it from there.");
 
-/** What a claim token names: { kind, id, ref, epoch? }. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
+/** What a claim token names: { kind, id, ref, exp, epoch? }, `exp` in seconds. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
 function readClaim(token) {
   const invalid = () => fail(404, 'CLAIM_INVALID', "This link isn't valid.");
   const [body, signature, extra] = String(token || '').slice(0, 600).split('.');
@@ -163,7 +163,7 @@ function readClaim(token) {
   }
   if (kind === 'order' && (!Number.isInteger(epoch) || exp * 1000 <= Date.now())) throw proveAgain();
   if (exp * 1000 <= Date.now()) throw fail(410, 'CLAIM_EXPIRED', 'This link has expired. Open the one in your newest receipt email.');
-  return { kind, id, ref, epoch };
+  return { kind, id, ref, exp, epoch };
 }
 
 /** "Save to Pantopus" in the receipt email; null when the purchase isn't a guest's to save, or is an order (saved from its own page). */
