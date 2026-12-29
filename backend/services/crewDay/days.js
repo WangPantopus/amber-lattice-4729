@@ -388,12 +388,12 @@ async function update(day, fields, statuses = [day.status]) {
 }
 
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
   parseForm({}, day); // still ahead, with booking open long enough
-  if (!reviewed) mustSayTax(day, 'draft');
+  if (!reviewed && !asSent) mustSayTax(day, 'draft');
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
@@ -495,14 +495,14 @@ async function edit(dayId, userId, body = {}) {
   return updated;
 }
 
-/** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. */
-async function openDay(dayId, userId, body = {}) {
+/** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. `asSent`: from an offer that homes chose. */
+async function openDay(dayId, userId, body = {}, { asSent = false } = {}) {
   let day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
   if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
-  return open(day, userId);
+  return open(day, userId, { asSent });
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */
