@@ -67,7 +67,7 @@ function publicFees() {
     founding: { places: FOUNDING_PLACES, months: 12, own_customer_pct: 0, pantopus_customer_pct: FOUNDING_FEE_CAP_PCT },
     payout: { hours_after: 48, text: 'Paid out 48 hours after the payment; a booking or a plan, 48 hours after it ends.' },
     summary: {
-      own_customers: `For your own customers, you pay ${invoices.own_customer.standard_pct}% on invoices, ${orders.own_customer.standard_pct}% on pickup orders, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
+      own_customers: `For your own customers, you pay ${invoices.own_customer.standard_pct}% on invoices, ${orders.own_customer.standard_pct}% on pickup orders paid by card, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
         + `${bookings.own_customer.standard_pct}% on paid bookings, ${packages.own_customer.standard_pct}% on session packages and ${spots.own_customer.standard_pct}% on plan spots, plus card processing (${CARD_FEE.text}).`,
       founding: `The first ${FOUNDING_PLACES} founding businesses pay 0% on their own customers for their first year, plus card processing.`,
       pantopus_customers: `A new customer Pantopus brings you: up to ${invoices.pantopus_customer.standard_pct}%, or ${invoices.pantopus_customer.founding_pct}% for founding businesses, card processing included.`,
