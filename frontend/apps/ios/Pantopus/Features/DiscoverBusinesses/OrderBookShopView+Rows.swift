@@ -122,8 +122,10 @@ extension OrderBookShopView {
             words.compactMap(\.self).joined(separator: " \u{00B7} ")
         }
         let miles = shop.distanceMiles.map { String(format: "%.1f mi", $0) }
-        guard let place = shop.placeName else { return joined([shop.name, item.match.priceText, miles]) }
-        return joined([shop.name, place]) + "\n" + joined([item.match.priceText, miles])
+        // The shop's own page says it of an old count too.
+        let unsure = item.stockUnsure ? "\nMay have run out" : ""
+        guard let place = shop.placeName else { return joined([shop.name, item.match.priceText, miles]) + unsure }
+        return joined([shop.name, place]) + "\n" + joined([item.match.priceText, miles]) + unsure
     }
 
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
@@ -132,7 +134,7 @@ extension OrderBookShopView {
                 title: item.match.name,
                 subtitle: facts(item),
                 // A long name and place take two lines, and never the price's.
-                lines: item.business.placeName == nil ? 2 : 3,
+                lines: (item.business.placeName == nil ? 2 : 3) + (item.stockUnsure ? 1 : 0),
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )

@@ -182,7 +182,9 @@ private fun LazyListScope.placeRows(
 private fun ItemSearchHitDto.facts(): List<String> {
     val shop = listOfNotNull(business.name, business.location?.name)
     val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
-    val lines = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    // The shop's own page says it of an old count too.
+    val unsure = listOfNotNull("May have run out".takeIf { stockUnsure == true })
+    val lines = if (business.location?.name == null) listOf(shop + rest, unsure) else listOf(shop, rest, unsure)
     return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
 }
 

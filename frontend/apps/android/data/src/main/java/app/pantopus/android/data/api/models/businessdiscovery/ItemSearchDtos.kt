@@ -54,6 +54,8 @@ data class ItemSearchHitDto(
     @Json(name = "image_url") val imageUrl: String? = null,
     @Json(name = "is_orderable") val isOrderable: Boolean? = null,
     @Json(name = "in_stock") val inStock: Boolean? = null,
+    /** The shop counted it by hand a while ago, and it may have run out since. */
+    @Json(name = "stock_unsure") val stockUnsure: Boolean? = null,
     val bookable: Boolean? = null,
     @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
     val business: ItemSearchBusinessDto,
