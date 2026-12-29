@@ -58,7 +58,7 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
   ].filter(Boolean).join(' · ');
   return (
     <li>
-      <Link href={itemHref(shop.username, item, source)} onClick={() => { if (source === 'search') keepOrigin(shop.id, shop.origin_mark); }} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+      <Link href={itemHref(shop.username, item, source)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
           {item.image_url || shop.logo_url
             // eslint-disable-next-line @next/next/no-img-element

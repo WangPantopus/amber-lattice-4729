@@ -346,7 +346,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         ...((order.gift_card_id || order.gift_card_code) && priced.amount_due_cents !== undefined ? { expected_amount_due_cents: priced.amount_due_cents } : {}),
         customer_note: note.trim() || null,
         // Not part of what makes it this order (`what`): a repeat may come without it.
-        ...(order.way_in === 'search' ? { origin_mark: originFor(businessId) } : {}),
+        ...(order.way_in === 'search' || order.way_in === 'global_search' ? { origin_mark: originFor(businessId) } : {}),
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
       purchase = { ...purchase, contents, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
