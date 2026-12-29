@@ -57,9 +57,10 @@ const guestMayCancel = (booking, eventType) => (booking.policy_snapshot?.allow_i
 // The guest sees the policy. Keep the person's identity in host_user_id alone.
 const selectedHostOnly = (booking) => booking.owner_type === 'business' && booking.policy_snapshot?.selected_host_only === true;
 
-// A customer can still name the person while paying. Don't move or reassign a pending booking across that change.
-function updateWithChoice(booking, changes) {
+// Do not overwrite a new staff choice or a suggestion made while we were checking the time.
+function updateWithChoice(booking, changes, expectedVersion) {
   const query = supabaseAdmin.from('Booking').update(changes).eq('id', booking.id);
+  if (expectedVersion) return query.eq('updated_at', expectedVersion);
   return booking.owner_type === 'business' && (booking.status === 'pending' || selectedHostOnly(booking)) && booking.updated_at
     ? query.eq('updated_at', booking.updated_at) : query;
 }
@@ -1694,7 +1695,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
     ics_sequence: (booking.ics_sequence || 0) + 1,
     updated_at: new Date().toISOString(),
-  })
+  }, expectedVersion)
     .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
     .maybeSingle();
