@@ -377,6 +377,16 @@ async function caseNeedsSupport(day, booking, subject) {
 async function crewMessage(day, booking, text) {
   await crew(day, { type: visit('question_new'), title: 'A household wrote to you', body: text.length > 140 ? `${text.slice(0, 139)}…` : text, booking, mail: true, button: 'Reply' });
 }
+/** The crew asks for a photo or the address while it works out a price. */
+async function asked(day, booking, { kind, note }) {
+  const name = await crewName(day);
+  await household(day, booking, { type: visit('asked'), title: kind === 'photo' ? `${name} asks for one more photo` : `${name} asks to see your address`,
+    body: `${note ? `${note} ` : ''}${kind === 'photo' ? 'It helps with your price. You can also say no: they can quote without it.' : 'Only they see it, and only while they work out your price. You can also say no.'}`, button: 'Answer them' });
+}
+async function askAnswered(day, booking, { kind, yes }) {
+  await crew(day, { type: visit('ask_answered'), title: kind === 'photo' ? (yes ? 'A home sent the photo' : 'No more photos from a home') : (yes ? 'A home shared its address' : 'A home keeps its address closed'),
+    body: `${require('./bookings').detailsLabel(booking)}. ${yes ? '' : 'They ask you to quote without it. '}Answer by ${by(booking.reply_due_at, day)}.`, booking, button: 'Open the home' });
+}
 async function quoteNeeded(day, booking) {
   await crew(day, { type: visit('price_needed'), title: 'A home needs your price', body: `${require('./bookings').detailsLabel(booking)}. Answer by ${by(booking.reply_due_at, day)}.`, booking, mail: true, button: 'Send a private quote' });
 }
@@ -600,4 +610,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
