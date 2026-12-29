@@ -13,6 +13,7 @@ const { DateTime } = require('luxon');
 const rules = require('./rules');
 const cards = require('./cards');
 const again = require('./again');
+const asks = require('./asks');
 
 const m = rules.formatMoney;
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -235,7 +236,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
 function crewActions(b, day, { canEdit, today }) {
   const out = [];
   const edit = (...list) => { if (canEdit) out.push(...list); };
-  if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), act('decline', 'Can\'t take this home', 'quiet'));
+  if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), ...(asks.may(b, 'photo') ? [act('ask_photo', 'Ask for one more photo')] : []), ...(asks.may(b, 'address') ? [act('ask_address', 'Ask to see the address')] : []), act('decline', 'Can\'t take this home', 'quiet'));
   if (b.status === 'price_offered') edit(act('quote', 'Change the quote'), act('decline', 'Can\'t take this home', 'quiet'));
   if (['question', 'waitlisted'].includes(b.status)) edit(act('decline', b.status === 'question' ? 'Close this question' : 'Can\'t take this home', 'quiet'));
   if (rules.ON_ROUTE.includes(b.status)) {
@@ -337,6 +338,14 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'extra_withdrawn': return `${the} took back the extra work.`;
     case 'dates_offered': return `${the} offered ${d.dates.map((x) => rules.formatDay(x.date)).join(', ')}.`;
     case 'date_picked': return `${them} picked ${rules.formatDay(d.date)}.`;
+    case 'date_asked': return `${them} asked for another day: ${require('./askDate').askedText(d.dates)}.${d.note ? ` ${d.note}` : ''}`;
+    case 'date_agreed': return `${the} can come ${require('./askDate').timeText(d.to)}.`;
+    case 'date_refused': return `${the} can't come another day. The visit stays as it is.${d.note ? ` ${d.note}` : ''}`;
+    case 'date_kept': return `${them} kept the visit as it is.`;
+    case 'date_moved': return `The visit moved to ${require('./askDate').timeText(d.to)}.`;
+    case 'date_ask_ended': return d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
+    case 'ask_sent': return d.kind === 'photo' ? `${the} asked for one more photo.${d.note ? ` ${d.note}` : ''}` : `${the} asked to see the address.`;
+    case 'ask_answered': return d.answer === 'photo' ? `${them} sent a photo.` : `${them} said to quote without ${d.kind === 'photo' ? 'another photo' : 'the address'}.`;
     case 'address_shared': return `${them} shared the address for this price.`;
     case 'address_closed': return `${them} stopped sharing the address.`;
     case 'work_stopped': return `${the} stopped work. ${require('./stops').REASONS[d.reason][you ? 'home' : 'crew']}${you || !d.note ? '' : ` ${d.note}`}`;

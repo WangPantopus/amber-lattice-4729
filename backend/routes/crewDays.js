@@ -20,6 +20,10 @@ const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
+const links = require('../services/crewDay/links');
+const asks = require('../services/crewDay/asks');
+const askDate = require('../services/crewDay/askDate');
+const statement = require('../services/crewDay/statement');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -77,6 +81,8 @@ const seen = async (booking) => (review.waits(booking) ? review.start(booking.id
 
 // ── A household ────────────────────────────────────────────────
 
+// A guest who lost the link. The answer never says whether that address has a visit.
+router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
@@ -101,9 +107,21 @@ router.get('/visits/:id', answer('visit', async (req) => {
 }));
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
+// What the crew asked while it works out the price: a photo, the address, or a plain no.
+router.post('/visits/:id/ask-answer', visit('ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); return (askDate.askOf(booking)?.id === body.id && body.id ? askDate.answerHome : asks.answer)(booking, day, who, body); }));
+// Another day, asked by a home that has reserved. Its visit stays until both said yes.
+router.post('/visits/:id/ask-date', visit('ask_date', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.ask(booking, day, who, body); }));
+router.post('/visits/:id/ask-end', visit('ask_end', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.takeBack(booking, day, who, body); }));
 router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   return messages.fromHousehold(day, booking, who, body.text);
+}));
+router.post('/visits/:id/link-again', visit('link_again', async (id, who) => { const { booking, day } = await own(id, who); return links.againFor(booking, day); }));
+// Updates to another address: a code goes there first, then the old link is off and the new one's token comes back.
+router.post('/visits/:id/email', codeLimiter, visit('email', async (id, who, body) => { const { booking, day } = await own(id, who); return links.askEmail(booking, day, body); }));
+router.post('/visits/:id/email-code', codeLimiter, answer('visit_email_code', async (req) => {
+  const { booking, day } = await own(req.params.id, req.who);
+  return page(await links.confirmEmail(booking, day, req.body || {}), { withToken: true });
 }));
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
@@ -192,6 +210,13 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
   return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
 });
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
+// Every dollar of the day by home, for whoever may see money there, and the same as a file.
+router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
+router.get('/:id/statement.csv', verifyToken, answer('crew_statement_file', async (req, res) => {
+  const file = statement.csvOf(await statement.read(req.params.id, req.user.id));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.name}"`, 'Cache-Control': 'no-store' });
+  res.send(file.text);
+}));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
 router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
 router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
@@ -212,6 +237,9 @@ router.post('/homes/:id/messages', verifyToken, home('message', async (id, userI
   return messages.fromCrew(day, booking, userId, body.text);
 }));
 router.post('/homes/:id/quote', verifyToken, home('quote', (id, userId, body) => bookings.sendQuote(id, userId, body)));
+router.post('/homes/:id/ask', verifyToken, home('ask', async (id, userId, body) => { const { booking, day } = await bookings.crewBooking(id, userId, 'profile.edit'); return asks.ask(booking, day, userId, body); }));
+router.post('/homes/:id/ask-end', verifyToken, home('ask_end', async (id, userId, body) => { const { booking } = await bookings.crewBooking(id, userId, 'profile.edit'); return asks.takeBack(booking, body); }));
+router.post('/homes/:id/ask-date-answer', verifyToken, home('ask_date_answer', async (id, userId, body) => { const { booking, day } = await bookings.crewBooking(id, userId); return askDate.answerCrew(booking, day, userId, body); }));
 router.post('/homes/:id/decline', verifyToken, home('decline', (id, userId, body) => bookings.declineHome(id, userId, body)));
 router.post('/homes/:id/release', verifyToken, home('release', (id, userId, body) => bookings.release(id, userId, body)));
 router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => extras.propose(id, userId, body)));
