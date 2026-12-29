@@ -5737,11 +5737,6 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
  */
 router.post('/:gigId/worker-release', verifyToken, stopCommand('worker_release'));
 
-/**
- * POST /api/gigs/:gigId/mark-completed
- * Worker marks gig completed: in_progress -> completed
- * Body: { note?, photos?: string[], checklist?: { item: string, done: boolean }[] }
- */
 router.get('/:gigId/completion-files/:fileId', verifyToken, async (req, res) => {
   res.set({ 'Cache-Control': 'private, no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
   try {
@@ -5753,6 +5748,18 @@ router.get('/:gigId/completion-files/:fileId', verifyToken, async (req, res) => 
   }
 });
 
+// Older clients send proof alone. New clients bind the assignment they saw,
+// including the time the helper actually started, even when retrying a save.
+const completionTermFields = [...START_TERM_FIELDS, 'expectedStartedAt'];
+const completionTermsSchema = startTermsSchema.append({
+  expectedStartedAt: Joi.string().isoDate().allow(null),
+}).and(...completionTermFields);
+
+function matchesCompletionTerms(gig, terms) {
+  return matchesExpectedStartTerms(gig, terms) && sameTimestamp(gig.started_at, terms.expectedStartedAt);
+}
+
+/** POST /api/gigs/:gigId/mark-completed with optional proof and the four assignment fields together. */
 router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
   try {
     const { gigId } = req.params;
@@ -5770,6 +5777,14 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
     const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
     if (!isWorker)
       return res.status(403).json({ error: 'Only the assigned worker can mark completion' });
+
+    const provided = completionTermFields.filter(field => Object.prototype.hasOwnProperty.call(req.body, field));
+    const { value: displayed, error: malformed } = completionTermsSchema.validate(
+      Object.fromEntries(provided.map(field => [field, req.body[field]])));
+    if (malformed) return res.status(400).json({ error: 'Invalid expected completion terms' });
+    if (provided.length && !matchesCompletionTerms(gig, displayed)) {
+      return res.status(409).json({ code: 'ASSIGNMENT_CHANGED', error: 'The assignment changed. Refresh this task before marking it complete.' });
+    }
 
     if (!['in_progress', 'completed'].includes(gig.status)) {
       return res
@@ -5825,6 +5840,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
     }
     const updatedGig = result.gig;
     if (!updatedGig || updatedGig.id !== gig.id || !matchesWorkerCompletion(updatedGig, userId, proof)
+      || (provided.length && !matchesCompletionTerms(updatedGig, displayed))
       || !Array.isArray(result.notifications) || typeof result.reused !== 'boolean') {
       return res.status(503).json({ error: 'Completion could not be confirmed. Please retry.' });
     }
