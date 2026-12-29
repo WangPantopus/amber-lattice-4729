@@ -1489,7 +1489,7 @@ private struct ReviewStep: View {
             fmt.timeStyle = .short
             return fmt.string(from: date)
         }
-        return type.label
+        return viewModel.whenSummary ?? type.label
     }
 
     private var locationSummary: String {

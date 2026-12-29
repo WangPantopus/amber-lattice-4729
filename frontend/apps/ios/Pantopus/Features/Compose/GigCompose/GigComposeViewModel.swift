@@ -1004,7 +1004,7 @@ extension GigComposeViewModel {
         ]
     }
 
-    /// "Sat Oct 18 · 9:00 AM" / "Flexible" / "Recurring" — nil when the
+    /// Summary of the schedule sent with the task. Returns nil when the
     /// schedule is still unset (or one-time without a date).
     var whenSummary: String? {
         switch form.scheduleType {
@@ -1015,7 +1015,7 @@ extension GigComposeViewModel {
             fmt.dateFormat = "EEE MMM d · h:mm a"
             return fmt.string(from: date)
         case .recurring:
-            return "Recurring"
+            return "Flexible · No repeats scheduled"
         case .flexible:
             return "Flexible"
         case nil:
@@ -1091,7 +1091,9 @@ extension GigComposeViewModel {
     // MARK: - API
 
     private func submit() async {
-        guard createdGigId == nil else { return }
+        guard createdGigId == nil, !isSubmitting else { return }
+        infoMessage = nil
+        errorMessage = nil
         Analytics.track(.ctaComposeGigSubmit)
         if !isOnlineProvider() {
             stashOfflineDraft()
