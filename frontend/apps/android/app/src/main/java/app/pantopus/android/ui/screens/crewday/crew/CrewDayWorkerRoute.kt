@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -71,7 +72,7 @@ internal fun CrewDayWorkerRoute(
         }
         Dates(day, route, onDate)
         if (route == null) return@CrewDayColumn
-        route.stops.filter { it.stop != null }.forEach { StoppedStop(it, busy, actions, viewModel) }
+        route.stops.filter { it.stop != null }.forEach { StoppedStop(it, day.managerPhone, busy, actions, viewModel) }
         if (next != null) {
             val home = next.first.withoutMoney()
             val steps = stopSteps(home, day, actions, viewModel)
@@ -141,13 +142,14 @@ private val STOPPED_STEPS = setOf(STOP_REPORT, "resume")
 @Composable
 private fun StoppedStop(
     home: CrewDayHomeDto,
+    manager: CrewDayPhoneDto?,
     busy: String?,
     actions: CrewDayBoardActions,
     viewModel: CrewDayBoardViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading(home.address?.line ?: home.label)
-        StoppedWork(home)
+        StoppedWork(home, manager)
         home.actions.filter { it.key in STOPPED_STEPS }.forEach { step ->
             CrewDayButton(
                 step.label,
