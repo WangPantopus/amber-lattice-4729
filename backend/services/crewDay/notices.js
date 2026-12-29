@@ -444,6 +444,13 @@ async function requestForCrew(request, { reminder = false } = {}) {
 }
 // A business hears of a few new streets a day at most; the rest wait in its Crew Days.
 const NEARBY_A_DAY = 3;
+/** What an asked business reads: { title, body }. The street, the work and the note without phone numbers and emails, never who asked. */
+function requestNearWords(request, away, homes = 1) {
+  const work = rules.SERVICES[request.service];
+  const note = rules.withoutContact(request.request_note);
+  return { title: homes > 1 && request.service !== 'other' ? `2+ homes near ${request.street_label} want ${work.label.toLowerCase()}` : request.service === 'other' ? 'A street near you is looking for a crew' : `${work.label} wanted on ${request.street_label}`,
+    body: `${request.street_label}, ${request.city}, ${away} from you. ${monthsText(request.request_months).replace(/^a/, 'A')}.${note ? ` "${note}"` : ''} Send an offer, or open a day there and serve several homes on one trip.` };
+}
 /** An open request, to one local business that does this work. One home is quiet; `homes` 2 or more is the one alert a street gets. */
 async function requestNearby(request, businessUserId, away, { homes = 1 } = {}) {
   // The household is never one of the crew's people, and its id never leaves here.
@@ -456,10 +463,7 @@ async function requestNearby(request, businessUserId, away, { homes = 1 } = {}) 
     if ((count || 0) < NEARBY_A_DAY) people.push(id);
   }
   if (!people.length) return;
-  const work = rules.SERVICES[request.service];
-  const note = rules.withoutContact(request.request_note);
-  await crew(asked, { type: visit('request_near'), title: homes > 1 && request.service !== 'other' ? `2+ homes near ${request.street_label} want ${work.label.toLowerCase()}` : request.service === 'other' ? 'A street near you is looking for a crew' : `${work.label} wanted on ${request.street_label}`,
-    body: `${request.street_label}, ${request.city}, ${away} from you. ${monthsText(request.request_months).replace(/^a/, 'A')}.${note ? ` "${note}"` : ''} Send an offer, or open a day there and serve several homes on one trip.`,
+  await crew(asked, { type: visit('request_near'), ...requestNearWords(request, away, homes),
     push: homes > 1,
     link: links.crewList(asked), mail: true, button: 'See the street', to: people, key: `crew-day-request:${request.id}:${homes > 1 ? 'two:' : ''}${businessUserId}` });
 }
@@ -500,6 +504,12 @@ async function offerForHomes(request, offer, what, { starter, others, crewName: 
 }
 async function offerReminder(request, offer) {
   if (request.created_by) await people([request.created_by], { type: visit('offer'), title: 'An offer is waiting for you', body: `It ends ${by(offer.expires_at, request)}. You choose first; after a while any interested home can.`, link: requestLink(request), metadata: { request_id: request.id, offer_id: offer.id }, key: `crew-day-offer-reminder:${offer.id}`, why: ASKED });
+}
+/** Staff tells every home of a street that nobody has offered a day yet. It changes nothing. */
+async function noCrewYet(request, others, { title, body }) {
+  const shared = { type: visit('request_question'), title, body, link: requestLink(request), button: 'Open your request', metadata: { request_id: request.id }, facts: [request.title] };
+  if (request.created_by) await people([request.created_by], { ...shared, mail: true, why: ASKED });
+  await people(others, { ...shared, push: false, why: JOINED });
 }
 /** The offer's own crew: whoever sets up its days. */
 async function offerForCrew(request, offer, what) {
@@ -556,4 +566,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, demandShort, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, stoppedLate, lateStopAnswered, cardStill };
+  newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, demandShort, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, stoppedLate, lateStopAnswered, cardStill, noCrewYet, requestNearWords };

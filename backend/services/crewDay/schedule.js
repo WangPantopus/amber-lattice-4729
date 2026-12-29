@@ -141,7 +141,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   const tiedTo = await store.daysById(tied.map((r) => r.fulfilled_by));
   await step('requests_freed', tied, async (request) => {
     const day = tiedTo.get(String(request.fulfilled_by));
-    const dead = !day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone, now));
+    const dead = !day || day.status === 'cancelled' || (rules.NOT_OPENED.includes(day.status) && day.service_date < rules.todayIn(day.timezone, now));
     if (!dead) return false;
     const { error } = await supabaseAdmin.from('CrewDay').update({ status: 'requested', fulfilled_by: null, reviewed_at: null, updated_at: at }).eq('id', request.id).eq('fulfilled_by', request.fulfilled_by);
     if (error) throw store.unavailable('request_freed', error);
