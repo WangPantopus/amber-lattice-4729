@@ -1165,13 +1165,17 @@ function assertTransition(booking, allowedFrom, action) {
  * the caller that gets a row back here may run side effects.
  */
 async function transitionBooking(bookingId, allowedFrom, patch) {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('Booking')
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', bookingId)
     .in('status', allowedFrom)
     .select('*')
     .maybeSingle();
+  // Only a successful update with no matching row means another action won.
+  // An unconfirmed write must not start cancellation or refund handling.
+  if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
+  if (error) throw new BookingError("We couldn't confirm the change. Check the booking and try again.", 503, 'BOOKING_UNAVAILABLE');
   return data || null;
 }
 
