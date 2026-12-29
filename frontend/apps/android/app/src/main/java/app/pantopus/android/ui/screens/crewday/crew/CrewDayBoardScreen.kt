@@ -460,6 +460,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),
         )
+        day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
     }
 }
 

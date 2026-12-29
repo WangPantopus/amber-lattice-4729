@@ -287,6 +287,8 @@ class CrewDayEditorViewModel
                 val untouched = form.included == services.firstOrNull { it.key == form.service }?.included
                 form.copy(
                     service = key,
+                    // It was said about the other work.
+                    notTaxed = false,
                     included = if (untouched) services.firstOrNull { it.key == key }?.included.orEmpty() else form.included,
                 )
             }
@@ -294,7 +296,10 @@ class CrewDayEditorViewModel
 
         fun typeStreet(text: String) = ui { it.copy(street = text) }
 
-        fun typeTax(text: String) = ui { it.copy(tax = text) }
+        /** A rate takes back the word that the work isn't taxed, and the word clears the rate: only one of them holds. */
+        fun typeTax(text: String) = ui { it.copy(tax = text, form = it.form.copy(notTaxed = it.form.notTaxed && text.isBlank())) }
+
+        fun sayNotTaxed(on: Boolean) = ui { it.copy(tax = if (on) "" else it.tax, form = it.form.copy(notTaxed = on)) }
 
         fun setHome(line: CrewDayPriceLine) = ui { it.copy(homes = it.homes.map { old -> if (old.key == line.key) line else old }) }
 
@@ -336,7 +341,7 @@ class CrewDayEditorViewModel
         fun save(preview: Boolean) {
             val now = _state.value.loaded ?: return
             if (_busy.value != null) return
-            val missing = missing(now)
+            val missing = missing(now, goesOut = preview && now.opens)
             _problem.value = missing
             if (missing != null) return
             val form = now.typedForm()
@@ -375,7 +380,7 @@ class CrewDayEditorViewModel
             val now = _state.value.loaded ?: return
             val request = requestId ?: return
             if (_busy.value != null) return
-            _problem.value = missing(now)
+            _problem.value = missing(now, goesOut = true)
             if (_problem.value != null) return
             _busy.value = OFFER
             viewModelScope.launch {
@@ -428,8 +433,18 @@ class CrewDayEditorViewModel
         private fun List<CrewDayPriceLine>.named(options: List<CrewDayOptionDto>?): List<CrewDayPriceLine> =
             mapIndexed { at, line -> line.copy(id = options?.getOrNull(at)?.id ?: line.id) }
 
-        private fun missing(ui: CrewDayEditorUi): String? =
-            whereAndWhen(ui) ?: "Enter the sales tax as a percent, like 8.7.".takeIf { ui.taxRateBp == null }
+        /** [goesOut]: homes will read it. A draft can wait with its tax; nothing goes out before the crew said something about it. */
+        private fun missing(
+            ui: CrewDayEditorUi,
+            goesOut: Boolean,
+        ): String? =
+            whereAndWhen(ui)
+                ?: when {
+                    ui.taxRateBp == null -> "Enter the sales tax as a percent, like 8.7."
+                    goesOut && ui.taxRateBp == 0 && !ui.form.notTaxed ->
+                        "Say how much sales tax is inside your prices, or that this work isn't taxed."
+                    else -> null
+                }
 
         private fun whereAndWhen(ui: CrewDayEditorUi): String? =
             when {
