@@ -47,6 +47,13 @@ private const val DONE = "problem_done"
 private const val APPEAL = "problem_appeal"
 internal val CASE_SHEETS = setOf(FINISH, LOWER, EXPLAIN, DONE, APPEAL)
 
+/** Coming back puts reported work right; before a report it is another time for the visit. */
+private fun CrewDayHomeDto.mayComeBack(): Boolean = problem?.can?.finish ?: (state.group == "reported")
+
+/** Pantopus opens a case over a late report too: then nobody said anything. */
+private fun CrewDayHomeDto.caseTitle(): String =
+    if (problem?.note.isNullOrBlank() && problemPhotos.isEmpty()) "Under review" else "What they reported"
+
 /** What the household reported, what this crew can still offer, and what came of it. */
 @Composable
 internal fun HomeCase(
@@ -55,7 +62,7 @@ internal fun HomeCase(
 ) {
     val report = home.problem ?: return
     val can = report.can
-    CrewDayCard(title = if (report.note.isNullOrBlank() && home.problemPhotos.isEmpty()) "Under review" else "What they reported") {
+    CrewDayCard(title = home.caseTitle()) {
         report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(home.problemPhotos, "Photo from the report")
@@ -77,8 +84,7 @@ internal fun HomeCase(
             title = if (report.offer?.isOpen == true) "Offer something else" else "Your answer",
             modifier = Modifier.testTag("crewDay.case.answer"),
         ) {
-            // Coming back puts reported work right; before a report it is another time for the visit.
-            if (home.state.group == "reported") {
+            if (home.mayComeBack()) {
                 CrewDayButton(
                     "Offer to come back",
                     { onStep(FINISH) },
@@ -200,7 +206,7 @@ private fun LowerSheet(
 ) {
     var typed by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
-    val now = home.priceCents ?: 0
+    val now = home.paysNowCents ?: home.priceCents ?: 0
     // Nothing at all is a real offer here.
     val total = if (typed.trim().removePrefix("$") in ZERO) 0 else crewCents(typed)
     val fits = total != null && total <= now
@@ -223,6 +229,7 @@ private fun LowerSheet(
         CrewDayMoneyField("New total, tax included", typed, { typed = it }, placeholder = crewDollars(now), testTag = "crewDay.case.total")
         CrewDayRows(
             listOfNotNull(
+                home.refundedCents?.takeIf { it > 0 }?.let { CrewDayRowText("Given back so far", crewDollars(-it)) },
                 CrewDayRowText("They'd pay now", crewDollars(now)),
                 total?.takeIf { fits }?.let { CrewDayRowText("Taken off", crewDollars(it - now), strong = true) },
             ),

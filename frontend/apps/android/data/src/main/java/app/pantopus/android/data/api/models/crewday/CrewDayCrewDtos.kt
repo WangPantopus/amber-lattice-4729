@@ -192,6 +192,18 @@ data class CrewDayHomeDayDto(
     @Json(name = "window_end") val windowEnd: String = "14:00",
 )
 
+/** One piece of extra work a home approved. Two can have the same words. */
+@JsonClass(generateAdapter = true)
+data class CrewDayApprovedExtraDto(
+    val id: String? = null,
+    val label: String = "",
+    /** `released`: approved once and never charged; there is nothing to do for it. */
+    val state: String = "",
+    @Json(name = "state_text") val stateText: String = "",
+    /** Null for someone who reads no amounts. */
+    @Json(name = "amount_cents") val amountCents: Int? = null,
+)
+
 /**
  * A home on the crew's list, and (`GET /api/crew-days/homes/:id`) its own page with the conversation, photos and price.
  * The server gives the address and the access note only to the people on the route, near the visit.
@@ -205,6 +217,9 @@ data class CrewDayHomeDto(
     val details: String? = null,
     val note: String? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
+    /** What went back so far, and what the household pays as things stand; null from an older server or without the right to see money. */
+    @Json(name = "refunded_cents") val refundedCents: Int? = null,
+    @Json(name = "pays_now_cents") val paysNowCents: Int? = null,
     val scope: String? = null,
     @Json(name = "visit_text") val visitText: String = "",
     val unread: Boolean = false,
@@ -227,6 +242,8 @@ data class CrewDayHomeDto(
     /** By when the report is due, or that it is late and can still be sent; null: no limit is known. */
     @Json(name = "report_by_text") val reportByText: String? = null,
     @Json(name = "report_late") val reportLate: Boolean = false,
+    /** Extra work the household approved, in that order; null from an older server. */
+    val extras: List<CrewDayApprovedExtraDto>? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
