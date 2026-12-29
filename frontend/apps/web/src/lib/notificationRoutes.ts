@@ -1,6 +1,7 @@
 import { isLaunchCutNotification } from '@/lib/featureFlags';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { takenCareOfOn } from '@/lib/takenCareOf';
+import { handoverPath } from '@/components/deals/items/paths';
 
 type NotificationTarget = { type?: string; metadata?: Record<string, unknown> | null };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -69,6 +70,12 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (notification?.type === 'business_verification_approved' || notification?.type === 'business_verification_rejected') {
     const business = notification.metadata?.business_user_id;
     if (typeof business === 'string' && uuid.test(business)) return `/app/business/${business.toLowerCase()}/settings/legal`;
+  }
+  // About a held card, while the Marketplace is closed: it goes out as a payment's, and opens what it is about (its two people alone can).
+  if (notification?.type === 'payment' && link?.trim() === '/app/wallet') {
+    const listing = notification.metadata?.listingId;
+    const offer = notification.metadata?.offerId;
+    if (typeof listing === 'string' && uuid.test(listing) && typeof offer === 'string' && uuid.test(offer)) return handoverPath(listing.toLowerCase(), offer.toLowerCase());
   }
   if (!link) return null;
   const trimmed = link.trim();

@@ -92,9 +92,9 @@ async function checksFor(user, listing) {
 
 /**
  * What both read while an item is reserved with a card held, and what became of it for two days after: beside items/reserve.js's `reservation`. `held`:
- * heldFor's answer, `ended`: holdOf's. Null when there is nothing to say.
+ * heldFor's answer, `ended`: holdOf's. `again`: whether a card can be held anew (not while the Marketplace is closed). Null when there is nothing to say.
  */
-function view(listing, offer, { reader, held = null, ended = false, name = null, now: ms = Date.now() }) {
+function view(listing, offer, { reader, held = null, ended = false, name = null, again = true, now: ms = Date.now() }) {
   const seller = reader === 'seller';
   const zone = handoff.zoneOf(listing);
   const now = words.at(ms, zone);
@@ -107,7 +107,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   if (offer.status !== 'accepted' || listing.status === 'sold') return null;
   if (!held && ended) {
     return { state: 'hold_ended', title: 'It wasn’t paid. The hold has ended.', warning: seller ? 'Don’t hand it over.' : null,
-      line: seller ? `${who} can hold it on their card again. You’ll see it here.` : `Your card wasn’t charged.${offer.accepted_until ? ` It’s still reserved for you until ${clock(offer.accepted_until)}: hold it on your card again if you want it.` : ''}` };
+      line: seller ? (again ? `${who} can hold it on their card again. You’ll see it here.` : 'You haven’t been paid.') : `Your card wasn’t charged.${offer.accepted_until ? ` It’s still reserved for you until ${clock(offer.accepted_until)}${again ? ': hold it on your card again if you want it' : ''}.` : ''}` };
   }
   if (!held) return null;
   const from = handoverFrom(offer, held);

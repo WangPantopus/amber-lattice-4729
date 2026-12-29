@@ -18,6 +18,7 @@ const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
+const { businessMapOn } = require('../services/businessMap/on');
 
 const router = express.Router();
 
@@ -65,9 +66,11 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Location required. Provide lat/lon or set up your home address.', code: 'LOCATION_REQUIRED' });
     }
 
+    // `shops=1`: with little found, a few shops of the business map near there, while that is on for this person.
+    const withShops = req.query.shops === '1' && page === 1 && await businessMapOn(req.user);
     // The read itself is shared with global search and the public MCP server (services/businessDiscovery/publicItemSearch.js).
     return res.json(await publicItemSearch.searchItems({
-      lat, lon, text, radiusMiles, kinds, orderableOnly, page, pageSize, exclude: publicItemSearch.viewerExclusions(userId),
+      lat, lon, text, radiusMiles, kinds, orderableOnly, page, pageSize, withShops, exclude: publicItemSearch.viewerExclusions(userId),
     }));
   } catch (err) {
     if (err?.code === 'BLOCK_CHECK_UNAVAILABLE' || err?.statusCode === 503 || err?.status === 503) {
