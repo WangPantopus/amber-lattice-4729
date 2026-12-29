@@ -40,19 +40,13 @@ class StorefrontBagViewModel
 
         suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
-        /** The bag becomes exactly [lines], as "Order again" makes it: what was in it goes, a coupon too. */
-        suspend fun fill(
-            businessId: String,
-            lines: List<BagLine>,
-            wayIn: String?,
-        ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
-
-        /** What Pantopus suggested goes in ([StorefrontBag.suggested]). */
+        /** What a link brought goes in ([StorefrontBag.suggested]); [wayIn] is Pantopus's own suggestion, or where the link came from. */
         suspend fun takeSuggested(
             businessId: String,
             step: SuggestedStep.Bag,
             placeId: String?,
-        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents) }
+            wayIn: String?,
+        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents).copy(wayIn = wayIn) }
 
         suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
 

@@ -114,7 +114,6 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontIte
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenu
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
-import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
 import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.placeFor
 import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
@@ -284,7 +283,7 @@ fun BusinessProfileScreen(
     fun opensBag(businessId: String) = opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(businessId))
 
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
-    LaunchedEffect(loadedId, storefront != null) {
+    LaunchedEffect(loadedId, storefront != null, storefront?.isUnread) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
         if (opened || opening.marksItem || loaded.viewerOnTeam) return@LaunchedEffect
         if (loaded.storefront == null) {
@@ -300,8 +299,10 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
+        // It waits until it is known what can be ordered: the page says that it isn't, with "Try again".
+        if (opening.bringsOrder && loaded.storefront.isUnread) return@LaunchedEffect
         // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
-        val knowsMenu = opening.suggested == null || viewModel.findFurther(opening.wantedIds())
+        val knowsMenu = !opening.bringsOrder || viewModel.findFurther(opening.wantedIds())
         opened = true
         if (!knowsMenu) {
             viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
@@ -309,7 +310,7 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
-        if (opening.suggested != null) {
+        if (opening.bringsOrder) {
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
             step.missing?.let(viewModel::showToast)
@@ -319,7 +320,7 @@ fun BusinessProfileScreen(
                 is SuggestedStep.Bag -> {
                     val mine = bagViewModel.current(loaded.businessId)
                     if (mine.isEmpty || mine.holdsJust(step.lines)) {
-                        bagViewModel.takeSuggested(loaded.businessId, step, sold.placeOf(opening.suggested))
+                        bagViewModel.takeSuggested(loaded.businessId, step, sold.placeOf(opening.suggested), orderWayIn)
                         askedPickupAt = opening.pickupAt
                         showsBag = true
                     } else {
@@ -333,14 +334,8 @@ fun BusinessProfileScreen(
         }
         val item = loaded.storefront.item(opening.itemId)
         if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
-        val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
-        // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
-        if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (handed.isNotEmpty()) {
-            askedPickupAt = opening.pickupAt
-            showsBag = true
-        } else if (item?.canAdd == true) {
+        if (item?.canAdd == true) {
             choosing = item.id
         } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
             // An item that isn't on the page comes before the bag, which waits until it is known.
@@ -656,7 +651,7 @@ fun BusinessProfileScreen(
                             }
                             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
                             (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
-                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested))
+                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested), orderWayIn)
                                 askedPickupAt = opening.pickupAt
                             }
                             showsBag = true
