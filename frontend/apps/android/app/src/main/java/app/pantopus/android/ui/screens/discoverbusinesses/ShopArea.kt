@@ -36,11 +36,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.geo.NormalizedAddress
+import app.pantopus.android.data.api.models.location.ViewingLocationDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.ViewingLocationRepository
 import app.pantopus.android.data.pulse.ReinventedPoint
-import app.pantopus.android.data.saved_places.SavedPlacesRepository
-import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.rememberAddressSuggestions
@@ -51,6 +51,9 @@ import app.pantopus.android.ui.screens.feed.FeedLocationSwitcherSheet
 import app.pantopus.android.ui.screens.place.today.hasLocationPermission
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
 import javax.inject.Inject
 
 /**
@@ -70,34 +73,51 @@ data class ShopArea(
 }
 
 /**
- * The founder's order of December 29: the area they chose, else an address they saved, else where the phone is. The chosen
- * area is the account's own viewing area, the one Pulse uses and web's picker writes, so it is there after a relaunch and
- * on their other devices.
+ * The founder's order of December 29: the area they chose, else an address they saved, else where the phone is. The server
+ * says the first two, for web too. A chosen area is the account's own viewing area, the one Pulse uses and web's picker
+ * writes, so it is there after a relaunch and on their other devices.
  */
 class ShopAreas
     @Inject
     constructor(
         private val viewing: ViewingLocationRepository,
-        private val savedPlaces: SavedPlacesRepository,
-        private val things: SearchItemsRepository,
+        private val device: LocationProvider,
     ) {
         /** Asks nobody for anything: the phone's place only while it is shared already. */
-        suspend fun find(): ShopArea? = chosen() ?: saved() ?: here()
-
-        /** Where the phone is, with a longer wait after a tap. */
-        suspend fun here(waitMillis: Long? = null): ShopArea? =
-            (if (waitMillis == null) things.placeToLook() else things.placeToLook(waitMillis))?.let { ShopArea(it, ShopArea.HERE) }
-
-        private suspend fun chosen(): ShopArea? {
-            val area = (viewing.current() as? NetworkResult.Success)?.data?.viewingLocation ?: return null
-            val name = if (area.type == FeedLocationKind.Current.backendType) ShopArea.HERE else ShopArea.tidy(area.label)
-            return ShopArea(ReinventedPoint(area.latitude, area.longitude), name)
+        suspend fun find(): ShopArea? {
+            val known = known()
+            if (known != null && !known.isOldFix()) {
+                return known.asArea(if (known.type == DEVICE) ShopArea.HERE else ShopArea.tidy(known.label))
+            }
+            // What "Use my location" found more than a day ago comes behind where the phone is.
+            return here() ?: known?.asArea("your last location")
         }
 
-        private suspend fun saved(): ShopArea? =
-            (savedPlaces.list() as? NetworkResult.Success)?.data?.savedPlaces?.firstOrNull()?.let { place ->
-                ShopArea(ReinventedPoint(place.latitude, place.longitude), ShopArea.tidy(place.label))
+        /** Where the phone is; after a tap it is worth a longer wait. */
+        suspend fun here(waitMillis: Long = SHORT_WAIT_MS): ShopArea? =
+            (device.cachedCoordinate() ?: device.requestCurrent(waitMillis))
+                ?.let { ShopArea(ReinventedPoint(it.latitude, it.longitude), ShopArea.HERE) }
+
+        /** Unread, the area this phone read last. */
+        private suspend fun known(): ViewingLocationDto? =
+            when (val answer = viewing.resolve()) {
+                is NetworkResult.Success -> answer.data.viewingLocation
+                is NetworkResult.Failure -> viewing.currentCopy()?.viewingLocation
             }
+
+        private fun ViewingLocationDto.asArea(name: String) = ShopArea(ReinventedPoint(latitude, longitude), name)
+
+        /** Where the device was, not a place they chose: good for a day, as on the server. */
+        private fun ViewingLocationDto.isOldFix(): Boolean {
+            if (type != DEVICE || isPinned == true) return false
+            val read = updatedAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return true
+            return Duration.between(read, Instant.now()) > Duration.ofDays(1)
+        }
+
+        private companion object {
+            const val SHORT_WAIT_MS = 3_000L
+            val DEVICE = FeedLocationKind.Current.backendType
+        }
     }
 
 /** "Looking around Camas, WA · Change area". */
