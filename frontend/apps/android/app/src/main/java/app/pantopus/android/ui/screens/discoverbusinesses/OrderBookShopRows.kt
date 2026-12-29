@@ -178,9 +178,13 @@ private fun LazyListScope.placeRows(
     }
 }
 
-/** "Testwell Bakery · East, Washougal · $13.00 · 8.9 mi": the place only of a business with several. */
-private fun ItemSearchHitDto.facts(): String =
-    listOfNotNull(business.name, business.location?.name, priceText, distanceWords(business.distanceMiles)).joinToString(" · ")
+/** "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it. */
+private fun ItemSearchHitDto.facts(): List<String> {
+    val shop = listOfNotNull(business.name, business.location?.name)
+    val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
+    val lines = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
+}
 
 @Composable
 private fun ItemCard(
@@ -189,7 +193,7 @@ private fun ItemCard(
 ) {
     ShopCard(
         title = hit.name,
-        lines = listOf(hit.facts()),
+        lines = hit.facts(),
         action = hit.leadAction(),
         tag = "orderBookShop.item",
         onClick = onClick,

@@ -115,11 +115,15 @@ extension OrderBookShopView {
         }
     }
 
-    /// "Testwell Bakery · East, Washougal · $13.00 · 8.9 mi": the place only of a business with several.
+    /// "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it.
     private func facts(_ item: BusinessItemSearchResponse.Item) -> String {
         let shop = item.business
-        return [shop.name, shop.placeName, item.match.priceText, shop.distanceMiles.map { String(format: "%.1f mi", $0) }]
-            .compactMap { $0 }.joined(separator: " \u{00B7} ")
+        func joined(_ words: [String?]) -> String {
+            words.compactMap(\.self).joined(separator: " \u{00B7} ")
+        }
+        let miles = shop.distanceMiles.map { String(format: "%.1f mi", $0) }
+        guard let place = shop.placeName else { return joined([shop.name, item.match.priceText, miles]) }
+        return joined([shop.name, place]) + "\n" + joined([item.match.priceText, miles])
     }
 
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
@@ -127,6 +131,8 @@ extension OrderBookShopView {
             row(
                 title: item.match.name,
                 subtitle: facts(item),
+                // A long name and place take two lines, and never the price's.
+                lines: item.business.placeName == nil ? 2 : 3,
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )
@@ -258,7 +264,7 @@ extension OrderBookShopView {
     }
 
     /// `isOpen`: its business stands beside the results.
-    func row(title: String, subtitle: String, pill: Pill, isOpen: Bool = false) -> some View {
+    func row(title: String, subtitle: String, lines: Int = 2, pill: Pill, isOpen: Bool = false) -> some View {
         HStack(spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -269,7 +275,7 @@ extension OrderBookShopView {
                     Text(subtitle)
                         .scaledFont(12.5)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(2)
+                        .lineLimit(lines)
                 }
             }
             Spacer(minLength: Spacing.s2)
