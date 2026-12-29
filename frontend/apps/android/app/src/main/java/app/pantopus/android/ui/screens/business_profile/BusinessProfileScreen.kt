@@ -112,6 +112,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMen
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontShop
 import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.placeFor
 import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
@@ -310,7 +311,13 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
-        val item = loaded.storefront.item(opening.itemId)
+        opening.itemId?.let { viewModel.findFurther(listOf(it)) }
+        val item = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront?.item(opening.itemId)
+        if (opening.itemId != null && item == null && !loaded.storefront.isUnread) {
+            viewModel.showToast("That item isn't for sale right now. Here's what ${loaded.header.displayName} has.")
+        } else if (item != null && !item.inStock) {
+            viewModel.showToast("${item.name} is sold out right now.")
+        }
         val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
         // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
         if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
@@ -478,6 +485,7 @@ fun BusinessProfileScreen(
                             StorefrontActions(
                                 bag = bag,
                                 menu = menu,
+                                onReload = viewModel::load,
                                 onAdd = { item ->
                                     bagViewModel.add(item.line(emptySet()), orderWayIn, storefront?.placeFor(item, opening))
                                     viewModel.showToast("Added ${item.name}")
@@ -571,6 +579,7 @@ fun BusinessProfileScreen(
                     StorefrontItemSheet(
                         item = item,
                         suggested = wasSuggested,
+                        shop = StorefrontShop(loaded.businessId, loaded.header.displayName, storefront.commerce, storefront.places),
                         onAdd = { line ->
                             bagViewModel.add(line, orderWayIn, storefront.placeFor(item, opening))
                             choosing = null

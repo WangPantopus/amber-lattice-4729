@@ -74,6 +74,8 @@ internal fun StorefrontItemSheet(
     businessName: String? = null,
     /** Pantopus suggested it: every choice is left to the person. */
     suggested: Boolean = false,
+    /** For "How you can get it"; null leaves it out. */
+    shop: StorefrontShop? = null,
 ) {
     val palette = commercePalette
     var picked by rememberSaveable(item.id) { mutableStateOf((if (suggested) item.onlyChoices else item.startingChoices).toList()) }
@@ -147,6 +149,7 @@ internal fun StorefrontItemSheet(
                         removes = false,
                     )
                 }
+                shop?.let { StorefrontHowToGet(item, it) }
                 val total = MoneyText.money(line.totalCents)
                 if (onBuyNow != null) {
                     CommerceButton(
