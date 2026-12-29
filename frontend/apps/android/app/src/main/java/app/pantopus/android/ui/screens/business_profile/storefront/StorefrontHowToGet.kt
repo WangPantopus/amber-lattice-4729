@@ -52,10 +52,21 @@ data class StorefrontShop(
 
 /** The shop whose page this is, from the page's own state; null until it is there. */
 @Composable
-internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
+private fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
     val state by page.state.collectAsStateWithLifecycle()
     val content = (state as? BusinessProfileUiState.Loaded)?.content ?: return null
     return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }
+}
+
+/** "How you can get it" on a shop's own page: over the bag, the bag says where and when; over a Moment there is no page to ask. */
+@Composable
+internal fun HowToGetHere(
+    item: StorefrontItem,
+    overBag: Boolean,
+    overMoment: Boolean,
+) {
+    if (overBag || overMoment) return
+    shopOnThisPage()?.let { StorefrontHowToGet(item, it) }
 }
 
 /** The first time an item can be picked up at: its words, or null for none in the next days. */

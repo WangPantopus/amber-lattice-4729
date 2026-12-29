@@ -155,8 +155,7 @@ internal fun StorefrontItemSheet(
                         removes = false,
                     )
                 }
-                // Over the bag, the bag says where and when; over a Moment there is no page to ask.
-                if (before == null && businessName == null) shopOnThisPage()?.let { StorefrontHowToGet(item, it) }
+                HowToGetHere(item, overBag = before != null, overMoment = businessName != null)
                 val total = MoneyText.money(line.totalCents)
                 if (onBuyNow != null) {
                     CommerceButton(
