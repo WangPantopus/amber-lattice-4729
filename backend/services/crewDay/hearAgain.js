@@ -197,7 +197,8 @@ async function count(day) {
 /** GET /:id/past-customers */
 async function list(dayId, userId) {
   const day = await openDay(dayId, userId);
-  const homes = isTaking(day) ? await invitable(day) : [];
+  if (!isTaking(day)) return { homes: [], empty_title: 'Booking for this day is closed', empty_text: 'You can invite past customers while a Crew Day is open.' };
+  const homes = await invitable(day);
   return { homes: homes.map((visit) => ({ id: visit.id, street_text: visit.day.street_label, service_text: (rules.SERVICES[visit.day.service] || rules.SERVICES.other).label, last_text: `Last visit ${rules.formatDay(visit.service_date)}` })),
     ...(homes.length ? { empty_title: null, empty_text: null } : { empty_title: 'Nobody nearby has said yes yet', empty_text: 'After a paid visit, homes can choose to hear when you\'re back. Those that do show up here.' }) };
 }

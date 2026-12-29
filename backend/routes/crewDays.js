@@ -45,6 +45,10 @@ const router = express.Router();
 const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
   message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const startLimiter = limiter('start', 10 * 60 * 1000, 20);
+// Stopping an email goes by its own link: a mail provider's machines send many people's from one address, and none may be lost.
+const stopLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => { const token = req.params.token || req.body?.token || req.headers['x-crew-day-token']; return `crew-day-stop:${guests.idFor('hear', token) || guests.idFor('season', token) || clientIpKey(req)}`; },
+  message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const codeLimiter = limiter('code', 10 * 60 * 1000, 40);
 const privateLimiter = limiter('private', 60 * 1000, 120);
 // Asking tells local businesses, so one person asks a few times a day, however often they take it back.
@@ -87,8 +91,8 @@ router.post('/link-again', startLimiter, answer('link_again', async (req) => lin
 // "Stop these emails": from the page the email leads to, and from a mail app's own button. Looking at a link stops nothing.
 const wayOut = (token) => (season.owns(token) ? season : hearAgain);
 router.get('/hear-again/stop', privateLimiter, answer('hear_again_read', (req) => wayOut(req.headers['x-crew-day-token']).stopView(req.headers['x-crew-day-token'])));
-router.post('/hear-again/stop', startLimiter, answer('hear_again_stop', (req) => { const token = req.body?.token || req.headers['x-crew-day-token']; return wayOut(token).stop(token); }));
-router.post('/hear-again/stop/:token', startLimiter, answer('hear_again_stop', (req) => wayOut(req.params.token).stop(req.params.token)));
+router.post('/hear-again/stop', stopLimiter, answer('hear_again_stop', (req) => { const token = req.body?.token || req.headers['x-crew-day-token']; return wayOut(token).stop(token); }));
+router.post('/hear-again/stop/:token', stopLimiter, answer('hear_again_stop', (req) => wayOut(req.params.token).stop(req.params.token)));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
