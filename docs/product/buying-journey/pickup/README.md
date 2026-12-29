@@ -54,10 +54,13 @@ When a shop has more than one way, each shows its full total and whether it is p
 - Four digits, for collection only, shown to the proven buyer once the order is Ready.
 - Staff type what the buyer says. The code is never in what staff can load, nor in an email or a notification.
 - "They can't open their code" sends the buyer to sign in or confirm their email. It never shows or sends the code to staff.
-- The server limits the tries, ties the code to one order, completes it once, and ends the code when the order is collected or
-  cancelled. The number of tries drawn is an example.
-- An older app may still mark an order picked up without the code. That needs the same staff permission, is recorded, and stays
-  distinguishable from a proven handover. An app's version alone never allows skipping the code.
+- The server ties the code to one order, completes it once, and ends the code when the order is collected or cancelled. Five wrong
+  tries lock the order's handover for 15 minutes.
+- A buyer who can't open their code gets back in with the email they ordered with, or by signing in. A replaced code stops working.
+  When neither works, Pantopus support can help, and that is recorded. Shop staff have no way around the code.
+- An order that requires a code always requires it, in every app, every version and every endpoint. Marking an order picked up without
+  a code works only for an order the server already treats as an older one, from before codes. That needs the same staff permission, has
+  its own record, and stays distinguishable from a proven handover.
 
 **Paying at pickup**
 - Mail offers, rewards, promo codes and gift cards work only online. The shop's limit (usually $50) is on the order's own total, so a
@@ -153,12 +156,14 @@ Never charge more silently.
 
 ### Not in this release
 Frames F07 (the drive to customers), F11 to F13 (sharing a shop, printing its card and the first order) and all delivery and shipping
-examples from that round are left out. Where a share card goes on Business Mode's Home isn't decided.
+examples from that round are left out. "Share your shop" belongs near the top of Business Mode's Home, under urgent tasks, once the shop
+is published. It isn't drawn here, and it is placed together with whoever owns that page.
 
 ## Not drawn, and not settled
 
 - iPhone Duo upright, iPad upright, dark mode, and the order page on big screens. Follow the shared big-screen helpers and today's app.
-- What staff do when a buyer truly can't sign in or reach their email. There is no way around the code today.
-- The state after too many wrong codes: who can unlock it, and after how long.
+- The locked state after five wrong tries, and how support helps a buyer who can neither sign in nor reach their email. The rules are
+  above; the screens aren't drawn. For a code-required order there is no other way around the code. An older order, as the server marks
+  it, never had one.
 - Whether the shop sees an estimate of what it keeps. It is left out until the real fee can be shown.
 - Nothing here was tried on a real phone or with a screen reader.
