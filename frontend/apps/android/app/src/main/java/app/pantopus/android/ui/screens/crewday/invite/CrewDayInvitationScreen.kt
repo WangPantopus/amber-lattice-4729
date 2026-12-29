@@ -58,6 +58,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPair
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -150,6 +151,7 @@ fun CrewDayOfferView(
         day.card?.takeIf { it.tone != "good" }?.let { card ->
             CrewDayStateCard(card.tone, card.title, card.body, content = card.progress?.let { { CrewDayProgress(it) } })
         }
+        CrewDayPaused(day.paidRoutes)
         buttons?.let { CrewDayCard(content = it) }
         Prices(day)
         CrewDayCard(title = "What's included") {

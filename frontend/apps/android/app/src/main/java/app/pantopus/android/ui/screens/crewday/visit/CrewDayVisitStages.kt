@@ -54,10 +54,11 @@ internal fun FinishedWork(
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
+    report: @Composable () -> Unit,
 ) {
     CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
-    Report(visit)
+    report()
     Steps(visit, visit.pageSteps(), busy, onStep)
     Work(visit, "What ${visit.crewName} sent")
     visit.agreement?.let { terms ->
@@ -103,6 +104,7 @@ internal fun Receipt(
     busy: String?,
     onStep: (String) -> Unit,
     onRemind: (Boolean) -> Unit,
+    report: @Composable () -> Unit,
 ) {
     val steps = visit.pageSteps()
     val help = steps.filter { it.key == "report" }
@@ -132,7 +134,7 @@ internal fun Receipt(
     }
     Private("Private to you. Other people in your home can't see it.")
     CrewDayProblem(problem)
-    Report(visit)
+    report()
     Steps(visit, steps.filter { it.key != "receipt" && it.key != "report" }, busy, onStep)
     Work(visit, "The finished work")
     if (visit.status == "paid") {

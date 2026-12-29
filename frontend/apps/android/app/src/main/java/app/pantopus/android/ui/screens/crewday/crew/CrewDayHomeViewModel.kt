@@ -6,6 +6,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
@@ -96,8 +98,36 @@ class CrewDayHomeViewModel
             if (result is NetworkResult.Success) extraPhotos.clear()
         }
 
+        /** Photos for an answer to a problem, or of the return visit. */
+        val answerPhotos =
+            CrewDayPhotoTray(
+                viewModelScope,
+                kept,
+                "crewDay.answer.photos",
+                max = 4,
+            ) { repository.uploadWorkPhoto(id, it, purpose = "answer") }
+
+        fun answerProblem(
+            key: String,
+            body: CrewDayProblemAnswerBody,
+        ) = step(key, "Sent. The household and Pantopus support have it.") {
+            repository.answerProblem(id, body.copy(photoPaths = answerPhotos.paths)).also(::answered)
+        }
+
+        fun finishProblem(note: String) =
+            step("problem_done", "Sent. The household can look at it now.") {
+                repository.finishProblem(id, CrewDayProblemDoneBody(note.trim(), answerPhotos.paths)).also(::answered)
+            }
+
+        fun appeal(note: String) = step("problem_appeal", "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
+
+        private fun answered(result: NetworkResult<*>) {
+            if (result is NetworkResult.Success) answerPhotos.clear()
+        }
+
         override fun onCleared() {
             extraPhotos.clear()
+            answerPhotos.clear()
             super.onCleared()
         }
 

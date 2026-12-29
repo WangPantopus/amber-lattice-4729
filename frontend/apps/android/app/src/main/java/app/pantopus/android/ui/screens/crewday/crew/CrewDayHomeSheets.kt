@@ -83,6 +83,7 @@ internal fun CrewDayHomeSheet(
                 onClose,
                 viewModel::cantGetIn,
             )
+        in CASE_SHEETS -> CaseSheet(step, home, viewModel, working, problem, onClose)
         "new_time" ->
             CrewDaySheet("Offer another time", onClose, "crewDay.newTime") {
                 CrewDayDatesForm(

@@ -38,6 +38,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayOfferView
@@ -99,6 +100,7 @@ fun CrewDayPreviewScreen(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 CrewDayProblem(problem)
+                CrewDayPaused(day.paidRoutes)
                 if (problem == null) CrewDayQuiet("Nobody sees it until you open it.", Modifier.fillMaxWidth(), TextAlign.Center)
                 CrewDayButton(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",

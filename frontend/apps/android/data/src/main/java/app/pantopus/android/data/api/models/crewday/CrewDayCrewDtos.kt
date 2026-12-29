@@ -66,6 +66,7 @@ data class CrewDayListDto(
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 /** The crew's other work that day, as hours. */
@@ -93,6 +94,16 @@ data class CrewDayJobsResponse(
 data class CrewDayHomeProblemDto(
     @Json(name = "kind_label") val kindLabel: String? = null,
     val note: String? = null,
+    /** The crew's answer, as it was sent; a new one replaces it. */
+    val offer: CrewDayOfferToSettleDto? = null,
+    /** The agreed return visit. */
+    @Json(name = "return") val comingBack: CrewDayReturnDto? = null,
+    val history: List<CrewDayCaseLineDto> = emptyList(),
+    val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
+    /** One line on where the money stands. */
+    @Json(name = "money_text") val moneyText: String? = null,
+    /** The agreement before anything was taken off. */
+    @Json(name = "original_total_cents") val originalTotalCents: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -126,6 +137,9 @@ data class CrewDayHomeDto(
     val details: String? = null,
     val note: String? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
+    /** What went back so far, and what the household pays as things stand; null from an older server or without the right to see money. */
+    @Json(name = "refunded_cents") val refundedCents: Int? = null,
+    @Json(name = "pays_now_cents") val paysNowCents: Int? = null,
     val scope: String? = null,
     @Json(name = "visit_text") val visitText: String = "",
     val unread: Boolean = false,
@@ -179,7 +193,10 @@ data class CrewDayRouteDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayMoneyDto(
     val homes: Int = 0,
-    @Json(name = "fee_pct") val feePct: Double = 0.0,
+    /** One home's rate; true for the day only without [feeMixed]. */
+    @Json(name = "fee_pct") val feePct: Double? = null,
+    /** Homes pay different rates: then no one percent is true. */
+    @Json(name = "fee_mixed") val feeMixed: Boolean = false,
     @Json(name = "customer_total_cents") val customerTotalCents: Int = 0,
     @Json(name = "fee_cents") val feeCents: Int = 0,
     @Json(name = "projected_net_cents") val projectedNetCents: Int = 0,
@@ -262,6 +279,7 @@ data class CrewDayDetailDto(
     @Json(name = "cancel_text") val cancelText: String? = null,
     @Json(name = "past_customers") val pastCustomers: Int = 0,
     @Json(name = "invitations_opened") val invitationsOpened: Int = 0,
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 /** How many homes a step about the whole day reached. */
@@ -329,6 +347,24 @@ data class CrewDayExtraBody(
     @Json(name = "amount_cents") val amountCents: Int,
     val minutes: Int? = null,
     @Json(name = "photo_paths") val photoPaths: List<String>? = null,
+)
+
+/** The crew's answer to a problem. */
+@JsonClass(generateAdapter = true)
+data class CrewDayProblemAnswerBody(
+    val kind: String,
+    val note: String,
+    val date: String? = null,
+    @Json(name = "window_start") val windowStart: String? = null,
+    @Json(name = "window_end") val windowEnd: String? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayProblemDoneBody(
+    val note: String,
+    @Json(name = "photo_paths") val photoPaths: List<String>,
 )
 
 @JsonClass(generateAdapter = true)

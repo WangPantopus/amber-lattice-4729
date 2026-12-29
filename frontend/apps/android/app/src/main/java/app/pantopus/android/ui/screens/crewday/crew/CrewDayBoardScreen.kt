@@ -49,6 +49,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
@@ -143,6 +144,7 @@ fun CrewDayBoardScreen(
         }
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
+            if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             BoardFirst(page, busy, actions, ::open)
             val onDay = page.onTheDay
@@ -372,6 +374,10 @@ private fun NoHomes(
     }
 }
 
+/** A percent only where it is true for every home of the day; the amount is the server's own. */
+private fun CrewDayMoneyDto.feeLabel(): String =
+    feePct?.takeIf { !feeMixed && it > 0 }?.let { "Pantopus fee (${percent(it)} before tax)" } ?: "Pantopus fee"
+
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @Composable
 private fun Money(
@@ -412,7 +418,7 @@ private fun Money(
         CrewDayRows(
             listOf(
                 CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText("Pantopus fee (${percent(money.feePct)} before tax)", crewDollars(-money.feeCents)),
+                CrewDayRowText(money.feeLabel(), crewDollars(-money.feeCents)),
             ),
             ink = ink,
             quiet = ink,

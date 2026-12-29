@@ -42,7 +42,6 @@ import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
-import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
@@ -124,7 +123,7 @@ fun CrewDayHomeScreen(
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
-            HomeFacts(home)
+            HomeFacts(home) { open(it) }
             val writing by viewModel.writing.collectAsStateWithLifecycle()
             CrewDayCard(title = "Messages with ${home.label}", modifier = Modifier.bringIntoViewRequester(thread)) {
                 CrewDayThread(home.thread, "the household", crewSide = true, writing, onSend = viewModel::send.takeIf { home.canMessage })
@@ -157,7 +156,8 @@ private fun HomeHead(home: CrewDayHomeDto) {
 }
 
 /** The steps this build knows; a new one from the server is left out. */
-internal val CREW_SHEETS = setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in")
+internal val CREW_SHEETS =
+    setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") + CASE_SHEETS
 private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
 private val CREW_STEPS = CREW_SHEETS + setOf("start", "withdraw_extra", "done")
 
@@ -219,7 +219,10 @@ private fun StepButton(
 )
 
 @Composable
-private fun HomeFacts(home: CrewDayHomeDto) {
+private fun HomeFacts(
+    home: CrewDayHomeDto,
+    onStep: (String) -> Unit,
+) {
     if (!home.note.isNullOrBlank() || home.requestPhotos.isNotEmpty()) {
         CrewDayCard(title = "What they told you") {
             home.note?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
@@ -228,23 +231,19 @@ private fun HomeFacts(home: CrewDayHomeDto) {
     }
     // An older server sends a worker the price too; there is no net then, and neither is shown.
     home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
+        val back = home.refundedCents?.takeIf { it > 0 }
         CrewDayCard(title = "Price") {
             CrewDayRows(
                 listOfNotNull(
                     CrewDayRowText(home.scope?.takeIf(String::isNotBlank) ?: home.details ?: "Total", crewDollars(price)),
-                    home.netCents?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
+                    back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
+                    // The server's share is of the whole price.
+                    home.netCents?.takeIf { back == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
                 ),
             )
         }
     }
-    home.problem?.let { report ->
-        CrewDayCard(title = "What they reported") {
-            report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
-            report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-            CrewDayPhotos(home.problemPhotos, "Photo from the report")
-            CrewDayQuiet("Pantopus support has this. Message the household if you can put it right.")
-        }
-    }
+    HomeCase(home, onStep)
     if (home.photos.isNotEmpty()) {
         CrewDayCard(title = "Your report") {
             CrewDayPhotos(home.photos, "Photo of the finished work")
