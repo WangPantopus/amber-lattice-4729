@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -8,8 +8,8 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, primaryButton, quietButton, secondaryButton } from './parts';
-import { CaseHistory, OfferBody } from './Case';
+import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
+import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -17,7 +17,7 @@ type Tab = crewDays.AdminCrewDayTab | 'queue';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['payments', 'Payments'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
-export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
+export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.AdminCrewDayVisit; /** To whom it can be handed. */ staff?: crewDays.AdminCrewDayPerson[]; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
   const [note, setNote] = useState('');
   const [cents, setCents] = useState<number | null>(null);
   // What stands in the amount's box, read or not: only an empty one means all of it.
@@ -66,6 +66,8 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">{open ? 'First decision' : 'Closed'}: {!charged && !visit.refunded_cents && visit.problem.resolution === 'partial_refund' ? 'price lowered' : visit.problem.resolution.replace('_', ' ')}</p>}</div>}
       {hold && (hold.ended || hold.before_due ? <div className="mt-3"><StateCard tone="warn" title={hold.text} body={hold.ended ? 'The household has to approve the payment again.' : 'That is before our deadline. After it, the household has to approve the payment again.'} /></div> : <p className="mt-3 text-sm leading-5 text-app-text-strong">{hold.text}.</p>)}
       {visit.payment_waits && <div className="mt-3"><StateCard tone={visit.payment_waits.unanswered ? 'warn' : 'info'} title={visit.payment_waits.text} body={visit.payment_waits.since_text} /></div>}
+      {visit.case && <CaseFacts problem={{ ...visit.case, case_no: visit.case.case_no ?? visit.case_no, owner_text: null }} className="mt-3" />}
+      {(visit.case?.can?.take || visit.case?.can?.hand_over || visit.case?.owner) && <CaseOwner visit={visit} staff={staff} onChange={onChange} />}
       {visit.stop && <div className="mt-3 space-y-3"><Stopped stop={visit.stop} /></div>}
       {visit.case && (
         <div className="mt-3 space-y-3">
@@ -80,6 +82,7 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       </div>
       {(open || visit.can_refund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+          {open && visit.case?.own_appeal_text && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{visit.case.own_appeal_text}</p>}
           <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : charged ? 'Money back' : 'Money off'}</p>
           <Field label="Your note" hint={visit.stop?.reason === 'wrong_home' ? 'This household may not know about the wrong home. A note goes to the household; "Work may go on" tells only the crew.' : waits ? 'Needed. A note goes to the household, and the crew can read it too. "Work may go on" tells only the crew.' : 'Needed for every decision. A note goes to the household, and the crew can read it too.'}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
@@ -90,6 +93,37 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       )}
       </div>
     </Card>
+  );
+}
+
+/** Who at Pantopus has the case. Taking it changes nothing for the home or the crew, and stops no deadline. */
+function CaseOwner({ visit, staff, onChange }: { visit: crewDays.AdminCrewDayVisit; staff: crewDays.AdminCrewDayPerson[]; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
+  const [giving, setGiving] = useState(false);
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const { owner, can } = visit.case ?? {};
+  const others = staff.filter((person) => person.name !== owner?.name || staff.filter((one) => one.name === person.name).length > 1);
+  const give = async (person?: string) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem('');
+    try { onChange((await crewDays.adminTakeCase(visit.id, person)).visit); setGiving(false); setTo(''); toast.success(person ? 'Handed over.' : 'You have it.'); } catch (error) {
+      setProblem(apiError(error).message);
+      // Somebody was faster: who has it now is read again.
+      if (apiError(error).status) onChange(null);
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="mt-3 space-y-2.5 rounded-xl border border-app-border p-3">
+      <p className="text-sm leading-5 text-app-text"><span className="font-bold">{owner ? (owner.you ? 'You have this case' : `${owner.name} has this case`) : 'Nobody has this case yet'}</span>{owner?.since_text && <span className="block text-[0.8125rem] text-app-text-secondary">Since {owner.since_text}</span>}</p>
+      <Problem>{problem}</Problem>
+      {(can?.take || can?.hand_over) && !giving && <div className="flex flex-wrap gap-2">{can.take && <button type="button" className={`${secondaryButton} !w-auto`} disabled={busy} onClick={() => void give()}><Busy on={busy}>Take it</Busy></button>}
+        {can.hand_over && others.length > 0 && <button type="button" className={`${secondaryButton} !w-auto`} disabled={busy} onClick={() => setGiving(true)}>Hand it over</button>}</div>}
+      {giving && <div className="flex flex-wrap items-end gap-2"><div className="min-w-[min(12rem,100%)] flex-1"><Field label="To whom?">{(p) => <select {...p} className={inputClass} value={to} onChange={(e) => setTo(e.target.value)}><option value="">Pick a person</option>{others.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>}</Field></div>
+        <button type="button" className={`${secondaryButton} !w-auto`} disabled={busy || !to} onClick={() => void give(to)}><Busy on={busy}>Hand it over</Busy></button><button type="button" className={quietButton} disabled={busy} onClick={() => setGiving(false)}>Keep it</button></div>}
+    </div>
   );
 }
 
@@ -158,13 +192,24 @@ export default function AdminCrewDays() {
   const [problem, setProblem] = useState('');
   const [answering, setAnswering] = useState<crewDays.AdminCrewDayRequest | null>(null);
   const [text, setText] = useState('');
-  const load = useCallback((next: Tab) => {
+  // A case by its number, closed ones too. Null: the whole list.
+  const [found, setFound] = useState<string | null>(null);
+  const [find, setFind] = useState('');
+  const [looking, setLooking] = useState(false);
+  const asked = useRef(0);
+  const load = useCallback((next: Tab, number = '') => {
     setTab(next);
-    const failed = (error: unknown) => setProblem(apiError(error).message);
-    if (next !== 'queue') { crewDays.adminList(next).then((r) => { setList(r); setProblem(''); }).catch(failed); return; }
+    setFound(number || null);
+    // Only the newest question counts, and what was found before is not there to be decided on by mistake.
+    asked.current += 1;
+    const mine = asked.current;
+    if (number) { setLooking(true); setList((now) => now && { ...now, items: [] }); } else setLooking(false);
+    const failed = (error: unknown) => { if (asked.current !== mine) return; setLooking(false); setProblem(apiError(error).message); };
+    if (next !== 'queue') { crewDays.adminList(next, number || undefined).then((r) => { if (asked.current !== mine) return; setList(r); setLooking(false); setProblem(''); }).catch(failed); return; }
     Promise.all([crewDays.adminList('problems'), crewDays.adminList('waiting'), crewDays.adminList('requests')]).then(async ([problems, waiting, requests]) => {
       // An older server doesn't know this list, and would answer with another.
       const payments = problems.counts.payments ? (await crewDays.adminList('payments')).items as crewDays.AdminCrewDayVisit[] : [];
+      if (asked.current !== mine) return;
       setList(problems);
       setQueue({ problems: problems.items as Queue['problems'], payments: payments.filter((visit) => visit.payment_waits?.unanswered), waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
       setProblem('');
@@ -181,9 +226,15 @@ export default function AdminCrewDays() {
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold text-app-text">Street days</h2><Link href="/app/admin/crew-days/prepare" className={`${secondaryButton} !w-auto`}>Set one up for a crew</Link></div>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Crew Days">{TABS.filter(([key]) => key !== 'payments' || list.counts.payments !== undefined).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => load(key)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${tab === key ? 'border-primary-600 bg-app-info-bg text-app-text' : 'border-app-border-strong text-app-text-secondary'}`}>{label} {key === 'queue' ? list.counts.problems + list.counts.waiting + (queue ? queue.payments.length + unheard(queue).length : 0) : list.counts[key]}</button>)}</div>
       {problem && <Problem>{problem}</Problem>}
-      {list.tab === tab && list.items.length === 0 && <p className="py-6 text-center text-sm text-app-text-secondary">Nothing here.</p>}
+      {tab === 'problems' && list.tab === tab && list.staff && (
+        <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); load('problems', find.trim()); }}>
+          <div className="min-w-[min(14rem,100%)] flex-1"><Field label="Find a case by its number" hint="Closed ones too.">{(p) => <TextInput {...p} autoComplete="off" autoCapitalize="characters" value={find} placeholder="CD-1F2E-3D4C" onChange={(e) => setFind(e.target.value)} />}</Field></div>
+          <button type="submit" className={`${secondaryButton} !w-auto mb-6`} disabled={!find.trim()}>Find it</button>{found && <button type="button" className={`${quietButton} mb-6`} onClick={() => { setFind(''); load('problems'); }}>Show all</button>}</form>
+      )}
+      {found && list.tab === tab && list.items.length > 0 && <p role="status" className="text-sm font-semibold text-app-text">{list.items.length} {list.items.length === 1 ? 'case' : 'cases'} found.</p>}
+      {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{looking ? 'Looking…' : problem ? '' : found ? `No case has the number ${found}.` : 'Nothing here.'}</p>}
       {list.tab === tab && list.items.map((item) => {
-        if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} onChange={() => load(tab)} />;
+        if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '')} />;
         if (tab === 'requests') {
           const request = item as crewDays.AdminCrewDayRequest;
           return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No crew asked yet.'}{request.next_update ? ` ${request.next_update.text}.` : ''}</p>{request.status === 'requested' ? <div className="mt-3 flex flex-wrap gap-2"><Link href={matchHref(request.id)} className={`${primaryButton} !w-auto`}>Match it to crews</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>Close: no crew this time</button></div> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;
@@ -236,7 +287,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
       <h2 className="text-lg font-bold text-app-text">Visits {visits.length}</h2>
-      {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} tabIndex={-1} className="scroll-mt-20 outline-none"><VisitCase visit={visit} onChange={load} /></div>)}
+      {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} tabIndex={-1} className="scroll-mt-20 outline-none"><VisitCase visit={visit} staff={page.staff} onChange={load} /></div>)}
       {['open', 'in_progress', 'pending_review', 'awaiting_crew'].includes(day.status) && <Card title="Call off this day"><div className="space-y-3"><Field label="Why, for the crew and the homes">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => { if (window.confirm('Call off this day? Every home is told and nobody is charged.')) void run('cancel', () => crewDays.adminCancel(day.id, note.trim())); }}><Busy on={busy === 'cancel'}>Call it off</Busy></button></div></Card>}
     </div>
   );

@@ -16,6 +16,11 @@ const store = require('./store');
 const { CrewDayError } = rules;
 const nowIso = () => new Date().toISOString();
 const caseOf = (booking) => booking.proposal?.case || {};
+/** The case once its return visit is over: a new offer or a decision came after it. One that was made can still be read. */
+function withoutReturn(booking) {
+  const { return: visit, ...rest } = caseOf(booking);
+  return { ...rest, ...(visit?.status === 'reported' ? { last_return: visit } : {}) };
+}
 const isOpen = (booking) => booking.problem_status === 'open';
 const appealsSince = (booking, at) => Object.values(caseOf(booking).appeals || {}).some((one) => !at || Date.parse(one.at) > Date.parse(at));
 
@@ -120,4 +125,4 @@ async function handOver(booking, day, userId, body = {}) {
   return give(booking, day, userId, to, 'case_handed');
 }
 
-module.exports = { withPantopus, numberOf, find, facts, staff, ownAppeal, forStaff, take, handOver };
+module.exports = { withoutReturn, withPantopus, numberOf, find, facts, staff, ownAppeal, forStaff, take, handOver };

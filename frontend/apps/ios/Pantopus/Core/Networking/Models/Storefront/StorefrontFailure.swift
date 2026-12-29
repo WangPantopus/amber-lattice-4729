@@ -77,6 +77,18 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     public let retryAfterSeconds: Int?
     /// What can be verified to pay at pickup, best first: `phone`, `home`. Empty from a server that doesn't say.
     public let verifyWith: [String]
+    /// The line of the bag whose options aren't what they were.
+    public let chooseAgain: Line?
+
+    public struct Line: Decodable, Sendable, Hashable {
+        public let catalogItemId: String
+        public let modifierOptionIds: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case catalogItemId = "catalog_item_id"
+            case modifierOptionIds = "modifier_option_ids"
+        }
+    }
 
     public struct Item: Decodable, Sendable, Hashable {
         public let catalogItemId: String
@@ -100,6 +112,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         case availableAt = "available_at"
         case retryAfterSeconds = "retry_after_seconds"
         case verifyWith = "verify_with"
+        case chooseAgain = "choose_again"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -114,6 +127,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         availableAt = c.lenient(String.self, forKey: .availableAt)
         retryAfterSeconds = c.lenient(Int.self, forKey: .retryAfterSeconds)
         verifyWith = c.lenient([String].self, forKey: .verifyWith) ?? []
+        chooseAgain = c.lenient(Line.self, forKey: .chooseAgain)
     }
 }
 
