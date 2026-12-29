@@ -383,6 +383,39 @@ async function close(order, to, { from, patch = {}, by }) {
   return moved.order;
 }
 
+/**
+ * A checkout for a later pickup time that was started with a coupon, before those were refused (pricing.couponFor). Nobody can keep
+ * the coupon until the shop answers, so it goes no further: it ends here, and its card and coupon are settled as for any order that
+ * ended (settleClosed; the sweeper goes on with what couldn't be). One that was already sent, or whose money is in, stays as it is.
+ */
+const couponForLater = (order) => order.status === 'pending_payment' && Boolean(order.scheduled_for_at && order.coupon_redemption_id);
+async function endCouponForLater(order) {
+  logger.info('businessOrders.coupon_for_later_ended', { orderId: order.id });
+  try {
+    return await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout',
+      patch: { decline_reason: "Your coupon can't be used for a later pickup time yet" } });
+  } catch (err) {
+    if (err.code !== 'ORDER_ALREADY_CLOSED') throw err;
+    return (await readOrder(order.id)) || order;
+  }
+}
+
+/** What is known of its card and coupon once it ended: never a word on money or a coupon that wasn't confirmed. */
+async function couponEndedError(order) {
+  const { readRedemption } = require('../coupons/offerRedemptions');
+  const [payment, redemption] = await Promise.all([
+    order.payment_id ? payments.readPayment(order.payment_id).catch(() => undefined) : null,
+    readRedemption(order.coupon_redemption_id).catch(() => null),
+  ]);
+  // No payment was ever started, or its hold is confirmed gone. One that is named and can't be found is not known.
+  const status = order.payment_id ? payment?.payment_status : 'canceled';
+  const card = status === 'canceled' ? 'Nothing was charged.' : status === 'refunded_full' ? 'Your payment went back to your card.'
+    : "We're still settling your card. Open the order to see how it stands.";
+  const saved = redemption?.status === 'clipped' ? ' Your coupon stays saved.' : '';
+  return fail(409, 'COUPON_INVALID', `Your coupon can't be used for a later pickup time yet. ${card}${saved}`,
+    { details: { reason: 'not_for_later', order_id: order.id } });
+}
+
 // ── Create ───────────────────────────────────────────────────
 
 function viewerFrom(user, guest, receipt) {
@@ -456,6 +489,12 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
   const earlier = await earlierRequest(businessUserId, body, viewer, mode, want);
   if (earlier) {
+    if (couponForLater(earlier)) {
+      // Never its card form again. One whose money came in meanwhile is an order, and is answered as one.
+      const now = await markAuthorized(earlier, { source: 'replay' });
+      if (!views.RELEASED.includes(now.status)) return answer(now, 200);
+      throw await couponEndedError(now);
+    }
     if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) return pickUp(earlier, answer);
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
     // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
@@ -701,7 +740,11 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     if (views.RELEASED.includes(order.status)) await payments.settleClosed(order);
     return order;
   }
-  if (tender.nothingDue(order)) {
+  if (couponForLater(order)) {
+    // Whoever asks (the page, Stripe, the sweeper): it isn't sent, unless its money is in already.
+    const status = order.payment_id ? await payments.authorization(order) : null;
+    if (!payments.isKept(status)) return endCouponForLater(order);
+  } else if (tender.nothingDue(order)) {
     // No card to wait for. It is sent only with its reward taken and its gift card's money set aside: both are
     // asked for again here (a repeat changes nothing), so an order that stopped half-way is never sent short.
     try {
@@ -712,7 +755,8 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     }
   } else {
     const status = await payments.authorization(order);
-    if (!(status === 'authorized' || status === 'capture_pending' || payments.wasTaken(status))) return order;
+    // Money that went back, or is in dispute, makes no new order: it runs out as any unpaid checkout, and is settled as one.
+    if (!(status === 'authorized' || status === 'capture_pending' || payments.isKept(status))) return order;
   }
   const ctx = await settingsOf.read(order.business_user_id);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
