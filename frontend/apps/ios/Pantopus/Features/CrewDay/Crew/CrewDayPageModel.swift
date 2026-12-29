@@ -95,11 +95,17 @@ final class CrewDayPageModel {
             _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
             // The same home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
             problem = CrewDayErrors.message(error)
         }
         busy = nil
         await load()
+    }
+
+    func tap(_ key: String, home id: String) async {
+        guard let tap = CrewDayTap(key) else { return }
+        await atStop(key, tap.endpoint(home: id))
     }
 
     func readTeam() async {
@@ -137,9 +143,12 @@ final class CrewDayPageModel {
         return route?.stops.first { home in
             // One whose finished report is still on this phone is behind the worker already.
             CrewDayReports.shared.report(of: home.id)?.stage != .waiting
-                && home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+                && home.actions.contains { CrewDayPageModel.steps.contains($0.key) }
         }
     }
+
+    /// The steps of a visit, one after the other. A home that was skipped is last on the route, until there is a way in.
+    static let steps: Set<String> = ["on_the_way", "start", "done", "access_restored"]
 
     /// The homes by what they need; on the day a stop is in the route above, listed once.
     var groups: [CrewDayDetailDTO.Group] {

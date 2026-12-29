@@ -155,7 +155,7 @@ function terms(offer, request) {
  * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
  * nobody can choose while they aren't.
  */
-function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), paid }) {
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid }) {
   const checking = offers.find((o) => standing(o) === 'chosen');
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
@@ -170,7 +170,7 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
     const why = !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
       : !paid.open ? paid.text : late ? 'It is too late to open this day: homes need time to book.' : null;
     return {
-      ...terms(o, request), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
+      ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
       recommended_text: everyone.some((row) => row.recommends_id === o.id && !rows.includes(row)) ? 'A neighbor recommends this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
       can: { choose: turn && !why, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
       choose_text: why, asked_again: asked.has(o.id),
@@ -398,11 +398,14 @@ async function confirm(offerId, userId, body = {}) {
 }
 
 /** Whether its crew said that this offer's work isn't taxed. One sent before that was asked says nothing, and nobody says it for the crew. */
-async function saidNotTaxed(offer) {
-  if (offer.tax_rate_bp > 0) return false;
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', offer.request_id).eq('kind', 'offer_sent').eq('data->>offer_id', offer.id).limit(1);
+const saidNotTaxed = async (offer) => (await untaxedOf([offer])).has(offer.id);
+/** The ids of those offers. */
+async function untaxedOf(offers) {
+  const some = offers.filter((offer) => !(offer.tax_rate_bp > 0));
+  const { data, error } = some.length ? await supabaseAdmin.from('CrewDayEvent').select('data').in('crew_day_id', [...new Set(some.map((offer) => offer.request_id))]).eq('kind', 'offer_sent').eq('data->>not_taxed', 'true').limit(1000) : { data: [] };
   if (error) throw store.unavailable('offer_tax', error);
-  return data[0]?.data?.not_taxed === true;
+  const said = new Set((data || []).map((e) => e.data.offer_id));
+  return new Set(some.map((offer) => offer.id).filter((id) => said.has(id)));
 }
 
 /** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
@@ -518,4 +521,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };
+module.exports = { dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };
