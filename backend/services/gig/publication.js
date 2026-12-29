@@ -16,7 +16,7 @@ const eligibility = require('../gigEligibility');
 const { needsOtherLicenseReview } = require('../dispatch/trades');
 
 const COLUMNS = [
-  'id, status, updated_at, scope_version, undo_expires_at, deadline, scheduled_start, time_window_end',
+  'id, status, updated_at, scope_version, undo_expires_at, deadline, scheduled_start, schedule_end_at, time_window_end',
   'user_id, created_by, beneficiary_user_id, accepted_by, cancelled_at, origin_mode, origin_home_id',
   'visibility_scope, location_precision, reveal_policy, exact_location, task_format, preferred_helper_id',
   'time_window_start, source_flow, source_type, source_id, ref_listing_id, ref_post_id, remote_details',
@@ -28,7 +28,7 @@ const COLUMNS = [
 ].join(', ');
 
 const timestamp = value => isIsoTime(value) && /(?:Z|[+-]\d\d:\d\d)$/.test(value);
-const live = gig => [gig.deadline, gig.scheduled_start, gig.time_window_end,
+const live = gig => [gig.deadline, gig.scheduled_start, gig.schedule_end_at, gig.time_window_end,
   gig.time_window_end === null ? gig.time_window_start : null,
   gig.event_details?.shiftStart ?? null, gig.event_details?.shiftEnd ?? null]
   .every(at => at === null || (timestamp(at) && Date.parse(at) > Date.now()));
@@ -108,9 +108,24 @@ async function authorized(gig, recipientId) {
       || await hasPermission(owner, actor, 'gigs.post', { throwOnError: true }) !== true
       || await getActiveMembership(owner, recipientId, { throwOnError: true }) !== null) return false;
   }
-  if (gig.origin_home_id !== null && (!isUuid(gig.origin_home_id)
-    || (await checkHomePermission(gig.origin_home_id, actor, 'home.view')).hasAccess !== true)) return false;
+  if (gig.origin_home_id !== null) {
+    if (!isUuid(gig.origin_home_id)) return false;
+    const home = await db.from('Home').select('id, home_status').eq('id', gig.origin_home_id).maybeSingle();
+    if (home.error || home.data?.home_status !== 'active'
+      || (await checkHomePermission(gig.origin_home_id, actor, 'home.view')).hasAccess !== true) return false;
+  }
   return await eligibility.adultRefusal(actor, 'post a task') === null;
+}
+
+// Do not announce that a household will be empty. Preserve ordinary removal
+// requests such as “haul away the leaves” while still checking the rest.
+function suggestsAbsence(text) {
+  const words = text.toLowerCase().replace(/[\p{Cf}]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\b(?:haul|take|carry|throw|cart)(?: it| them)? away\b/g, ' ');
+  return /\b(?:away|out of (?:town|the country)|house ?sit\w*|(?:on|during|for) (?:our |my |a )?(?:vacation|holiday|trip))\b/.test(words)
+    || /\b(?:we|i)(?: re| m| are| am| ll be| will be) (?:gone|not home)\b/.test(words)
+    || /\b(?:no ?(?:one|body)|none of us)(?: is| s| will be)? (?:home|there|in)\b/.test(words)
+    || /\b(?:(?:vacant|empty|unoccupied) (?:house|home|apartment)|(?:house|home|apartment) (?:is|will be|s) (?:vacant|empty|unoccupied))\b/.test(words);
 }
 
 // Query the two parties directly. A cached or truncated block list cannot prove absence.
@@ -159,7 +174,7 @@ async function mayAlert(input) {
       if (await clinicalDirectoryOnly(word) !== false) return false;
     }
     const work = words.join(' ').normalize('NFKC');
-    if (needsOtherLicenseReview(work)) return false;
+    if (suggestsAbsence(work) || needsOtherLicenseReview(work)) return false;
     if (/\b(?:baby[\s-]*sit\w*|nann(?:y|ies)|(?:child|elder|senior|patient|personal|respite)[\s-]*care|care[\s-]*giv\w*)\b/i.test(work)
       || /\b(?:(?:home|house|property)[\s-]*inspect\w*|inspect\w* (?:my |our |this |a |the )?(?:home|house|property))\b/i.test(work)) return false;
     if (!(await authorized(gig, recipient)) || await excluded(gig, recipient)) return false;
