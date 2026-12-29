@@ -140,7 +140,9 @@ export interface CrewDayRequest {
   can?: { ask_others?: boolean; still_right?: boolean; renew?: boolean; show_neighbors?: boolean; withdraw?: boolean; leave?: boolean };
 }
 /** What a home says about itself, so a crew can price it. null: not sure. */
-export interface CrewDayFit { stories?: 1 | 2 | 3 | null; guards?: boolean | null; days?: 'any' | 'weekday' | 'weekend' }
+/** A home's answers, by the `key` of each question. Null is "Not sure"; one left out was never answered. */
+export interface CrewDayFit { stories?: 1 | 2 | 3 | null; guards?: boolean | null; days?: 'any' | 'weekday' | 'weekend'; [key: string]: string | number | boolean | null | undefined }
+export interface CrewDayQuestion { key: string; ask: string; options: { value: string | number | boolean | null; label: string }[] }
 /** The terms of a crew's offer to a street: a day, its hours and prices. It books nobody and holds nobody's calendar. */
 export interface CrewDayOfferTerms {
   id: string; service_date: string; window_start: string; window_end: string; date_text: string; window_text: string; commitment: 'guaranteed' | 'conditional'; min_homes: number | null; needs_text: string; capacity: number;
@@ -236,6 +238,8 @@ export const claim = (token: string) => post<{ booking_id: string }>(`${base}/cl
 export const mine = () => get<{ upcoming: CrewDayVisitCard[]; past: CrewDayVisitCard[]; requests: CrewDayRequest[]; joined_requests?: CrewDayRequest[]; nearby_requests?: CrewDayNearbyRequest[]; nearby: CrewDayNearby[]; has_home: boolean }>(`${base}/mine`);
 export const today = () => get<{ visits: CrewDayVisitCard[]; nearby: CrewDayNearby[] }>(`${base}/today`);
 export const dismiss = (dayId: string) => post<{ dismissed: boolean }>(`${base}/${id(dayId)}/dismiss`, {});
+/** What a home is asked for each kind of work. The same for everybody. */
+export const questions = () => get<{ services: { service: string; questions: CrewDayQuestion[] }[] }>(`${base}/questions`);
 export const askForDay = (data: { service: string; business_id?: string; home_id?: string; months: string[]; note?: string; neighbors?: boolean; fit?: CrewDayFit }) => post<{ id: string }>(`${base}/requests`, data);
 const request = (requestId: string) => `${base}/requests/${id(requestId)}`;
 const offer = (offerId: string) => `${base}/offers/${id(offerId)}`;
@@ -405,7 +409,7 @@ export interface AdminCrewDayRequest { id: string; title: string; city: string; 
 /** One street that wants a crew, for Pantopus alone. Its homes are letters: never a name, an address or an id. */
 export interface AdminCrewDayMatch {
   id: string; title: string; service_label: string; area_text: string; months_text: string; status: string; note: string | null; created_at: string; state: { tone: Tone; title: string; body: string };
-  homes: { label: string; size_text: string; guards_text: string | null; days_text: string; months_text: string | null }[]; homes_text: string | null;
+  homes: { label: string; size_text: string; guards_text: string | null; /** What else it answered, each in a few words. */ details?: string[]; days_text: string; months_text: string | null }[]; homes_text: string | null;
   /** By when the homes should hear from us again: a deadline for staff, nothing is sent by itself. */ next_update: { due_at: string; text: string; last_text: string | null; late: boolean } | null;
   /** Who could be asked, in the server's order. */ crews: { id: string; name: string; reason_text: string; distance_text: string | null; suggested: boolean; can_offer: boolean; offer_text: string | null }[];
   asked: { id: string; name: string; state: 'waiting' | 'offered' | 'started' | 'passed'; text: string }[];

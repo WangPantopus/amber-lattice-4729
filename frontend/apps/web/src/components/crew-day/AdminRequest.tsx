@@ -79,7 +79,7 @@ export default function AdminRequest({ requestId }: { requestId: string }) {
               <thead><tr className="border-b border-app-border text-[0.8125rem] text-app-text-secondary"><th scope="col" className="py-2 pr-3 font-semibold">Home</th><th scope="col" className="py-2 pr-3 font-semibold">Size</th><th scope="col" className="py-2 font-semibold">Days</th></tr></thead>
               <tbody className="divide-y divide-app-border-subtle">{homes.map((home) => (
                 <tr key={home.label} className="align-top"><th scope="row" className="py-2.5 pr-3 font-bold text-app-text">{home.label}</th>
-                  <td className="py-2.5 pr-3 text-app-text">{home.size_text}{home.guards_text && <span className="block text-[0.8125rem] text-app-text-secondary">{home.guards_text}</span>}</td>
+                  <td className="py-2.5 pr-3 text-app-text">{home.size_text}{[home.guards_text, ...(home.details ?? [])].filter(Boolean).map((line) => <span key={line} className="block text-[0.8125rem] text-app-text-secondary">{line}</span>)}</td>
                   <td className="py-2.5 text-app-text">{home.days_text}{home.months_text && <span className="block text-[0.8125rem] text-app-text-secondary">{home.months_text}</span>}</td></tr>
               ))}</tbody></table></div>}
             <p className="mt-3 text-[0.8125rem] leading-5 text-app-text-secondary">{request.homes_text ? `${request.homes_text}. ` : ''}Each address counts once. Crews never see this list.</p>
