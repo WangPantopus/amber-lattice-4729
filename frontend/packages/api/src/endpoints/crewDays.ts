@@ -100,6 +100,7 @@ export interface CrewDayStatementHome {
 }
 /** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
 export interface CrewDayStatement {
+  /** Why the crew's money takes longer than usual; null or left out when it doesn't. */ payout_note?: string | null;
   title: string; visit_text: string; state: { key: 'estimate' | 'waiting' | 'on_its_way' | 'paid_out' | 'delayed'; title: string; amount_cents: number; text: string }; lines: { key: string; label: string; amount_cents: number }[];
   tax: { amount_cents: number; text: string } | null; delayed: { amount_cents: number; text: string; homes: string[] } | null; /** Homes that haven't paid, in no line. */ open: { homes: number; amount_cents: number; text: string } | null; homes: CrewDayStatementHome[];
 }
@@ -536,6 +537,23 @@ export interface AdminCrewDayExposure {
   limits: { reserve_cents: number | null; max_outstanding_cents: number | null; contingency_cents: number | null; max_loss_cents: number | null } | null;
   outstanding_cents: number; loss_cents: number; state: 'open' | 'closed' | 'paused'; reasons: string[]; next_review: string | null;
 }
+/** One finished route as staff read it: whether it counts toward a crew's first three, and each reason. */
+export interface AdminCrewDayRoute {
+  day_id: string; title: string; service_date: string; date_text: string; counts: boolean; lines: { key: string; ok: boolean; text: string }[];
+  facts: { homes_done: number; homes_with_photos: number; late_starts: number; reports: number; refunds: number; refunded_cents: number; disputes: { open: number; won: number; lost: number } };
+}
+/** What staff wrote, and when somebody looks again. */
+export interface AdminCrewDayPayoutWord { why: string; next_review: string; at_text: string; by_user_id: string | null; decision?: 'faster' | 'seven_days' }
+/** When a crew is paid out, and why. `setbacks`: why it is back at seven days after a review. */
+export interface AdminCrewDayPayouts {
+  business_id: string; name: string | null; wait_days: number; wait_text: string; routes_counted: number; routes_needed: number; needs_review: boolean; can_go_faster: boolean; setbacks: string[];
+  review: AdminCrewDayPayoutWord | null; hold: AdminCrewDayPayoutWord | null; routes: AdminCrewDayRoute[];
+}
+const payoutsOf = (businessId: string) => `${admin}/payouts/${id(businessId)}`;
+export const adminPayouts = () => get<{ crews: AdminCrewDayPayouts[] }>(`${admin}/payouts`);
+export const adminCrewPayouts = (businessId: string) => get<{ crew: AdminCrewDayPayouts }>(payoutsOf(businessId));
+export const adminPayoutReview = (businessId: string, data: { decision: string; why: string; next_review: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/review`, data);
+export const adminPayoutHold = (businessId: string, data: { on: boolean; why: string; next_review?: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/hold`, data);
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
