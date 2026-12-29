@@ -165,25 +165,38 @@ async function take({ key, cents, charges = 1, reader = 'household', claim, letG
 /** The two older ways take nothing new, whatever else is open. */
 const olderWay = (reader = 'household') => refusal('paused', reader);
 
+const STAYS = {
+  crew: 'Visits can\'t move to another day while Pantopus reviews something. This one stays as it is. You can answer later, or say no.',
+  household: 'Visits can\'t move to another day right now. Yours stays as it is, and nothing changed.',
+  // Its visit is off already, for rain or because the crew couldn't come.
+  picking: 'We can\'t confirm a new date right now. Nothing is held or charged. Try again before your time to answer is over, or cancel free.',
+};
 /** While a dispute or a loss waits for its review, a visit isn't moved to a new date either: it stays as it is. */
-async function mustNotBeStopped(reader = 'household') {
+async function mustNotBeStopped(who) {
   const now = await standing();
-  if (now.config.on && now.stopped.length) throw refusal('paused', reader);
+  if (now.config.on && now.stopped.length) throw new CrewDayError(409, 'PAID_ROUTES_PAUSED', STAYS[who]);
 }
 
 let kept = null;
-/** What a page says: { open, text }. A few seconds old at most; what decides is asked afresh. */
-async function view(reader) {
+/** Where it stood a few seconds ago at most, for a page. What can't be read counts as stopped. */
+function lately() {
   if (!kept || Date.now() - kept.at > 10 * 1000) {
     const { on, missing } = commitment.configured();
-    kept = { at: Date.now(), state: !on || missing.length ? Promise.resolve('closed') : standing().then((now) => now.state).catch((err) => {
+    // Not opened at all: nothing to add up, and nothing it could stop.
+    kept = { at: Date.now(), now: !on ? Promise.resolve({ state: 'closed', stopped: false }) : standing().then((now) => ({ state: now.state, stopped: now.config.on && now.stopped.length > 0 })).catch((err) => {
       logger.warn('crewDay.exposure_unread', { error: err.message });
-      return 'paused';
+      return { state: missing.length ? 'closed' : 'paused', stopped: true };
     }) };
   }
-  const state = await kept.state;
+  return kept.now;
+}
+/** What a page says: { open, text }. What decides is asked afresh. */
+async function view(reader) {
+  const { state } = await lately();
   return { open: state === 'open', text: state === 'open' ? null : TEXT[reader][state] };
 }
+/** Whether visits may move now, for a page that would offer it. */
+const mayMove = async () => !(await lately()).stopped;
 
 // ── Staff ──────────────────────────────────────────────────────
 
@@ -220,4 +233,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, view, exposure, review };
+module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review };
