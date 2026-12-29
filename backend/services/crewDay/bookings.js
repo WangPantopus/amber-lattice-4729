@@ -198,6 +198,7 @@ async function detailsFrom(day, body, userId, sameHome = false) {
 }
 
 const walkUp = () => require('./walkUp');
+const claims = () => require('./claims');
 /** Whether the day takes homes right now. */
 function isTaking(day, now = new Date()) {
   return day.status === 'open' && now < new Date(day.booking_closes_at) && (Boolean(day.confirmed_at) || !day.decide_by || now < new Date(day.decide_by));
@@ -534,26 +535,33 @@ async function reserve(bookingId, who, body = {}) {
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
   if (walking) await walkUp().mustBeKnown(booking);
   const card = await cards.chosen(booking, body);
-  // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
-  const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+  // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
+  // One of the same home that still runs is another tap: that one goes on, and this one hears so.
+  await claims().mustBeSettled(booking.id, 'home');
+  const letGo = (mark) => claims().giveBack(booking.id, 'home', mark);
+  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo,
+    claim: () => claims().write(booking.id, 'home', (now) => now.status === 'price_offered' && now.quote_no === booking.quote_no) });
   try {
-    await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
     pilot.mustTake('household', day, booking);
   } catch (err) {
-    await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
+    await letGo(mark);
     throw err;
   }
   let reserved;
   try {
-    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : null, consent_at: nowIso(),
-      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
+      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
   } catch (err) {
-    if (err.code !== 'DAY_FULL') throw err;
+    if (err.code !== 'DAY_FULL') {
+      await letGo(mark);
+      throw err;
+    }
     if (walking) {
-      await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
+      await letGo(mark);
       throw new CrewDayError(409, 'TIME_TAKEN', 'Another home just took the last opening today. Nothing was charged.');
     }
     // The last spot went to someone else this second: first in line for the next one.
+    await letGo(mark);
     const waiting = await transition(booking, ['price_offered'], { status: 'waitlisted' });
     await afterPlaced(day, waiting, { actorUserId: who.userId });
     throw new CrewDayError(409, 'DAY_FULL', "The last spot just went. You're on the waitlist, and no card was used.");
