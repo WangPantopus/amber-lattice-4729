@@ -174,7 +174,7 @@ private fun WrongHome(started: Boolean) {
         if (started) {
             "Don't finish it. The person who lives here isn't charged."
         } else {
-            "Your manager and Pantopus hear about it. The household you were on your way to doesn't: its own visit is still to come."
+            "Once it is sent, your manager and Pantopus know. This household isn't told: its own visit is still to come."
         },
     )
 }
@@ -260,18 +260,37 @@ internal fun UnsentStop(
     }
 }
 
-/** The server's no is final: read once, then it goes from the phone. */
+/** The server's no is final: read once, then it goes from the phone. It also means that nobody was told by this stop. */
 @Composable
 private fun StopRefused(
     stop: CrewDayKeptStop,
     onRead: () -> Unit,
 ) = CrewDayStateCard(
-    "warn",
-    "${stop.label}: this stop wasn't taken",
-    stop.problem,
+    "error",
+    "Not sent. Call your manager.",
+    null,
     Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.stopRefused"),
+    icon = PantopusIcon.TriangleAlert,
 ) {
-    CrewDayButton("OK", onRead, Modifier.testTag("crewDay.stopRefused.ok"), CrewDayButtonStyle.Secondary)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        val context = LocalContext.current
+        if (stop.isHurt) {
+            CrewDayButton(
+                "Call 911",
+                context::dial911,
+                Modifier.testTag("crewDay.stopRefused.911"),
+                CrewDayButtonStyle.Danger,
+                PantopusIcon.Phone,
+            )
+        }
+        Text(
+            listOfNotNull("${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}.", stop.problem, "Nobody was told by this phone.")
+                .joinToString(" "),
+            style = PantopusTextStyle.small,
+            color = PantopusColors.appTextStrong,
+        )
+        CrewDayButton("OK, I've read it", onRead, Modifier.testTag("crewDay.stopRefused.ok"), CrewDayButtonStyle.Secondary)
+    }
 }
 
 /** What became of a stop, once the server has it. */
