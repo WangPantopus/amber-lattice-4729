@@ -88,7 +88,7 @@ function visit(booking, day) {
   else out.push(step('visit', 'Crew arrives', booking.proposal?.route?.here_at && booking.status === 'on_the_way' ? 'Outside your home now' : booking.status === 'on_the_way' && booking.eta_start ? `On the way, ${rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone)}` : window, booking.status === 'on_the_way' ? 'now' : 'next'));
 
   const looked = settled || failed || Boolean(booking.household_confirmed_at);
-  out.push(step('look', 'You look at the work', halted ? 'Nothing is charged until you agree on what was done.' : rules.lateReport(booking) ? 'The report came late. Nothing is charged by itself.' : paused ? 'You reported a problem. The money waits.' : booking.status === 'done' && !looked ? `Until ${at(booking.charge_due_at)}` : 'Photos and 24 hours',
+  out.push(step('look', 'You look at the work', halted ? 'Nothing is charged until you agree on what was done.' : rules.lateReport(booking) ? 'The report came late. Nothing is charged by itself.' : paused ? 'You reported a problem. The money waits.' : booking.status === 'done' && !looked ? (booking.charge_due_at ? `Until ${at(booking.charge_due_at)}` : 'Your 24 hours start when you have the photos.') : 'Photos and 24 hours',
     paused ? 'now' : looked ? 'done' : worked ? 'now' : 'next'));
   out.push(free ? step('paid', 'Nothing to pay', null, 'done')
     : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
