@@ -120,11 +120,11 @@ async function authorized(gig, recipientId) {
 // Do not announce that a household will be empty. Preserve ordinary removal
 // requests such as “haul away the leaves” while still checking the rest.
 function suggestsAbsence(text) {
-  const words = text.toLowerCase().replace(/[\p{Cf}]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
+  const words = text.normalize('NFKC').toLowerCase().replace(/[\p{Cf}]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\b(?:haul|take|carry|throw|cart)(?: it| them)? away\b/g, ' ');
   return /\b(?:away|out of (?:town|the country)|house ?sit\w*|(?:on|during|for) (?:our |my |a )?(?:vacation|holiday|trip))\b/.test(words)
     || /\b(?:we|i)(?: re| m| are| am| ll be| will be) (?:gone|not (?:at )?home|not there)\b/.test(words)
-    || /\b(?:won ?t|will not|can ?t|cannot) be (?:at home|home|there)\b/.test(words)
+    || /\b(?:won ?t|will not|can ?t|cannot|not going to|not gonna) be (?:at home|home|there)\b/.test(words)
     || /\b(?:no ?(?:one|body)|none of us)(?: is| s| will be| is going to be)? (?:at home|home|there|in)\b/.test(words)
     || /\b(?:(?:vacant|empty|unoccupied) (?:house|home|apartment)|(?:house|home|apartment) (?:is|will be|s) (?:vacant|empty|unoccupied))\b/.test(words);
 }
@@ -169,10 +169,10 @@ async function mayAlert(input) {
     const words = authored(gig);
     if (await clinicalDirectoryOnly(...words) !== false
       || tellsTooMuch([gig.title, gig.description, gig.scope_description].join(' '))) return false;
-    // Independent fields can accidentally form an exempt product or sports
-    // name across their boundary. A match in either field still withholds the alert.
+    // Separate fields can accidentally form an exempt phrase when joined.
+    // A title ending in "haul" must not mask "Away for two weeks" in the description.
     for (const word of words) {
-      if (await clinicalDirectoryOnly(word) !== false) return false;
+      if (suggestsAbsence(word) || await clinicalDirectoryOnly(word) !== false) return false;
     }
     const work = words.join(' ').normalize('NFKC');
     if (suggestsAbsence(work) || needsOtherLicenseReview(work)) return false;
