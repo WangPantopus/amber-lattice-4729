@@ -39,7 +39,7 @@ const DAYS = { any: 'Any day', weekday: 'Weekdays', weekend: 'Weekends' };
 /** The homes behind a request, each address once, in the order they joined. */
 // What tells the homes of a request apart first: the stories, or for work on the ground how much of it there is.
 const MAIN = { pressure_washing: 'size', leaf_cleanup: 'volume' };
-const mainOf = (request, fit) => (MAIN[request.service] ? scopes.words(request.service, MAIN[request.service], fit[MAIN[request.service]]) : interest.STORIES[fit.stories]) || null;
+const mainOf = (request, fit) => (MAIN[request.service] ? scopes.words(request.service, MAIN[request.service], fit[MAIN[request.service]]) : interest.asks(request.service, 'stories') && interest.STORIES[fit.stories]) || null;
 
 function homesOf(request, rows, key) {
   const seen = new Set([key]);
@@ -50,7 +50,7 @@ function homesOf(request, rows, key) {
     list.push({ fit: row.fit || {}, months: row.months });
   }
   return list.map(({ fit, months }, i) => ({ label: letter(i), size_text: cap(mainOf(request, fit)) || 'Not sure', main: mainOf(request, fit),
-    guards_text: fit.guards === true ? 'Gutter guards' : fit.guards === false ? 'No gutter guards' : null, details: scopes.together(request.service, [fit], ['stories', 'guards', MAIN[request.service]]).map(cap), days_text: DAYS[fit.days || 'any'], months_text: cap(interest.monthsText(months)) }));
+    guards_text: !interest.asks(request.service, 'guards') ? null : fit.guards === true ? 'Gutter guards' : fit.guards === false ? 'No gutter guards' : null, details: scopes.together(request.service, [fit], ['stories', 'guards', MAIN[request.service]]).map(cap), days_text: DAYS[fit.days || 'any'], months_text: cap(interest.monthsText(months)) }));
 }
 function homesText(request, homes) {
   const key = MAIN[request.service];
