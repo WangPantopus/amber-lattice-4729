@@ -45,7 +45,10 @@ const HELD = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transf
 const { fail } = guestCheckout;
 const invalid = (message, field) => fail(422, 'VALIDATION', message, { field });
 const closed = () => fail(404, 'unavailable', "This payment link isn't available.");
+// Said only where it is known: nothing was started, or its card hold is confirmed gone. The page can't know what its reader
+// started earlier, so it says no more than that it charges nothing itself.
 const PAUSED_TEXT = "This street isn't taking payments right now. Nothing was charged.";
+const PAUSED_PAGE_TEXT = "This street isn't taking payments right now. Nothing is charged here.";
 const paidRoutes = () => require('../crewDay/paidRoutes');
 
 async function read(query, what) {
@@ -81,19 +84,50 @@ async function mustTakePayments(cents) {
   } catch (err) {
     if (err.code === 'PAID_ROUTES_PAUSED') throw fail(409, 'PAID_ROUTES_PAUSED', PAUSED_TEXT);
     logger.warn('crewDayLinks.limits_unread', { error: err.message });
-    throw fail(503, 'PAY_LINK_UNAVAILABLE', "We couldn't check this street's payments just now. Nothing was charged. Please try again.");
+    throw fail(503, 'PAY_LINK_UNAVAILABLE', "We couldn't check this street's payments just now. Please try again in a moment.");
   }
 }
 
 /** What a held card on a street's link that is refused hears. Every app made so far knows this code as "nothing was taken". */
 const notTaken = () => Object.assign(fail(409, 'PAYMENT_REFUSED', PAUSED_TEXT), { captureRefused: true });
 
-/** Right before a house's card is charged (invoicePayments.captureGate). */
-async function mayCapture(row) {
-  await mustTakePayments(row.total_cents).catch((err) => { throw err.code === 'PAID_ROUTES_PAUSED' ? notTaken() : err; });
+/**
+ * Lets a house's card hold go, and answers what is so afterwards: true only when the processor confirmed it is gone. False
+ * while that isn't known, or when a capture got there first.
+ */
+async function letGo(paymentId) {
+  const stripeService = require('../../stripe/stripeService');
+  const statusNow = async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    if (error) throw error;
+    return data?.payment_status;
+  };
+  try {
+    if (await statusNow() === 'capture_pending') await stripeService.resumeStalledCapture(paymentId, { release: true });
+    else await stripeService.cancelAuthorization(paymentId);
+  } catch (err) {
+    logger.warn('crewDayLinks.hold_not_let_go', { paymentId, error: err.message });
+  }
+  return await statusNow().catch(() => null) === 'canceled';
 }
 
-/** Why a house's payment was let go, for whoever asks after the hold went (the webhook is often first). Null when it wasn't this. */
+/**
+ * Right before a house's card is charged (invoicePayments.captureGate). Refused: its hold is let go here, and only a hold
+ * known to be gone is said not to have been charged. While it isn't known the answer is false: nothing is captured from
+ * here, the payer hears that it isn't finished, and the next look (the page's, the webhook's, the hourly run's) settles it.
+ */
+async function mayCapture(row) {
+  try {
+    await mustTakePayments(row.total_cents);
+    return true;
+  } catch (err) {
+    if (err.code !== 'PAID_ROUTES_PAUSED') throw err;
+    if (await letGo(row.payment_id)) throw notTaken();
+    return false;
+  }
+}
+
+/** Why a payment whose hold is gone (`canceled`, so never charged) was let go, for whoever asks afterwards. Null when it wasn't this. */
 async function whyLetGo() {
   return (await paidRoutes().view('household')).open ? null : notTaken();
 }
@@ -139,11 +173,11 @@ async function preview(link, viewer = null) {
   // again", which is what a checkout held by another payer gets; a guest's page reads `closed_text`.
   const pausedFor = why === 'paused' && viewer;
   const view = await payLinks.preview({ ...link, status: why && !pausedFor ? 'draft' : 'sent', due_date: null, crew_day_link_id: link.id }, viewer, business);
-  if (pausedFor && view.checkout?.state !== 'own_business') view.checkout = { state: 'held_by_someone_else', text: PAUSED_TEXT };
+  if (pausedFor && view.checkout?.state !== 'own_business') view.checkout = { state: 'held_by_someone_else', text: PAUSED_PAGE_TEXT };
   const paid = viewer ? (await rowsOf(link, viewer.id)).find(invoicePayments.wasPaid) : null;
   return {
     ...view,
-    crew_day: why ? { closed_text: why === 'paused' ? PAUSED_TEXT : `This payment link is closed. Ask ${business.name} how to pay.` } : {},
+    crew_day: why ? { closed_text: why === 'paused' ? PAUSED_PAGE_TEXT : `This payment link is closed. Ask ${business.name} how to pay.` } : {},
     ...(paid ? { paid_screen: await payLinks.paidScreen(paid, business) } : {}),
   };
 }
@@ -340,4 +374,4 @@ async function linksOf(crewId) {
   return { links: views, missing };
 }
 
-module.exports = { isLink, preview, start, mustTakePayments, mayCapture, whyLetGo, basisFor, rowToConfirm, makeLink, stopLink, linksOf };
+module.exports = { isLink, preview, start, mustTakePayments, letGo, mayCapture, whyLetGo, basisFor, rowToConfirm, makeLink, stopLink, linksOf };
