@@ -376,6 +376,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       if (made.payment) {
         rememberCheckout(businessId, made.order.id);
         setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text });
+      } else if (became(made.order) === 'open') {
+        // Nothing to hold on a card, and not sent yet: it stays on file with its bag, and the same tap goes on with it.
+        setMessage({ tone: 'error', text: MAYBE_ORDERED });
       } else {
         openOrder(made.order.id);
       }

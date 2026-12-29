@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.business_profile.storefront
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
@@ -246,6 +247,7 @@ class StorefrontCheckoutViewModel
         private val pending: PendingCheckoutStore,
         private val auth: AuthRepository,
         private val rewards: RewardsRepository,
+        private val savedState: SavedStateHandle,
     ) : ViewModel() {
         private val _ui = MutableStateFlow(StorefrontCheckoutUi())
         val ui: StateFlow<StorefrontCheckoutUi> = _ui.asStateFlow()
@@ -278,8 +280,15 @@ class StorefrontCheckoutViewModel
         /** Whose bag came up: another person signing in meanwhile keeps theirs. */
         private var owner = ""
 
-        /** The order the card sheet is up for: what comes of the sheet is about that one, whatever is on file by then. */
-        private var sheetOrder: String? = null
+        /**
+         * The order the card sheet is up for: what comes of the sheet is about that one, whatever is on file by then. Kept for when
+         * Android ends the app behind the sheet.
+         */
+        private var sheetOrder: String?
+            get() = savedState[SHEET_ORDER]
+            set(value) {
+                savedState[SHEET_ORDER] = value
+            }
         private val last = LastOrder(orders, pending, { owner }, { subject })
 
         /** The bag came up: price it, offer the person's coupons, and finish what was started here before. */
@@ -740,6 +749,8 @@ class StorefrontCheckoutViewModel
                                 sheetOrder = order.id
                                 _ui.update { it.copy(sheet = payment) }
                             }
+                            // Nothing to hold on a card, and not sent yet: the same tap goes on with it.
+                            payment == null -> refusedWith(LastOrder.MAYBE_PLACED)
                             else -> refusedWith("Couldn't open the card form. Try again.")
                         }
                     }
@@ -867,7 +878,8 @@ class StorefrontCheckoutViewModel
             askFirst: Boolean,
         ) {
             viewModelScope.launch {
-                val orderId = sheetOrder ?: last.read()?.invoiceId
+                // Not known which order that sheet was for: nothing is called off, and the next tap finds the one on file.
+                val orderId = sheetOrder
                 if (orderId != null && askFirst) {
                     (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let {
                         finish(it.data)
@@ -954,7 +966,9 @@ class StorefrontCheckoutViewModel
                 if (accountId != owner || order.business?.id?.let { it != businessId } == true) return@withContext false
                 val started = last.read()?.takeIf { it.invoiceId == order.id }
                 val sent = started?.memo?.substringAfter(LastOrder.CONTENTS, "").orEmpty()
-                val itsBag = started != null && (sent.isEmpty() || sent == bags.bag(businessId).first().contents)
+                // An app from before this kept no word of what was in it: a bag that may have changed since stays.
+                val now = bags.bag(businessId).first()
+                val itsBag = started != null && (now.isEmpty || sent == now.contents)
                 last.forget(order.id)
                 if (started != null && !itsBag) {
                     refusedWith(LastOrder.WENT_THROUGH)
@@ -973,6 +987,7 @@ class StorefrontCheckoutViewModel
             }
 
         private companion object {
+            const val SHEET_ORDER = "sheet_order"
             const val SETTLE_MS = 350L
             const val TIP_ROUNDS = 2
             const val PERCENT = 100.0
