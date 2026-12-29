@@ -101,7 +101,7 @@ private fun StopSheet(
     var note by rememberSaveable { mutableStateOf("") }
     val reason = picked
     CrewDaySheet(
-        reason?.title ?: if (started) "Stop work" else "What's wrong?",
+        reason?.title ?: if (started) "Stop work" else "What's the problem?",
         onClose,
         "crewDay.stopSheet",
         subhead = home.address?.line ?: home.label,
