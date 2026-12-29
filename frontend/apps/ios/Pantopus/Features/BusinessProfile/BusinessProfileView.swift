@@ -503,7 +503,8 @@ struct BusinessProfileLoadedView: View {
                         // No shield on the chip for an unverified business.
                         chipIcon: content.header.isVerified ? .shieldCheck : nil,
                         topInset: isOpenedBesideList ? 0 : topInset,
-                        wide: wide
+                        wide: wide,
+                        shopCoverHeight: shopCoverHeight
                     )
                     .overlay(alignment: .bottomTrailing) {
                         if let wide {
@@ -522,6 +523,7 @@ struct BusinessProfileLoadedView: View {
                     BusinessProfileSections(
                         content: content,
                         namedPage: namedPage,
+                        shopBesideFold: hinge != nil,
                         onContact: onContact,
                         onShare: onShare,
                         onReport: onReport,
@@ -584,6 +586,14 @@ struct BusinessProfileLoadedView: View {
         return bags.bag(content.businessId)
     }
 
+    /// Shop covers include the status bar. Keep the controls clear of the overlapping logo.
+    private var shopCoverHeight: CGFloat? {
+        guard content.storefront != nil else { return nil }
+        guard WideLayout.isBigScreen else { return 176 }
+        if hinge != nil { return 180 }
+        return page.width >= WideLayout.minimumScreenWidth ? 220 : 128
+    }
+
     private var bannerStatus: BizStatusBadge? {
         guard let status = content.status else { return nil }
         return status.isOpen ? .open(status.chipLabel) : .closed(status.chipLabel)
@@ -602,6 +612,7 @@ private struct BusinessProfileSections: View {
     let content: BusinessProfileContent
     /// Drawn here on a big screen only; a phone has it above the sections.
     let namedPage: BusinessProfileNamedPageState
+    let shopBesideFold: Bool
     /// "Hire to review" starts the same inquiry as the Contact dock.
     let onContact: @MainActor () -> Void
     let onShare: @MainActor () -> Void
@@ -626,21 +637,17 @@ private struct BusinessProfileSections: View {
             if WideLayout.mayBeBigScreen {
                 wideColumns
             } else {
+                storefrontSection
                 VStack(alignment: .leading, spacing: Spacing.s0) { atTheTop }
                     .padding(.top, Self.topGap)
                 plansAndRecord
-                whatTheySell
+                punchCardSection
                 whoTheyAre
                 whatTheyDo
                 whatPeopleSay
             }
             footer
         }
-    }
-
-    @ViewBuilder private var whatTheySell: some View {
-        punchCardSection
-        storefrontSection
     }
 
     @ViewBuilder private var whoTheyAre: some View {
@@ -938,29 +945,35 @@ private struct BusinessProfileSections: View {
 // MARK: - The columns of a big screen, and the top of the page
 
 private extension BusinessProfileSections {
-    /// Where the page is wide enough, on an iPad and the open Duo: following and paying them, who they are and where
-    /// they work beside what they sell and what they do, and what people say under the shorter of the two: a shop's
-    /// shelves are the longer one. Narrower, one column in the phone's order.
+    /// Put the catalog first in reading order, beside the business details across a fold.
+    /// Named-page links still open above it. Without a shop, keep the original columns.
     var wideColumns: some View {
-        WideColumns {
+        let shopFirst = content.storefront != nil && !shopBesideFold
+        let catalog: PlaceColumn = shopFirst ? .leading : .trailing
+        let details: PlaceColumn = shopFirst ? .trailing : .leading
+        return WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s0) { BusinessProfileNamedPageSection(state: namedPage) }
-                .placeColumn(.trailing, order: 0, trimsTop: Spacing.s4)
+                .placeColumn(catalog, order: 0, trimsTop: Spacing.s4)
+            if content.storefront != nil {
+                VStack(alignment: .leading, spacing: Spacing.s0) { storefrontSection }
+                    .placeColumn(catalog, order: 1, trimsTop: BizSectionHeader.topPadding)
+            }
             // The closed Duo keeps the phone's gap here when there is nothing in it.
             if hasTop || !WideLayout.isBigScreen {
                 VStack(alignment: .leading, spacing: Spacing.s0) { atTheTop }
                     .padding(.top, Self.topGap)
-                    .placeColumn(.leading, order: 1, trimsTop: Self.topGap)
+                    .placeColumn(details, order: 2, trimsTop: Self.topGap)
             }
             VStack(alignment: .leading, spacing: Spacing.s0) { plansAndRecord }
-                .placeColumn(.leading, order: 2, trimsTop: BizSectionHeader.topPadding)
-            VStack(alignment: .leading, spacing: Spacing.s0) { whatTheySell }
-                .placeColumn(.trailing, order: 3, trimsTop: BizSectionHeader.topPadding)
+                .placeColumn(details, order: 3, trimsTop: BizSectionHeader.topPadding)
+            VStack(alignment: .leading, spacing: Spacing.s0) { punchCardSection }
+                .placeColumn(catalog, order: 4, trimsTop: BizSectionHeader.topPadding)
             VStack(alignment: .leading, spacing: Spacing.s0) { whoTheyAre }
-                .placeColumn(.leading, order: 4, trimsTop: BizSectionHeader.topPadding)
+                .placeColumn(details, order: 5, trimsTop: BizSectionHeader.topPadding)
             VStack(alignment: .leading, spacing: Spacing.s0) { whatTheyDo }
-                .placeColumn(.trailing, order: 5, trimsTop: BizSectionHeader.topPadding)
+                .placeColumn(catalog, order: 6, trimsTop: BizSectionHeader.topPadding)
             VStack(alignment: .leading, spacing: Spacing.s0) { whatPeopleSay }
-                .placeColumn(content.storefront == nil ? .trailing : .leading, order: 6, trimsTop: BizSectionHeader.topPadding)
+                .placeColumn(content.storefront == nil ? .trailing : details, order: 7, trimsTop: BizSectionHeader.topPadding)
         }
     }
 
