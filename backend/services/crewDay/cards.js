@@ -72,7 +72,8 @@ function label(booking) {
 function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const total = rules.formatMoney(totalCents);
   const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.holdHours(day);
-  return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} ${rules.holdWords(day)} before the visit`}, and charge it `
+  const forming = rules.byHeldCards(day) && !day.confirmed_at;
+  return `Save this card for this visit only. ${near ? `Hold ${total} ${forming ? 'as soon as enough homes are in, which can be now' : 'now'}` : `Hold ${total} ${rules.holdWords(day)} before the visit`}, and charge it `
     + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
 }
 
@@ -87,6 +88,7 @@ function extraConsent(booking, extra, card = null) {
 function payText(day, booking) {
   const total = rules.formatMoney(booking.price_cents);
   const near = rules.holdsCards(day) && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.holdHours(day);
+  if (near && !day.confirmed_at) return `We hold ${total} on your card as soon as enough homes are in, which can be now, and charge it after the work.`;
   return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} ${rules.holdWords(day)} before the visit and charge it after the work.`;
 }
 

@@ -308,7 +308,7 @@ function crewDay(day, rows) {
       const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
       return state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${committed} of ${day.min_homes} homes committed`,
-        `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? 'A home whose card can\'t is asked in private to fix it.' : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`);
+        `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`);
     }
     return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Confirm early at the same prices, or wait. If it falls short, nobody pays.`);
   }

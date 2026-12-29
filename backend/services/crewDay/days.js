@@ -511,6 +511,8 @@ async function confirmEarly(dayId, userId) {
  * and decides in one step (crew_day_decide_held). True when something was decided.
  */
 async function decide(day) {
+  // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
+  await require('./money').holdDay(day);
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   if (error) throw store.unavailable('decide', error);
   if (outcome === 'confirmed') await announceConfirmed(await store.getDay(day.id));
