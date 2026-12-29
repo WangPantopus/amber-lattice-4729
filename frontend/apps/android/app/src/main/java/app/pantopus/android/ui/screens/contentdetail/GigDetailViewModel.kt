@@ -920,62 +920,116 @@ class GigDetailViewModel
             fetch(showLoading = true)
         }
 
-        /**
-         * Phase 5 — refetch triggered by a `gig:*` room event: refreshes the
-         * loaded projection in place without flashing the skeleton, and
-         * never downgrades a loaded screen to Error.
-         */
+        private var detailPaused = false
+        private var detailRevision = 0L
+        private var refreshQueued = false
+        private var detailRead: Job? = null
+
+        /** Loading and failure say nothing about whether an open photo picker still belongs here. */
+        fun deliveryAssignmentLost(
+            id: String,
+            acceptedAt: String?,
+        ): Boolean {
+            val current = rawGig ?: return false
+            return _state.value is ContentDetailUiState.Loaded &&
+                current.id == id && (!viewerIsWorker || current.acceptedAt != acceptedAt)
+        }
+
+        fun resumeDetail() {
+            detailPaused = false
+            load()
+        }
+
+        fun pauseDetail() {
+            detailPaused = true
+            detailRevision++
+            detailRead?.cancel()
+            detailRead = null
+            refreshQueued = false
+            refetchInFlight = false
+            _bidsRefreshing.value = false
+            withholdDetail()
+        }
+
+        // The room may miss a reassignment. Keep the picker and checkout hosts alive,
+        // but only let a fresh read authorize the task body and its overflow actions.
+        private fun withholdDetail(message: String? = null) {
+            // Preserve the original for matching an outstanding receipt across a pause.
+            if (message != null || (!completionInFlight && startAttempt == null)) rawGig = null
+            viewerIsOwner = false
+            viewerIsWorker = false
+            viewerActsForBusiness = false
+            canMarkDelivered = false
+            canTip = false
+            canInstantAccept = false
+            _activeTask.value = null
+            _noShowConsequences.value = emptyList()
+            _fulfillment.value = null
+            _state.value = if (message == null) ContentDetailUiState.Loading else ContentDetailUiState.Error(message)
+        }
+
+        /** Refresh in place on a room event, withholding actions if access cannot be confirmed. */
         fun silentRefetch() = fetch(showLoading = false)
 
         private fun fetch(showLoading: Boolean) {
-            if (!showLoading && refetchInFlight) return
-            if (showLoading) _state.value = ContentDetailUiState.Loading
+            if (detailPaused) return
+            if (!showLoading && refetchInFlight) {
+                refreshQueued = true
+                return
+            }
+            val revision = ++detailRevision
+            detailRead?.cancel()
+            if (showLoading) withholdDetail()
             refetchInFlight = true
             _bidsRefreshing.value = true
-            viewModelScope.launch {
-                if (!bidCheckout.isCurrentReadScope()) {
-                    _state.value = ContentDetailUiState.Error("Your account changed. Reopen this task to continue.")
-                    refetchInFlight = false
-                    _bidsRefreshing.value = false
-                    return@launch
-                }
-                val result = repo.detail(gigId)
-                if (!bidCheckout.isCurrentReadScope()) {
-                    _state.value = ContentDetailUiState.Error("Your account changed. Reopen this task to continue.")
-                    refetchInFlight = false
-                    _bidsRefreshing.value = false
-                    return@launch
-                }
-                when (result) {
-                    is NetworkResult.Success -> {
-                        val bids = fetchOwnerBids(result.data.gig)
-                        // Bidder side — resolve before projecting so the
-                        // dock renders "Update bid" on the first frame.
-                        loadViewerBid(result.data.gig)
-                        val historicalTip = hasHistoricalTipEntry(result.data.gig)
-                        // Resolved before the page shows, so the launch-cut placeholder never flashes.
-                        val actsForBusiness = viewerActsForPostingBusiness(result.data.gig)
-                        if (!bidCheckout.isCurrentReadScope()) {
-                            _state.value = ContentDetailUiState.Error("Your account changed. Reopen this task to continue.")
+            detailRead =
+                viewModelScope.launch {
+                    try {
+                        // A room event during the read may already supersede the assignment.
+                        do {
+                            refreshQueued = false
+                            readDetail(revision)
+                        } while (revision == detailRevision && refreshQueued)
+                    } finally {
+                        if (revision == detailRevision) {
                             refetchInFlight = false
                             _bidsRefreshing.value = false
-                            return@launch
-                        }
-                        viewerActsForBusiness = actsForBusiness
-                        applyLoaded(result.data.gig, bids, historicalTip)
-                        loadQuestions()
-                    }
-                    is NetworkResult.Failure -> {
-                        if (showLoading) {
-                            _state.value = ContentDetailUiState.Error(result.error.displayMessage("Couldn't load detail."))
-                        } else if (viewerIsOwner) {
-                            val offers = offerWord(rawGig?.priceStyle, 2, rawGig?.category)
-                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh $offers.")
                         }
                     }
                 }
-                refetchInFlight = false
-                _bidsRefreshing.value = false
+        }
+
+        private suspend fun detailIsCurrent(revision: Long): Boolean {
+            if (revision != detailRevision) return false
+            val allowed = bidCheckout.isCurrentReadScope()
+            if (revision != detailRevision) return false
+            if (!allowed) withholdDetail("Your account changed. Reopen this task to continue.")
+            return allowed
+        }
+
+        private suspend fun readDetail(revision: Long) {
+            if (!detailIsCurrent(revision) || refreshQueued) return
+            val result = repo.detail(gigId)
+            if (!detailIsCurrent(revision) || refreshQueued) return
+            when (result) {
+                is NetworkResult.Success -> {
+                    val gig = result.data.gig
+                    val bids = fetchOwnerBids(gig)
+                    if (revision != detailRevision || refreshQueued) return
+                    loadViewerBid(gig)
+                    val historicalTip = hasHistoricalTipEntry(gig)
+                    val actsForBusiness = viewerActsForPostingBusiness(gig)
+                    if (!detailIsCurrent(revision) || refreshQueued) return
+                    val previous = rawGig
+                    if (previous == null || previous.acceptedBy != gig.acceptedBy || previous.acceptedAt != gig.acceptedAt) {
+                        _fulfillment.value = null
+                        _noShowConsequences.value = emptyList()
+                    }
+                    viewerActsForBusiness = actsForBusiness
+                    applyLoaded(gig, bids, historicalTip)
+                    loadQuestions()
+                }
+                is NetworkResult.Failure -> withholdDetail(result.error.displayMessage("Couldn't load detail."))
             }
         }
 
@@ -1518,8 +1572,11 @@ class GigDetailViewModel
             val participant = uid != null && (uid == gig.userId || uid == gig.acceptedBy)
             val status = gig.status?.lowercase()
             if (!participant || (status != "assigned" && status != "in_progress")) return
+            val revision = detailRevision
             viewModelScope.launch {
-                when (val result = repo.noShowCheck(gigId)) {
+                val result = repo.noShowCheck(gigId)
+                if (revision != detailRevision || rawGig != gig || uid != currentUserId()) return@launch
+                when (result) {
                     is NetworkResult.Success ->
                         if (result.data.canReport == true) {
                             _noShowConsequences.value = result.data.consequences.orEmpty()
@@ -1757,8 +1814,11 @@ class GigDetailViewModel
                 _fulfillment.value = null
                 return
             }
+            val revision = detailRevision
             viewModelScope.launch {
-                when (val result = ownerActionsRepo.activeStatus(gigId)) {
+                val result = ownerActionsRepo.activeStatus(gigId)
+                if (revision != detailRevision || rawGig != gig || uid != currentUserId()) return@launch
+                when (result) {
                     is NetworkResult.Success -> _fulfillment.value = result.data
                     is NetworkResult.Failure -> _fulfillment.value = null
                 }
@@ -1800,9 +1860,16 @@ class GigDetailViewModel
          */
         fun advanceFulfillment(status: GigFulfillmentStatus) {
             if (_fulfillmentActionInFlight.value) return
+            val revision = detailRevision
+            val viewer = currentUserId()
             _fulfillmentActionInFlight.value = true
             viewModelScope.launch {
-                when (val result = ownerActionsRepo.updateFulfillmentStatus(gigId, status)) {
+                val result = ownerActionsRepo.updateFulfillmentStatus(gigId, status)
+                if (revision != detailRevision || viewer != currentUserId()) {
+                    _fulfillmentActionInFlight.value = false
+                    return@launch
+                }
+                when (result) {
                     is NetworkResult.Success -> {
                         _fulfillment.value =
                             (_fulfillment.value ?: GigActiveStatusResponse(gigId = gigId)).copy(

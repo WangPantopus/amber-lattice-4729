@@ -176,7 +176,10 @@ fun GigDetailScreen(
         priceStyle = viewModel.gigSnapshot()?.priceStyle,
     )
 
-    LaunchedEffect(Unit) { viewModel.load() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(viewModel) {
+        viewModel.resumeDetail()
+        onPauseOrDispose { viewModel.pauseDetail() }
+    }
     // Phase 5 — join the gig:<id> realtime room while the screen is visible.
     DisposableEffect(Unit) {
         viewModel.joinRealtime()
@@ -613,7 +616,13 @@ fun GigDetailScreen(
     }
 
     val delivery = deliveryTarget
-    if (delivery != null) {
+    val proofAssignment = remember(delivery) { if (delivery == null) null else viewModel.gigSnapshot()?.acceptedAt }
+    if (delivery != null && viewModel.deliveryAssignmentLost(delivery.gigId, proofAssignment)) {
+        LaunchedEffect(delivery.id) {
+            viewModel.retireDeliveryProof()
+            deliveryTarget = null
+        }
+    } else if (delivery != null) {
         ModalBottomSheet(
             modifier = Modifier.sheetKeyboardRules(),
             onDismissRequest = {
