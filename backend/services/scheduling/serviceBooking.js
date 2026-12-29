@@ -114,17 +114,17 @@ const catalogPlace = (item) => listedAt(item)[0] || null;
 
 const pickedFor = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
-/** Of these people, those on the business's team today. */
+/** Active people who can take bookings. A viewer can read the calendar only. */
 async function onTeam(businessId, userIds) {
   if (!userIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).in('user_id', userIds);
+  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).neq('role_base', 'viewer').in('user_id', userIds);
   if (error) throw error;
   const there = new Set(data.map((m) => m.user_id));
   return userIds.filter((id) => there.has(id));
 }
 
-/** Who does the service: the people picked for it, without anyone who has left the team. Nobody: anyone. */
-const staffOf = (businessId, link) => onTeam(businessId, pickedFor(link));
+// Older event types use the business itself to mean the owner, not a staff selection.
+const selectedPeople = (businessId, link) => pickedFor(link).filter((id) => id !== businessId);
 
 /** True when one of these people set up a schedule of their own. */
 const anyoneScheduled = async (userIds) => (await schedulesSetBy(userIds)).size > 0;
@@ -186,7 +186,9 @@ function hoursText(hours, staff, ownerToo = false) {
 /** Everything the business's "Book online" sheet shows for one service, whether or not it was ever switched on. */
 async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
-  const staff = await staffOf(businessId, link);
+  const selected = selectedPeople(businessId, link);
+  const staff = await onTeam(businessId, selected);
+  const needsStaff = selected.length > 0 && !staff.length;
   // One never booked online is read at the place switching it on would use (setServiceBooking): the catalog's. So the
   // sheet says up front what the switch would refuse, and the address it shows is the one customers would read.
   const place = link ? link.location_id : catalogPlace(item);
@@ -213,7 +215,8 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     duration_min: bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN,
     requires_approval: Boolean(link?.requires_approval),
     staff_user_ids: staff,
-    hours_text: hoursText(hours, staff, ownerToo),
+    staff_required: needsStaff,
+    hours_text: needsStaff ? 'Choose who can do this service.' : hoursText(hours, staff, ownerToo),
     location_id: link?.location_id || null,
     // Null for one its owner made a phone or video call in Scheduling.
     where: link ? whereOf(link) : where.starts,
@@ -284,16 +287,19 @@ async function setStaff(eventTypeId, userIds) {
   if (error) throw error;
 }
 
-/**
- * The people asked for, who must be on the team. One who was picked before and has left since is dropped: they left
- * while the sheet was open.
- */
+// Refuse stale choices before touching the page, service or rotation. In particular,
+// losing the last person is not a request to switch the work to the business owner.
 async function staffAsked(businessId, link, userIds) {
-  const asked = [...new Set(userIds.map((id) => id.toLowerCase()))];
-  const there = await onTeam(businessId, asked);
-  const picked = pickedFor(link);
-  if (asked.some((id) => !there.includes(id) && !picked.includes(id))) throw fail(422, 'STAFF_INVALID', "Choose people who are on this business's team.");
-  return there;
+  const selected = selectedPeople(businessId, link);
+  const asked = userIds && [...new Set(userIds.map((id) => id.toLowerCase()))];
+  const staff = await onTeam(businessId, asked?.length ? asked : selected);
+  if (asked?.length && asked.length !== staff.length) {
+    throw fail(422, 'STAFF_INVALID', 'The team has changed. Reopen this service and choose who can take bookings.');
+  }
+  if (selected.length && !staff.length) {
+    throw fail(422, 'STAFF_REQUIRED', 'Choose a team member to take bookings for this service.');
+  }
+  return asked ?? staff;
 }
 
 async function checkLocation(businessId, locationId) {
@@ -344,7 +350,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     return { note: null };
   }
 
-  const staff = await (body.staff_user_ids ? staffAsked(businessId, link, body.staff_user_ids) : staffOf(businessId, link));
+  const staff = await staffAsked(businessId, link, body.staff_user_ids);
   if (body.location_id) await checkLocation(businessId, body.location_id);
   // Which of its locations: what was asked for, or kept; a new link, the catalog's.
   const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);

@@ -46,6 +46,8 @@ export interface ServiceBooking {
   requires_approval: boolean;
   /** Empty: whoever runs it. */
   staff_user_ids: string[];
+  /** Nobody originally selected can still take bookings. Pick a replacement before saving. */
+  staff_required?: boolean;
   hours_text: string | null;
   /** At the business or at the customer's; null: by phone or video. Absent from older servers. */
   where?: string | null;

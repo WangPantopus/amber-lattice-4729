@@ -102,11 +102,12 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const team = useQuery({
     queryKey: ['business-members', businessId],
     queryFn: async () => (await api.businessIam.getTeamMembers(businessId)).members,
-    enabled: more,
-    staleTime: 60_000,
+    enabled: more || Boolean(booking?.staff_required),
+    staleTime: 0,
     retry: false,
   });
-  const members = team.data;
+  const members = team.isError ? undefined : team.data?.filter((member) => member.role_base !== 'viewer' && member.user?.id);
+  const needsStaff = Boolean(draft?.on && booking?.staff_required && !draft.staff.length);
 
   const choices = booking?.pay_choices || [];
   const choice = choices.find((c) => c.key === draft?.pay);
@@ -186,7 +187,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               {problem.message} {problemFix && <Link href={problemFix.href} className="font-semibold underline">{problemFix.label}</Link>}
             </p>
           )}
-          <button type="button" onClick={() => void save()} disabled={busy || !changed} data-testid="service-booking-save"
+          <button type="button" onClick={() => void save()} disabled={busy || !changed || needsStaff} data-testid="service-booking-save"
             className="h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       ) : undefined}>
@@ -248,7 +249,12 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               </div>
               {booking.hours_text && <p className="text-xs text-app-text-secondary">{booking.hours_text}</p>}
 
-              {!more ? (
+              {needsStaff && (
+                <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">
+                  The people you picked can no longer take bookings. Choose who will do this service or turn off online booking.
+                </p>
+              )}
+              {!more && !booking.staff_required ? (
                 <button type="button" onClick={() => setMore(true)} className="text-sm font-semibold text-violet-700 hover:underline">More</button>
               ) : (
                 <div className="space-y-4">
@@ -256,7 +262,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                     <input type="checkbox" checked={draft.approve} onChange={(e) => patch({ approve: e.target.checked })} className="mt-0.5 h-4 w-4 accent-violet-600" />
                     <span><span className="block text-sm font-medium text-app-text">Approve each booking</span><span className="block text-xs text-app-text-secondary">You say yes or no before it&apos;s confirmed.</span></span>
                   </label>
-                  {members && members.length > 1 && (
+                  {members && members.length > (booking.staff_required ? 0 : 1) && (
                     <fieldset>
                       <legend className="mb-1.5 text-xs text-app-text-secondary">Who does it</legend>
                       <div className="space-y-1.5">
@@ -272,7 +278,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                           );
                         })}
                       </div>
-                      <p className="mt-1.5 text-xs text-app-text-secondary">{draft.staff.length === 0 ? 'No one picked: whoever runs the business.' : draft.staff.length === 1 ? 'Customers see their free times.' : 'Whoever is free, in turn. Customers see only the business.'}</p>
+                      <p className="mt-1.5 text-xs text-app-text-secondary">{needsStaff ? 'Pick at least one person.' : draft.staff.length === 0 ? 'No one picked: whoever runs the business.' : draft.staff.length === 1 ? 'Customers see their free times.' : 'Whoever is free, in turn. Customers see only the business.'}</p>
                     </fieldset>
                   )}
                   {/* The team couldn't be read, or isn't this person's to read: what is saved keeps the people already picked. */}
