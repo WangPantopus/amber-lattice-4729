@@ -28,8 +28,11 @@ const notices = require('./notices');
 const { fail, notFound, unavailable, invalidState, validation, isUuid, same } = require('./errors');
 
 const paidRoutes = () => require('../crewDay/paidRoutes');
-/** Nothing new is paid for while Crew Days take no paid commitments (crewDay/paidRoutes.js); what is booked carries on. */
-const mayCommit = (cents = 0) => paidRoutes().mustBeOpen('household', { cents }).catch((err) => { throw err.status ? fail(err.status, err.code, err.message) : err; });
+/** This older way takes nothing new that is paid (crewDay/paidRoutes.js); what is booked carries on. */
+function mayCommit() {
+  const { status, code, message } = paidRoutes().olderWay();
+  throw fail(status, code, message);
+}
 
 const HOUR = 60 * 60 * 1000;
 // A home's card is held when it approves, and a card hold lasts seven days: the day must be within five, and one
@@ -209,7 +212,7 @@ async function approve({ user, dispatch, invite, termsDigest, access = null }) {
     return { dispatchId: dispatch.id, pay: null };
   }
   if (!invite || invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
-  await mayCommit(invite.quote_cents);
+  mayCommit();
   const approved = await require('./quoteLink').approveInDatabase(dispatch, invite, termsDigest);
   let now = approved.dispatch;
   if (access && ['routing', 'offers_ready'].includes(now.status) && (!approved.replayed || !now.access_expires_at)) {

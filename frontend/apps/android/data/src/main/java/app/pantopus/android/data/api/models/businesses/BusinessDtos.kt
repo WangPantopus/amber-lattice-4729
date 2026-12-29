@@ -363,6 +363,8 @@ data class BusinessCatalogItemDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     /** Three or fewer left; the count itself is the business's own. */
     @Json(name = "low_stock") val lowStock: Boolean? = null,
+    /** The shop counted it by hand a while ago, and it may have run out since. */
+    @Json(name = "stock_unsure") val stockUnsure: Boolean? = null,
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     val modifiers: List<CatalogModifierGroupDto>? = null,
     /** The locations it is sold at; null is every one. */

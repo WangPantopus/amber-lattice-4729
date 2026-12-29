@@ -123,7 +123,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   };
 
   // The crew is on the street today and takes homes as they come: a price now, and a visit as soon as the card is held.
-  const today = day.today ?? null;
+  // While nothing paid is taken nobody can join, whatever time is left.
+  const today = day.paid_routes?.open === false ? null : day.today ?? null;
   const joins = Boolean(today?.open);
   const isOpen = joins || day.availability === 'open';
   const canPrice = isOpen || (day.availability === 'full' && !today);
