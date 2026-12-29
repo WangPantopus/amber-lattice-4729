@@ -14,7 +14,7 @@ type Price = crewDays.CrewDayPriceInput;
 const pad = (n: number) => String(n).padStart(2, '0');
 /** A date some days from today, on this device's calendar. */
 export const dayFromNow = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const REACH = [[200, 'Just this street'], [400, 'A few blocks'], [800, 'About half a mile']] as const;
+export const REACH = [[200, 'Just this street'], [400, 'A few blocks'], [800, 'About half a mile']] as const;
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 export const blankForm = (service: string, included: string[]): Form => ({
@@ -23,8 +23,19 @@ export const blankForm = (service: string, included: string[]): Form => ({
   price_options: [{ label: 'One story', price_cents: null, needs_look: false }, { label: 'Two stories', price_cents: null, needs_look: true }], add_ons: [],
 });
 
+/** A form filled from what this crew keeps for its work. Nothing about a street or a date is in it. */
+export const withTemplate = (form: Form, templates: crewDays.CrewDayTemplate[] = []): Form => {
+  const kept = templates.find((one) => one.service === form.service);
+  if (!kept) return form;
+  const fresh = (list: Price[]) => list.map((o) => ({ ...o, id: undefined }));
+  return { ...form, included: kept.included, excluded: kept.excluded, outside_only: kept.outside_only ?? form.outside_only, prep_note: kept.prep_note ?? '', tax_rate_bp: kept.tax_rate_bp ?? 0, capacity: kept.capacity ?? form.capacity,
+    radius_m: kept.radius_m ?? form.radius_m, minutes_per_home: kept.minutes_per_home ?? null, price_options: kept.price_options.length ? fresh(kept.price_options) : form.price_options, add_ons: fresh(kept.add_ons) };
+};
+
+const pricesOf = ({ price_options, add_ons, included, excluded, tax_rate_bp, prep_note, outside_only }: Form) => ({ price_options, add_ons, included, excluded, tax_rate_bp, prep_note, outside_only });
+
 /** Lines a person adds and removes ("What's included"). */
-function Lines({ label, hint, values, onChange, max, placeholder, disabled }: { label: string; hint?: string; values: string[]; onChange: (values: string[]) => void; max: number; placeholder: string; disabled?: boolean }) {
+export function Lines({ label, hint, values, onChange, max, placeholder, disabled }: { label: string; hint?: string; values: string[]; onChange: (values: string[]) => void; max: number; placeholder: string; disabled?: boolean }) {
   return (
     <fieldset className="space-y-2" disabled={disabled}><legend className="text-sm font-semibold text-app-text">{label}</legend>{hint && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{hint}</p>}
       {values.map((value, i) => <div key={i} className="flex gap-2"><TextInput aria-label={`${label} ${i + 1}`} value={value} maxLength={120} placeholder={placeholder} onChange={(e) => onChange(values.map((v, j) => (j === i ? e.target.value : v)))} />
@@ -38,7 +49,7 @@ function Lines({ label, hint, values, onChange, max, placeholder, disabled }: { 
  * rounded down. */
 export const keeps = (total: number, taxBp: number, feePct: number) => { const net = taxBp > 0 ? Math.round((total * 10000) / (10000 + taxBp)) : total; return total - Math.floor((net * Math.round(feePct * 100)) / 10000); };
 
-function PriceRow({ price, usual, onChange, onRemove, kind, index, keep }: { keep: (cents: number) => number; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
+export function PriceRow({ price, usual, onChange, onRemove, kind, index, keep }: { keep: (cents: number) => number; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
   // A saving is only ever shown against the crew's own published price for the same work.
   const higher = price.price_cents === null ? [] : usual.filter((item) => item.price_cents > (price.price_cents ?? 0));
   return (
@@ -93,7 +104,7 @@ function RainDate({ businessId, form, onChange }: { businessId: string; form: Fo
 }
 
 /** One of a few numbers, as buttons. */
-function Pills({ legend, hint, name, values, value, onPick }: { legend: string; hint?: ReactNode; name: string; values: number[]; value: number; onPick: (value: number) => void }) {
+export function Pills({ legend, hint, name, values, value, onPick }: { legend: string; hint?: ReactNode; name: string; values: number[]; value: number; onPick: (value: number) => void }) {
   return (
     <fieldset><legend className="mb-1.5 text-sm font-semibold text-app-text">{legend}</legend>
       <div className="flex flex-wrap gap-2">{values.map((n) => (
@@ -120,7 +131,7 @@ function Folded({ title, line, open, onToggle, children }: { title: string; line
 // What a crew typed on a new day, for this tab only and a day at most: a reload in between loses nothing.
 const KEPT = 'pantopus.crew-day-form.';
 const KEPT_MS = 24 * 60 * 60 * 1000;
-interface Kept { form: Form; tax: string; useTime: boolean; at: number }
+interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours?: number; at: number }
 const readKept = (key: string): Kept | null => {
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(KEPT + key) || 'null') as Kept | null;
@@ -152,8 +163,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const [problem, setProblem] = useState('');
   const [pressed, setPressed] = useState(false);
   const [step, setStep] = useState<StepKey>('work');
-  const [note, setNote] = useState('');
-  const [hours, setHours] = useState(24);
+  const [note, setNote] = useState(kept?.note ?? '');
+  const [hours, setHours] = useState(kept?.hours ?? 24);
   // The first day the server would take, once it refused a nearer one.
   const [earliest, setEarliest] = useState<string | null>(null);
   const [templated, setTemplated] = useState<'' | 'saving' | 'saved'>('');
@@ -168,8 +179,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   useEffect(() => {
     if (!keepAs) return;
     if (!touched.current) { touched.current = true; return; }
-    try { window.sessionStorage.setItem(KEPT + keepAs, JSON.stringify({ form, tax, useTime, at: Date.now() } satisfies Kept)); } catch { /* It still works on this page. */ }
-  }, [keepAs, form, tax, useTime]);
+    try { window.sessionStorage.setItem(KEPT + keepAs, JSON.stringify({ form, tax, useTime, note, hours, at: Date.now() } satisfies Kept)); } catch { /* It still works on this page. */ }
+  }, [keepAs, form, tax, useTime, note, hours]);
 
   useEffect(() => {
     if (!useTime || !date || pantopus) { setJobs(null); return undefined; }
@@ -262,7 +273,15 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   // ── The parts ──
   const serviceField = can('service') && (
     <>
-          <Field label="Service">{(p) => <select {...p} className={inputClass} value={form.service} onChange={(e) => { const next = list.services.find((s) => s.key === e.target.value); set({ service: e.target.value, ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+          <Field label="Service">{(p) => <select {...p} className={inputClass} value={form.service} onChange={(e) => { const next = list.services.find((s) => s.key === e.target.value);
+            // Another kind of work starts from its own template, as long as nothing was priced by hand yet.
+            if (next && list.templates?.length && JSON.stringify(form.price_options) === JSON.stringify(start.price_options)) {
+              const own = withTemplate({ ...form, ...pricesOf(blankForm(next.key, next.included)), service: next.key }, list.templates);
+              setTax(own.tax_rate_bp ? String(own.tax_rate_bp / 100) : '');
+              set(own);
+              return;
+            }
+            set({ service: e.target.value, ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const tripFields = (
@@ -438,7 +457,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
               <Field label="It lasts">{(p) => <select {...p} className={inputClass} value={hours} onChange={(e) => setHours(Number(e.target.value))}>{[24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
             {!offering && !blocked && !paused && list.readiness?.documents_verified === false && <StateCard tone="info" title="Pantopus looks at it first" body="We check a crew's first days until its documents are verified. Homes can book once we've opened it." />}
             {priced.length > 0 && <Card title="Only you see this"><Rows rows={priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0)) }))} /><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">After Pantopus&apos;s {list.fee_pct}%, card processing included. Tax inside the price is yours to report and pay. Your other jobs are never on the invitation.</p></Card>}
-            <Card title="This day"><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, { label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }]} /></Card>
+            <Card title={offering ? 'The trip' : 'This day'}><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, ...(offering ? [] : [{ label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }])]} /></Card>
             {cancelLine}
             {blocked && offering ? null : blocked || paused ? (
               <div className={`${footBar} ${besidePlus} space-y-2.5`}><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel ?? 'Save as a draft'}</Busy></button></div>

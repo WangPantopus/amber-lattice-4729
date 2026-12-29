@@ -8,7 +8,7 @@ import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { besideRound, quietButton, secondaryButton } from '../parts';
-import DayForm, { blankForm, dropKept } from './DayForm';
+import DayForm, { blankForm, dropKept, withTemplate } from './DayForm';
 
 /** A day's saved form, to edit it or to start another like it (a repeat takes a new date and its hours, not its old jobs). */
 const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayForm => ({
@@ -20,15 +20,6 @@ const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayF
   ...(repeat ? {} : { decide_by: day.decide_by, booking_closes_at: day.booking_closes_at }),
 });
 
-/** A blank form filled from what this crew keeps for its work. Nothing about a street or a date is in it. */
-export const withTemplate = (form: crewDays.CrewDayForm, templates: crewDays.CrewDayTemplate[] = []): crewDays.CrewDayForm => {
-  const kept = templates.find((one) => one.service === form.service);
-  if (!kept) return form;
-  const { service: _service, updated_at: _at, ...terms } = kept;
-  return { ...form, ...Object.fromEntries(Object.entries(terms).filter(([key, value]) => key in form && value !== null && value !== undefined)), prep_note: kept.prep_note ?? '',
-    price_options: kept.price_options.length ? kept.price_options.map((o) => ({ ...o, id: undefined })) : form.price_options, add_ons: kept.add_ons.map((o) => ({ ...o, id: undefined })) };
-};
-
 /** What an offer to a street may say: its own place, service and visibility aren't the crew's to set. */
 const OFFER_FIELDS = ['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'busy', 'price_options', 'add_ons', 'tax_rate_bp', 'included', 'excluded', 'outside_only', 'prep_note', 'rain_date'];
 
@@ -38,6 +29,8 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   const params = useSearchParams();
   const offerTo = params.get('offer');
   const [repeat, request, fill] = [params.get('repeat'), params.get('request') ?? offerTo, params.get('fill') === '1'];
+  // The calendar names the day whose free time is being filled.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') as string : '';
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
   const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
   const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
@@ -50,13 +43,13 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       const asked = found.requests.find((r) => r.id === request);
       const service = asked?.service ?? found.services[0].key;
       const blank = withTemplate(blankForm(service, found.services.find((s) => s.key === service)?.included ?? []), found.templates);
-      setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : blank);
+      setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date });
     }).catch((error) => setProblem(apiError(error).message));
-  }, [businessId, dayId, repeat, request]);
+  }, [businessId, dayId, repeat, request, date]);
   const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
   // A new day, in this tab: what was typed for this street, repeat or gap, and for no other.
-  const keepAs = dayId ? null : [businessId, repeat ?? request ?? (fill ? 'fill' : 'new'), ...(offerTo ? ['offer'] : [])].join('.');
+  const keepAs = dayId ? null : [businessId, repeat ?? request ?? (fill ? `fill${date}` : 'new'), ...(offerTo ? ['offer'] : [])].join('.');
   const isOpen = day?.status === 'open' || day?.status === 'in_progress';
   return (
     <div className={`mx-auto px-4 pt-4 ${isOpen ? 'max-w-2xl pb-4' : `max-w-5xl lg:pb-8 ${besideRound}`}`}>
