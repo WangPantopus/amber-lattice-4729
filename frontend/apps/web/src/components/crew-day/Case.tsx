@@ -21,10 +21,10 @@ export function CaseHistory({ history }: { history: NonNullable<crewDays.CrewDay
 }
 
 /** What was reported, as its household wrote it. */
-export function CaseReport({ title, problem, photos, className = '', children }: { title: string; problem: Case; photos: crewDays.CrewDayPhoto[]; className?: string; children?: ReactNode }) {
+export function CaseReport({ title, problem, photos, quiet = false, className = '', children }: { title: string; problem: Case; photos: crewDays.CrewDayPhoto[]; /** Leaves out what kind of report it is, where nobody made one. */ quiet?: boolean; className?: string; children?: ReactNode }) {
   return (
     <Card title={title} className={className}>
-      <p className="text-sm font-semibold leading-5 text-app-text">{problem.kind_label}</p>
+      {!quiet && <p className="text-sm font-semibold leading-5 text-app-text">{problem.kind_label}</p>}
       {problem.note && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">{problem.note}</p>}
       {photos.length > 0 && <div className="mt-3"><Photos photos={photos} label="Photo from the report" /></div>}
       {problem.outcome_text && <p className="mt-3 rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">{problem.outcome_text}</p>}

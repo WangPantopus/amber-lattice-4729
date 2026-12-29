@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowLeft, ArrowUp, Ban, ChevronRight, Clock, CloudRain, Lock, MessageSquare, Navigation, Pencil, QrCode, Repeat, Users } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Ban, ChevronRight, Clock, CloudRain, Lock, MapPin, MessageSquare, Navigation, OctagonX, Pencil, QrCode, Repeat, Users } from 'lucide-react';
 import { businessIam, crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -43,35 +43,45 @@ function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; 
   );
 }
 
+// What moves a stop on. A stopped home asks one more thing of the crew, what was done, and then lets the route go on.
+const STEPS = ['on_the_way', 'start', 'done', 'access_restored'];
 /** Whose turn it is on the route: where they work now, where they are heading, the next untouched one, and a home they can't get into last. */
-const turn = (home: crewDays.CrewDayHome) => (home.started_at ? 0 : home.state.tone === 'warn' ? 3 : home.status === 'on_the_way' ? 1 : 2);
+const turn = (home: crewDays.CrewDayHome) => (home.started_at ? 0 : home.skipped ? 4 : home.state.tone === 'warn' ? 3 : home.status === 'on_the_way' ? 1 : 2);
 
 /** The home to go to next: how to get there and in, and the one step it is waiting for. */
 function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.CrewDayHome; /** What the work includes, for someone who only works the route. */ doHere: string[] | null; at: number; of: number; onChanged: () => Promise<void>; onOpen: (step?: Step) => void }) {
   const [eta, setEta] = useState(20);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const next = home.actions.find((a) => a.style === 'primary' && ['on_the_way', 'start', 'done'].includes(a.key));
+  const next = home.actions.find((a) => a.style === 'primary' && [...STEPS, 'stop_report'].includes(a.key));
   const stuck = home.actions.find((a) => a.key === 'cant_get_in');
   const later = home.actions.find((a) => a.key === 'on_the_way' && a.style !== 'primary');
+  const halt = home.actions.find((a) => a.key === 'stop');
+  const here = home.actions.find((a) => a.key === 'here');
   const working = Boolean(home.started_at) && next?.key === 'done';
   const go = async () => {
     if (!next) { onOpen(); return; }
-    if (next.key === 'done') { onOpen('done'); return; }
+    if (next.key === 'done' || next.key === 'stop_report') { onOpen(next.key); return; }
     if (next.key === 'start' && !await sureToStart(home)) return;
     setBusy(true);
     setProblem('');
-    try { await (next.key === 'start' ? crewDays.startWork(home.id) : sayOnTheWay(home.id, eta)); } catch (error) { setProblem(apiError(error).message); setBusy(false); return; }
-    toast.success(next.key === 'start' ? 'Work started.' : 'They know when to expect you.');
+    try { await (next.key === 'start' ? crewDays.startWork(home.id) : next.key === 'access_restored' ? crewDays.accessRestored(home.id) : sayOnTheWay(home.id, eta)); } catch (error) { setProblem(apiError(error).message); setBusy(false); return; }
+    toast.success(next.key === 'start' ? 'Work started.' : next.key === 'access_restored' ? 'Good. Send a new arrival time before you go back.' : 'They know when to expect you.');
     // Busy until the page shows what is so now: a second tap would send another time.
     await onChanged();
     setBusy(false);
     setTimeout(() => document.getElementById('crew-day-next')?.focus({ preventScroll: true }), 0);
   };
+  const tell = async () => {
+    setBusy(true);
+    setProblem('');
+    try { await crewDays.weAreHere(home.id); toast.success('They know you are outside.'); await onChanged(); } catch (error) { setProblem(apiError(error).message); }
+    setBusy(false);
+  };
   return (
     <section className="space-y-3 rounded-2xl border-2 border-app-business bg-app-surface p-4 sm:p-5" aria-labelledby="crew-day-next">
-      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold text-app-business">{working ? 'Working at' : 'Next'} stop {at} of {of}</p><h2 id="crew-day-next" tabIndex={-1} className="outline-none text-xl font-bold leading-7 text-app-text">{home.address?.line ?? home.label}</h2><p className="text-sm leading-5 text-app-text-secondary">{[home.details, working ? home.started_text : null].filter(Boolean).join('. ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
-      {home.state.line && !working && home.status === 'on_the_way' && <p className="text-sm font-medium leading-5 text-app-text">{home.state.line}</p>}
+      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold text-app-business">{next?.key === 'stop_report' ? 'Stopped at' : working ? 'Working at' : 'Next'} stop {at} of {of}</p><h2 id="crew-day-next" tabIndex={-1} className="outline-none text-xl font-bold leading-7 text-app-text">{home.address?.line ?? home.label}</h2><p className="text-sm leading-5 text-app-text-secondary">{[home.details, working ? home.started_text : null].filter(Boolean).join('. ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
+      {home.state.line && !working && (home.status === 'on_the_way' || home.skipped || next?.key === 'stop_report') && <p className="text-sm font-medium leading-5 text-app-text">{home.state.line}</p>}
       {home.unread && <button type="button" onClick={() => onOpen()} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-app-business-bg px-3 text-left text-sm font-semibold text-app-business"><MessageSquare className="h-4 w-4 flex-none" aria-hidden />New message from this home</button>}
       <AddressOpens home={home} />
       <AccessNote home={home} />
@@ -81,8 +91,8 @@ function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.
       {next?.key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
       <Problem>{problem}</Problem>
       {next && <button type="button" className={`${crewButton} min-h-14 text-base`} disabled={busy || (next.key === 'done' && Boolean(home.extra || home.extra_waiting))} onClick={() => void go()}><Busy on={busy}>{next.label}</Busy></button>}
-      <div className="flex flex-wrap gap-2">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('cant_get_in')}><Lock className="h-4 w-4 flex-none" aria-hidden />{stuck.label}</button>}</div>
-      <div className="flex flex-wrap gap-2">{later && !working && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('on_the_way')}>{later.label}</button>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button></div>
+      <div className="flex flex-wrap gap-2">{here && <button type="button" className={`${secondaryButton} !w-auto min-w-[calc(50%-0.25rem)] flex-1`} disabled={busy} onClick={() => void tell()}><MapPin className="h-4 w-4 flex-none" aria-hidden />{here.label}</button>}{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('cant_get_in')}><Lock className="h-4 w-4 flex-none" aria-hidden />{stuck.label}</button>}</div>
+      <div className="flex flex-wrap gap-2">{later && !working && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('on_the_way')}>{later.label}</button>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button>{halt && <button type="button" className={`${secondaryButton} !w-auto min-w-full flex-1 !border-app-error !text-app-error`} onClick={() => onOpen('stop')}><OctagonX className="h-4 w-4 flex-none" aria-hidden />{halt.label}</button>}</div>
       {doHere && <div className="border-t border-app-border pt-3"><h3 className="mb-2 text-sm font-bold leading-5 text-app-text">Do here</h3><DoHere home={home} included={doHere} /></div>}
     </section>
   );
@@ -177,7 +187,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   };
   const openHome = (id: string, step: Step = null) => { setFirstStep(step); setHomeId(id); };
   // The first home still to be worked on, on the day itself.
-  const stepping = onDay ? (shownRoute?.stops ?? []).filter((home) => home.actions.some((a) => ['on_the_way', 'start', 'done'].includes(a.key))) : [];
+  const stepping = onDay ? (shownRoute?.stops ?? []).filter((home) => home.actions.some((a) => STEPS.includes(a.key) || (a.key === 'stop_report' && a.style === 'primary'))) : [];
   const nextStop = stepping.reduce<crewDays.CrewDayHome | undefined>((best, home) => (best && turn(best) <= turn(home) ? best : home), undefined);
   const crewNames = day.assigned_user_ids.length;
   const tools: Tool[] = [
