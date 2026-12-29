@@ -71,6 +71,13 @@ BEGIN
   WHERE p.stripe_payment_intent_id = p_payment_intent_id
     AND (p.sold_type = 'catalog_order' OR p.metadata->>'type' = 'catalog_order');
   IF FOUND THEN
+    -- A buyer may retry the card on this checkout. A decline can preserve
+    -- its own hold, never start a new one or extend the clock.
+    IF v_order.status = 'pending_payment' AND v_order.dispute_id IS NULL
+       AND v_order.payment_status = 'authorization_failed'
+       AND r.status = 'reserved' AND r.reserved_payment_intent_id = p_payment_intent_id THEN
+      RETURN jsonb_build_object('success', true, 'changed', false, 'redemption', to_jsonb(r));
+    END IF;
     -- A concurrent accept can finish charging after the caller checks the
     -- authorization but before this lock. Never decline that paid order or
     -- create a new claim on its behalf.
@@ -191,15 +198,18 @@ BEGIN
   ELSIF r.status <> 'reserved' OR nullif(r.reserved_payment_intent_id, '') IS NULL OR NOT EXISTS (
     SELECT 1 FROM public."Payment" p
     WHERE p.id = p_payment_id AND p.stripe_payment_intent_id = r.reserved_payment_intent_id
-      AND (p.sold_type IS DISTINCT FROM 'catalog_order' OR (
-        p.payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred',
+      AND ((p.sold_type IS DISTINCT FROM 'catalog_order' AND p.metadata->>'type' IS DISTINCT FROM 'catalog_order') OR (
+        p.sold_type = 'catalog_order' AND p.metadata->>'type' = 'catalog_order'
+        AND p.payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred',
                              'refunded_partial', 'refund_pending', 'disputed')
         AND p.metadata->>'offer_redemption_id' = r.id::text
         AND EXISTS (
           SELECT 1 FROM public."BusinessOrder" o WHERE o.id = p.sold_id
             AND o.payment_id = p.id AND o.coupon_redemption_id = r.id
             AND o.business_user_id = p.payee_id AND o.customer_user_id = p.payer_id
-            AND o.payment_mode = 'prepaid'
+            AND o.business_user_id = r.merchant_id AND o.payment_mode = 'prepaid'
+            AND p.metadata->>'order_id' = o.id::text
+            AND p.metadata->>'business_user_id' = o.business_user_id::text
         )
       ))
   ) THEN
