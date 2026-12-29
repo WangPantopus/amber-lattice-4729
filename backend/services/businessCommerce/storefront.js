@@ -108,7 +108,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.
     const { items, total: found } = await plain();
     const view = settingsOf.publicView(read ? read.settings : settingsOf.resolve(null), { payoutReady: read?.payoutReady, openNow: false });
-    return { items, total: found, unread: true, commerce: { ...view, catalog_unread: true } };
+    return { items, total: found, unread: true, commerce: { ...view, prepaid_available: false, pay_at_pickup_available: false, catalog_unread: true } };
   }
 }
 

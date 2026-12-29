@@ -39,6 +39,8 @@ export interface StorefrontValue {
   refresh: () => Promise<void>;
 }
 
+const READ_PAGE = 'read the page again';
+
 const StorefrontContext = createContext<StorefrontValue | null>(null);
 export const useStorefront = () => useContext(StorefrontContext);
 
@@ -70,7 +72,7 @@ function takeStorefrontLink() {
   return { order, bag, offer, itemId, prefill, pickupAt, suggested };
 }
 
-export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, catalogTotal = 0, locations: seenLocations, signedIn, isTeam, getSource, onOrderLink, onReload, children }: {
+export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, catalogTotal = 0, locations: seenLocations, signedIn, isTeam, getSource, onOrderLink, children }: {
   business: { id: string; name: string };
   username: string;
   /** The server's word on ordering here; nothing from an older server. */
@@ -85,8 +87,6 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   getSource: () => BusinessPageSource | null;
   /** A link asked to order: the page shows its menu. */
   onOrderLink: () => void;
-  /** Reads the whole page again; without it the browser does. */
-  onReload?: () => void;
   children: ReactNode;
 }) {
   const businessId = String(business.id);
@@ -103,7 +103,9 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     return more.length ? [...onPage, ...more] : onPage;
   }, [onPage, further]);
   const locations = fresh?.locations ?? seenLocations;
-  const open = commerce?.ordering_enabled === true;
+  // What can be ordered couldn't be read: the web's server may keep such a page for a minute, so it is asked for again here.
+  const unread = commerce?.catalog_unread === true;
+  const open = commerce?.ordering_enabled === true && !unread;
 
   const bag = useBag(businessId);
   const places = useMemo(() => pickupPlaces(locations), [locations]);
@@ -127,17 +129,21 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // What can be ordered couldn't be read this time: what is on screen stays, and the server checks every order anyway.
     if ((page.commerce as StorefrontCommerce | undefined)?.catalog_unread) throw new Error('The menu couldn’t be read.');
     const first = page.catalog ?? [];
+    // Drawn without its items, which are here now. Where nobody orders, only the page itself can show them.
+    const wasEmpty = seen?.catalog_unread === true && !seenCatalog.length && first.length > 0;
+    if (wasEmpty && !page.commerce?.ordering_enabled) throw new Error(READ_PAGE);
     const there = new Set(first.map((item) => item.id));
     // What was opened with "Show more" stays: the page answers its first items only.
     const opened = (page.catalog_total ?? 0) > first.length ? seenCatalog.slice(first.length).filter((item) => !there.has(item.id)) : [];
     setFresh({ commerce: page.commerce ?? null, catalog: [...first, ...opened], locations: page.locations ?? [] });
-  }, [username, seenCatalog]);
+    if (wasEmpty) onOrderLink();
+  }, [username, seen, seenCatalog, onOrderLink]);
 
   // A signed-out visitor's page was drawn by the web's server and may be a minute old, and a tab left open goes stale:
   // what is sold out is asked for again when the page opens and when it is looked at again.
   const lastRead = useRef(0);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open && !unread) return undefined;
     const again = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastRead.current < 30_000) return;
       lastRead.current = Date.now();
@@ -146,7 +152,19 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     again();
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
-  }, [open, refresh]);
+  }, [open, unread, refresh]);
+
+  const [trying, setTrying] = useState(false);
+  const tryAgain = async () => {
+    setTrying(true);
+    lastRead.current = Date.now();
+    await refresh().catch((error: unknown) => {
+      // Only on a tap: the web's server may give the same page for a minute, and a page must not reload itself in a circle.
+      if (error instanceof Error && error.message === READ_PAGE) window.location.reload();
+      else toast.error('It still didn’t load. Please try again in a minute.');
+    });
+    setTrying(false);
+  };
 
   // Pantopus suggested ordering here: a bag started on this visit says so, and the thing it suggested goes on to the bag.
   // (`at`: the place it was suggested at, for a bag that begins with it. An empty bag keeps nothing.)
@@ -258,25 +276,26 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   }, [picked, fresh, catalog]);
   const itemLinkRead = useRef(false);
   useEffect(() => {
-    if (itemLinkRead.current) return;
+    if (itemLinkRead.current || unread) return;
     itemLinkRead.current = true;
     const asked = new URLSearchParams(window.location.search);
     const itemId = asked.get('item');
-    if (!itemId || asked.get('prefill') || asked.get('source') === 'assistant' || seenCatalog.some((item) => item.id === itemId)) return;
+    if (!itemId || asked.get('prefill') || asked.get('source') === 'assistant' || catalog.some((item) => item.id === itemId)) return;
     const orders = asked.get('order') === '1';
     api.businesses.getPublicCatalogItems(username, 0, [itemId]).then(({ items }) => {
       if (!items[0]) { setGone(true); return; }
       setFurther((now) => [...now, ...items]);
       if (orders && items[0].is_orderable) setChoosing(items[0]);
     }).catch(() => { /* Not known to be gone; the page is there. */ });
-  }, [seenCatalog, username]);
+  }, [catalog, unread, username]);
 
   // A link asked to order where nobody can right now.
   const [wantedToOrder, setWantedToOrder] = useState(false);
   // A link that asks to order, once the menu is here. A coupon waits in the bag until something is in it.
   const linkRead = useRef(false);
   useEffect(() => {
-    if (linkRead.current || !commerce) return;
+    // A link waits until it is known what can be ordered.
+    if (linkRead.current || !commerce || unread) return;
     linkRead.current = true;
     // The business's own account can't order here: a link's bag, coupon and pickup time are left alone. A link to one item
     // shows its team what a customer gets.
@@ -316,7 +335,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     if (catalog.length) onOrderLink();
     const item = link.itemId ? catalog.find((candidate) => candidate.id === link.itemId) : null;
     if (item?.is_orderable) setChoosing(item);
-  }, [business.name, businessId, catalog, commerce, getSource, isTeam, onOrderLink, open, openSuggested]);
+  }, [business.name, businessId, catalog, commerce, getSource, isTeam, onOrderLink, open, openSuggested, unread]);
 
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
     businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
@@ -325,19 +344,19 @@ export default function StorefrontProvider({ business, username, commerce: seen,
 
   const value = isTeam ? null : shop;
   // Said here for a page drawn while it still took orders.
-  const stopped = !open && (wantedToOrder || (seen?.ordering_enabled === true && fresh !== null));
+  const stopped = !open && !unread && (wantedToOrder || (seen?.ordering_enabled === true && fresh !== null));
 
   return (
     <StorefrontContext.Provider value={value}>
-      {(seen?.catalog_unread && !fresh) && (
-        <ShopNotice testId="menu-unread" action={{ label: 'Try again', onClick: onReload ?? (() => window.location.reload()) }}>
+      {unread && (
+        <ShopNotice testId="menu-unread" action={{ label: trying ? 'Trying…' : 'Try again', onClick: () => { if (!trying) void tryAgain(); } }}>
           {seenCatalog.length ? `We couldn’t check what ${business.name} has in stock, so nothing can be ordered at the moment.` : `We couldn’t load what ${business.name} sells.`}
         </ShopNotice>
       )}
       {stopped && <ShopNotice testId="orders-stopped">{business.name} isn’t taking orders on Pantopus right now.</ShopNotice>}
       {gone && (
         <ShopNotice testId="item-gone" onClose={() => setGone(false)}>
-          The item in your link isn’t for sale right now. {catalog.length ? `Here’s what ${business.name} has now.` : `${business.name} has nothing else for sale here at the moment.`}
+          That item isn’t for sale right now. {catalog.length ? `Here’s what ${business.name} has now.` : `${business.name} has nothing else for sale here at the moment.`}
         </ShopNotice>
       )}
       {children}
