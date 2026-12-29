@@ -17,6 +17,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayAppealSheet
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayCaseFile
 import app.pantopus.android.ui.screens.crewday.CrewDayComingBack
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -69,6 +70,7 @@ internal fun HomeCase(
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(home.problemPhotos, "Photo from the report")
         report.moneyText?.let { CrewDayQuiet(it) }
+        CrewDayCaseFile(report.caseNo, report.next, report.ownerText)
         if (report.status == "open" && report.withSupport && !can.propose) {
             CrewDayQuiet("Pantopus support has this. Message the household if you can put it right.")
         }
