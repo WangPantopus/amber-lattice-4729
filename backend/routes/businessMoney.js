@@ -702,8 +702,7 @@ router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_
   try {
     const { businessId } = req.params;
     if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    const acting = await actingFor(req, res, 'finance.manage');
-    if (!acting) return;
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
     if (req.body.tips_on && !(await isFeatureEnabled('business_invoice_tips', String(businessId)))) {
       return res.status(422).json({ error: "Tips aren't available for this business yet.", code: 'TIPS_UNAVAILABLE' });
     }
@@ -712,7 +711,7 @@ router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.counter_qr_tips', metadata: { tips_on: req.body.tips_on } });
     // The setting was saved. Only return the full GET response if this actor
     // can also read Money. A failed permission refresh leaves just the receipt.
-    const mayRead = await seesMoney(acting, businessId).catch(() => false);
+    const mayRead = await hasPermission(businessId, req.user.id, 'finance.view', { throwOnError: true }).catch(() => false);
     const view = mayRead ? await counterQrView(businessId) : null;
     res.json(view || { tips_on: req.body.tips_on });
   } catch (err) {
