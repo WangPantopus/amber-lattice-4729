@@ -2,7 +2,6 @@
 
 package app.pantopus.android.data.api.services
 
-import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
@@ -21,7 +20,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
-import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
@@ -36,13 +34,13 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayQuestionsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
-import app.pantopus.android.data.api.models.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
@@ -284,14 +282,14 @@ interface CrewDaysApi {
     @POST("api/crew-days/requests/{id}/change")
     suspend fun changeRequest(
         @Path("id") requestId: String,
-        @Body body: CrewDayRequestChangeBody,
+        @Body body: RequestBody,
     ): CrewDayRequestPageDto
 
     /** Joins a request nearby: books, holds and charges nothing. */
     @POST("api/crew-days/requests/{id}/interest")
     suspend fun join(
         @Path("id") requestId: String,
-        @Body body: CrewDayInterestBody,
+        @Body body: RequestBody,
     ): ResponseBody
 
     @DELETE("api/crew-days/requests/{id}/interest")
@@ -318,10 +316,14 @@ interface CrewDaysApi {
         @Body body: CrewDayRecommendBody,
     ): CrewDayRequestPageDto
 
+    /** What a home is asked for each kind of work. An older server has no such page. */
+    @GET("api/crew-days/questions")
+    suspend fun questions(): CrewDayQuestionsResponse
+
     /** Asks one crew, or any, for a day. Route backend/routes/crewDays.js:126 */
     @POST("api/crew-days/requests")
     suspend fun askForDay(
-        @Body body: CrewDayAskBody,
+        @Body body: RequestBody,
     ): ResponseBody
 
     /** Route backend/routes/crewDays.js:127 */

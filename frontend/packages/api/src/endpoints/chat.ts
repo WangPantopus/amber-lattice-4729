@@ -313,6 +313,8 @@ export async function sendMessage(data: {
   asBusinessUserId?: string;
   topicId?: string;
   clientMessageId?: string;
+  /** Personal text to the business about the current Task. Requires a stable clientMessageId. */
+  quoteRequest?: { gigId: string; scopeVersion: number; businessUserId: string };
 }): Promise<{ message: ChatMessage }> {
   // A lost connection shouldn't hold a message for the usual 30 seconds: with a clientMessageId, asking again is safe.
   return post<{ message: ChatMessage }>('/api/chat/messages', data, data.clientMessageId ? { timeout: 10_000 } : undefined);
