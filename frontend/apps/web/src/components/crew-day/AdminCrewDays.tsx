@@ -9,7 +9,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, primaryButton, quietButton, secondaryButton } from './parts';
-import { CaseHistory, OfferBody } from './Case';
+import { CaseHistory, OfferBody, cameBack } from './Case';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -69,7 +69,7 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       {visit.stop && <div className="mt-3 space-y-3"><Stopped stop={visit.stop} /></div>}
       {visit.case && (
         <div className="mt-3 space-y-3">
-          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}</div>}
+          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : cameBack(visit.case) ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}</div>}
           {visit.refund_text && <StateCard tone="info" title="Money on its way back" body={visit.refund_text} />}
           {visit.case.money_text && <p className="text-sm font-medium leading-5 text-app-text">{visit.case.money_text}</p>}
           {visit.case.with_support && open && <Chip tone="warn">Asked Pantopus to decide</Chip>}

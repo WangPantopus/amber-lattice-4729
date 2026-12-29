@@ -12,7 +12,7 @@ import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
 import { AskEnded, AskedOfHome, openAsk } from './Asks';
 import CardForm, { approveWithBank } from './CardForm';
-import { CaseHistory, CaseReport, OfferBody } from './Case';
+import { CaseHistory, CaseReport, OfferBody, cameBack } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
 import HomeSave from './HomeSave';
@@ -309,13 +309,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const offered = can?.answer ? visit.problem?.offer ?? null : null;
   const lower = offered?.kind === 'lower_price' ? offered.total_cents : null;
   const paidAlready = visit.status === 'paid';
-  const cameBack = visit.problem?.return?.status === 'reported';
+  const back = Boolean(visit.problem && cameBack(visit.problem));
   // A yes that charges says how much, on the button that does it.
-  const charges = !paidAlready && (cameBack ? agreement?.total_cents ?? null : lower);
-  const besideYes = (cameBack ? (visit.pay?.with === 'answer' ? visit.pay : null) : offered?.pay) ?? null;
-  const yes = cameBack ? (charges ? `It's right now, pay ${dollars(charges)}` : "Yes, it's right now") : offered?.kind === 'finish' ? 'Let them come back' : lower === null ? ''
+  const charges = !paidAlready && (back ? agreement?.total_cents ?? null : lower);
+  const besideYes = (back ? (visit.pay?.with === 'answer' ? visit.pay : null) : offered?.pay) ?? null;
+  const yes = back ? (charges ? `It's right now, pay ${dollars(charges)}` : "Yes, it's right now") : offered?.kind === 'finish' ? 'Let them come back' : lower === null ? ''
     : lower === 0 ? 'Agree, I pay nothing' : besideYes ? besideYes.button : paidAlready ? `Agree to ${dollars(lower)} in all` : `Agree and pay ${dollars(lower)}`;
-  const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton],
+  const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ['decline', back ? 'Still not right' : "I don't agree", 'decline', secondaryButton],
     ...(can?.help ? [['help', 'Ask Pantopus to step in', 'help', `${quietButton} w-full`] as [string, string, 'help', string]] : [])];
   const uncertain = unsure !== null && ['done', 'payment_failed'].includes(visit.status);
   // Reported meanwhile: that nothing is charged is what the page says then, and the payment waits for the report.
@@ -354,7 +354,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               {actions.filter((action) => action.key === 'fix_card').map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={doing.fix_card}>{action.label}</button>)}
             </ExtraAsked>}
             {visit.extra_last && !visit.extra && !settled && !work && <ExtraEnded last={visit.extra_last} />}
-            {offered && <Card title={cameBack ? 'Is it fixed?' : 'Does this settle it?'}><div className="space-y-4">
+            {offered && <Card title={back ? 'Is it fixed?' : 'Does this settle it?'}><div className="space-y-4">
               <OfferBody problem={visit.problem!} side="household" paid={paidAlready} />
               {besideYes && !uncertain ? <p className={`${who ? '' : besidePlus} text-sm font-medium leading-5 text-app-text`}>{besideYes.text} Your yes also closes this report.</p> : charges && !uncertain ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
               {!sheet && !uncertain && <Problem>{problem}</Problem>}

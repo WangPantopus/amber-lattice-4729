@@ -34,10 +34,16 @@ export function CaseReport({ title, problem, photos, quiet = false, className = 
 }
 
 /** What the crew offers, or did: the return visit, the lower price line by line, or its own account. */
+/** Whether the return visit is what the household looks at now. An open offer comes first: a visit made before it, or before Pantopus decided, is only there to read. */
+export const cameBack = (problem: Pick<Case, 'return' | 'offer'>) => problem.return?.status === 'reported' && problem.offer?.status !== 'open';
+/** What the crew wrote and photographed when it had come back. */
+export function ReturnBody({ visit }: { visit: NonNullable<Case['return']> }) {
+  return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<Photos photos={visit.photos} label="Photo of the return visit" lead /></div>;
+}
+
 export function OfferBody({ problem, side, paid }: { problem: Case; side: 'household' | 'crew'; /** Whether the visit was charged already, where that is known. */ paid?: boolean }) {
   const { offer, return: visit } = problem;
-  const back = visit?.status === 'reported';
-  if (back) return <div className="space-y-3">{visit.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.note}</p>}<Photos photos={visit.photos} label="Photo of the return visit" lead /></div>;
+  if (visit && cameBack(problem)) return <ReturnBody visit={visit} />;
   if (!offer) return null;
   const total = offer.total_cents;
   // What went back before this offer: without it the sums below don't add up.
