@@ -286,12 +286,17 @@ private struct CrewDayFormPrices: View {
                     label: "Sales tax inside these prices, %",
                     text: $model.draft.tax,
                     placeholder: "0",
-                    hint: "Leave empty if this work isn't taxed. You report and pay it.",
+                    hint: "You report and pay it.",
                     limit: 6,
                     keyboard: .decimalPad,
                     identifier: "crewDay.form.tax"
                 )
                 .id("crewDay.form.tax")
+                .onChange(of: model.draft.tax) { _, now in if !now.isEmpty { model.say(notTaxed: false) } }
+                CrewDayChoice(title: "This work isn't taxed", isBox: true, isOn: model.draft.isNotTaxed) {
+                    model.say(notTaxed: !model.draft.isNotTaxed)
+                }
+                .accessibilityIdentifier("crewDay.form.notTaxed")
             }
             if model.can("reply_hours") { CrewDayPicker(
                 label: "Answer quotes within",

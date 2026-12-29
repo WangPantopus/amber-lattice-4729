@@ -2,25 +2,23 @@
 
 package app.pantopus.android.data.crewday
 
-import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
-import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
+import app.pantopus.android.data.api.models.crewday.CrewDayQuestionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
-import app.pantopus.android.data.api.models.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
@@ -78,7 +76,11 @@ open class CrewDaysRepository
 
         open suspend fun dismiss(dayId: String): NetworkResult<Unit> = crewDayCall { api.dismiss(dayId).close() }
 
-        open suspend fun askForDay(body: CrewDayAskBody): NetworkResult<Unit> = crewDayCall { api.askForDay(body).close() }
+        /** The questions for each kind of work; null where the server doesn't have them. */
+        open suspend fun questions(): Map<String, List<CrewDayQuestionDto>>? =
+            (crewDayCall { api.questions() } as? NetworkResult.Success)?.data?.services?.associate { it.service to it.questions }
+
+        open suspend fun askForDay(body: CrewDayAskBody): NetworkResult<Unit> = crewDayCall { api.askForDay(body.json().body()).close() }
 
         open suspend fun withdrawRequest(requestId: String): NetworkResult<Unit> = crewDayCall { api.withdrawRequest(requestId).close() }
 
@@ -89,12 +91,12 @@ open class CrewDaysRepository
         open suspend fun changeRequest(
             requestId: String,
             body: CrewDayRequestChangeBody,
-        ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.changeRequest(requestId, body) }
+        ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.changeRequest(requestId, body.json().body()) }
 
         open suspend fun join(
             requestId: String,
             body: CrewDayInterestBody,
-        ): NetworkResult<Unit> = crewDayCall { api.join(requestId, body).close() }
+        ): NetworkResult<Unit> = crewDayCall { api.join(requestId, body.json().body()).close() }
 
         open suspend fun unjoin(
             requestId: String,
