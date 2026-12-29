@@ -33,6 +33,8 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
   return at.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO();
 }
 
+/** What a case is called: one opened by a late report says so until its household adds words of its own. */
+const labelOf = (booking) => (booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
   && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
 
@@ -126,11 +128,13 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
+    // A late report that support accepts is charged when its household's 24 hours are over, never sooner.
+    const looking = rules.lateReport(booking) && Date.parse(booking.charge_due_at) > Date.now();
     const settled = await settle(booking, day, operatorId, body.action === 'release' ? 'released' : 'resolved', note,
-      body.action === 'release' && booking.status === 'done' ? { charge_due_at: nowIso() } : {});
+      body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
-    const after = body.action === 'release' && settled.status === 'done' ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : 'Your case is closed.');
+    const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, release, refund or resolve.', 'action');
@@ -176,4 +180,4 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   return after;
 }
 
-module.exports = { KINDS, reportable, report, refundPaid, operatorAction, nextBusinessDayFivePm };
+module.exports = { KINDS, labelOf, reportable, report, refundPaid, operatorAction, nextBusinessDayFivePm };
