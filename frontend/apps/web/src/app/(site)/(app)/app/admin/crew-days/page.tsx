@@ -118,7 +118,7 @@ export default function AdminCrewDaysPage() {
         <h1 className="text-xl font-bold text-app-text flex-1">Crew Days</h1>
       </div>
 
-      <div className="max-w-3xl mx-auto p-4 pb-40 space-y-6">
+      <div className="max-w-3xl mx-auto p-4 pb-40 space-y-6 lg:max-w-6xl lg:pr-24">
         {denied ? (
           <div className="flex flex-col items-center justify-center py-24 text-center" data-testid="admin-crew-days-denied">
             <ShieldAlert className="w-14 h-14 text-app-text-muted mb-4" />

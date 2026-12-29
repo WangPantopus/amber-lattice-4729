@@ -38,6 +38,7 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div className="min-w-[min(16rem,100%)] flex-1"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p></div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
+      <div className={open || visit.can_refund ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:gap-6' : ''}><div>
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">Closed: {visit.problem.resolution.replace('_', ' ')}</p>}</div>}
       {visit.case && (
@@ -49,14 +50,17 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
         </div>
       )}
       <div className="mt-3 space-y-2">{visit.done_note && <p className="text-sm leading-5 text-app-text-strong">{visit.done_note}</p>}<Photos photos={visit.photos ?? []} label="Photo of the work" /><Photos photos={visit.problem_photos ?? []} label="Photo from the report" /></div>
+      </div>
       {(open || visit.can_refund) && (
-        <div className="mt-3 space-y-3 border-t border-app-border pt-3">
+        <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+          <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : 'Money back'}</p>
           <Field label="Note to the household and the crew">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
           {open && <div className="flex flex-wrap gap-2">{([['note', 'Send a note'], ['release', charged ? 'Close and pay the crew' : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)} now` : 'Close the case'], ...(visit.status === 'done' && visit.charge_due_text ? [['resolve', visit.charge_due_text] as const] : [])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
           {visit.can_refund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={parseDollars} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off and charge the rest' : 'Cancel the charge'}</Busy></button></div>}
         </div>
       )}
+      </div>
     </Card>
   );
 }
@@ -142,7 +146,6 @@ export default function AdminCrewDays() {
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold text-app-text">Street days</h2><Link href="/app/admin/crew-days/prepare" className={`${secondaryButton} !w-auto`}>Set one up for a crew</Link></div>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Crew Days">{TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => load(key)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${tab === key ? 'border-primary-600 bg-app-info-bg text-app-text' : 'border-app-border-strong text-app-text-secondary'}`}>{label} {key === 'queue' ? list.counts.problems + list.counts.waiting : list.counts[key]}</button>)}</div>
       {problem && <Problem>{problem}</Problem>}
-      {tab === 'queue' && queue && <QueueList queue={queue} goTo={load} />}
       {list.tab === tab && list.items.length === 0 && <p className="py-6 text-center text-sm text-app-text-secondary">Nothing here.</p>}
       {list.tab === tab && list.items.map((item) => {
         if (tab === 'problems') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} onChange={() => load(tab)} />;
@@ -153,9 +156,16 @@ export default function AdminCrewDays() {
         const day = item as crewDays.AdminCrewDayCard;
         return <Link key={day.id} href={`/app/admin/crew-days/d/${day.id}`} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-app-text">{day.title}</span><Chip tone={day.state.tone}>{day.state.label}</Chip></span><span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.city, day.date_text, `${day.committed} of ${day.capacity} homes`].filter(Boolean).join(', ')}</span></Link>;
       })}
-      {tab === 'queue' && <Exposure />}
-      <h3 className="pt-2 text-base font-bold text-app-text">The pilot so far</h3>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
+      {tab === 'queue' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
+          <div>{queue && <QueueList queue={queue} goTo={load} />}</div>
+          <div className="space-y-4">
+            <Exposure />
+            <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
+          </div>
+        </div>
+      )}
       <BottomSheet open={answering !== null} onClose={() => setAnswering(null)} title="No crew this time"><div className="space-y-4 pb-4"><Field label="A note to whoever asked">{(p) => <TextArea {...p} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}</Field><button type="button" className={primaryButton} disabled={!text.trim()} onClick={() => void answer()}>Send</button></div></BottomSheet>
     </section>
   );

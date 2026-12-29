@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { KeyRound, MapPin, Navigation } from 'lucide-react';
+import { KeyRound, Lock, MapPin, Navigation } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -26,8 +26,8 @@ export const sayOnTheWay = (homeId: string, minutes: number) => { const from = D
 export function EtaPicker({ value, onChange }: { value: number; onChange: (minutes: number) => void }) {
   const name = useId();
   return (
-    <fieldset><legend className="mb-1.5 text-sm font-semibold text-app-text">Arriving in about</legend>
-      <div className="flex flex-wrap gap-2">{[10, 20, 30, 45, 60].map((n) => <label key={n} className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-app-business ${value === n ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong bg-app-surface text-app-text'}`}><input type="radio" name={name} className="sr-only" checked={value === n} onChange={() => onChange(n)} />{n} min</label>)}</div></fieldset>
+    <fieldset><legend className="mb-1.5 text-sm font-semibold text-app-text">Arriving in about, minutes</legend>
+      <div className="grid grid-cols-5 gap-1.5 sm:max-w-md">{[10, 20, 30, 45, 60].map((n) => <label key={n} className={`grid min-h-11 cursor-pointer place-items-center rounded-full border text-[0.9375rem] font-semibold tabular-nums focus-within:outline focus-within:outline-2 focus-within:outline-app-business ${value === n ? 'border-app-business bg-app-business-solid text-white' : 'border-app-border-strong bg-app-surface text-app-text'}`}><input type="radio" name={name} className="sr-only" checked={value === n} onChange={() => onChange(n)} />{n}<span className="sr-only"> minutes</span></label>)}</div></fieldset>
   );
 }
 
@@ -144,7 +144,8 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
   // One next step is large; what else can be done waits below, under what it is for.
   const STEPS = ['on_the_way', 'start', 'done'];
   const next = actions.filter((a) => a.style === 'primary' || STEPS.includes(a.key)).sort((a, b) => Number(b.style === 'primary') - Number(a.style === 'primary'));
-  const [eased, changes] = [actions.filter((a) => a.style === 'secondary' && !next.includes(a)), actions.filter((a) => a.style === 'quiet' && !next.includes(a))];
+  const stuck = actions.find((a) => a.key === 'cant_get_in' && a.style === 'secondary');
+  const [eased, changes] = [actions.filter((a) => a.style === 'secondary' && a !== stuck && !next.includes(a)), actions.filter((a) => a.style === 'quiet' && !next.includes(a))];
   const visiting = actions.some((a) => STEPS.includes(a.key));
   const button = (a: crewDays.CrewDayAction) => <button key={a.key} type="button" disabled={Boolean(busy) || (a.key === 'done' && Boolean(home.extra || home.extra_waiting))} onClick={doing[a.key]} className={a.style === 'primary' ? crewButton : a.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === a.key}>{a.label}</Busy></button>;
   const can = home.problem?.can;
@@ -168,7 +169,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       <ExtraPending home={home} onOver={load} />
       {next.length > 0 && <div className="space-y-2.5">{next[0].key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
         {next.map((a) => (a.key === 'on_the_way' && a.style === 'primary' ? <button key={a.key} type="button" disabled={Boolean(busy)} onClick={() => void run('on_the_way', () => sayOnTheWay(home.id, eta), 'They know when to expect you.')} className={crewButton}><Busy on={busy === 'on_the_way'}>{a.label}</Busy></button> : button(a)))}</div>}
-      {home.address && <MapsButton place={mapsPlaceOf(home.address)} className={secondaryButton}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}
+      {(home.address || stuck) && <div className="flex flex-wrap gap-2.5">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4 flex-none" aria-hidden />Directions</MapsButton>}{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} disabled={Boolean(busy)} onClick={doing.cant_get_in}><Lock className="h-4 w-4 flex-none" aria-hidden />{stuck.label}</button>}</div>}
       {home.extra_last && !home.extra && !home.extra_waiting && visiting && <ExtraEnded last={home.extra_last} />}
       {home.extra_note && (
         <Card title={home.extra_note.by_name ? `What ${home.extra_note.by_name} found` : 'Extra work found'}><div className="space-y-3"><p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.extra_note.description}{home.extra_note.minutes ? `, about ${home.extra_note.minutes} minutes` : ''}</p><Photos photos={home.extra_note.photos ?? []} label="Photo of the extra work" />
@@ -192,7 +193,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       {(home.note || home.request_photos.length > 0) && <Card title="What they told you"><div className="space-y-3">{home.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.note}</p>}<Photos photos={home.request_photos} label="Photo from the household" /></div></Card>}
       {eased.length > 0 && <Card title={visiting ? 'If something\'s off' : 'What you can do'}><div className="space-y-2.5">{eased.map(button)}</div></Card>}
       {!['ended', 'waitlist'].includes(home.state.group) && (home.included.length > 0 || home.scope) && <Card title={visiting ? 'Do here' : 'What it includes'}><DoHere home={home} included={home.included} /></Card>}
-      {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) }, ...(home.net_cents !== null ? [{ label: 'You keep', value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+      {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) }, ...(home.net_cents !== null && home.price_cents > home.net_cents ? [{ label: 'Pantopus fee, card processing included', value: `−${dollars(home.price_cents - home.net_cents)}` }] : []), ...(home.net_cents !== null ? [{ label: 'You keep', value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><Photos photos={home.photos} label="Photo of the finished work" /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { setHome((await crewDays.messageHome(home.id, words2)).home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
