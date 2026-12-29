@@ -31,6 +31,9 @@ const METERS_A_MILE = 1609.344;
 /** The kinds of place that sell things. Words that name a kind of business themselves ("haircut", "tires") may be any. */
 const SELLS_THINGS = ['shops', 'groceries', 'food_drink', 'coffee', 'pets', 'kids', 'health'];
 
+// Of what is about health only these sell things; the map's words for a pharmacy also find a practice called "Apothecary".
+const SELLS_HEALTH = /pharmac|drug|chemist|optic|eyewear|medical suppl|vitamin/i;
+
 /** Things, and the kinds of shop that sell them, in the words the business map's search knows. */
 const SOLD_AT = [
   [/\b(sourdough|loaf|loaves|baguettes?|bagels?|croissants?|muffins?|scones?|cinnamon rolls?|cakes?|pies?|bread)\b/, ['bakery', 'grocery']],
@@ -81,8 +84,9 @@ async function look({ lat, lon, text, radiusMiles, businesses, now }) {
   })));
 
   const names = new Set();
-  const near = answers.flatMap(({ listings }) => besides(listings, businesses)
-    .filter((listing) => !listing.serves_area && !listing.respelled && !listing.guess && Number.isFinite(listing.lat)
+  const near = answers.flatMap(({ listings }, i) => besides(listings, businesses)
+    .filter((listing) => (!asks[i].groups || listing.group !== 'health' || SELLS_HEALTH.test(listing.category || ''))
+      && !listing.serves_area && !listing.respelled && !listing.guess && Number.isFinite(listing.lat)
       // One that goes by its own address ("SE 165th Ave") has no name to look for.
       && !searchWords.readsAsAddress(listing.name) && listing.distance_m <= radiusMiles * METERS_A_MILE && listing.confidence >= LEAST_CONFIDENCE)
     .sort((a, b) => a.distance_m - b.distance_m))
