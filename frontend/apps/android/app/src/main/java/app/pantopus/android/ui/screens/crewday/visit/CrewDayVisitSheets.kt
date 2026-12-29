@@ -69,6 +69,7 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.NoDate -> if (proposal != null) LeaveSheet(visit, viewModel, busy, problem, onClose, fromDates = true)
         CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
+        CrewDayVisitSheet.HomeSave -> HomeSaveSheet(viewModel, busy == CrewDayVisitViewModel.HOME_SAVE, problem, onClose)
         CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
     }
 }

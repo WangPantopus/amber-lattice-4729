@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.crewday.CrewDayReport
@@ -290,9 +295,11 @@ private fun Refused(
     CrewDayButton("Delete from this phone", onDelete, Modifier.testTag("crewDay.report.discard"), CrewDayButtonStyle.Quiet)
 }
 
+private val STOPS_HEIGHT = 380.dp
+
 private val CLOCK = DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a", Locale.US)
 
-private fun clock(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(CLOCK)
+internal fun clock(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(CLOCK)
 
 @Composable
 private fun ColumnScope.InThisReport(
@@ -328,7 +335,7 @@ private fun Arrived(
         when {
             sent.another -> "Someone else on the route reported it first. Theirs is the one the household sees."
             sent.earlier -> "The household sees that one. What you changed after it wasn't sent. Message them if it matters."
-            else -> "The household can look at it now. ${home.state.line.orEmpty()}".trim()
+            else -> "Pantopus has your report. ${home.state.line.orEmpty()}".trim()
         },
     ) {
         CrewDayButton("Back to the route", onRoute, Modifier.testTag("crewDay.report.route"))
@@ -350,6 +357,17 @@ internal fun CrewDayUnsentReports(
     homeId: String? = null,
     viewModel: CrewDayUnsentReportsViewModel = hiltViewModel(),
 ) {
+    val stops by viewModel.stops.collectAsStateWithLifecycle(emptyList())
+    val heard by viewModel.heard.collectAsStateWithLifecycle()
+    // Only on the home's own page: elsewhere it wouldn't say which home it is about.
+    homeId?.let { id -> heard[id]?.let { StopArrived(it) { viewModel.readStop(id) } } }
+    val halted = stops.filter { (businessId == null || it.businessId == businessId) && (homeId == null || it.homeId == homeId) }
+    if (halted.isNotEmpty()) {
+        // It stands over the page, so it scrolls by itself before it could push the page away.
+        Column(modifier = Modifier.heightIn(max = STOPS_HEIGHT).verticalScroll(rememberScrollState())) {
+            halted.forEach { stop -> key(stop.homeId) { UnsentStop(stop, viewModel) } }
+        }
+    }
     val all by viewModel.unsent.collectAsStateWithLifecycle(emptyList())
     val shown = all.filter { (businessId == null || it.businessId == businessId) && (homeId == null || it.homeId == homeId) }
     if (shown.isEmpty()) return

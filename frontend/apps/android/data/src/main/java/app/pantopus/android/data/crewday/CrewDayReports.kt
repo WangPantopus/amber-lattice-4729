@@ -55,6 +55,7 @@ class CrewDayReports
     constructor(
         @ApplicationContext private val context: Context,
         private val store: CrewDayReportStore,
+        private val halts: CrewDayStops,
         private val repository: CrewDayCrewRepository,
         private val auth: AuthRepository,
         network: NetworkMonitor,
@@ -83,6 +84,15 @@ class CrewDayReports
         /** The signed-in person's own, by home. */
         val reports: Flow<Map<String, CrewDayReport>> =
             combine(all, auth.state) { reports, _ -> reports.filterValues { it.accountId == account() } }
+
+        /** Stops of the signed-in person that the server hasn't confirmed, by home. */
+        val stops: Flow<Map<String, CrewDayKeptStop>> =
+            combine(halts.kept, auth.state) { stops, _ -> stops.filterValues { it.accountId == account() } }
+
+        /** What became of stops that arrived, by home. */
+        val heardStops: StateFlow<Map<String, String>> = halts.heard
+
+        fun readStop(homeId: String) = halts.forget(homeId)
 
         private val _sending = MutableStateFlow<Set<String>>(emptySet())
         val sending: StateFlow<Set<String>> = _sending.asStateFlow()
@@ -119,6 +129,7 @@ class CrewDayReports
                 saved.putAll(kept)
                 _sent.value = emptyMap()
                 all.value = kept
+                halts.load(me)
                 loadedFor = me
             }
         }
@@ -126,10 +137,67 @@ class CrewDayReports
         /** Sends whatever still waits. */
         suspend fun resume() {
             load()
+            halts.kept.value.values.filter { it.problem == null && it.accountId == account() }.forEach {
+                CrewDayReportWorker.scheduleStop(context, it.homeId, fresh = false)
+                scope.launch { deliver(it.homeId) }
+            }
             all.value.values.filter { it.stage == CrewDayReport.WAITING && it.accountId == account() }.forEach {
                 CrewDayReportWorker.schedule(context, it.homeId)
                 scope.launch { deliver(it.homeId) }
             }
+        }
+
+        /** Work stops here: kept on the phone first, then sent, before anything else about this home. */
+        suspend fun stopWork(
+            home: CrewDayHomeDto,
+            businessId: String,
+            reason: String,
+            title: String,
+            note: String,
+        ) {
+            load()
+            val me = account() ?: return
+            hold(CrewDayKeptStop(me, home.id, businessId, home.label, reason, title, note.trim(), System.currentTimeMillis()))
+            CrewDayReportWorker.lookAfter(context)
+            sendStop(home.id)
+        }
+
+        /** More words for a stop that hasn't arrived. */
+        fun addToStop(
+            homeId: String,
+            note: String,
+        ) {
+            scope.launch {
+                // Waits for a try under way: what already arrived can't be changed here any more.
+                turn(homeId).withLock { mine(homeId)?.let { hold(it.copy(note = note.trim())) } }
+                sendStop(homeId)
+            }
+        }
+
+        fun trySendingStop(homeId: String) = sendStop(homeId)
+
+        /** Not stopped after all, or a refusal that was read. A finished report of the same home that waited behind it goes on. */
+        fun takeBackStop(homeId: String) {
+            scope.launch {
+                CrewDayReportWorker.cancelStop(context, homeId)
+                turn(homeId).withLock { halts.remove(homeId) }
+                resume()
+            }
+        }
+
+        /** Somebody was hurt and the server isn't known to have heard: worth a word before a chosen sign-out deletes it. */
+        suspend fun holdsUnsentHurt(): Boolean {
+            load()
+            return halts.kept.value.values.any { it.isHurt && it.accountId == account() }
+        }
+
+        private suspend fun hold(stop: CrewDayKeptStop) = halts.keep(stop) { account() == stop.accountId }
+
+        private fun mine(homeId: String): CrewDayKeptStop? = halts.kept.value[homeId]?.takeIf { it.accountId == account() }
+
+        private fun sendStop(homeId: String) {
+            CrewDayReportWorker.scheduleStop(context, homeId, fresh = true)
+            scope.launch { deliver(homeId) }
         }
 
         /** Opens a report for [home], or leaves the one already begun as it is. [agreed]: what the crew does there. */
@@ -238,15 +306,15 @@ class CrewDayReports
          * background jobs are cancelled, a delivery under way is stopped and waited for, and only then the files go. A
          * request the server already has can't be called back; its answer changes nothing here.
          */
-        suspend fun clearAccount() = leave { store.clear() }
+        suspend fun clearAccount() = leave(files = true)
 
         /**
          * The server ended the session, the person didn't: everything stops as above, but a finished report that waits for
          * signal stays, encrypted, for the same person. Whoever else signs in next has it deleted.
          */
-        suspend fun sessionEnded() = leave { }
+        suspend fun sessionEnded() = leave(files = false)
 
-        private suspend fun leave(files: () -> Unit) {
+        private suspend fun leave(files: Boolean) {
             leaving = auth.state.value
             CrewDayReportWorker.cancelAll(context)
             deliveriesJob.children.toList().forEach { it.cancelAndJoin() }
@@ -255,7 +323,8 @@ class CrewDayReports
                 _sent.value = emptyMap()
                 saved.clear()
                 loadedFor = null
-                withContext(Dispatchers.IO) { files() }
+                if (files) withContext(Dispatchers.IO) { store.clear() }
+                halts.leave(files)
             }
         }
 
@@ -265,8 +334,9 @@ class CrewDayReports
          */
         suspend fun lookAfter(): Boolean {
             withContext(Dispatchers.IO) { store.sweep() }
+            val stops = withContext(Dispatchers.IO) { halts.sweep() }
             resume()
-            return withContext(Dispatchers.IO) { store.hasAny() }
+            return stops || withContext(Dispatchers.IO) { store.hasAny() }
         }
 
         enum class Delivery { DONE, LATER }
@@ -287,6 +357,9 @@ class CrewDayReports
         private suspend fun deliverNow(homeId: String): Delivery {
             load()
             return turn(homeId).withLock {
+                // The stop goes first. Until it is through, or taken back, nothing says that this home's work was finished.
+                val stop = mine(homeId)
+                if (stop != null && !sent(stop)) return@withLock if (mine(homeId)?.problem == null) Delivery.LATER else Delivery.DONE
                 val report = all.value[homeId]?.takeIf { it.stage == CrewDayReport.WAITING && it.accountId == account() }
                 if (report == null) {
                     Delivery.DONE
@@ -301,14 +374,32 @@ class CrewDayReports
             }
         }
 
-        private suspend fun deliver(report: CrewDayReport): Delivery {
+        private suspend fun sent(stop: CrewDayKeptStop): Boolean {
+            if (stop.problem != null) return false
+            _sending.update { it + stop.homeId }
+            return try {
+                halts.send(stop)
+            } finally {
+                _sending.update { it - stop.homeId }
+            }
+        }
+
+        /** Sends the photos that aren't up yet; null once all are, and the report itself can go. */
+        private suspend fun photosUp(report: CrewDayReport): Delivery? {
             for (photo in report.photos.filter { it.path == null }) {
+                if (mine(report.homeId) != null) return Delivery.LATER
                 val jpeg = photo(report.homeId, photo.id) ?: return refuse(report.homeId, UNREADABLE)
                 when (val up = repository.uploadWorkPhoto(report.homeId, jpeg)) {
                     is NetworkResult.Success -> arrived(report.homeId, photo.id, up.data)
                     is NetworkResult.Failure -> return failed(report.homeId, up.error)
                 }
             }
+            // Stopped while the photos went up: the stop goes first.
+            return Delivery.LATER.takeIf { mine(report.homeId) != null }
+        }
+
+        private suspend fun deliver(report: CrewDayReport): Delivery {
+            photosUp(report)?.let { return it }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct()) }
@@ -391,13 +482,13 @@ class CrewDayReports
 
         private fun turn(homeId: String) = deliveries.getOrPut(homeId) { Mutex() }
 
-        private companion object {
-            const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
+        internal companion object {
+            private const val UNREADABLE = "One of the photos can't be read on this phone any more. Take it out and add another."
             const val SERVER_FAULT = 500
-            val REFUSALS = 400 until SERVER_FAULT
+            private val REFUSALS = 400 until SERVER_FAULT
 
             /** Signed out for now, timed out, asked too often. */
             val WAIT = setOf(401, 408, 429)
-            val GONE = setOf(403, 404)
+            private val GONE = setOf(403, 404)
         }
     }

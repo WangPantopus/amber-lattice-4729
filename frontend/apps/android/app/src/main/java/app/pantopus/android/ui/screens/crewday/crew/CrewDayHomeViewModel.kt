@@ -2,12 +2,14 @@ package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
@@ -18,8 +20,12 @@ import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -28,6 +34,7 @@ import javax.inject.Inject
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class CrewDayHomeViewModel
     @Inject
     constructor(
@@ -40,6 +47,16 @@ class CrewDayHomeViewModel
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
+
+        /** Homes whose stop is still on this phone. Once one arrives, the page is read again. */
+        val held: StateFlow<Set<String>> = reports.stops.map { it.keys }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+        init {
+            viewModelScope.launch {
+                held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
+                    .collect { (_, arrived) -> if (arrived) refresh() }
+            }
+        }
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> = repository.home(id)
 
@@ -139,6 +156,30 @@ class CrewDayHomeViewModel
 
         fun startWork() = step("start") { repository.startWork(id) }
 
+        /** `here`, `skip`, `access-restored` or `resume`: a tap and nothing to write. */
+        fun simple(key: String) = step(key, SIMPLE_STEPS[key]) { repository.homeStep(id, key.replace('_', '-')) }
+
+        /** Kept on the phone first, so it holds without signal; the page says that nobody was told until the server has it. */
+        fun stopWork(
+            reason: String,
+            title: String,
+            note: String,
+        ) {
+            val home = state.value.loaded ?: return
+            viewModelScope.launch {
+                reports.stopWork(home, businessId, reason, title, note)
+                finish(STOP)
+            }
+        }
+
+        fun reportStopped(body: CrewDayStopReportBody) =
+            step(STOP_REPORT, "Sent to your manager.") { repository.reportStopped(id, body).also(::answered) }
+
+        fun noteDamage(note: String) =
+            step(DAMAGE, "Noted. Go on if it's safe.") {
+                repository.noteDamage(id, CrewDayDamageBody(note.trim(), answerPhotos.paths)).also(::answered)
+            }
+
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
@@ -154,6 +195,15 @@ class CrewDayHomeViewModel
             const val TOLD = "They know when to expect you."
         }
     }
+
+/** Steps of a stop that are done with the tap, and what is said after them. */
+internal val SIMPLE_STEPS =
+    mapOf(
+        "here" to "They know you're here.",
+        "skip" to "Skipped for now. It's last on today's route.",
+        "access_restored" to "You can go back in.",
+        "resume" to "Work goes on.",
+    )
 
 /** How long the household is asked to look out for the crew, from the time it gave. */
 private const val WINDOW_MINUTES = 30L

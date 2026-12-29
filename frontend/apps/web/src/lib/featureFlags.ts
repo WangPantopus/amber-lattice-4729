@@ -115,8 +115,8 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.personas, /^\/app\/identity(?:\/|$)/],
   // #2 + #4: Professional mode, a second public profile for open gig work.
   [launchFeatures.personas && launchFeatures.openGigs, /^\/app\/professional(?:\/|$)/],
-  // #3 Marketplace.
-  [launchFeatures.marketplace, /^\/app\/(?:marketplace|my-listings|saved-listings|listing-offers)(?:\/|$)/],
+  // #3 Marketplace. The page of an item whose buyer's card is held stays: it opens for its two people alone, who can still confirm or cancel it.
+  [launchFeatures.marketplace, /^\/app\/(?:marketplace(?!\/[0-9a-f-]{36}\/handover\/[0-9a-f-]{36}\/?$)|my-listings|saved-listings|listing-offers)(?:\/|$)/i],
   [launchFeatures.marketplace, /^\/(?:listing|listings|marketplace)(?:\/|$)/],
   // #4 Open Gigs: browse, composers, bookmarks and bids.
   [launchFeatures.openGigs, /^\/app\/gigs(?:\/new|\/saved)?\/?$/],
@@ -158,6 +158,9 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   // Postcard verification (/app/homes/<id>/verify-postcard) stays.
   [launchFeatures.mailbox, /^\/app\/mailbox(?:\/|$)/],
 ];
+
+/** One item's own address. While the Marketplace is hidden, nothing links to it; an old link leads its buyer and its seller to what is still held, and anybody else to Place (marketplace/[id]/page.tsx). */
+export const isItemPath = (pathname: string): boolean => /^\/app\/marketplace\/[0-9a-f-]{36}\/?$/i.test(pathname);
 
 /** True when `path` opens a page of a feature hidden for the first launch. */
 export function isLaunchCutPath(path: string): boolean {

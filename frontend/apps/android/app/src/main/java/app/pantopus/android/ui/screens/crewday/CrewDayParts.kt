@@ -407,7 +407,8 @@ fun CrewDayQuiet(
     align: TextAlign? = null,
 ) = Text(text, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary, textAlign = align, modifier = modifier)
 
-enum class CrewDayButtonStyle { Primary, Secondary, Quiet, Danger }
+/** [Stop]: outlined in red, for a step that has to be found at once and never pressed by habit. */
+enum class CrewDayButtonStyle { Primary, Secondary, Quiet, Danger, Stop }
 
 /** The server's `style` for an action. */
 fun crewDayButtonStyle(style: String): CrewDayButtonStyle =
@@ -419,6 +420,7 @@ fun crewDayButtonStyle(style: String): CrewDayButtonStyle =
 
 /** A button 48 dp or taller whose label wraps; the crew's screens draw it in Business Mode's violet. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun CrewDayButton(
     label: String,
     onClick: () -> Unit,
@@ -433,14 +435,21 @@ fun CrewDayButton(
         when (style) {
             CrewDayButtonStyle.Primary -> actionAccent()
             CrewDayButtonStyle.Danger -> PantopusColors.error
-            CrewDayButtonStyle.Secondary -> PantopusColors.appSurface
+            CrewDayButtonStyle.Secondary, CrewDayButtonStyle.Stop -> PantopusColors.appSurface
             CrewDayButtonStyle.Quiet -> Color.Transparent
         }
     val ink =
         when (style) {
             CrewDayButtonStyle.Secondary -> PantopusColors.appText
             CrewDayButtonStyle.Quiet -> PantopusColors.appTextSecondary
+            CrewDayButtonStyle.Stop -> PantopusColors.error
             else -> PantopusColors.appTextInverse
+        }
+    val edge =
+        when (style) {
+            CrewDayButtonStyle.Secondary -> PantopusColors.appBorderStrong
+            CrewDayButtonStyle.Stop -> PantopusColors.error
+            else -> null
         }
     val shape = RoundedCornerShape(Radii.lg)
     Row(
@@ -451,7 +460,7 @@ fun CrewDayButton(
                 .alpha(if (enabled) 1f else DISABLED)
                 .clip(shape)
                 .background(fill)
-                .then(if (style == CrewDayButtonStyle.Secondary) Modifier.border(1.dp, PantopusColors.appBorderStrong, shape) else Modifier)
+                .then(if (edge != null) Modifier.border(1.dp, edge, shape) else Modifier)
                 .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterHorizontally),
