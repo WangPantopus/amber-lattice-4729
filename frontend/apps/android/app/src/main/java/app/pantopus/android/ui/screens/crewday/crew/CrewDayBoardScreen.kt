@@ -374,6 +374,10 @@ private fun NoHomes(
     }
 }
 
+/** A percent only where it is true for every home of the day; the amount is the server's own. */
+private fun CrewDayMoneyDto.feeLabel(): String =
+    feePct?.takeIf { !feeMixed && it > 0 }?.let { "Pantopus fee (${percent(it)} before tax)" } ?: "Pantopus fee"
+
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @Composable
 private fun Money(
@@ -414,10 +418,7 @@ private fun Money(
         CrewDayRows(
             listOf(
                 CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText(
-                    if (money.feeMixed) "Pantopus fee" else "Pantopus fee (${percent(money.feePct)} before tax)",
-                    crewDollars(-money.feeCents),
-                ),
+                CrewDayRowText(money.feeLabel(), crewDollars(-money.feeCents)),
             ),
             ink = ink,
             quiet = ink,

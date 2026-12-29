@@ -281,7 +281,8 @@ data class CrewDayRouteDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayMoneyDto(
     val homes: Int = 0,
-    @Json(name = "fee_pct") val feePct: Double = 0.0,
+    /** One home's rate; true for the day only without [feeMixed]. */
+    @Json(name = "fee_pct") val feePct: Double? = null,
     /** Homes pay different rates: then no one percent is true. */
     @Json(name = "fee_mixed") val feeMixed: Boolean = false,
     @Json(name = "customer_total_cents") val customerTotalCents: Int = 0,
