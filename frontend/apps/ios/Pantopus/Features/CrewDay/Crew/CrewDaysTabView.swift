@@ -94,35 +94,40 @@ struct CrewDaysTabView: View {
         let isEmpty = list.needsYou.isEmpty && list.active.isEmpty && list.drafts.isEmpty && list.past.isEmpty
         let canMake = list.canEdit && list.readiness.ready
         if CrewDayKeptReports.any() { CrewDayKeptReports().crewDaySection(.leading, -1) }
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            CrewDayWords(
-                text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "
-                    + "card processing included.",
-                isQuiet: true
-            )
-            if canMake, !isEmpty {
-                PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
-                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
-                    .accessibilityIdentifier("crewDay.fill")
-            }
-        }
-        .crewDaySection(.leading, 0)
         if let closed = list.paidRoutes?.closedText {
             CrewDayStateCard(tone: "info", title: "New paid bookings are closed", words: closed)
                 .accessibilityIdentifier("crewDay.paidRoutes")
                 .crewDaySection(.leading, 1)
         }
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
+        // What the crew has comes first, then homes looking for one, then making another day.
         if !list.requests.isEmpty {
-            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.leading, 2)
+            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.trailing, 5)
         } else if let note = list.requestsNote, !note.isEmpty {
-            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.leading, 2)
+            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
         if !list.active.isEmpty { days("Open", list.active).crewDaySection(.leading, 4) }
-        if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.trailing, 5) }
-        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 6) }
+        if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
+        // A first day has its own two cards instead of the buttons.
+        if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
+        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 7) }
         if isEmpty, canMake { firstTime }
+    }
+
+    private func making(_ list: CrewDayListDTO, canMake: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if canMake {
+                CrewDayIconButton(title: "Create a Crew Day", icon: .plus) { new(.blank) }.accessibilityIdentifier("crewDay.create")
+                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
+                    .accessibilityIdentifier("crewDay.fill")
+            }
+            CrewDayWords(
+                text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "
+                    + "card processing included.",
+                isQuiet: true
+            )
+        }
     }
 
     private func group(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {
@@ -193,7 +198,7 @@ struct CrewDaysTabView: View {
             CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
             PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
-        .crewDaySection(.leading, 7)
+        .crewDaySection(.leading, 8)
         CrewDayPanel {
             Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
             CrewDayHeading(text: "Fill my remaining schedule")
@@ -203,7 +208,7 @@ struct CrewDaysTabView: View {
             )
             GhostButton(title: "Fill a day") { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
         }
-        .crewDaySection(.trailing, 8)
+        .crewDaySection(.trailing, 9)
     }
 }
 
