@@ -123,7 +123,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
       then?.();
     } catch (error) {
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
-      if (apiError(error).code === 'CHANGED') load();
+      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE'].includes(String(apiError(error).code))) load();
     }
     setBusy('');
   };

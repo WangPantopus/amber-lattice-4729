@@ -16,8 +16,10 @@ export interface GoneLink { why: 'off' | 'account' | 'unknown'; title: string; t
 export function goneLink(error: unknown): GoneLink | null {
   const { status, code, message } = apiError(error);
   const title = (error as { data?: { title?: string } })?.data?.title;
-  if (status === 410 && code === 'LINK_OFF') return { why: 'off', title: title ?? 'This link no longer works', text: message };
-  if (status === 410 && code === 'LINK_IN_ACCOUNT') return { why: 'account', title: title ?? 'This visit is in an account now', text: message };
+  // The server's sentence begins with its title, for a page that shows only one of them.
+  const rest = title && message.startsWith(`${title}. `) ? message.slice(title.length + 2) : message;
+  if (status === 410 && code === 'LINK_OFF') return { why: 'off', title: title ?? 'This link no longer works', text: rest };
+  if (status === 410 && code === 'LINK_IN_ACCOUNT') return { why: 'account', title: title ?? 'This visit is in an account now', text: rest };
   if (status === 404) return { why: 'unknown', title: "This link doesn't open a visit", text: 'Check that it is the whole link, or ask for a new one.' };
   return null;
 }
@@ -35,11 +37,13 @@ export default function LinkAgain({ gone = null }: { gone?: GoneLink | null }) {
   const answer = useRef<HTMLDivElement>(null);
   const [signedIn, setSignedIn] = useState(false);
   useEffect(() => setSignedIn(getAuthToken() !== null), []);
-  useEffect(() => { if (sent) answer.current?.focus(); }, [sent]);
+  // Also when this takes the place of a visit that was open.
+  useEffect(() => { if (sent || gone) answer.current?.focus(); }, [sent, gone]);
+  const field = () => document.getElementById('link-again')?.querySelector('input')?.focus();
   const looksRight = /^\S+@\S+\.\S+$/.test(email.trim());
   const send = async () => {
     if (busy) return;
-    if (!looksRight) { setPressed(true); document.getElementById('link-again')?.querySelector('input')?.focus(); return; }
+    if (!looksRight) { setPressed(true); field(); return; }
     setBusy(true);
     setProblem('');
     try {
@@ -55,18 +59,18 @@ export default function LinkAgain({ gone = null }: { gone?: GoneLink | null }) {
     <PublicFrame signInTo={signedIn ? null : '/app/crew-days'}>
       <div className="mx-auto max-w-md space-y-5 px-4 py-6 sm:py-10">
         <h1 className="text-2xl font-bold tracking-tight text-app-text">{gone ? 'Your private link' : 'Get back to your visit'}</h1>
-        <div ref={answer} tabIndex={-1} className="outline-none empty:hidden">{sent ? <StateCard tone="good" title={sent.title} body={sent.text} /> : gone && <StateCard tone="neutral" title={gone.title} body={gone.text} />}</div>
+        <div ref={answer} tabIndex={-1} className="outline-none empty:hidden">{sent ? <StateCard tone="good" title={sent.title} body={sent.text} /> : gone && <StateCard tone="neutral" title={gone.title} body={gone.why === 'account' && signedIn ? "If it isn't in your list, sign in with the account it was saved to." : gone.text} />}</div>
         {gone?.why === 'account' ? (
           signedIn ? <Link href="/app/crew-days" className={primaryButton}>Your Crew Days</Link> : <Link href={authPageHref('/login', '/app/crew-days')} className={primaryButton}>Sign in</Link>
         ) : (
           <>
             {!sent ? (
               <Card><form id="link-again" noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-                <Field label="The email you booked with" error={pressed && !looksRight ? 'Enter your whole email address.' : null}>{(p) => <TextInput {...p} type="email" autoComplete="email" inputMode="email" value={email} placeholder="you@example.com" onChange={(e) => { setProblem(''); setEmail(e.target.value); }} />}</Field>
+                <Field label="The email your updates go to" hint="The one you booked with, or the new one if you changed it." error={pressed && !looksRight ? 'Enter your whole email address.' : null}>{(p) => <TextInput {...p} type="email" autoComplete="email" inputMode="email" value={email} placeholder="you@example.com" onChange={(e) => { setProblem(''); setEmail(e.target.value); }} />}</Field>
                 <Problem>{problem}</Problem>
                 <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Send me my private link</Busy></button>
               </form></Card>
-            ) : <button type="button" className={`${quietButton} -ml-3`} onClick={() => { setSent(null); setEmail(''); setPressed(false); }}>Use another email address</button>}
+            ) : <button type="button" className={`${quietButton} -ml-3`} onClick={() => { setSent(null); setEmail(''); setPressed(false); setTimeout(field, 0); }}>Use another email address</button>}
             <p className="flex items-start gap-2 text-sm leading-5 text-app-text-secondary"><ShieldCheck className="mt-0.5 h-4 w-4 flex-none" aria-hidden />We never say on this page whether an address has a visit.</p>
             <div className="-ml-3">
               <button type="button" aria-expanded={lost} className={quietButton} onClick={() => setLost(!lost)}>I can&apos;t use that email any more</button>

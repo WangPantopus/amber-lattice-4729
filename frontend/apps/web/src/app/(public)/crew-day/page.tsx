@@ -66,7 +66,7 @@ const QUESTIONS = [
   },
   {
     q: 'I booked without an account and lost the email. How do I get back?',
-    a: 'Enter the email you booked with at pantopus.com/crew-day/visit/find. If a visit uses it, we send its private link there again.',
+    a: 'Enter the email your updates go to at pantopus.com/crew-day/visit/find. If a visit uses it, we send its private link there again.',
   },
   {
     q: 'What happens if it rains?',

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -67,7 +67,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       {hold && (hold.ended || hold.before_due ? <div className="mt-3"><StateCard tone="warn" title={hold.text} body={hold.ended ? 'The household has to approve the payment again.' : 'That is before our deadline. After it, the household has to approve the payment again.'} /></div> : <p className="mt-3 text-sm leading-5 text-app-text-strong">{hold.text}.</p>)}
       {visit.payment_waits && <div className="mt-3"><StateCard tone={visit.payment_waits.unanswered ? 'warn' : 'info'} title={visit.payment_waits.text} body={visit.payment_waits.since_text} /></div>}
       {visit.case && <CaseFacts problem={{ ...visit.case, case_no: visit.case.case_no ?? visit.case_no, owner_text: null }} className="mt-3" />}
-      {visit.can && <CaseOwner visit={visit} staff={staff} onChange={onChange} />}
+      {visit.can && (visit.can.take || visit.can.hand_over || visit.owner) && <CaseOwner visit={visit} staff={staff} onChange={onChange} />}
       {visit.stop && <div className="mt-3 space-y-3"><Stopped stop={visit.stop} /></div>}
       {visit.case && (
         <div className="mt-3 space-y-3">
@@ -82,6 +82,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       </div>
       {(open || visit.can_refund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+          {open && visit.case?.own_appeal_text && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{visit.case.own_appeal_text}</p>}
           <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : charged ? 'Money back' : 'Money off'}</p>
           <Field label="Your note" hint={visit.stop?.reason === 'wrong_home' ? 'This household may not know about the wrong home. A note goes to the household; "Work may go on" tells only the crew.' : waits ? 'Needed. A note goes to the household, and the crew can read it too. "Work may go on" tells only the crew.' : 'Needed for every decision. A note goes to the household, and the crew can read it too.'}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
@@ -193,14 +194,21 @@ export default function AdminCrewDays() {
   // A case by its number, closed ones too. Null: the whole list.
   const [found, setFound] = useState<string | null>(null);
   const [find, setFind] = useState('');
+  const [looking, setLooking] = useState(false);
+  const asked = useRef(0);
   const load = useCallback((next: Tab, number = '') => {
     setTab(next);
     setFound(number || null);
-    const failed = (error: unknown) => setProblem(apiError(error).message);
-    if (next !== 'queue') { crewDays.adminList(next, number || undefined).then((r) => { setList(r); setProblem(''); }).catch(failed); return; }
+    // Only the newest question counts, and what was found before is not there to be decided on by mistake.
+    asked.current += 1;
+    const mine = asked.current;
+    if (number) { setLooking(true); setList((now) => now && { ...now, items: [] }); } else setLooking(false);
+    const failed = (error: unknown) => { if (asked.current !== mine) return; setLooking(false); setProblem(apiError(error).message); };
+    if (next !== 'queue') { crewDays.adminList(next, number || undefined).then((r) => { if (asked.current !== mine) return; setList(r); setLooking(false); setProblem(''); }).catch(failed); return; }
     Promise.all([crewDays.adminList('problems'), crewDays.adminList('waiting'), crewDays.adminList('requests')]).then(async ([problems, waiting, requests]) => {
       // An older server doesn't know this list, and would answer with another.
       const payments = problems.counts.payments ? (await crewDays.adminList('payments')).items as crewDays.AdminCrewDayVisit[] : [];
+      if (asked.current !== mine) return;
       setList(problems);
       setQueue({ problems: problems.items as Queue['problems'], payments: payments.filter((visit) => visit.payment_waits?.unanswered), waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
       setProblem('');
@@ -222,7 +230,8 @@ export default function AdminCrewDays() {
           <div className="min-w-[min(14rem,100%)] flex-1"><Field label="Find a case by its number" hint="Closed ones too.">{(p) => <TextInput {...p} autoComplete="off" autoCapitalize="characters" value={find} placeholder="CD-1F2E-3D4C" onChange={(e) => setFind(e.target.value)} />}</Field></div>
           <button type="submit" className={`${secondaryButton} !w-auto mb-6`} disabled={!find.trim()}>Find it</button>{found && <button type="button" className={`${quietButton} mb-6`} onClick={() => { setFind(''); load('problems'); }}>Show all</button>}</form>
       )}
-      {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{found ? `No case has the number ${found}.` : 'Nothing here.'}</p>}
+      {found && list.tab === tab && list.items.length > 0 && <p role="status" className="text-sm font-semibold text-app-text">{list.items.length} {list.items.length === 1 ? 'case' : 'cases'} found.</p>}
+      {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{looking ? 'Looking…' : problem ? '' : found ? `No case has the number ${found}.` : 'Nothing here.'}</p>}
       {list.tab === tab && list.items.map((item) => {
         if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '')} />;
         if (tab === 'requests') {
