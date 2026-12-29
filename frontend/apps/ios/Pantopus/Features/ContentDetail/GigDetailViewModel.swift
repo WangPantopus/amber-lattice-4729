@@ -1662,9 +1662,13 @@ public final class GigDetailViewModel {
             await load()
             return current()
         } catch {
-            deliveryProofFailureMessage = (error as? LocalizedError)?.errorDescription
+            recordProofFailure(error, ifCurrent: current())
             return false
         }
+    }
+
+    private func recordProofFailure(_ error: Error, ifCurrent current: Bool) {
+        if current { deliveryProofFailureMessage = (error as? LocalizedError)?.errorDescription }
     }
 
     /// Why the last delivery proof send failed, when the server or network said; the sheet shows it.
@@ -2072,7 +2076,13 @@ public extension GigDetailViewModel {
     /// rung. Returns `nil` on success.
     @discardableResult
     func advanceFulfillment(to status: GigFulfillmentStatus) async -> String? {
-        guard !fulfillmentActionInFlight else { return nil }
+        guard !fulfillmentActionInFlight, !assignmentPending, !assignmentIdentityChanged,
+              let original = rawGig, viewerIsWorker || viewerIsOwner else { return nil }
+        let read = readID
+        func current() -> Bool {
+            readID == read && !assignmentPending && !assignmentIdentityChanged && !Task.isCancelled
+                && rawGig.map { Self.matchesStartAssignment($0, original) } == true
+        }
         fulfillmentActionInFlight = true
         defer { fulfillmentActionInFlight = false }
         do {
@@ -2082,6 +2092,7 @@ public extension GigDetailViewModel {
                     body: GigFulfillmentStatusBody(status: status)
                 )
             )
+            guard current() else { return nil }
             fulfillment = GigActiveStatusResponse(
                 gigId: gigId,
                 gigStatus: rawGig?.status,
@@ -2092,6 +2103,7 @@ public extension GigDetailViewModel {
             )
             return nil
         } catch {
+            guard current() else { return nil }
             return (error as? APIError)?.errorDescription ?? "Failed to update status"
         }
     }
