@@ -108,6 +108,8 @@ const over = () => new CrewDayError(409, 'ASK_CLOSED', 'This is over. The visit 
 async function ask(booking, day, who, body = {}) {
   if (live(booking)) throw new CrewDayError(409, 'ALREADY_ASKED', 'You already asked for another day. Take that back first.');
   if (!mayAsk(booking, day)) throw new CrewDayError(409, 'NOT_ASKABLE', (askOf(booking)?.count || 0) >= TIMES ? 'You asked three times. Write to the crew instead.' : 'This visit can\'t move now. You can still cancel free, or write to the crew.');
+  // Nobody could agree to it now.
+  await require('./paidRoutes').mustNotBeStopped('household');
   const dates = datesFrom(booking, day, body.dates);
   const asked = await bookings().transition(booking, ['booked'], { proposal: withAsk(booking, { id: crypto.randomUUID(), state: 'open', dates, note: noteFrom(body.note), terms: termsFrom(booking, body.card_ok), asked_at: nowIso(), due_at: dueIn(booking, day, ANSWER_HOURS),
     offer: null, crew_note: null, count: (askOf(booking)?.count || 0) + 1 }) }, unchanged(booking));
@@ -133,8 +135,8 @@ async function clash(day, to) {
 }
 
 /** Moves the visit, or says why it couldn't: { moved } or { failure }. */
-async function move(booking, day, to, note = askOf(booking).crew_note || null) {
-  await require('./paidRoutes').mustNotBeStopped();
+async function move(booking, day, to, side, note = askOf(booking).crew_note || null) {
+  await require('./paidRoutes').mustNotBeStopped(side);
   const proposal = withAsk(booking, { state: 'answered', offer: to, crew_note: note, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
@@ -169,6 +171,8 @@ async function answerCrew(booking, day, userId, body = {}) {
   }
   // Extra work is agreed for the visit it was proposed at: that comes first.
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'This home hasn\'t answered your extra work yet. Take that back or wait for the answer, then agree to a day.');
+  // Also when the home still has to say yes to it: it couldn't.
+  await require('./paidRoutes').mustNotBeStopped('crew');
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
   pilot.mustFit(to, { field: 'date' });
@@ -179,7 +183,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const note = noteFrom(body.note);
   if (why) return offer(booking, day, to, { why, note });
   // The crew never reads that it was the card, also not when the bank gave no answer.
-  const { moved, failure } = await move(booking, day, to, note).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
+  const { moved, failure } = await move(booking, day, to, 'crew', note).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
   if (moved) return moved;
   // Read again: another tap may have finished it meanwhile, or the home taken it back. Only a card that was refused is a question.
   const now = await bookings().loadBooking(booking.id);
@@ -205,7 +209,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (!termsFrom(booking, body.card_ok)) throw invalid('Check the amount and the card, then say yes.', 'card_ok');
   pilot.mustFit(asked.offer);
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
-  const { moved, failure } = await move(booking, day, asked.offer);
+  const { moved, failure } = await move(booking, day, asked.offer, 'household');
   if (moved) return moved;
   if (failure === 'busy') {
     const now = await bookings().loadBooking(booking.id);
