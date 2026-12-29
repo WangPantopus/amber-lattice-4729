@@ -23,6 +23,7 @@ import Review from './Review';
 import ShareSheet from './ShareSheet';
 import WhereUpdatesGo from './WhereUpdatesGo';
 import { goneLink, type GoneLink } from './LinkAgain';
+import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
@@ -119,6 +120,15 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
     } finally { setBusy(''); }
+  };
+  // Said beside the box itself: whoever unticks it has to see that it wasn't kept.
+  const [unheard, setUnheard] = useState('');
+  const hear = async (on: boolean) => {
+    if (busy) return;
+    setBusy('hear');
+    setUnheard('');
+    try { setVisit((await crewDays.hearAgain(id, on, who)).booking); } catch (error) { setUnheard(`${on ? "This wasn't kept." : "The emails aren't stopped yet."} ${apiError(error).message}`); }
+    setBusy('');
   };
   /** From the tap up to where it now stands. */
   const showStanding = () => setTimeout(() => { window.scrollTo({ top: 0 }); standing.current?.focus({ preventScroll: true }); }, 0);
@@ -409,9 +419,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               {scope && <p className="mt-3 text-sm leading-5 text-app-text-strong">{scope}</p>}
             </Card>
           )}
-          {settled && visit.status === 'paid' && !visit.is_guest && (
+          {visit.reminder && <div className="order-4"><SeasonReminder reminder={visit.reminder} onChange={async (on, months) => setVisit((await crewDays.setReminder(id, { on, months }, who)).booking)} /></div>}
+          {/* From a server that doesn't say when yet. */}
+          {settled && visit.status === 'paid' && !visit.is_guest && visit.reminder === undefined && (
             <div className="order-4"><Choice type="checkbox" checked={visit.remind_next_season} onChange={() => void run('remind', () => crewDays.remindNextSeason(id, !visit.remind_next_season, who))} title="Remind me next season" detail="We ask first. Nothing is ever booked for you." /></div>
           )}
+          {visit.hear_again && <div className="order-4"><Choice type="checkbox" checked={visit.hear_again.on} onChange={() => void hear(!visit.hear_again?.on)} title={visit.hear_again.title} detail={visit.hear_again.text} />{unheard && <div className="mt-2"><Problem>{unheard}</Problem></div>}</div>}
           {settled && visit.status === 'paid' && !who && <div className="order-4"><HomeSave bookingId={id} /></div>}
           {settled && quiet.length > 0 && <Card title="Something wrong?" className="order-4"><p className="mb-3 text-sm leading-5 text-app-text-secondary">Tell Pantopus support about this visit. {crewName === 'the crew' ? 'The crew' : crewName} sees it too, so they can put it right.</p><div className="space-y-2">{quiet.map((action) => button({ ...action, style: 'secondary' }))}</div></Card>}
           {visit.who_sees && visit.who_sees.length > 0 && !settled && <WhoSees lines={visit.who_sees} className="order-5" />}
