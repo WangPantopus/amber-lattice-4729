@@ -276,6 +276,17 @@ async function liveOneOf(dayId, { userId = null, email = null, addressKey = null
   return data.find((b) => b.address_key === addressKey) || data.find((b) => !b.address_key) || null;
 }
 
+/** The account's own request with this id, once it has taken its place: looked for a few times, over about two seconds. */
+async function placedRepeat(dayId, requestId, userId) {
+  for (const wait of [100, 200, 400, 600, 800]) {
+    await new Promise((resolve) => { setTimeout(resolve, wait); }); // eslint-disable-line no-await-in-loop -- the other tap is working
+    const found = await findRepeat(dayId, requestId); // eslint-disable-line no-await-in-loop
+    if (!found || String(found.household_user_id) !== String(userId)) return null;
+    if (found.status !== 'unverified') return found;
+  }
+  return null;
+}
+
 const codeAnswer = (booking) => ({ code_sent: { booking_id: booking.id, email: booking.contact_email, resend_seconds: guests.RESEND_SECONDS } });
 
 /**
@@ -325,6 +336,11 @@ async function start(code, user, body = {}) {
   if (error) {
     const again = error.code === '23505' ? await findRepeat(day.id, requestId) : null;
     if (again?.status === 'unverified' && !user) return codeAnswer(again);
+    if (user && again) {
+      // The same tap twice at once: the first is taking its place right now, and both get its answer.
+      const placed = await placedRepeat(day.id, requestId, user.id);
+      if (placed) return { booking: placed };
+    }
     logger.error('crewDay.start_failed', { crewDayId: day.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your request. Please try again.");
   }
