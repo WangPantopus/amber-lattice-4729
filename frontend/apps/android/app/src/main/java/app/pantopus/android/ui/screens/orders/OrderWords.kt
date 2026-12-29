@@ -58,7 +58,10 @@ internal val BuyerOrderDto.endedMoneyLine: String?
             !isPrepaid -> "Nothing was charged."
             (refundedCents ?: 0) > 0 -> "${refundedText ?: MoneyText.money(refundedCents ?: 0)} is on its way back to your card."
             paymentState == "refunded" -> "Your money is on its way back to your card."
-            else -> "Your card hold was let go. Nothing was charged."
+            paymentState == "released" -> "Your card hold was let go. Nothing was charged."
+            paymentState == "paid" -> "Your payment is being sent back to your card."
+            // Not confirmed yet, or a word this app doesn't know: said as it is, never as done.
+            else -> "Your card is still being settled. This page says when it's done."
         }
 
 internal val BuyerOrderDto.total: String get() = totalText ?: MoneyText.money(totalCents)

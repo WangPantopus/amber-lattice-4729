@@ -677,9 +677,24 @@ private fun PlaceButton(
                 modifier = Modifier.fillMaxWidth().testTag("checkout.cancelLine"),
             )
         }
+        if (ui.couponOut) {
+            CommerceBanner(
+                title = "Your coupon can't be used for this pickup time.",
+                text = "You'd pay $total. Your coupon stays saved.",
+                tone = CommerceTone.Wait,
+                modifier = Modifier.testTag("checkout.couponOut"),
+            )
+            CommerceButton(
+                title = "Agree to $total",
+                onClick = { viewModel.useCoupon(null) },
+                style = CommerceButtonStyle.Outline,
+                modifier = Modifier.fillMaxWidth().testTag("checkout.couponOut.agree"),
+            )
+        }
         CommerceButton(
             title =
                 when {
+                    ui.couponOut -> "Review the new total to go on"
                     ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
                     ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"

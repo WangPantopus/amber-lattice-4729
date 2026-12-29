@@ -57,6 +57,21 @@ extension StorefrontCheckoutModel {
         await hold(payment, order: answer.order)
     }
 
+    /// The order just followed here, in the bag again: the sheet is a checkout once more.
+    func orderAgain(_ order: StorefrontOrderDTO) {
+        StorefrontReorder.fill(from: order)
+        preview = nil
+        problem = nil
+        notice = nil
+        tip = .none
+        isScheduling = false
+        timeLost = nil
+        choseNow = false
+        // The form is drawn again, and opens as it did the first time.
+        asksForNewTotal = false
+        placed = nil
+    }
+
     /// Sends the order under this attempt's request id, written down first so a lost answer can be asked for again.
     private func send(_ body: StorefrontOrderBody, as attempt: StorefrontBag.Attempt) async throws -> StorefrontOrderPlacedResponse {
         var request = body
@@ -124,14 +139,14 @@ extension StorefrontCheckoutModel {
     }
 
     /// Nothing was held, or the person backed out: the stock and the coupon are free again and the bag is as it was.
-    /// True when the server says the order is over, with nothing held. Until it has answered, the order stays on file.
+    /// True when the server says the order is over, with the hold on the card gone. Until it has answered, the order stays on file.
     @discardableResult
     private func letGo(_ orderId: String, saying text: String?) async -> Bool {
         notice = text
         do {
             let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
             bags.setAttempt(nil, businessId: businessId)
-            return answer.order.status == .cancelled
+            return answer.order.status == .cancelled && answer.order.paymentState == .released
         } catch {
             if (error as? StorefrontFailure)?.settlesOrder == true { bags.setAttempt(nil, businessId: businessId) }
             return false

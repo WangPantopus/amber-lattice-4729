@@ -154,9 +154,16 @@ data class StorefrontCheckoutUi(
     val tipWrong: Boolean
         get() = isPrepaid && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
 
+    /** The coupon can't be kept for the pickup time that was picked: the total without it needs a yes first. */
+    val couponOut: Boolean
+        get() =
+            isPrepaid && !pricing && (bag.offerDeliveryId != null || bag.couponCode != null) &&
+                preview?.coupon?.applied == false && preview.coupon.reason == "not_for_later"
+
     val canPlace: Boolean
         get() =
-            preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
+            !couponOut &&
+                preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
                 !pickup.owesTime && notHere.isEmpty() &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
@@ -785,7 +792,7 @@ class StorefrontCheckoutViewModel
         fun onOutcome(outcome: CheckoutOutcome) {
             when (outcome) {
                 CheckoutOutcome.Paid -> viewModelScope.launch { settle(sure = true) }
-                CheckoutOutcome.Canceled -> letGo("Your card wasn't charged. Your bag is still here.", askFirst = false)
+                CheckoutOutcome.Canceled -> letGo("Your bag is still here.", askFirst = false)
                 is CheckoutOutcome.Declined -> letGo(outcome.message ?: "Your card was declined. Try another one.", askFirst = true)
             }
         }
@@ -805,9 +812,19 @@ class StorefrontCheckoutViewModel
                     (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let { return@launch finish(it.data) }
                 }
                 withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                // Only an order the server called off is sure to hold nothing: then that is said too.
-                val released = orderId == null || orders.cancel(orderId) is NetworkResult.Success
-                refusedWith(if (askFirst && released) notCharged(message) else message, repriced = true)
+                // Only once the server says that the hold is gone is it said that nothing was charged.
+                val ended = orderId?.let { (orders.cancel(it) as? NetworkResult.Success)?.data }
+                val released = orderId == null || ended?.paymentState == "released"
+                refusedWith(if (released) notCharged(message) else message, repriced = true)
+            }
+        }
+
+        /** An order that ended before it was sent: what is known of its card, and never more than that. */
+        private suspend fun endedWords(orderId: String): String {
+            val order = (orders.order(orderId) as? NetworkResult.Success)?.data
+            return when (order?.paymentState) {
+                "released" -> "That order ended and your card wasn't charged. Place it again."
+                else -> "That order ended before it was sent. Orders, bookings & rewards says how your card stands."
             }
         }
 
@@ -823,7 +840,7 @@ class StorefrontCheckoutViewModel
                         val problem = result.error.commerceProblem("")
                         if (problem.code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) {
                             withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                            return refusedWith("That order ran out of time and your card wasn't charged. Place it again.")
+                            return refusedWith(endedWords(orderId))
                         }
                         if (!sure && problem.code == CommerceCode.NOT_AUTHORIZED) {
                             return refusedWith(

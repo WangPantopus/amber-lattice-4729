@@ -32,16 +32,19 @@ enum OrderMoneyWords {
 
     /// Declined, or nobody answered in time.
     static func letGo(_ order: StorefrontOrderDTO) -> String {
-        (order.needsNoCard ? nothingCharged(order) : "The hold on your card was let go: nothing was charged." + giftCardToo(order))
-            + rewardToo(order)
+        if order.needsNoCard { return nothingCharged(order) + rewardToo(order) }
+        guard order.paymentState == .released else { return cancelled(order) }
+        return "The hold on your card was let go: nothing was charged." + giftCardToo(order) + rewardToo(order)
     }
 
     static func cancelled(_ order: StorefrontOrderDTO) -> String {
-        if order.needsNoCard { return letGo(order) }
+        if order.needsNoCard { return nothingCharged(order) + rewardToo(order) }
         let card = switch order.paymentState {
         case .refunded, .partiallyRefunded: "Your payment was sent back. Your bank can take a few days."
         case .paid: "Your payment is being sent back."
-        default: "Nothing was charged."
+        case .released: "Nothing was charged."
+        // Not confirmed yet, or a word this app doesn't know: said as it is, never as done.
+        default: "Your card is still being settled. This page says when it's done."
         }
         return card + giftCardToo(order) + rewardToo(order)
     }

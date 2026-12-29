@@ -357,6 +357,18 @@ extension StorefrontCheckoutSheet {
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .accessibilityIdentifier("checkout.cancelLine")
             }
+            if model.asksForNewTotal, let total = model.preview.map({ $0.amountDueText ?? $0.totalText }) {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    StorefrontNotice(
+                        icon: .info,
+                        text: "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved.",
+                        tone: .warning
+                    )
+                    .accessibilityIdentifier("checkout.newTotal")
+                    GhostButton(title: "Agree to \(total)") { model.asksForNewTotal = false }
+                        .accessibilityIdentifier("checkout.newTotal.agree")
+                }
+            }
             Button {
                 Keyboard.close()
                 if asksTime { picksTime = true } else { Task { await model.place() } }
@@ -395,6 +407,7 @@ extension StorefrontCheckoutSheet {
     }
 
     var placeTitle: String {
+        if model.asksForNewTotal { return "Review the new total to go on" }
         if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }
