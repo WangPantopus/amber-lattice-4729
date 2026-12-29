@@ -17,7 +17,7 @@
  *   5. generatePlaceBrief() — Place brief from external data
  */
 const { getAnthropicClient, resolveEffort, CHAT_MODEL, DRAFT_MODEL } = require('../../config/anthropic');
-const { clinicalDirectoryOnly, DIRECTORY_MESSAGE } = require('../../utils/clinicalDirectory');
+const { clinicalDirectoryMessage } = require('../../utils/clinicalDirectory');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { toolDefinitions, executeTool, closingForDrafts } = require('./tools');
@@ -530,8 +530,9 @@ async function streamChat({
 }, sseWriter) {
   // Also protect older clients. Stop before model configuration, context reads,
   // budget accounting, conversation creation and the ordinary turn log.
-  if (clinicalDirectoryOnly(message)) {
-    sseWriter.write('error', { error: 'DIRECTORY_ONLY', message: DIRECTORY_MESSAGE });
+  const guidance = clinicalDirectoryMessage(message);
+  if (guidance) {
+    sseWriter.write('error', { error: 'DIRECTORY_ONLY', message: guidance });
     sseWriter.end();
     return;
   }

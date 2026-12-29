@@ -8,7 +8,7 @@ import { ArrowRight, ImagePlus, Sparkles, X } from 'lucide-react';
 import { dispatch as dispatchApi } from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
 import { dispatchErrorText, dispatchKeys, dispatchPath } from '@/lib/dispatch';
-import { clinicalDirectoryOnly, DIRECTORY_MESSAGE } from '@/lib/clinicalDirectory';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import { usePhotoUploads } from './usePhotoUploads';
 
 const MAX_PROMPT = 1000;
@@ -40,9 +40,10 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
   const submit = async () => {
     const text = prompt.trim();
     if (text.length < 3 || busy) return;
-    if (clinicalDirectoryOnly(text)) {
+    const guidance = clinicalDirectoryMessage(text);
+    if (guidance) {
       clear();
-      setProblem({ text: DIRECTORY_MESSAGE });
+      setProblem({ text: guidance });
       return;
     }
     setBusy(true);

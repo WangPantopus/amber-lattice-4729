@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
 import { ideaIsOver } from '@/lib/findingThings';
-import { clinicalDirectoryOnly, DIRECTORY_MESSAGE } from '@/lib/clinicalDirectory';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import { launchFeatures } from '@/lib/featureFlags';
 import { dealAgentOn, findingThingsOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
@@ -137,8 +137,9 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
    */
   const sendMessage = useCallback(
     (text: string, coarseLocation?: { city?: string; state?: string }) => {
-      if (clinicalDirectoryOnly(text)) {
-        setError(DIRECTORY_MESSAGE);
+      const guidance = clinicalDirectoryMessage(text);
+      if (guidance) {
+        setError(guidance);
         return false;
       }
       touchedRef.current = true;

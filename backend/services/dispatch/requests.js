@@ -15,7 +15,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { clinicalDirectoryOnly, DIRECTORY_MESSAGE } = require('../../utils/clinicalDirectory');
+const { clinicalDirectoryMessage } = require('../../utils/clinicalDirectory');
 const trades = require('./trades');
 const scope = require('./scope');
 const homes = require('./homes');
@@ -32,7 +32,8 @@ const ENRICH_WAIT_MS = 2500;
 const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 
 function checkRequestWords(...texts) {
-  if (clinicalDirectoryOnly(...texts)) throw notAvailable(DIRECTORY_MESSAGE);
+  const guidance = clinicalDirectoryMessage(...texts);
+  if (guidance) throw notAvailable(guidance);
 }
 
 /**
