@@ -29,6 +29,7 @@ const notices = require('./notices');
 const access = require('./access');
 const asks = require('./asks');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -537,6 +538,7 @@ async function reserve(bookingId, who, body = {}) {
   const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
   try {
     await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
+    pilot.mustTake('household', day, booking);
   } catch (err) {
     await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
     throw err;
