@@ -106,12 +106,27 @@ extension OrderBookShopView {
         actions.openMap?(.place(listing, around: model.here))
     }
 
+    /// What businesses sell couldn't be read: said, so that nobody takes it for none.
+    @ViewBuilder var itemsRetry: some View {
+        if model.itemsUnread, !model.loading {
+            link(icon: .refreshCw, "Couldn\u{2019}t look for items just now. Try again", identifier: "orderBookShop.itemsRetry") {
+                Task { await model.search() }
+            }
+        }
+    }
+
+    /// "Testwell Bakery · East, Washougal · $13.00 · 8.9 mi": the place only of a business with several.
+    private func facts(_ item: BusinessItemSearchResponse.Item) -> String {
+        let shop = item.business
+        return [shop.name, shop.placeName, item.match.priceText, shop.distanceMiles.map { String(format: "%.1f mi", $0) }]
+            .compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
         Button { open(item) } label: {
             row(
                 title: item.match.name,
-                subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]
-                    .compactMap { $0 }.joined(separator: " \u{00B7} "),
+                subtitle: facts(item),
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )

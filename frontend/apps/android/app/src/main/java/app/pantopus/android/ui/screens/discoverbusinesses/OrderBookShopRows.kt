@@ -110,6 +110,13 @@ private fun LazyListScope.itemRows(
     viewModel: OrderBookShopViewModel,
     routes: OrderBookShopRoutes,
 ) {
+    // Said, so that nobody takes it for none.
+    if (state.itemsFailed && !state.unread) {
+        item(key = "itemsFailed") {
+            val words = "Couldn't look for items just now. Try again"
+            ShopLink(words, PantopusIcon.RefreshCw, "orderBookShop.itemsRetry", viewModel::refresh)
+        }
+    }
     if (items.isEmpty()) return
     item(key = "items") { SectionHeading("Items") }
     items(if (state.showsAllItems) items else items.take(FIRST_ITEMS), key = { "item.${it.id}" }) { hit ->
@@ -171,6 +178,10 @@ private fun LazyListScope.placeRows(
     }
 }
 
+/** "Testwell Bakery · East, Washougal · $13.00 · 8.9 mi": the place only of a business with several. */
+private fun ItemSearchHitDto.facts(): String =
+    listOfNotNull(business.name, business.location?.name, priceText, distanceWords(business.distanceMiles)).joinToString(" · ")
+
 @Composable
 private fun ItemCard(
     hit: ItemSearchHitDto,
@@ -178,7 +189,7 @@ private fun ItemCard(
 ) {
     ShopCard(
         title = hit.name,
-        lines = listOf(listOfNotNull(hit.business.name, hit.priceText, distanceWords(hit.business.distanceMiles)).joinToString(" · ")),
+        lines = listOf(hit.facts()),
         action = hit.leadAction(),
         tag = "orderBookShop.item",
         onClick = onClick,

@@ -110,9 +110,16 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         public let reviewCount: Int
         public let distanceMiles: Double?
         public let openNow: Bool?
+        /// The nearest of its places that sells the thing, which the distance and the hours are about ("East, Washougal").
+        /// Nil for a business with one place.
+        public let placeName: String?
+
+        private struct Place: Decodable {
+            let name: String?
+        }
 
         private enum CodingKeys: String, CodingKey {
-            case id, name, verified
+            case id, name, verified, location
             case averageRating = "average_rating"
             case reviewCount = "review_count"
             case distanceMiles = "distance_miles"
@@ -128,6 +135,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             reviewCount = c.lenient(Int.self, forKey: .reviewCount) ?? 0
             distanceMiles = c.lenient(Double.self, forKey: .distanceMiles)
             openNow = c.lenient(Bool.self, forKey: .openNow)
+            placeName = c.lenient(Place.self, forKey: .location)?.name
         }
     }
 

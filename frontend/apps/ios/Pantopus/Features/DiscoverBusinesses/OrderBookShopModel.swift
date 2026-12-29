@@ -49,6 +49,8 @@ final class OrderBookShopModel {
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     /// Fewer than three things near there can still be had, and the words ask for a thing.
     private var few = false
+    /// What businesses sell couldn't be read, which isn't the same as none.
+    private(set) var itemsUnread = false
     private(set) var loading = false
     private(set) var failed = false
     /// There is nowhere to look: no home, and this phone's location isn't shared.
@@ -299,6 +301,7 @@ final class OrderBookShopModel {
             places = Places()
         }
         needsPlace = found == .nowhere
+        itemsUnread = matched == nil
         settle(unread: found == .failed || matched == nil || nearby == nil)
     }
 

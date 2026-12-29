@@ -32,6 +32,15 @@ data class ItemSearchBusinessDto(
     @Json(name = "distance_miles") val distanceMiles: Double? = null,
     @Json(name = "open_now") val openNow: Boolean? = null,
     @Json(name = "ordering_enabled") val orderingEnabled: Boolean? = null,
+    /** The nearest of its places that sells the thing, which the distance and the hours are about; null for a business with one. */
+    val location: ItemSearchPlaceDto? = null,
+)
+
+/** One of a business's places, by name: "East, Washougal". */
+@JsonClass(generateAdapter = true)
+data class ItemSearchPlaceDto(
+    val id: String? = null,
+    val name: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
