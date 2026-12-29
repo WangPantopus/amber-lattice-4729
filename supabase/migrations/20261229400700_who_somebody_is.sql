@@ -51,16 +51,49 @@ BEGIN
  RETURN jsonb_build_object('ok', true, 'changed', was IS DISTINCT FROM u.identity_check->>'state', 'check', u.identity_check, 'verified_at', u.identity_verified_at);
 END $$;
 
--- What somebody lacks for being matched by Pantopus itself: 'home', 'identity', both, or nothing. The same for whoever hires and whoever is hired. A home that is proven, and not one they were invited to or
--- only claimed; the server asks more of it (services/deals/verified.js). Nobody we don't know has anything.
-CREATE FUNCTION public.hiring_lacks(p_user_id uuid) RETURNS text[] LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS at)
+-- Lock in one order before either person can be committed. Read age, role, proof and
+-- the actual time AFTER the wait. Include inactive rows that might be reactivated.
+CREATE FUNCTION public.lock_hiring_people(p_poster uuid, p_helper uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+BEGIN
+ PERFORM 1 FROM public."FeatureFlag" WHERE flag_name = 'address.enforce_verification_expiry' FOR SHARE;
+ PERFORM 1 FROM public."User" WHERE id IN (p_poster, p_helper) ORDER BY id FOR SHARE;
+ PERFORM 1 FROM public."HomeOccupancy" WHERE user_id IN (p_poster, p_helper) ORDER BY id FOR SHARE;
+END $$;
+
+-- Same for both people. Match dispatch/homes.verifiedAt, verificationAge and gigEligibility.adultRefusal.
+-- The runtime supplies its validity window, never a client. A newly enabled database flag applies even
+-- before the server cache refreshes. As on the server, undated legacy proof does not age out.
+CREATE FUNCTION public.hiring_lacks(p_user_id uuid, p_home_policy jsonb) RETURNS text[]
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ WITH decision AS MATERIALIZED (
+  SELECT clock_timestamp() AS at, (p_home_policy->>'days')::integer AS days,
+   (p_home_policy->>'enforce')::boolean OR EXISTS (
+    SELECT FROM public."FeatureFlag" WHERE flag_name = 'address.enforce_verification_expiry' AND enabled_globally
+   ) AS enforce
+ )
  SELECT array_remove(ARRAY[
-  CASE WHEN NOT EXISTS (SELECT FROM public."HomeOccupancy" o WHERE o.user_id = p_user_id AND o.is_active AND o.verification_status = 'verified' AND o.verification_source NOT IN ('household', 'claim') AND coalesce(o.start_at, '-infinity') <= (SELECT at FROM decision) AND coalesce(o.access_start_at, '-infinity') <= (SELECT at FROM decision)
-   AND coalesce(o.end_at, 'infinity') > (SELECT at FROM decision) AND coalesce(o.access_end_at, 'infinity') > (SELECT at FROM decision) AND coalesce(o.age_band::text, '') NOT IN ('child', 'teen')) THEN 'home' END,
-  CASE WHEN NOT EXISTS (SELECT FROM public."User" u WHERE u.id = p_user_id AND u.identity_verified_at IS NOT NULL) THEN 'identity' END], NULL)
+  CASE WHEN NOT EXISTS (
+   SELECT FROM public."HomeOccupancy" o
+   WHERE o.user_id = p_user_id AND o.is_active AND o.verification_status = 'verified'
+    AND o.verification_source NOT IN ('household', 'claim')
+    AND (o.role_base IN ('member', 'lease_resident', 'manager', 'admin', 'owner')
+     OR (o.role_base IS NULL AND o.role IN ('member', 'roommate', 'family', 'tenant', 'renter', 'lease_resident', 'property_manager', 'manager', 'admin', 'owner')))
+    AND coalesce(o.start_at, '-infinity') <= d.at AND coalesce(o.access_start_at, '-infinity') <= d.at
+    AND coalesce(o.end_at, 'infinity') > d.at AND coalesce(o.access_end_at, 'infinity') > d.at
+    AND d.days >= 0 AND d.enforce IS NOT NULL
+    AND (NOT d.enforce OR o.verified_at IS NULL OR extract(epoch FROM (d.at - o.verified_at)) < (d.days::bigint + 1) * 86400)
+  ) THEN 'home' END,
+  CASE WHEN NOT EXISTS (SELECT FROM public."User" u WHERE u.id = p_user_id AND u.identity_verified_at IS NOT NULL) THEN 'identity' END,
+  CASE WHEN EXISTS (SELECT FROM public."HomeOccupancy" o WHERE o.user_id = p_user_id AND o.is_active AND o.age_band IN ('child', 'teen'))
+   OR NOT EXISTS (SELECT FROM public."User" u WHERE u.id = p_user_id
+    AND (u.adult_attested_at IS NOT NULL OR u.date_of_birth IS NOT NULL)
+    AND (u.date_of_birth IS NULL OR u.date_of_birth <= (d.at AT TIME ZONE 'UTC')::date - interval '18 years'))
+   THEN 'adult' END], NULL)
+ FROM decision d
 $$;
 
-REVOKE ALL ON FUNCTION public.ask_identity_again(), public.begin_identity_check(uuid, integer, integer, jsonb), public.note_identity_check(uuid, text, jsonb, boolean, text, text), public.hiring_lacks(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.begin_identity_check(uuid, integer, integer, jsonb), public.note_identity_check(uuid, text, jsonb, boolean, text, text), public.hiring_lacks(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.lock_hiring_people(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ask_identity_again(), public.begin_identity_check(uuid, integer, integer, jsonb), public.note_identity_check(uuid, text, jsonb, boolean, text, text), public.hiring_lacks(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.begin_identity_check(uuid, integer, integer, jsonb), public.note_identity_check(uuid, text, jsonb, boolean, text, text), public.hiring_lacks(uuid, jsonb) TO service_role;
 COMMIT;

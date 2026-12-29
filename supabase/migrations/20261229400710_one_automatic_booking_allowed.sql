@@ -46,7 +46,7 @@ $$;
  Their yes for one task. The order of every hold: the switch, the person, their instruction, the mandate, the permission, and the task last.
  The instruction goes on for as long as somebody could be booked (p_expires_at): it may have been set to end before their card can hold the money.
 */
-CREATE FUNCTION public.allow_task_hold(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_title text, p_permission jsonb, p_expires_at timestamptz) RETURNS jsonb
+CREATE FUNCTION public.allow_task_hold(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_title text, p_permission jsonb, p_expires_at timestamptz, p_home_policy jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; g public."Gig"; at timestamptz; paused timestamptz; per_tx integer; per_month integer;
 BEGIN
@@ -74,7 +74,6 @@ BEGIN
  IF p_expires_at <= at THEN RETURN jsonb_build_object('ok', false, 'code', 'SEARCH_CHANGED'); END IF;
  IF EXISTS (SELECT FROM public."AgentAttempt" t JOIN public."AgentWatch" y ON y.id = t.watch_id WHERE y.user_id = p_user_id AND y.permission->>'rule_id' = p_rule_id::text AND t.reservation_state = 'reserved') THEN RETURN jsonb_build_object('ok', false, 'code', 'BUSY'); END IF;
  IF public.item_holds_rest(p_user_id, 'buyer', at) THEN RETURN jsonb_build_object('ok', false, 'code', 'RESTING', 'until', public.item_rests_until(p_user_id, 'buyer', at)); END IF;
- IF cardinality(public.hiring_lacks(p_user_id)) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_VERIFIED'); END IF;
  -- The person's one mandate for hiring. One that is there keeps its numbers, and one that they turned off stays off.
  SELECT * INTO m FROM public."AgentSpendMandate" WHERE user_id = p_user_id AND identity_context = 'personal' AND category = 'home_service' FOR UPDATE;
  IF m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL OR (m.id IS NOT NULL AND (m.authority_mode <> 'rule_binding' OR m.initiative_mode = 'off')) OR m.per_tx_cap_cents < per_tx OR m.calendar_month_cap_cents < per_month THEN
@@ -89,6 +88,8 @@ BEGIN
  SELECT * INTO g FROM public."Gig" WHERE id = (p_permission->>'gig_id')::uuid FOR SHARE;
  IF g.id IS NULL OR g.user_id <> p_user_id OR g.status IS DISTINCT FROM 'open' OR EXISTS (SELECT FROM public."GigBid" WHERE gig_id = g.id AND status = 'pending_payment')
    OR EXISTS (SELECT FROM public."DealClaim" WHERE subject_kind = 'gig' AND subject_id = g.id AND kind = 'item' AND state <> 'released' AND (state = 'firm' OR expires_at IS NULL OR expires_at > at)) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OPEN'); END IF;
+ PERFORM public.lock_hiring_people(p_user_id, NULL);
+ IF cardinality(public.hiring_lacks(p_user_id, p_home_policy)) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_VERIFIED'); END IF;
  IF NOT public.task_permission_fits(p_permission, p_user_id, g) THEN RETURN jsonb_build_object('ok', false, 'code', 'SEARCH_CHANGED'); END IF;
  UPDATE public."AgentWatch" SET status = 'cancelled', updated_at = at WHERE user_id = p_user_id AND permission->>'rule_id' = p_rule_id::text AND status = 'active';
  INSERT INTO public."AgentWatch" (user_id, kind, title, mandate_id, expires_at, permission, created_at) VALUES (p_user_id, 'home_service', left(p_title, 120), m.id, p_expires_at, p_permission, at) RETURNING * INTO w;
@@ -101,7 +102,7 @@ END $$;
  Other hours for one that stands, as change_item_hold_hours: a new one takes its place in this step, with the same card, limits, task, key and end, the hours, the words that they read with them and
  the new proof. Never while a hold of this task is open.
 */
-CREATE FUNCTION public.change_task_hold_hours(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_watch_id uuid, p_hours jsonb, p_text text, p_text_version integer, p_proof jsonb) RETURNS jsonb
+CREATE FUNCTION public.change_task_hold_hours(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_watch_id uuid, p_hours jsonb, p_text text, p_text_version integer, p_proof jsonb, p_home_policy jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; g public."Gig"; fresh jsonb; at timestamptz; paused timestamptz;
 BEGIN
@@ -128,6 +129,8 @@ BEGIN
   UPDATE public."AgentWatch" SET status = 'expired', updated_at = at WHERE id = w.id;
   RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER');
  END IF;
+ PERFORM public.lock_hiring_people(p_user_id, NULL);
+ IF cardinality(public.hiring_lacks(p_user_id, p_home_policy)) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_VERIFIED'); END IF;
  IF w.permission->'hours' = p_hours THEN RETURN jsonb_build_object('ok', false, 'code', 'SAME'); END IF;
  fresh := w.permission || jsonb_build_object('hours', p_hours, 'text', p_text, 'text_version', p_text_version, 'proof', p_proof, 'given_at', to_jsonb(at));
  IF NOT public.task_permission_is_whole(fresh) THEN RAISE EXCEPTION 'change_task_hold_hours: something is missing' USING ERRCODE = '22023'; END IF;
@@ -178,8 +181,8 @@ BEGIN
  RETURN n;
 END $$;
 
-REVOKE ALL ON FUNCTION public.task_holds_on(uuid), public.hire_switch_since(uuid, timestamptz), public.task_permission_is_whole(jsonb), public.task_permission_fits(jsonb, uuid, public."Gig"), public.allow_task_hold(uuid, uuid, integer, text, jsonb, timestamptz),
- public.change_task_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb), public.end_task_permission(uuid), public.end_permission_of_changed_task(), public.end_permission_of_chosen_task(), public.end_task_permissions_over(integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.task_holds_on(uuid), public.hire_switch_since(uuid, timestamptz), public.task_permission_is_whole(jsonb), public.task_permission_fits(jsonb, uuid, public."Gig"), public.allow_task_hold(uuid, uuid, integer, text, jsonb, timestamptz),
- public.change_task_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb), public.end_task_permission(uuid), public.end_task_permissions_over(integer) TO service_role;
+REVOKE ALL ON FUNCTION public.task_holds_on(uuid), public.hire_switch_since(uuid, timestamptz), public.task_permission_is_whole(jsonb), public.task_permission_fits(jsonb, uuid, public."Gig"), public.allow_task_hold(uuid, uuid, integer, text, jsonb, timestamptz, jsonb),
+ public.change_task_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb, jsonb), public.end_task_permission(uuid), public.end_permission_of_changed_task(), public.end_permission_of_chosen_task(), public.end_task_permissions_over(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.task_holds_on(uuid), public.hire_switch_since(uuid, timestamptz), public.task_permission_is_whole(jsonb), public.task_permission_fits(jsonb, uuid, public."Gig"), public.allow_task_hold(uuid, uuid, integer, text, jsonb, timestamptz, jsonb),
+ public.change_task_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb, jsonb), public.end_task_permission(uuid), public.end_task_permissions_over(integer) TO service_role;
 COMMIT;

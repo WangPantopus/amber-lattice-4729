@@ -178,7 +178,7 @@ async function start({ userId, platform, back = null }) {
 }
 
 const TOLD = {
-  verified: ['Your identity is verified', 'Pantopus can now match you by itself, as soon as your home is verified too.'], try_again: ['Your ID couldn’t be confirmed', 'Nothing was charged or shared. You can try again with a clear photo in good light.'],
+  verified: ['Your identity is verified', 'You can review your verification and job preferences.'], try_again: ['Your ID couldn’t be confirmed', 'Nothing was charged or shared. You can try again with a clear photo in good light.'],
   no_match: ['Your ID couldn’t be confirmed', 'The name on your ID doesn’t fit the name on your account.'],
 };
 /** Said once for each answer, and only by Stripe's own message: whoever comes back reads it on the page. */
@@ -186,8 +186,7 @@ async function tell(person) {
   const said = TOLD[person.identity_check?.state];
   if (!said) return;
   const { state, session, report = '' } = person.identity_check;
-  const line = state === 'verified' && !(await db.rpc('hiring_lacks', { p_user_id: person.id })).data?.length ? 'Pantopus can now match you by itself.' : said[1];
-  await require('./notificationService').createNotification({ userId: person.id, type: 'identity_check', icon: state === 'verified' ? '✅' : '🪪', title: said[0], body: line, link: linksOf(person.identity_check.back).link, idempotencyKey: `identity-check:${session}:${state}:${report}` });
+  await require('./notificationService').createNotification({ userId: person.id, type: 'identity_check', icon: state === 'verified' ? '✅' : '🪪', title: said[0], body: said[1], link: linksOf(person.identity_check.back).link, idempotencyKey: `identity-check:${session}:${state}:${report}` });
 }
 /** A Stripe Identity message about a check that was begun here. Null for any other, so that the homes' own take it. */
 async function handleWebhookEvent(event) {

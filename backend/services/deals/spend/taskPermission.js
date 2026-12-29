@@ -22,6 +22,7 @@ const hoursOf = require('./hours');
 const times = require('./taskTimes');
 const { HOUR, BRANDS, lengthOf, cardName, cardsOf, hasCard } = require('./cards');
 const verified = require('../verified');
+const { verificationPolicy } = require('../../../utils/verificationAge');
 const { shared, stands, MOST } = require('./permission');
 const { DealError, DEAL_AUTO_HIRE, autoHireOn, OFF } = require('../switches');
 
@@ -298,7 +299,10 @@ async function give(user, id, body, proof) {
     until: new Date(until).toISOString(), zone, policy: policyOf(gig), remote: gig.task_format === 'remote', wants: { limit_cents: row.config.limit_cents, priority: row.config.priority, compare_until: row.config.until },
     per_purchase_cents: hold.per_purchase_cents, month_cents: hold.month_cents, hours: hold.hours, card: { id: card.id, stripe_id: card.stripe_payment_method_id, brand: card.card_brand, last4: card.card_last4, funding: card.card_funding }, proof: proved,
   };
-  const { data: done, error } = await supabaseAdmin.rpc('allow_task_hold', { p_user_id: user.id, p_rule_id: row.id, p_rule_revision: row.revision, p_title: `Book one helper: ${aboutOf(gig)}`, p_permission: permission, p_expires_at: permission.until });
+  const { data: done, error } = await supabaseAdmin.rpc('allow_task_hold', {
+    p_home_policy: verificationPolicy(), p_user_id: user.id, p_rule_id: row.id, p_rule_revision: row.revision,
+    p_title: `Book one helper: ${aboutOf(gig)}`, p_permission: permission, p_expires_at: permission.until,
+  });
   if (error) throw new Error(`Permission not written: ${error.message}`);
   if (!done.ok) throw NOT_GIVEN[done.code]({ ...done, zone });
   logger.info('deals.booking_allowed', { ruleId: row.id });
@@ -352,7 +356,10 @@ async function changeHours(user, id, body, proof) {
   const proved = await shared.provedBy(user, body, proof, Date.now());
   const { row, watch, gig, text } = await newHours(user, id, body);
   if (body.text_key !== shared.keyOf(text)) throw TEXT_CHANGED();
-  const { data: done, error } = await supabaseAdmin.rpc('change_task_hold_hours', { p_user_id: user.id, p_rule_id: row.id, p_rule_revision: row.revision, p_watch_id: watch.id, p_hours: body.hours, p_text: text, p_text_version: TEXT_VERSION, p_proof: proved });
+  const { data: done, error } = await supabaseAdmin.rpc('change_task_hold_hours', {
+    p_home_policy: verificationPolicy(), p_user_id: user.id, p_rule_id: row.id, p_rule_revision: row.revision, p_watch_id: watch.id,
+    p_hours: body.hours, p_text: text, p_text_version: TEXT_VERSION, p_proof: proved,
+  });
   if (error) throw new Error(`Hours not changed: ${error.message}`);
   if (!done.ok) throw HOURS_REFUSED[done.code]({ ...done, zone: zoneOf(row, gig) });
   logger.info('deals.booking_hours_changed', { ruleId: row.id });

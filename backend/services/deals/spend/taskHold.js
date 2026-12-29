@@ -25,6 +25,7 @@ const compare = require('../compare');
 const dealStore = require('../store');
 const fixedWork = require('../fixedWork');
 const verified = require('../verified');
+const { verificationPolicy } = require('../../../utils/verificationAge');
 const words = require('../words');
 const times = require('./taskTimes');
 const permission = require('./taskPermission');
@@ -197,6 +198,7 @@ const endPermission = async (watchId, status) => {
 };
 /** A month that can't be read can't be counted: a doubt like any other, and they are asked. */
 const askDatabase = async (watchId, bid, said) => rpc('reserve_task_hold', {
+  p_home_policy: verificationPolicy(),
   p_watch_id: watchId, p_bid_id: bid.id, p_bid_updated_at: bid.updated_at, p_total_cents: Math.round(Number(bid.bid_amount) * 100), p_key: `task-hold:${watchId}:${bid.id}`, p_said: said, p_idle: await idlePages((await ownerOf(watchId)).user_id),
 }).catch((err) => { if (!/^22/.test(err.code || '')) throw err; return { ok: false, code: 'MONTH_UNKNOWN' }; });
 async function ownerOf(watchId) {
@@ -208,7 +210,10 @@ async function ownerOf(watchId) {
 // ─── The bank, and what it said ────────────────────────────────────────────
 
 const send = async (attempt) => finish(attempt, await itemHold.ask(attempt));
-const settle = (attempt, said, more) => rpc('settle_task_hold', { p_attempt_id: attempt.id, p_said: said, p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_before: more.before || null });
+const settle = (attempt, said, more) => rpc('settle_task_hold', {
+  p_home_policy: verificationPolicy(), p_attempt_id: attempt.id, p_said: said,
+  p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_before: more.before || null,
+});
 async function paymentOf(intentId) {
   const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('stripe_payment_intent_id', intentId).maybeSingle();
   if (error) throw failed('Payment read failed', error);
