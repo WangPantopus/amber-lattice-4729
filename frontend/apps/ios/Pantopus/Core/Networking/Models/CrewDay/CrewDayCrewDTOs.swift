@@ -210,6 +210,11 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         }
     }
 
+    /// Its work is stopped, and nobody has put a price on what was done yet.
+    var isStopped: Bool {
+        stop != nil && ["booked", "on_the_way"].contains(status)
+    }
+
     var opensText: String? {
         addressOpensText ?? accessOpensText
     }
