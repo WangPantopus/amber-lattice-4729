@@ -345,7 +345,6 @@ struct OrderBookShopView: View {
             }
             if model.showsFewFound {
                 FewFoundSection(words: model.searched, around: model.here, openMap: actions.openMap)
-                    .modifier(OrderBookShopLine())
             }
             places
             if model.isEmpty, !model.loading {

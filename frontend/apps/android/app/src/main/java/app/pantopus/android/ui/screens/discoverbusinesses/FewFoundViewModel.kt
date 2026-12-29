@@ -165,11 +165,14 @@ class FewFoundViewModel
         }
 
         private fun String?.isSameAs(words: String): Boolean {
-            fun plain(text: String) = text.trim().split(Regex("\\s+")).joinToString(" ")
+            fun plain(text: String) = text.trim().replace(APOSTROPHES, "'").split(Regex("\\s+")).joinToString(" ")
             return plain(orEmpty()).equals(plain(words), ignoreCase = true)
         }
 
         private companion object {
             const val BAD_REQUEST = 400
+
+            /** A keyboard may type any of them; to the server too they are one (watchPlaces.js). */
+            val APOSTROPHES = Regex("[’‘ʼ`´]")
         }
     }

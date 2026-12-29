@@ -428,9 +428,13 @@ extension OrderBookShopModel {
     /// A few shops to try and "Watch for this" follow. Not for a business looked for by its name: the lists here answer that.
     var showsFewFound: Bool {
         guard few, intent == nil else { return false }
-        let asked = searched.lowercased(), names = businesses.map(\.name) + listings.map(\.name)
-        return !names.contains { name in
-            let name = name.lowercased()
+        // However it was typed: the keyboard's ’ is the ' a name was saved with.
+        func plain(_ text: String) -> String {
+            SearchWords.withOneApostrophe(text).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        let asked = plain(searched)
+        return !(businesses.map(\.name) + listings.map(\.name)).contains { name in
+            let name = plain(name)
             return name == asked || (asked.contains(" ") && name.hasPrefix(asked))
         }
     }

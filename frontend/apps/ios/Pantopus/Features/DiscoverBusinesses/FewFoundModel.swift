@@ -144,7 +144,7 @@ final class FewFoundModel {
 
     private static func same(_ one: String?, _ other: String) -> Bool {
         func plain(_ text: String) -> String {
-            text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            SearchWords.withOneApostrophe(text).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
         return plain(one ?? "") == plain(other)
     }

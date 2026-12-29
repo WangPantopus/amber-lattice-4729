@@ -21,10 +21,15 @@ struct FewFoundSection: View {
         FewFoundModel.Ask(words: words, around: around)
     }
 
+    /// One card on a phone. On a big screen every shop has its own, in the page's columns, and so has the watch.
+    private var apart: Bool {
+        WideLayout.isBigScreen
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: apart ? Spacing.s3 : 0) {
             if model.reading, model.shops.isEmpty {
-                Shimmer(height: 64, cornerRadius: Radii.lg).padding(Spacing.s3)
+                Shimmer(height: 64, cornerRadius: Radii.lg).padding(apart ? 0 : Spacing.s3).modifier(OrderBookShopLine())
                 line
             }
             if !model.shops.isEmpty { shops }
@@ -38,24 +43,24 @@ struct FewFoundSection: View {
             if model.watchesUnread {
                 note("We couldn\u{2019}t check what you\u{2019}re watching for.", way: "Try again") { await model.readWatch(ask) }
             } else {
-                watch
+                watch.modifier(FewFoundCard(isOn: apart)).modifier(OrderBookShopLine())
             }
         }
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .modifier(FewFoundCard(isOn: !apart))
         .task(id: ask) { await model.read(ask) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fewFound")
     }
 
-    private var line: some View {
-        Theme.Color.appBorder.frame(height: 1)
+    /// Between two parts of the one card.
+    @ViewBuilder private var line: some View {
+        if !apart { Theme.Color.appBorder.frame(height: 1) }
     }
 
     // MARK: The shops
 
     private var shops: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: apart ? Spacing.s3 : 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Shops you could try")
                     .scaledFont(15, weight: .bold)
@@ -66,13 +71,21 @@ struct FewFoundSection: View {
                         + "so check with them before you go."
                 )
             }
-            .padding(Spacing.s3)
+            .padding(apart ? 0 : Spacing.s3)
+            .padding(.top, apart ? Spacing.s2 : 0)
+            .modifier(OrderBookShopLine())
             line
-            ForEach(model.shops) { shop in
-                row(shop)
-                line
+            // Wide enough for the three ways side by side.
+            LevelCardGrid(minimum: 320, phoneSpacing: apart ? Spacing.s3 : 0) {
+                ForEach(model.shops) { shop in
+                    VStack(alignment: .leading, spacing: 0) {
+                        row(shop)
+                        line
+                    }
+                    .modifier(FewFoundCard(isOn: apart))
+                }
             }
-            small(BusinessMapWords.sources).padding(Spacing.s3)
+            small(BusinessMapWords.sources).padding(apart ? 0 : Spacing.s3).modifier(OrderBookShopLine())
             line
         }
     }
@@ -225,6 +238,18 @@ struct FewFoundSection: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(Spacing.s3)
+        .padding(apart ? 0 : Spacing.s3)
+        .modifier(OrderBookShopLine())
+    }
+}
+
+/// The page's card, around the section on a phone and around each part of it on a big screen.
+private struct FewFoundCard: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background(isOn ? Theme.Color.appSurface : .clear, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(isOn ? Theme.Color.appBorder : .clear, lineWidth: 1))
     }
 }

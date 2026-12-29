@@ -109,8 +109,9 @@ data class OrderBookShopState(
     val showsFewFound: Boolean
         get() {
             if (!few || intent != null || filtered) return false
-            val names = businesses.map { it.name } + places.map { it.name }
-            return names.none { it.equals(searched, ignoreCase = true) || (' ' in searched && it.startsWith(searched, ignoreCase = true)) }
+            val asked = TypedWords.folded(searched)
+            val names = (businesses.map { it.name } + places.map { it.name }).map(TypedWords::folded)
+            return names.none { it == asked || (' ' in asked && it.startsWith(asked)) }
         }
 
     /** The map opened where this page looks, for these [words]. */
