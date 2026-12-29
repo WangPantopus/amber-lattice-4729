@@ -72,12 +72,13 @@ data class CrewDayAnswers(
                     listOf(said.toString(), now.days) + now.months
                 },
                 restore = { kept ->
-                    val said = JSONObject(kept[0])
-                    CrewDayAnswers(
-                        said.keys().asSequence().associateWith { key -> said.get(key).takeUnless { it == JSONObject.NULL } },
-                        kept[1],
-                        kept.drop(2),
-                    )
+                    val json = JSONObject(kept[0])
+                    val said = mutableMapOf<String, Any?>()
+                    for (name in json.keys()) {
+                        val key = name.toString()
+                        said[key] = if (json.isNull(key)) null else json.get(key)
+                    }
+                    CrewDayAnswers(said, kept[1], kept.drop(2))
                 },
             )
     }
