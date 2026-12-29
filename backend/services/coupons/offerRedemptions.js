@@ -710,7 +710,9 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
   if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption, user) };
   const intentId = redemption.reserved_payment_intent_id;
   const { data: payment, error } = intentId
-    ? await supabaseAdmin.from('Payment').select('id, payer_id, payment_status, metadata, booking_id, sold_type').eq('stripe_payment_intent_id', intentId).maybeSingle()
+    ? await supabaseAdmin.from('Payment')
+      .select('id, payer_id, payee_id, payment_type, payment_status, metadata, booking_id, sold_type, sold_id')
+      .eq('stripe_payment_intent_id', intentId).maybeSingle()
     : { data: null, error: null };
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
   // Someone else in the household is paying with it: only they call their checkout off.
@@ -720,9 +722,21 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
   if (payment?.metadata?.type === 'catalog_order' || payment?.sold_type === 'catalog_order') {
     // An order already sent to the shop must be cancelled from that order, not by removing a coupon in Mail.
     await recoverOrderCoupon({ orderId: payment.metadata?.order_id, paymentId: payment.id, redemptionId: redemption.id });
-  } else if (payment?.booking_id) {
-    // A booking's checkout: the booking they haven't paid for gives its time back, and the coupon comes back with it.
-    await require('../scheduling/bookingService').letGoCouponCheckout(payment.booking_id);
+  } else if (payment && (payment.booking_id || payment.payment_type === 'booking_payment'
+      || payment.metadata?.kind === 'booking' || payment.sold_type === 'booking')) {
+    // A partially linked booking must never fall through to invoice cancellation.
+    // Pass the original hold through to the locked decision, not just the booking ID.
+    const bookingId = payment.booking_id;
+    const meta = payment.metadata;
+    if (!bookingId || bookingId !== redemption.booking_id || payment.payment_type !== 'booking_payment'
+        || payment.sold_type !== 'booking' || payment.sold_id !== bookingId || meta?.kind !== 'booking'
+        || meta.booking_id !== bookingId || meta.offer_redemption_id !== redemption.id
+        || !redemption.merchant_id || meta.business_user_id !== redemption.merchant_id || payment.payee_id !== redemption.merchant_id) {
+      throw fail(409, 'COUPON_HOLD_CHANGED', 'This checkout changed. Check your coupon again.');
+    }
+    await require('../scheduling/bookingService').letGoCouponCheckout(bookingId, {
+      paymentId: payment.id, paymentIntentId: intentId, redemptionId: redemption.id, payerId: user.id,
+    });
   } else if (payment) {
     // Lets the card hold go and, with it, the coupon's hold (invoicePayments.undoPayment). A captured payment stays.
     await require('../businessMoney/invoicePayments').undoPayment(payment.id, 'coupon_released');
