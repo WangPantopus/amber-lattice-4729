@@ -76,6 +76,8 @@ export interface CrewDayStop {
 export interface CrewDayPay { with?: 'pay' | 'looks_good' | 'answer'; total_cents: number; card_last4: string | null; card_text: string; button: string; text: string }
 /** "This person read this sum and this card." Only ever sent with a `text` that was shown; without it nothing is charged. */
 export interface CrewDayChargeOk { total_cents: number; card_last4: string | null }
+/** One thing asked of the other side as a step of its own. `actions` is empty for whoever can't answer. */
+export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by: 'crew' | 'household'; state: 'open' | 'answered' | 'refused' | 'ended' | 'taken_back'; title: string; text: string | null; note: string | null; ends_text: string | null; answer_text: string | null; actions: CrewDayAction[] }
 /** What is being done about a report, as this reader may see it. */
 export interface CrewDayCase {
   offer?: {
@@ -119,6 +121,7 @@ export interface CrewDayVisit {
   agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
     /** The first hold and each extra's own. */ holds?: { label: string; amount_cents: number; state_text: string }[] } | null;
   extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
+  /** What was asked as a step of its own, open ones first. */ asks?: CrewDayAsk[] | null;
   proposal: (CrewDayDates & { /** What picking a date does to the card. */ card_text?: string | null }) | null;
   /** Null while the hold that stands can be taken; left out by an older server. */ pay?: CrewDayPay | null;
   access: { note: string | null; gate_ready_at: string | null };
@@ -237,6 +240,8 @@ export const appealProblem = (bookingId: string, note: string, who: CrewDayHouse
 export interface CrewDayHomeSave { can_save: boolean; why: string | null; saved: boolean; entry: { title: string; date: string; date_text: string; scope: string | null; crew: string | null; price_cents: number | null } | null; price_cents: number | null; readers_text: string | null }
 export const homeSave = (bookingId: string) => get<CrewDayHomeSave>(`${visit(bookingId)}/home-save`);
 export const saveToHome = (bookingId: string, showPrice: boolean) => post<CrewDayHomeSave>(`${visit(bookingId)}/home-save`, { show_price: showPrice });
+/** Answers what the crew asked for. `photo_paths` is the whole list, three at most. */
+export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo' | 'share' | 'no'; photo_paths?: string[] }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-answer`, data, as(who));
 export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
 export const remindNextSeason = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => patch<Page>(visit(bookingId), { remind_next_season: on }, as(who));
 
@@ -290,7 +295,7 @@ export interface CrewDayHome {
   extra_note?: { description: string; minutes: number | null; photos: CrewDayPhoto[]; at: string; by_name: string | null } | null;
   /** Every extra the household approved, in that order. Two can have one name: go by `id`. */ extras?: CrewDayTaken[]; /** What went back so far. */ refunded_cents?: number | null;
   /** What the household pays after what already went back; null for somebody who sees no amounts. */ pays_now_cents?: number | null;
-  stop?: CrewDayStop | null; existing_damage?: { note: string; photos: CrewDayPhoto[] } | null; skipped?: boolean; here_at?: string | null; /** That the day is getting short, in words. */ time_text?: string | null;
+  asks?: CrewDayAsk[] | null; stop?: CrewDayStop | null; existing_damage?: { note: string; photos: CrewDayPhoto[] } | null; skipped?: boolean; here_at?: string | null; /** That the day is getting short, in words. */ time_text?: string | null;
   can_edit?: boolean; started_at?: string | null; started_text?: string | null; /** Until when the report is due, in words; and that it is late. */ report_by_at?: string | null; report_by_text?: string | null; report_late?: boolean;
   sees_money?: boolean; /** Null for whoever sees no amounts, and without a price. */ fee?: CrewDayFee | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
   problem: ({ status: string; kind_label: string; note: string | null } & CrewDayCase) | null;
@@ -384,6 +389,9 @@ export const declineRequest = (requestId: string, businessId: string, note: stri
 export const readHome = (homeId: string) => get<Home>(home(homeId));
 export const messageHome = (homeId: string, text: string) => post<Home>(`${home(homeId)}/messages`, { text });
 export const quoteHome = (homeId: string, totalCents: number, scope: string) => post<Home>(`${home(homeId)}/quote`, { total_cents: totalCents, scope });
+/** Asks the household for one more photo or for its address, and takes that back. */
+export const askHome = (homeId: string, data: { kind: 'photo' | 'address'; note?: string }) => post<Home>(`${home(homeId)}/ask`, data);
+export const endAsk = (homeId: string, askId: string) => post<Home>(`${home(homeId)}/ask-end`, { id: askId });
 export const declineHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/decline`, { note });
 export const releaseHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/release`, { note });
 export const proposeExtra = (homeId: string, data: { description: string; amount_cents: number; minutes?: number; photo_paths?: string[] }) => post<Home>(`${home(homeId)}/extra`, data);
