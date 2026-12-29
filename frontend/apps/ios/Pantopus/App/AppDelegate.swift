@@ -329,6 +329,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         )
         let deepLink = assistantPath
             ?? HomeTaskNotificationRoute.pushPath(userInfo)
+            ?? HeldItemNotificationRoute.pushPath(userInfo)
             ?? DeepLinkRouter.notificationPath(
                 type: userInfo["type"] as? String,
                 link: userInfo["link"] as? String,

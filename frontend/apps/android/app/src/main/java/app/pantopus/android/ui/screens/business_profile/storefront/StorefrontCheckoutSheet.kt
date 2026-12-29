@@ -677,9 +677,11 @@ private fun PlaceButton(
                 modifier = Modifier.fillMaxWidth().testTag("checkout.cancelLine"),
             )
         }
+        if (ui.couponOut) CouponOut(ui, total, viewModel::agreeToTotal)
         CommerceButton(
             title =
                 when {
+                    ui.couponOut -> "Review the new total to go on"
                     ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
                     ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"
@@ -724,3 +726,30 @@ private fun Unheard(viewModel: StorefrontCheckoutViewModel) {
 }
 
 private const val MAX_CODE = 40
+
+/** The coupon they counted on doesn't come off: the total without it, and the yes to it. */
+@Composable
+private fun CouponOut(
+    ui: StorefrontCheckoutUi,
+    total: String?,
+    onAgree: () -> Unit,
+) {
+    val lost = ui.bag.offerDeliveryId == null && ui.bag.couponCode == null
+    CommerceBanner(
+        title =
+            when {
+                lost -> "Your coupon can't be used on this order."
+                ui.preview?.coupon?.reason == "not_for_later" -> "Your coupon can't be used for this pickup time."
+                else -> "Your coupon doesn't come off this order."
+            },
+        text = if (lost) "You'd pay $total." else "You'd pay $total. Your coupon stays saved.",
+        tone = CommerceTone.Wait,
+        modifier = Modifier.testTag("checkout.couponOut"),
+    )
+    CommerceButton(
+        title = "Agree to $total",
+        onClick = onAgree,
+        style = CommerceButtonStyle.Outline,
+        modifier = Modifier.fillMaxWidth().testTag("checkout.couponOut.agree"),
+    )
+}

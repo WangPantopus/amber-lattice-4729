@@ -337,6 +337,10 @@ const LINES = {
   operator_note: (d) => d.note,
   problem_resolved: (d) => `Decided and closed the case.${d.note ? ` ${d.note}` : ''}`,
   refunded: (d) => `${rules.formatReceipt(d.amount_cents)} went back to the card.`,
+  // For staff only.
+  case_taken: (d) => `${d.name} took the case.`,
+  case_handed: (d) => `${d.from ? `${d.from} had the case. ` : ''}${d.name} has it now.`,
+  own_appeal: () => 'The same person made the first decision.',
 };
 
 /** The case as one side reads it, beside today's fields. `reader`: { canEdit, onRoute, seesMoney } for the crew. */
@@ -352,6 +356,7 @@ async function view(booking, day, side, events, reader = {}) {
   const signed = async (paths) => photos.signedUrls(paths || []);
   const since = events.findLastIndex((e) => ['problem_opened', 'report_late', 'work_stopped'].includes(e.kind));
   return {
+    ...require('./caseFile').facts(booking, day, side),
     offer: offer ? {
       id: offer.id, kind: offer.kind, status: offer.status, note: offer.note, photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
       total_cents: showMoney ? offer.total_cents ?? null : null, tax_cents: showMoney ? offer.tax_cents ?? null : null, back_cents: showMoney ? offer.back_cents ?? null : null,
@@ -366,7 +371,7 @@ async function view(booking, day, side, events, reader = {}) {
       text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day, side) })),
     can: {
       answer: side === 'household' && open && (offer?.status === 'open' || visit?.status === 'reported'),
-      help: side === 'household' && open && !now.with_support_at,
+      help: side === 'household' && open && !require('./caseFile').withPantopus(booking),
       withdraw: side === 'household' && mistaken(booking),
       appeal: (side === 'household' || Boolean(reader.canEdit)) && side !== 'operator' && mayAppeal(booking, side),
       propose: works && open && !giveBack().pending(booking) && visit?.status !== 'booked',

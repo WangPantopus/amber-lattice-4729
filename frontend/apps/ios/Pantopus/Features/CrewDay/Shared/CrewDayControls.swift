@@ -110,6 +110,8 @@ struct CrewDayChoice: View {
     var isBox = false
     /// Long words read as a sentence, not as a name: the consent.
     var isSentence = false
+    /// Asked for and not given yet: its outline says where.
+    var isMissing = false
     let isOn: Bool
     let pick: @MainActor () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -153,7 +155,10 @@ struct CrewDayChoice: View {
             .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(isOn ? tint : Theme.Color.appBorderStrong, lineWidth: isOn ? 1.5 : 1)
+                    .stroke(
+                        isMissing ? Theme.Color.error : isOn ? tint : Theme.Color.appBorderStrong,
+                        lineWidth: isOn || isMissing ? 1.5 : 1
+                    )
             )
             .opacity(isEnabled ? 1 : 0.55)
             .contentShape(Rectangle())
@@ -170,18 +175,20 @@ struct CrewDayChoice: View {
         return kind == .business ? Theme.Color.businessBg : Theme.Color.infoBg
     }
 
+    /// Dark enough to be seen outdoors while it is empty.
+    private var outline: Color {
+        isMissing ? Theme.Color.error : isOn ? tint : Theme.Color.appTextSecondary
+    }
+
     private var mark: some View {
         ZStack {
             if isBox {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isOn ? tint : Theme.Color.appSurface)
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(
-                        isOn ? tint : Theme.Color.appBorderStrong,
-                        lineWidth: 1.5
-                    ))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(outline, lineWidth: 1.5))
                 if isOn { Icon(.check, size: 13, strokeWidth: 3, color: Theme.Color.appTextInverse) }
             } else {
-                Circle().stroke(isOn ? tint : Theme.Color.appBorderStrong, lineWidth: isOn ? 6 : 1.5).padding(isOn ? 3 : 1)
+                Circle().stroke(outline, lineWidth: isOn ? 6 : 1.5).padding(isOn ? 3 : 1)
             }
         }
         .frame(width: 22, height: 22)
