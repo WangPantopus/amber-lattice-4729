@@ -185,7 +185,17 @@ fun CrewDayVisitScreen(
                         VisitHead(page)
                         Share(page)
                         Report(page)
+                        ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
                         CrewDayProblem(said)
+                        val otherCard by viewModel.extraCard.collectAsStateWithLifecycle()
+                        if (otherCard && page.extra != null) {
+                            CrewDayButton(
+                                "Use another card for the extra",
+                                viewModel::useCardForExtra,
+                                Modifier.testTag("crewDay.extra.card.other"),
+                                busy = busy == CrewDayVisitViewModel.CARD,
+                            )
+                        }
                         Steps(page, page.stepsFirst(), busy, onStep)
                         // A question is a conversation first: its answer is right under the buttons.
                         val talksFirst = page.status == "question"

@@ -114,6 +114,7 @@ fun CrewDayHomeScreen(
             HomeHead(home)
             if (sheet == null) CrewDayProblem(problem)
             HowToGetIn(home)
+            if (home.state.group in AGREED_GROUPS) ExtraNow(home)
             HomeSteps(home, busy, viewModel::onTheWay) { key ->
                 when (key) {
                     "start" -> viewModel.startWork()
@@ -156,7 +157,7 @@ private fun HomeHead(home: CrewDayHomeDto) {
 }
 
 /** The steps this build knows; a new one from the server is left out. */
-internal val CREW_SHEETS = setOf("quote", "decline", "release", "extra", "new_time", "on_the_way", "cant_get_in")
+internal val CREW_SHEETS = setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in")
 private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
 private val CREW_STEPS = CREW_SHEETS + setOf("start", "withdraw_extra", "done")
 
@@ -225,8 +226,8 @@ private fun HomeFacts(home: CrewDayHomeDto) {
             CrewDayPhotos(home.requestPhotos, "Photo from the household")
         }
     }
-    // Without the right to see money there is no net, and then the price isn't shown either.
-    home.priceCents?.takeIf { home.netCents != null || home.state.group == "ended" }?.let { price ->
+    // An older server sends a worker the price too; there is no net then, and neither is shown.
+    home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
         CrewDayCard(title = "Price") {
             CrewDayRows(
                 listOfNotNull(

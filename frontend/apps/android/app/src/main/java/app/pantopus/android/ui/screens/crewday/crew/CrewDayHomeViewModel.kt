@@ -3,13 +3,17 @@ package app.pantopus.android.ui.screens.crewday.crew
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
+import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,10 +64,42 @@ class CrewDayHomeViewModel
 
         fun release(note: String) = step("release") { repository.releaseHome(id, note.trim()) }
 
+        /** Photos of something found on the way, up as they are taken: an answer is only minutes away. */
+        val extraPhotos =
+            CrewDayPhotoTray(
+                viewModelScope,
+                kept,
+                "crewDay.extra.photos",
+                max = 4,
+            ) { repository.uploadWorkPhoto(id, it, purpose = "extra") }
+
         fun proposeExtra(
             what: String,
             cents: Int,
-        ) = step("extra", "Sent. The original agreement stands until they approve.") { repository.proposeExtra(id, what.trim(), cents) }
+            minutes: Int,
+        ) = step("extra", "Sent. The original agreement stands until they approve.") {
+            val sent = extraPhotos.paths
+            // What a colleague photographed goes with it, unless there are newer ones.
+            val photos = sent.ifEmpty { state.value.loaded?.extraNote?.photos.orEmpty().map { it.path } }
+            repository.proposeExtra(id, CrewDayExtraBody(what.trim(), cents, minutes, photos.ifEmpty { null })).also(::cleared)
+        }
+
+        /** For someone who can't set a price: the business hears, the household doesn't. */
+        fun noteExtra(
+            what: String,
+            minutes: Int,
+        ) = step("extra_note", "Your manager has it. Don't start it until the household says yes.") {
+            repository.noteExtra(id, CrewDayExtraNoteBody(what.trim(), minutes, extraPhotos.paths)).also(::cleared)
+        }
+
+        private fun cleared(result: NetworkResult<*>) {
+            if (result is NetworkResult.Success) extraPhotos.clear()
+        }
+
+        override fun onCleared() {
+            extraPhotos.clear()
+            super.onCleared()
+        }
 
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 

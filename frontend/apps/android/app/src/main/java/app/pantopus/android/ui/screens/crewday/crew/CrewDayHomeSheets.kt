@@ -71,7 +71,8 @@ internal fun CrewDayHomeSheet(
                 onClose,
                 viewModel::release,
             )
-        "extra" -> ExtraSheet(home, working, problem, onClose, viewModel::proposeExtra)
+        "extra" -> ExtraSheet(home, viewModel, working, problem, onClose)
+        "extra_note" -> ExtraNoteSheet(viewModel, working, problem, onClose)
         "on_the_way" -> ArrivingSheet(home.address?.line ?: home.label, working, problem, onClose, viewModel::onTheWay)
         "cant_get_in" ->
             BlockedSheet(
@@ -147,40 +148,6 @@ private fun NoteSheet(
         CrewDayField("A short note (optional)", note, { note = it }, placeholder = placeholder, lines = 2)
         CrewDayProblem(problem)
         CrewDayButton(submit, { onSend(note) }, busy = working)
-    }
-}
-
-@Composable
-private fun ExtraSheet(
-    home: CrewDayHomeDto,
-    working: Boolean,
-    problem: String?,
-    onClose: () -> Unit,
-    onSend: (String, Int) -> Unit,
-) {
-    var what by rememberSaveable { mutableStateOf("") }
-    var typed by rememberSaveable { mutableStateOf("") }
-    val cents = crewCents(typed)
-    val wait = "Wait for their approval before you start it."
-    CrewDaySheet("Propose extra work", onClose, "crewDay.extra") {
-        CrewDayField("What is it?", what, {
-            what = it
-        }, placeholder = "Flush the detached garage downspout", lines = 2, testTag = "crewDay.extra.what")
-        CrewDayMoneyField(
-            "Added price, tax included",
-            typed,
-            { typed = it },
-            hint = cents?.let { "New total ${crewDollars((home.priceCents ?: 0) + it)}. $wait" } ?: wait,
-            placeholder = "$30",
-            testTag = "crewDay.extra.amount",
-        )
-        CrewDayProblem(problem)
-        CrewDayButton(
-            "Send for approval",
-            { cents?.let { onSend(what, it) } },
-            busy = working,
-            enabled = cents != null && what.isNotBlank(),
-        )
     }
 }
 
