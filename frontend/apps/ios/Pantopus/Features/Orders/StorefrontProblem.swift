@@ -25,6 +25,13 @@ struct StorefrontProblem: Equatable {
     var short: [String: Int] = [:]
     /// What the server takes as proof to pay at pickup; a server that only knows homes doesn't say.
     var verifyWith: [String] = []
+    /// The line whose options have to be chosen again.
+    var chooseAgain: StorefrontRefusalDetails.Line?
+
+    func asksAgain(_ line: StorefrontBagLine) -> Bool {
+        guard let chooseAgain else { return false }
+        return chooseAgain.catalogItemId == line.itemId && Set(chooseAgain.modifierOptionIds) == Set(line.options.map(\.id))
+    }
 
     /// The words for `proof`: a server that verifies phones too says so.
     func text(for proof: PickupProof?) -> String {
@@ -94,7 +101,11 @@ extension StorefrontProblem {
         case .notFound:
             return .init(code: code, text: "This business isn't taking orders on Pantopus.")
         default:
-            return .init(code: code, text: said("Something in your bag can't be ordered. Check it and try again."))
+            return .init(
+                code: code,
+                text: said("Something in your bag can't be ordered. Check it and try again."),
+                chooseAgain: details?.chooseAgain
+            )
         }
     }
 

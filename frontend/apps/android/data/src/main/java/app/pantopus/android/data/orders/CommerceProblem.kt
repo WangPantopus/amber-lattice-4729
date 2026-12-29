@@ -92,7 +92,17 @@ data class CommerceProblem(
     val confirm: RefundQuestion? = null,
     /** "Ben refunded $2.00 a moment ago.": who was faster, with a refund that came on top of one they hadn't seen. */
     val refundedSince: String? = null,
+    /** `details.choose_again`: the line of the bag whose options aren't what they were. */
+    val chooseAgain: ChooseAgain? = null,
 )
+
+/** A line of the bag, as it was sent. */
+data class ChooseAgain(
+    val itemId: String,
+    val optionIds: Set<String>,
+) {
+    fun isFor(line: BagLine): Boolean = line.itemId == itemId && line.optionIds.toSet() == optionIds
+}
 
 /** [this] read as a Wave D refusal; [fallback] when the server sent no words a person can read. */
 fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
@@ -125,7 +135,14 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
         confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
         refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
+        chooseAgain = details?.optJSONObject("choose_again")?.let(::chooseAgainOf),
     )
+}
+
+private fun chooseAgainOf(json: JSONObject): ChooseAgain? {
+    val item = json.text("catalog_item_id") ?: return null
+    val options = json.optJSONArray("modifier_option_ids")
+    return ChooseAgain(item, (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet())
 }
 
 private fun refundQuestion(json: JSONObject): RefundQuestion? {
