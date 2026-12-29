@@ -31,7 +31,7 @@ final class StorefrontCheckoutModel {
     /// It can be picked up at a time the buyer chooses (Phase C1).
     let takesSchedule: Bool
     let times: PickupTimes
-    private(set) var preview: StorefrontPreviewDTO?
+    var preview: StorefrontPreviewDTO?
     private(set) var isPricing = false
     var isPlacing = false
     var problem: StorefrontProblem?
@@ -50,11 +50,13 @@ final class StorefrontCheckoutModel {
     private(set) var pricingFailed: String?
     private(set) var coupons: [SavedCouponDTO] = []
     private(set) var mode: StorefrontPaymentMode
-    private(set) var tip: Tip = .none
+    var tip: Tip = .none
     /// The code they typed wasn't taken: it stays in its box to be corrected.
     private(set) var codeRefused = false
     /// The order, once it is in: the sheet becomes its tracker.
     var placed: StorefrontOrderDTO?
+    /// The ended order they were told of whose money isn't back yet: another tap after that is their own choice.
+    @ObservationIgnored var toldOf: String?
     /// "Schedule" is picked, with or without a time yet.
     var isScheduling = false
     /// Why the time they had is gone, said where the next one is chosen.
@@ -104,7 +106,7 @@ final class StorefrontCheckoutModel {
     }
 
     var canPlace: Bool {
-        guard let preview, bag != nil, !needsTime, linesNotHere.isEmpty else { return false }
+        guard let preview, bag != nil, !needsTime, !asksForNewTotal, linesNotHere.isEmpty else { return false }
         return preview.valid && problem == nil && !isPricing && !isPlacing
     }
 
@@ -126,39 +128,12 @@ final class StorefrontCheckoutModel {
         coupons = await saved
     }
 
-    /// The order just followed here, in the bag again: the sheet is a checkout once more.
-    func orderAgain(_ order: StorefrontOrderDTO) {
-        StorefrontReorder.fill(from: order)
-        preview = nil
-        problem = nil
-        notice = nil
-        tip = .none
-        isScheduling = false
-        timeLost = nil
-        choseNow = false
-        // The form is drawn again, and opens as it did the first time.
-        placed = nil
-    }
-
     private func readCoupons() async -> [SavedCouponDTO] {
         let answer: SavedCouponsResponse? = try? await StorefrontAPI.send(
             StorefrontEndpoints.usableCoupons(businessId: businessId),
             api: api
         )
         return answer?.coupons ?? []
-    }
-
-    /// The app was closed while an order was going through: what became of it comes first.
-    private func settleAttempt() async {
-        guard let orderId = bag?.attempt?.orderId else { return }
-        do {
-            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.confirmCard(orderId: orderId), api: api)
-            finish(answer.order)
-        } catch let failure as StorefrontFailure where failure.settlesOrder {
-            // Never held, or let go since: nothing was charged and a new order can start.
-            bags.setAttempt(nil, businessId: businessId)
-            _ = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), as: StorefrontOrderResponse.self, api: api)
-        } catch {}
     }
 
     // MARK: - Changing the bag
@@ -335,13 +310,13 @@ final class StorefrontCheckoutModel {
         }
         preview = answer
         if let coupon = answer.coupon, !coupon.applied, let said = coupon.error, bag?.coupon != nil {
-            // Off the bag, so it doesn't stand in the way; the sentence says why.
+            // Off the bag, so it doesn't stand in the way; the sentence says why. One they count on is asked about (`asksForNewTotal`).
             codeRefused = bag?.coupon?.deliveryId == nil
-            bags.setCoupon(nil, businessId: businessId)
+            bags.loseCoupon(forLater: coupon.reason == "not_for_later", businessId: businessId)
             notice = said
-        } else if let label = answer.coupon?.label, answer.coupon?.applied == true, var kept = bag?.coupon, kept.label != label {
-            kept.label = label
-            bags.setCoupon(kept, businessId: businessId)
+        } else if let label = answer.coupon?.label, answer.coupon?.applied == true, let kept = bag?.coupon,
+                  kept.label != label || bag?.expectsLess != true {
+            bags.countCoupon(as: label, businessId: businessId)
         }
         if let loyalty = answer.loyalty, !loyalty.applied, let said = loyalty.error, bag?.usesReward == true, mode == .prepaid {
             bags.setReward(false, businessId: businessId)
