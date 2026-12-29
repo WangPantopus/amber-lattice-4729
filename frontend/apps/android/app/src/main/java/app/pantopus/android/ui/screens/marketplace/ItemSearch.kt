@@ -76,7 +76,7 @@ private fun ItemSearchFiltersDto.priceWords(): String? {
     return when {
         min != null && max != null -> "$$min–$max"
         min != null -> "$$min+"
-        max != null -> "Under $$max"
+        max != null -> "Up to $$max"
         else -> null
     }
 }
