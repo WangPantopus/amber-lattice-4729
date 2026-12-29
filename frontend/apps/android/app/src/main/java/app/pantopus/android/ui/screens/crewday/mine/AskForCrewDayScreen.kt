@@ -19,9 +19,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.crewday.CrewDayAskBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.homes.HomesRepository
@@ -223,15 +223,27 @@ private fun AskForm(
     var note by rememberSaveable { mutableStateOf("") }
     Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading("What kind of work?", style = smallBold)
-        SERVICES.forEach { (key, label) -> CrewDayChoice(service == key, { service = key }, label, enabled = !ui.sending) }
+        SERVICES.forEach { (key, label) ->
+            val pick = {
+                if (key != service) answers = answers.askedAnew()
+                service = key
+            }
+            CrewDayChoice(service == key, pick, label, enabled = !ui.sending)
+        }
     }
     if (homes.size > 1) {
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             CrewDayHeading("Which street?", style = smallBold)
-            homes.forEach { home -> CrewDayChoice(homeId == home.id, { homeId = home.id }, home.line, enabled = !ui.sending) }
+            homes.forEach { home ->
+                val pick = {
+                    if (home.id != homeId) answers = answers.askedAnew()
+                    homeId = home.id
+                }
+                CrewDayChoice(homeId == home.id, pick, home.line, enabled = !ui.sending)
+            }
         }
     }
-    CrewDayFitQuestions(answers, { answers = it }, enabled = !ui.sending, gutters = service == "gutter_cleaning")
+    CrewDayFitQuestions(service, answers, { answers = it }, enabled = !ui.sending)
     CrewDayField(
         // "Something else" says nothing by itself: the right crews hear by these words.
         label = if (service == "other") "What work do you need?" else "Anything they should know? (optional)",
