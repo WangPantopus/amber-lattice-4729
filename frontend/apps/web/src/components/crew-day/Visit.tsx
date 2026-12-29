@@ -18,7 +18,7 @@ import Review from './Review';
 import ShareSheet from './ShareSheet';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Term, TextArea, When, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | null;
@@ -76,7 +76,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
       if (done) toast.success(done);
     } catch (error) {
       setProblem(apiError(error).message);
-      if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
+      if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
     } finally { setBusy(''); }
   };
   // Straight from the code or the price check: the review opens by itself, with everything they need to decide.
@@ -135,6 +135,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
     setChoice('');
     setSheet('report');
   };
+  const unpause = () => void run('unpause', () => crewDays.withdrawProblem(id, who), 'Unpaused. Nothing was reported.');
   /** Another card for the extra work alone; the first hold is never touched. */
   const extraOpen = visit.extra && visit.actions.some((action) => action.key === 'approve_extra');
 
@@ -237,11 +238,13 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
             <CaseReport title="Your report" problem={visit.problem} photos={visit.problem.photos} className="order-2">
               {visit.problem.money_text && <p className="mt-3 text-sm font-medium leading-5 text-app-text">{visit.problem.money_text}</p>}
               {can?.help && !offered && <button type="button" className={`${secondaryButton} mt-3`} disabled={Boolean(busy)} onClick={() => void run('help', () => crewDays.answerProblem(id, { answer: 'help' }, who), 'Pantopus support has it.')}><Busy on={busy === 'help'}>Ask Pantopus to step in</Busy></button>}
+              {can?.withdraw && <button type="button" className={`${quietButton} mt-2 w-full`} disabled={Boolean(busy)} onClick={unpause}><Busy on={busy === 'unpause'}>It was a mistake. Unpause.</Busy></button>}
               {can?.appeal && <button type="button" className={`${secondaryButton} mt-3`} onClick={() => open('appeal')}>I don&apos;t agree with this decision</button>}
             </CaseReport>
           )}
+          {visit.steps && visit.steps.length > 0 && !settled && <Card title="Step by step" className={reviewing ? 'order-7' : 'order-3'}><Steps steps={visit.steps} /></Card>}
           {visit.problem?.history && visit.problem.history.length > 0 && <Card title="What happened" className="order-3"><CaseHistory history={visit.problem.history} /></Card>}
-          {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">Reported {whenIn(work.done_at, day.timezone)}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
+          {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{work.received_text ?? `Reported ${whenIn(work.done_at, day.timezone)}`}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
           {!settled && !(work && total !== null) && (
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{day.rain_date && !work && <Term name="Rain date">{day.rain_date.text}</Term>}</div></Card>
@@ -269,6 +272,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
             <div className="order-4"><Choice type="checkbox" checked={visit.remind_next_season} onChange={() => void run('remind', () => crewDays.remindNextSeason(id, !visit.remind_next_season, who))} title="Remind me next season" detail="We ask first. Nothing is ever booked for you." /></div>
           )}
           {settled && quiet.length > 0 && <Card title="Something wrong?" className="order-4"><p className="mb-3 text-sm leading-5 text-app-text-secondary">Tell Pantopus support about this visit. {crewName === 'the crew' ? 'The crew' : crewName} sees it too, so they can put it right.</p><div className="space-y-2">{quiet.map((action) => button({ ...action, style: 'secondary' }))}</div></Card>}
+          {visit.who_sees && visit.who_sees.length > 0 && !settled && <WhoSees lines={visit.who_sees} className="order-5" />}
           <div id="crew-day-thread" className="order-6 scroll-mt-4"><Card title={`Messages with ${crewName}`}>
             <Thread items={visit.thread} side="household" other={crewName} canWrite={visit.can_message} onSend={async (text) => setVisit((await crewDays.sendMessage(id, text, who)).booking)} />
             {visit.can_message && actions.some((action) => action.key === 'access') && <p className="mt-2 text-xs leading-4 text-app-text-secondary">Keep gate codes out of messages. Add them under access instructions.</p>}
@@ -342,6 +346,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
           <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'problem', who)} />
           <Problem>{problem}</Problem>
           <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'report'}>{visit.problem?.status === 'open' ? visit.problem.note ? 'Add to my report' : 'Send my report' : visit.status === 'paid' ? 'Send my report' : 'Report and pause the charge'}</Busy></button>
+          {can?.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={unpause}><Busy on={busy === 'unpause'}>It was a mistake. Unpause.</Busy></button>}
         </form>
       </BottomSheet>
       <BottomSheet open={sheet === 'leave' || (sheet === 'drop' && Boolean(visit.proposal))} onClose={() => setSheet(null)} title={agreement ? 'Cancel your visit?' : 'Close your request?'}>
