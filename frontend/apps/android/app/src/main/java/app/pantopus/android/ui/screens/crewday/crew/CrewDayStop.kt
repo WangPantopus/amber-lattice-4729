@@ -62,14 +62,16 @@ internal const val SKIP = "skip"
 
 /**
  * The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only.
- * After the day it is the first report that is still missing.
+ * After the day it is the first report that is still missing. [held]: homes with a stop this phone hasn't sent yet.
  */
-internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
-    stops.firstNotNullOfOrNull { home ->
+internal fun CrewDayRouteDto.nextStop(held: Set<String>): Pair<CrewDayHomeDto, CrewDayActionDto>? {
+    val open = stops.filter { it.id !in held }
+    return open.firstNotNullOfOrNull { home ->
         home.actions.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }?.let { home to it }
-    } ?: stops.firstNotNullOfOrNull { home ->
+    } ?: open.firstNotNullOfOrNull { home ->
         home.actions.firstOrNull { home.reportLate && it.key == CrewDayHomeViewModel.DONE }?.let { home to it }
     }
+}
 
 internal fun CrewDayHomeDto.has(step: String): Boolean = actions.any { it.key == step }
 

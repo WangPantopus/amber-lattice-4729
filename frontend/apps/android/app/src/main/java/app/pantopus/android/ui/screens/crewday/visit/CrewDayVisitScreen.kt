@@ -139,7 +139,7 @@ fun CrewDayVisitScreen(
         }
     }
     CrewDayPage(
-        title = visit?.stage()?.title ?: "Your visit",
+        title = visit?.pageTitle() ?: "Your visit",
         onBack = actions.onBack,
         state = state,
         onRetry = viewModel::load,

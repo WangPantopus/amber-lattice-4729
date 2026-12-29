@@ -46,6 +46,10 @@ internal fun CrewDayVisitDto.stage(): CrewDayVisitStage =
         else -> CrewDayVisitStage.Before
     }
 
+/** Work that stopped isn't finished, also once a price for its part is offered. */
+internal fun CrewDayVisitDto.pageTitle(): String =
+    if (stop != null && stage() == CrewDayVisitStage.Finished) "Work stopped" else stage().title
+
 private val CrewDayVisitDto.crewName: String get() = day.crew?.name ?: "the crew"
 
 /** The photos and the note beside what was agreed, so both can be compared before anything is paid. */

@@ -50,6 +50,8 @@ internal val CASE_SHEETS = setOf(FINISH, LOWER, EXPLAIN, DONE, APPEAL)
 /** Coming back puts reported work right; before a report it is another time for the visit. */
 private fun CrewDayHomeDto.mayComeBack(): Boolean = problem?.can?.finish ?: (state.group == "reported")
 
+private fun CrewDayHomeDto.lowerLabel(): String = if (stop != null) "Offer a price for what was done" else "Offer a lower price"
+
 /** Pantopus opens a case over a late report too: then nobody said anything. */
 private fun CrewDayHomeDto.caseTitle(): String =
     if (problem?.note.isNullOrBlank() && problemPhotos.isEmpty()) "Under review" else "What they reported"
@@ -96,7 +98,7 @@ internal fun HomeCase(
             }
             if (can.lowerPrice) {
                 CrewDayButton(
-                    if (home.stop != null) "Offer a price for what was done" else "Offer a lower price",
+                    home.lowerLabel(),
                     { onStep(LOWER) },
                     Modifier.testTag("crewDay.case.lower"),
                     CrewDayButtonStyle.Secondary,
@@ -216,7 +218,7 @@ private fun LowerSheet(
     val fits = total != null && if (part) total < now else total <= now
     val most = if (part) "It has to be less than ${crewDollars(now)}." else "It can't be more than ${crewDollars(now)}."
     CrewDaySheet(
-        if (part) "Offer a price for what was done" else "Offer a lower price",
+        home.lowerLabel(),
         onClose,
         "crewDay.case.lowerSheet",
         subhead = "They pay this instead, tax included, once they say yes. It can be anything down to $0.",

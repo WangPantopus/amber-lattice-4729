@@ -63,6 +63,7 @@ fun CrewDayHomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val held by viewModel.held.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val scope = rememberCoroutineScope()
@@ -121,13 +122,16 @@ fun CrewDayHomeScreen(
             HowToGetIn(home)
             home.timeText?.let { CrewDayCaution(it, icon = PantopusIcon.Clock) }
             if (home.state.group in AGREED_GROUPS) ExtraNow(home)
-            HomeSteps(home, busy, viewModel::onTheWay) { key ->
-                when (key) {
-                    "start" -> viewModel.startWork()
-                    CrewDayHomeViewModel.DONE -> report(home)
-                    "withdraw_extra" -> viewModel.withdrawExtra()
-                    in SIMPLE_STEPS -> viewModel.simple(key)
-                    else -> open(key)
+            // Stopped on this phone and not sent yet: nothing here asks to go on.
+            if (home.id !in held) {
+                HomeSteps(home, busy, viewModel::onTheWay) { key ->
+                    when (key) {
+                        "start" -> viewModel.startWork()
+                        CrewDayHomeViewModel.DONE -> report(home)
+                        "withdraw_extra" -> viewModel.withdrawExtra()
+                        in SIMPLE_STEPS -> viewModel.simple(key)
+                        else -> open(key)
+                    }
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))

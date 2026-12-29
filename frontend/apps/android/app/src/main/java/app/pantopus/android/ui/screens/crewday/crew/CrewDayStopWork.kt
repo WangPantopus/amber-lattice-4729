@@ -60,7 +60,7 @@ private enum class StopReason(
     val icon: PantopusIcon,
     val early: Boolean,
 ) {
-    Hurt(HURT, "Someone is hurt or in danger", null, PantopusIcon.Siren, true),
+    Hurt(HURT, "Someone is hurt or in danger", null, PantopusIcon.HeartPulse, true),
     Unsafe("unsafe", "It isn't safe", "Storm, loose boards, hornets", PantopusIcon.TriangleAlert, true),
     Broke("we_broke", "We broke something", null, PantopusIcon.Hammer, true),
     WrongHome(WRONG_HOME, "Wrong home", null, PantopusIcon.MapPin, true),
@@ -151,7 +151,7 @@ private fun Emergency(large: Boolean) {
         "error",
         if (large) "Call 911 now" else "If anyone is hurt or in danger, call 911 first",
         if (large) "Then tell us." else null,
-        icon = PantopusIcon.Siren,
+        icon = PantopusIcon.AlertCircle,
     ) {
         CrewDayButton(
             "Call 911",
@@ -202,19 +202,29 @@ internal fun UnsentStop(
     ) {
         CrewDayStateCard(
             "error",
-            if (trying) "Sending it now" else "Not sent yet. Call your manager.",
-            "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
-            deadline = "${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}, ${clock(stop.pressedAt)}",
+            "Not sent yet. Call your manager.",
+            null,
             icon = PantopusIcon.TriangleAlert,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 val context = LocalContext.current
+                // Before any words: at a large text size those would push it out of sight.
                 CrewDayButton(
                     "Call 911",
                     context::dial911,
                     Modifier.testTag("crewDay.unsentStop.911"),
                     if (stop.isHurt) CrewDayButtonStyle.Danger else CrewDayButtonStyle.Secondary,
                     PantopusIcon.Phone,
+                )
+                Text(
+                    "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
+                    style = PantopusTextStyle.small,
+                    color = PantopusColors.appTextStrong,
+                )
+                CrewDayIconLine(
+                    PantopusIcon.Clock,
+                    "${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}, ${clock(stop.pressedAt)}",
+                    style = smallBold,
                 )
                 CrewDayButton(
                     "Try sending now",

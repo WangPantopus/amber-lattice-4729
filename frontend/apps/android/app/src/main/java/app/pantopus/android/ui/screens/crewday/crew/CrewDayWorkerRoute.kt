@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
@@ -46,7 +47,8 @@ internal fun CrewDayWorkerRoute(
     onDate: (String) -> Unit,
     onLate: () -> Unit,
 ) {
-    val next = route?.nextStop()
+    val held by viewModel.held.collectAsStateWithLifecycle()
+    val next = route?.nextStop(held)
     val finished = route != null && route.total > 0 && route.done == route.total
     CrewDayColumn(modifier = Modifier.testTag("crewDay.worker"), stands = "${day.state.key}${next?.first?.id}${next?.second?.key}") {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -78,7 +80,7 @@ internal fun CrewDayWorkerRoute(
             NotNow(home, next.second.key, busy, actions) { steps(it, USUAL_ARRIVAL) }
         } else if (finished) {
             CrewDayStateCard("good", "Every stop is reported", "The reports arrived. Thanks.")
-        } else if (day.status !in OVER && route.stops.none { it.stop != null }) {
+        } else if (day.status !in OVER && held.isEmpty() && route.stops.none { it.stop != null }) {
             Ahead(day, route)
         }
         Others(route, next?.first, busy, actions, viewModel)

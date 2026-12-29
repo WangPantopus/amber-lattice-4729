@@ -280,7 +280,8 @@ private fun Route(
     onDate: (String) -> Unit,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
-    val next = route.nextStop()
+    val held by viewModel.held.collectAsStateWithLifecycle()
+    val next = route.nextStop(held)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (next != null) {
             StopCard(
