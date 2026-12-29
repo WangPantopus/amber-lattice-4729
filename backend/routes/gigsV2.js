@@ -14,6 +14,7 @@
 const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
@@ -28,6 +29,7 @@ const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { emitPrivateGigUpdate } = require('../socket/chatSocketio');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
+const { timestampMicros } = require('../services/chatReadState');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 
 // ============ REAL-TIME HELPER (same pattern as gigs.js) ============
@@ -285,7 +287,14 @@ function currentDeparture(gig) {
   if (typeof details === 'string') {
     try { details = JSON.parse(details); } catch { return null; }
   }
-  return details?.current_fulfillment_status === 'on_the_way' ? details : null;
+  if (details?.current_fulfillment_status !== 'on_the_way') return null;
+  const departed = timestampMicros(details.fulfillment_status_updated_at);
+  if (departed == null || departed > BigInt(Date.now()) * 1000n) return null;
+  if (gig.accepted_at != null) {
+    const accepted = timestampMicros(gig.accepted_at);
+    if (accepted == null || departed < accepted) return null;
+  }
+  return { departed, sharePoint: details.shareLocationDuringTask === true };
 }
 
 // Public bearer-link reader. Recheck the link after the helper lookup so a
@@ -295,12 +304,13 @@ router.get('/status/:token', async (req, res) => {
   try {
     const { token } = req.params;
     if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).json({ error: 'Not found' });
-    const columns = 'id, title, status, helper_eta_minutes, helper_location_updated_at, updated_at, status_share_expires_at, accepted_by';
+    const columns = 'id, title, status, helper_eta_minutes, helper_location_updated_at, updated_at, status_share_expires_at, accepted_by, accepted_at, urgent_details';
     const { data: gig, error: gigErr } = await supabaseAdmin.from('Gig').select(columns).eq('status_share_token', token).maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Status is temporarily unavailable' });
     if (!gig) return res.status(404).json({ error: 'Not found' });
-    const live = value => Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now();
-    if (!live(gig.status_share_expires_at)) return res.status(404).json({ error: 'Status link expired' });
+    const live = task => ['open', 'assigned', 'in_progress'].includes(task.status)
+      && Date.parse(task.status_share_expires_at) > Date.now();
+    if (!live(gig)) return res.status(404).json({ error: 'Status link expired' });
 
     // A helper who named their Local Profile goes by that name, as on the task (serializeTaskPerson). Anyone else, a
     // business included, keeps the first name alone, as before: never the full account name.
@@ -315,16 +325,20 @@ router.get('/status/:token', async (req, res) => {
     }
     const { data: current, error: currentErr } = await supabaseAdmin.from('Gig').select(columns).eq('id', gig.id).eq('status_share_token', token).maybeSingle();
     if (currentErr) return res.status(503).json({ error: 'Status is temporarily unavailable' });
-    if (!current || current.accepted_by !== gig.accepted_by || !live(current.status_share_expires_at)) {
+    if (!current || current.accepted_by !== gig.accepted_by || current.accepted_at !== gig.accepted_at || !live(current)) {
       return res.status(404).json({ error: 'Status link expired or unavailable' });
     }
+    const departure = currentDeparture(current);
+    const located = timestampMicros(current.helper_location_updated_at);
+    const hasCurrentEstimate = departure && located != null && located >= departure.departed
+      && located <= BigInt(Date.now()) * 1000n && current.helper_eta_minutes != null;
     // Limited shared status: excludes IDs, addresses, exact coordinates and payment details.
     return res.status(200).json({
       title: current.title,
       status: current.status,
       helper_first_name: helperFirstName,
-      helper_eta_minutes: current.helper_eta_minutes,
-      helper_location_updated_at: current.helper_location_updated_at ?? null,
+      helper_eta_minutes: hasCurrentEstimate ? current.helper_eta_minutes : null,
+      helper_location_updated_at: hasCurrentEstimate ? current.helper_location_updated_at : null,
       updated_at: current.updated_at,
       expires_at: current.status_share_expires_at,
     });
@@ -374,7 +388,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
       ? Math.max(1, Math.round((haversineKm(latitude, longitude, target.latitude, target.longitude) / 30) * 60))
       : null;
     // The estimate can be shared without retaining the person's coordinates.
-    const sharePoint = departure.shareLocationDuringTask === true;
+    const { sharePoint } = departure;
     const pointWkt = sharePoint ? `SRID=4326;POINT(${longitude} ${latitude})` : null;
     const now = new Date().toISOString();
     const updateData = {
@@ -406,7 +420,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
       : saved.helper_last_location === null;
     if (saved.id !== gigId || saved.user_id !== gig.user_id || saved.accepted_by !== helperId
       || saved.accepted_at !== gig.accepted_at || saved.started_at !== gig.started_at
-      || !require('node:util').isDeepStrictEqual(saved.urgent_details, gig.urgent_details)
+      || !isDeepStrictEqual(saved.urgent_details, gig.urgent_details)
       || saved.status !== gig.status || saved.helper_eta_minutes !== etaMinutes
       || Date.parse(saved.helper_location_updated_at) !== Date.parse(now) || !pointMatches) {
       return res.status(503).json({ error: 'Unable to confirm the location update' });

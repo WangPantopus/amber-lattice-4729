@@ -132,6 +132,8 @@ describe('GET /status/:token', () => {
       title: 'Walk my dog',
       status: 'assigned',
       helper_eta_minutes: 12,
+      urgent_details: { current_fulfillment_status: 'on_the_way', fulfillment_status_updated_at: '2026-03-06T09:59:00Z' },
+      helper_location_updated_at: '2026-03-06T10:00:00Z',
       updated_at: '2026-03-06T10:00:00Z',
       status_share_token: token,
       status_share_expires_at: new Date(Date.now() + 86400000).toISOString(), // 24h from now
@@ -291,7 +293,7 @@ describe('existing helper location publishing', () => {
     gigId = `location-${++serial}`;
     seedTable('Gig', [{ id: gigId, user_id: 'owner', accepted_by: 'worker', status: 'assigned',
       accepted_at: '2026-09-01T00:00:00Z', started_at: null, updated_at: '2026-09-01T00:00:00Z',
-      urgent_details: { current_fulfillment_status: 'on_the_way', shareLocationDuringTask: true },
+      urgent_details: { current_fulfillment_status: 'on_the_way', fulfillment_status_updated_at: '2026-09-01T00:01:00Z', shareLocationDuringTask: true },
       exact_location: 'SRID=4326;POINT(-74.006 40.7128)', helper_last_location: null,
       helper_location_updated_at: null, helper_eta_minutes: null }]);
   });
