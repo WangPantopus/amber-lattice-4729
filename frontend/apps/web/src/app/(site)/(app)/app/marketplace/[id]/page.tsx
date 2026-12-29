@@ -33,11 +33,18 @@ import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/dea
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
 import { InfoCard } from '@/components/deals/parts';
+import HeldItem from '@/components/deals/items/HeldItem';
 import ChangeAudience from '@/components/deals/private/ChangeAudience';
 import { webPathForAppLink } from '@/lib/appLinks';
+import { launchFeatures } from '@/lib/featureFlags';
 import { toast } from '@/components/ui/toast-store';
 
-export default function ListingDetailPage() {
+export default function Page() {
+  // With the Marketplace hidden there is no listing to look at, only what is still held for its two people.
+  return launchFeatures.marketplace ? <ListingDetailPage /> : <HeldItem />;
+}
+
+function ListingDetailPage() {
   const {
     listing,
     user,
@@ -172,7 +179,7 @@ export default function ListingDetailPage() {
         {/* Also while items are switched off: whoever has a card held, or waits for that money, keeps the way to it. */}
         {handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} marked className="mb-6" /> : null}
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
-        {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
+        {existingOffer && (existingOffer.view?.outdated || (item && !handover)) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} takenDown={listing.status === 'archived'} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
         {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
@@ -288,13 +295,13 @@ export default function ListingDetailPage() {
       )}
 
       {/* Offer Modal */}
-      {item && existingOffer ? (
+      {existingOffer && (item || existingOffer.view) ? (
         <MyOffer
           key={existingOffer.id}
           listingId={listingId}
           title={listing.title}
           offer={existingOffer}
-          zone={item.handoff?.zone ?? existingOffer.view?.terms?.window?.zone ?? null}
+          zone={item?.handoff?.zone ?? existingOffer.view?.terms?.window?.zone ?? null}
           sellerId={listing.user_id || listing.creator?.id || null}
           open={showOfferModal}
           onClose={() => setShowOfferModal(false)}
