@@ -224,6 +224,13 @@ data class CrewDayStopDto(
     val report: CrewDayStopReportDto? = null,
 )
 
+/** A number to call: [text] is shown, [number] is dialed. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPhoneDto(
+    val text: String = "",
+    val number: String = "",
+)
+
 /** One piece of extra work a home approved. Two can have the same words. */
 @JsonClass(generateAdapter = true)
 data class CrewDayApprovedExtraDto(
@@ -281,6 +288,8 @@ data class CrewDayHomeDto(
     @Json(name = "existing_damage") val existingDamage: CrewDayDamageDto? = null,
     /** "About 20 minutes short for the homes left today". It blocks nothing. */
     @Json(name = "time_text") val timeText: String? = null,
+    /** The crew's manager, for the people on the route only; null where there is no number. */
+    @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
