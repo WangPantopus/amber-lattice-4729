@@ -91,6 +91,9 @@ internal fun LazyListScope.shopResults(
             if (state.noneFit) item(key = "noneFit") { NoneFit(state.intent, onShowAll = { viewModel.pick(null) }) }
             businessRows(businesses, state, viewModel, routes)
             if (state.unread) item(key = "failed") { CouldNotSearch(hasRows = !nothing, onRetry = viewModel::refresh) }
+            if (state.showsFewFound) {
+                item(key = "fewFound") { FewFound(state.searched, state.near, routes.onMap, Modifier.padding(horizontal = Spacing.s4)) }
+            }
             placeRows(state, routes)
             if (nothing && !state.unread && !state.noneFit) {
                 item(key = "empty") { NothingHere(state, viewModel::clearFilters, routes.onInviteBusiness) }
@@ -107,6 +110,13 @@ private fun LazyListScope.itemRows(
     viewModel: OrderBookShopViewModel,
     routes: OrderBookShopRoutes,
 ) {
+    // Said, so that nobody takes it for none.
+    if (state.itemsFailed && !state.unread) {
+        item(key = "itemsFailed") {
+            val words = "Couldn't look for items just now. Try again"
+            ShopLink(words, PantopusIcon.RefreshCw, "orderBookShop.itemsRetry", viewModel::refresh)
+        }
+    }
     if (items.isEmpty()) return
     item(key = "items") { SectionHeading("Items") }
     items(if (state.showsAllItems) items else items.take(FIRST_ITEMS), key = { "item.${it.id}" }) { hit ->
@@ -168,6 +178,14 @@ private fun LazyListScope.placeRows(
     }
 }
 
+/** "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it. */
+private fun ItemSearchHitDto.facts(): List<String> {
+    val shop = listOfNotNull(business.name, business.location?.name)
+    val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
+    val lines = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
+}
+
 @Composable
 private fun ItemCard(
     hit: ItemSearchHitDto,
@@ -175,7 +193,7 @@ private fun ItemCard(
 ) {
     ShopCard(
         title = hit.name,
-        lines = listOf(listOfNotNull(hit.business.name, hit.priceText, distanceWords(hit.business.distanceMiles)).joinToString(" · ")),
+        lines = hit.facts(),
         action = hit.leadAction(),
         tag = "orderBookShop.item",
         onClick = onClick,
@@ -489,4 +507,4 @@ private const val SKELETON_ROWS = 6
 private const val FIRST_ITEMS = 5
 
 /** As the business map names them on its own list. */
-private const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"
+internal const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"

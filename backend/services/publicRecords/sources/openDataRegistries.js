@@ -14,7 +14,11 @@
  *     their residential street never appears publicly.
  */
 
+const fs = require('node:fs');
+const readline = require('node:readline');
 const config = require('../../../config/publicRecordSources');
+const { lineRecords } = require('../csv');
+const { arcgisQueryToFile } = require('../download');
 const { entityKind } = require('./registries');
 const { looksLikePersonName } = require('../normalize');
 
@@ -31,17 +35,28 @@ function isOwnName(dbaName, legalName) {
   return words.length > 0 && !/\d/.test(String(dbaName)) && words.every((w) => own.has(w));
 }
 
+const CORP_OWNERSHIP = /\b(corp|corporation|inc|llc|l\.l\.c|llp|lp|partnership|company|non-?profit|nonprofit|trust|assoc|association|government|public|coop|co-op|joint venture|ltd|limited)\b/i;
+
 /** A sole proprietor listed under their own name, with no trade name of their own to search by. */
 function looksLikeIndividualSoleProp(legalName, dbaName, ownershipType) {
   const legal = String(legalName || '').trim();
   const dba = String(dbaName || '').trim();
+  const ownType = String(ownershipType || '').trim();
+  if (ownType && CORP_OWNERSHIP.test(ownType)) return false;
+  if (legal && isOrgName(legal)) return false;
   const distinctDba = Boolean(dba) && dba.toLowerCase() !== legal.toLowerCase();
-  const sole = /sole\s*prop|individual|person|natural/i.test(String(ownershipType || ''));
+  const sole = /sole\s*prop|individual|person|natural/i.test(ownType);
   if (distinctDba && legal) return isOwnName(dba, legal) && (sole || looksLikePersonName(legal));
   const text = dba || legal;
   if (!text || isOrgName(text)) return false;
   // "LAST, FIRST" is a person's name whatever the words.
   return sole || /^[A-Z][A-Z'-]+,\s*[A-Z][A-Z'-]+(\s+[A-Z]\.?)?$/i.test(text) || looksLikePersonName(text);
+}
+
+/** The point of a Socrata georeference column: "POINT (-73.84593 40.78194)". */
+function pointOf(value) {
+  const [, lng, lat] = /POINT ?\((-?[\d.]+) (-?[\d.]+)\)/.exec(String(value || '')) || [];
+  return { lat, lng };
 }
 
 const titleCase = (text) => {
@@ -1197,6 +1212,1000 @@ const dcBbl = {
   },
 };
 
+// ── 23. District of Columbia Corporate Registration (~65k active DC-located entities, CC0) ───────────────────────────
+const DC_CORP_WHERE = "ENTITY_STATUS LIKE 'Active%' AND (BUSINESS_STATE='DC' OR BUSINESS_STATE IS NULL)";
+const DC_CORP_FIELDS = 'OBJECTID,FILE_NUMBER,MODELTYPE,BUSINESS_NAME,BUSNIESS_ADDRESS_LINE1,BUSNIESS_ADDRESS_LINE2,BUSINESS_CITY,BUSINESS_STATE,ZIPCODE,EFFECTIVE_DATE';
+
+const dcCorp = {
+  key: 'dc_corp',
+  files: () => [{
+    role: 'active',
+    name: 'dc-corp-active.ndjson',
+    fetch: (dest) => arcgisQueryToFile({
+      url: config.SOURCES.dc_corp.files.active.url,
+      where: DC_CORP_WHERE,
+      outFields: DC_CORP_FIELDS,
+      oidField: 'OBJECTID',
+      pageSize: 2000,
+      maxPages: 120,
+      dest,
+      label: 'DC Corporate Registration',
+    }),
+  }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const msToIso = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null);
+    const seen = new Set();
+    let kept = 0;
+    const rl = readline.createInterface({ input: fs.createReadStream(ctx.file('active'), { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      const id = String(row.FILE_NUMBER || '').replace(/\s/g, '');
+      const name = n.clean(row.BUSINESS_NAME);
+      if (!id || !name || seen.has(id)) continue;
+      const st = n.state(row.BUSINESS_STATE) || 'DC';
+      if (st !== 'DC') continue;
+      seen.add(id);
+      const formed = msToIso(row.EFFECTIVE_DATE);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name,
+        address: row.BUSNIESS_ADDRESS_LINE1,
+        address2: row.BUSNIESS_ADDRESS_LINE2,
+        city: titleCase(row.BUSINESS_CITY) || 'Washington',
+        state: 'DC',
+        zipcode: row.ZIPCODE,
+        status: 'ACTIVE',
+        valid_from: formed,
+        is_individual: false,
+        identifiers: { state_entity_id: id },
+        facts: regFacts({
+          type: entityKind(row.MODELTYPE) || 'Business registration',
+          formed,
+          standing: 'ACTIVE',
+          jurisdiction: 'DC',
+        }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 24. Texas TDLR Active Trade & Occupational Licenses (~1.01M: ~105k shops/contractors + ~905k individuals) ────────
+function parseCityStateZip(raw, fallbackState) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return { city: null, state: fallbackState, zipcode: null };
+  const m = /^(.+?)[,\s]+([A-Z]{2})\s+(\d{5})(?:-\d{4})?$/i.exec(s);
+  if (m) return { city: titleCase(m[1].replace(/,\s*$/, '')), state: m[2].toUpperCase(), zipcode: m[3] };
+  const m2 = /^(.+?)[,\s]+([A-Z]{2})$/i.exec(s);
+  if (m2) return { city: titleCase(m2[1].replace(/,\s*$/, '')), state: m2[2].toUpperCase(), zipcode: null };
+  return { city: titleCase(s), state: fallbackState, zipcode: null };
+}
+
+const txTdlr = {
+  key: 'tx_tdlr',
+  files: socrataFiles('tx_tdlr', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'Texas TDLR Licenses file',
+      columns: ['licensetype', 'licensenumber', 'businessname', 'businessaddressline1', 'businessaddressline2',
+        'businesscitystatezip', 'businesstelephone', 'licenseexpirationdatemmddccyy'],
+      optional: ['ownername', 'mailingaddresscitystatezip'],
+    })) {
+      const licNum = String(row.licensenumber || '').replace(/\s/g, '');
+      const licType = n.clean(row.licensetype);
+      const bizName = n.clean(row.businessname);
+      const owner = n.clean(row.ownername);
+      const name = bizName || owner;
+      if (!licNum || !name) continue;
+      const exp = n.isoDate(row.licenseexpirationdatemmddccyy);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      const typeSlug = String(licType || 'TDLR').replace(/[^A-Za-z0-9]+/g, '').slice(0, 8).toUpperCase();
+      const sourceId = seen.has(licNum) ? `${typeSlug}-${licNum}` : licNum;
+      if (seen.has(sourceId)) continue;
+      seen.add(sourceId);
+      const bizAddr = n.clean(row.businessaddressline1);
+      const loc = parseCityStateZip(row.businesscitystatezip || row.mailingaddresscitystatezip, 'TX');
+      if (loc.state !== 'TX') continue;
+      // Individual technicians/apprentices/cosmetologists without a commercial shop stay findable by license # only.
+      const individual = !bizAddr || looksLikeIndividualSoleProp(owner || bizName, bizName, null);
+      const more = await ctx.put({
+        source_id: sourceId,
+        kind: 'contractor_licence',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : bizAddr,
+        address2: individual ? null : row.businessaddressline2,
+        city: loc.city,
+        state: 'TX',
+        zipcode: loc.zipcode,
+        phone: row.businesstelephone,
+        status: 'ACTIVE',
+        valid_until: exp,
+        is_individual: individual,
+        is_home_like: individual || undefined,
+        individual_credential: individual,
+        identifiers: { licence: licNum },
+        facts: { licence: { type: titleCase(licType) || 'Trade license', ...(exp ? { expires: exp } : {}) } },
+        private_people: !individual && owner ? [{ name: owner, role: 'owner' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 25. Texas Dept. of Insurance Active Agencies (~23k TX organizations) ─────────────────────────────────────────────
+const txInsurance = {
+  key: 'tx_insurance',
+  files: socrataFiles('tx_insurance', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'Texas Insurance Agencies file',
+      columns: ['licensenumber', 'name', 'orgtype', 'licensetype', 'issuedate',
+        'expirationdate', 'city', 'state', 'postalcode'],
+      optional: ['npn'],
+    })) {
+      const st = n.state(row.state);
+      if (st !== 'TX') continue;
+      const id = String(row.licensenumber || '').replace(/\s/g, '');
+      const name = n.clean(row.name);
+      if (!id || !name || seen.has(id)) continue;
+      const exp = n.isoDate(row.expirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const formed = n.isoDate(row.issuedate);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: titleCase(name) || name,
+        city: titleCase(row.city),
+        state: 'TX',
+        zipcode: row.postalcode,
+        status: 'ACTIVE',
+        valid_from: formed,
+        valid_until: exp,
+        is_individual: false,
+        identifiers: { licence: id },
+        facts: regFacts({
+          type: titleCase(row.licensetype) || 'Insurance agency',
+          formed,
+          standing: 'ACTIVE',
+          jurisdiction: 'TX',
+        }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 26. Florida DBPR Active Contractors, Cosmetology Salons & Real Estate Corps (headerless CSV extracts) ────────────
+const FL_MONTHS = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', JUN: '06', JUL: '07', AUG: '08', SEP: '09', OCT: '10', NOV: '11', DEC: '12' };
+function flDate(raw, n) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const iso = n.isoDate(s);
+  if (iso) return iso;
+  const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const mon = FL_MONTHS[m[2].toUpperCase()];
+  if (!mon) return null;
+  const yy = Number(m[3]);
+  const yyyy = yy <= 40 ? 2000 + yy : 1900 + yy;
+  return `${yyyy}-${mon}-${m[1].padStart(2, '0')}`;
+}
+
+const FL_CONSTR_CODES = {
+  CGC: 'General contractor', CBC: 'Building contractor', CRC: 'Residential contractor',
+  CCC: 'Roofing contractor', CFC: 'Plumbing contractor', CAC: 'HVAC contractor', CMC: 'Mechanical contractor',
+  CPC: 'Pool contractor', CUC: 'Utility contractor', SCC: 'Specialty contractor',
+  EC: 'Electrical contractor', ER: 'Electrical contractor',
+  RG: 'General contractor', RB: 'Building contractor', RR: 'Residential contractor',
+  RC: 'Roofing contractor', RF: 'Plumbing contractor', RA: 'HVAC contractor', RP: 'Pool contractor',
+};
+
+const flDbpr = {
+  key: 'fl_dbpr',
+  files: () => [
+    { role: 'construction', name: 'fl-dbpr-construction.csv', url: config.SOURCES.fl_dbpr.files.construction.url },
+    { role: 'cosmetology', name: 'fl-dbpr-cosmetology.csv', url: config.SOURCES.fl_dbpr.files.cosmetology.url },
+    { role: 'real_estate', name: 'fl-dbpr-re-corp.csv', url: config.SOURCES.fl_dbpr.files.real_estate.url },
+  ],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+
+    // 1) Construction contractors (22-column headerless CSV)
+    if (ctx.file('construction')) {
+      const stream = fs.createReadStream(ctx.file('construction'), { encoding: 'latin1', highWaterMark: 1 << 20 });
+      for await (const r of lineRecords(stream)) {
+        if (r.length < 21) continue;
+        if (ctx.scope.activeOnly && (r[13].trim() !== 'C' || r[14].trim() !== 'A')) continue;
+        const st = n.state(r[9]) || 'FL';
+        if (st !== 'FL') continue;
+        const id = (r[20] || r[12] || '').replace(/\s/g, '');
+        if (!id || seen.has(id)) continue;
+        const exp = flDate(r[17], n);
+        if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+        const person = n.clean(r[2]);
+        const company = n.clean(r[3]);
+        const hasCompany = Boolean(company && (!person || !isOwnName(company, person)));
+        const name = hasCompany ? company : person;
+        if (!name) continue;
+        seen.add(id);
+        const individual = !hasCompany;
+        const code = r[1].trim().toUpperCase();
+        const issued = flDate(r[15], n);
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'contractor_licence',
+          name: individual ? name : (titleCase(name) || name),
+          address: individual ? null : n.clean(r[5]),
+          address2: individual ? null : n.clean(r[6]),
+          city: titleCase(r[8]),
+          state: 'FL',
+          zipcode: r[10],
+          status: 'ACTIVE',
+          valid_from: issued,
+          valid_until: exp,
+          is_individual: individual,
+          is_home_like: true,
+          individual_credential: individual,
+          identifiers: { licence: id },
+          facts: { licence: { type: FL_CONSTR_CODES[code] || 'Construction contractor', since: issued, expires: exp } },
+          private_people: hasCompany && person ? [{ name: person, role: 'qualifier' }] : [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+
+    // 2) Cosmetology salons (code CE) and individual cosmetology licensees (CL, FV, FS, FB, ...)
+    if (ctx.file('cosmetology')) {
+      const stream = fs.createReadStream(ctx.file('cosmetology'), { encoding: 'latin1', highWaterMark: 1 << 20 });
+      for await (const r of lineRecords(stream)) {
+        if (r.length < 21) continue;
+        if (ctx.scope.activeOnly && (r[13].trim() !== 'C' || r[14].trim() !== 'A')) continue;
+        const st = n.state(r[9]) || 'FL';
+        if (st !== 'FL') continue;
+        const id = (r[20] || r[12] || '').replace(/\s/g, '');
+        if (!id || seen.has(id)) continue;
+        const exp = flDate(r[17], n);
+        if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+        const code = r[1].trim().toUpperCase();
+        const isSalon = code === 'CE';
+        const rawName = n.clean(r[2]);
+        if (!rawName) continue;
+        seen.add(id);
+        const owner = isSalon ? n.clean(r[5]) : null;
+        const street = isSalon ? n.clean(r[6]) : null;
+        const addr2 = isSalon ? n.clean(r[7]) : null;
+        const individual = !isSalon || looksLikeIndividualSoleProp(owner, rawName, null);
+        const issued = flDate(r[15], n);
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'contractor_licence',
+          name: individual ? rawName : (titleCase(rawName) || rawName),
+          address: individual ? null : street,
+          address2: individual ? null : addr2,
+          city: titleCase(r[8]),
+          state: 'FL',
+          zipcode: r[10],
+          status: 'ACTIVE',
+          valid_from: issued,
+          valid_until: exp,
+          is_individual: individual,
+          is_home_like: individual || undefined,
+          individual_credential: !isSalon,
+          identifiers: { licence: id },
+          facts: { licence: { type: isSalon ? 'Cosmetology salon' : 'Cosmetologist', since: issued, expires: exp } },
+          private_people: isSalon && owner ? [{ name: owner, role: 'owner' }] : [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+
+    // 3) Real Estate Corporations & Brokerages (21-column headerless CSV)
+    if (ctx.file('real_estate')) {
+      const stream = fs.createReadStream(ctx.file('real_estate'), { encoding: 'latin1', highWaterMark: 1 << 20 });
+      for await (const r of lineRecords(stream)) {
+        if (r.length < 18) continue;
+        if (ctx.scope.activeOnly && (!/^current$/i.test(r[12].trim()) || !/^active$/i.test(r[13].trim()))) continue;
+        const st = n.state(r[8]) || 'FL';
+        if (st !== 'FL') continue;
+        const id = (r[17] || r[11] || '').replace(/\s/g, '');
+        const name = n.clean(r[2]) || n.clean(r[1]);
+        if (!id || !name || seen.has(id)) continue;
+        const exp = flDate(r[16], n);
+        if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+        seen.add(id);
+        const issued = flDate(r[15], n);
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'contractor_licence',
+          name: titleCase(name) || name,
+          address: n.clean(r[4]),
+          address2: n.clean(r[5]),
+          city: titleCase(r[7]),
+          state: 'FL',
+          zipcode: r[9],
+          status: 'ACTIVE',
+          valid_from: issued,
+          valid_until: exp,
+          is_individual: false,
+          is_home_like: false,
+          individual_credential: false,
+          identifiers: { licence: id },
+          facts: { licence: { type: 'Real estate brokerage', since: issued, expires: exp } },
+          private_people: [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 27. New York State Liquor Authority Active Licenses (~58.6k) ─────────────────────────────────────────────────────
+const nyLiquor = {
+  key: 'ny_liquor',
+  files: socrataFiles('ny_liquor', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York Liquor Authority file',
+      columns: ['licensepermitid', 'description', 'legalname', 'dba', 'actualaddressofpremises',
+        'additionaladdressinformation', 'city', 'statename', 'zipcode', 'originalissuedate', 'expirationdate'],
+      optional: ['georeference'],
+    })) {
+      const id = String(row.licensepermitid || '').replace(/\s/g, '');
+      const name = n.clean(row.dba) || n.clean(row.legalname);
+      if (!id || !name || seen.has(id)) continue;
+      const rawSt = String(row.statename || '').trim();
+      const st = /new\s*york/i.test(rawSt) ? 'NY' : (n.state(rawSt) || 'NY');
+      if (st !== 'NY') continue;
+      const exp = n.isoDate(row.expirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const since = n.isoDate(row.originalissuedate);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        permit: { types: [row.description], ...pointOf(row.georeference) },
+        address: row.actualaddressofpremises,
+        address2: row.additionaladdressinformation,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zipcode,
+        status: 'ACTIVE',
+        valid_from: since,
+        valid_until: exp,
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'liquor', type: titleCase(row.description) || undefined, ...(exp ? { expires: exp } : {}) } },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 28. New York DOS Appearance Enhancement & Barber Businesses (~32.7k active) ──────────────────────────────────────
+const nyBeauty = {
+  key: 'ny_beauty',
+  files: socrataFiles('ny_beauty', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York Beauty & Barber Businesses file',
+      columns: ['licensenumber', 'licenseholdername', 'businessname', 'businessaddress1', 'businessaddress2',
+        'businesscity', 'businessstate', 'businesszip', 'licenseissuedate', 'licenseexpirationdate'],
+    })) {
+      const st = n.state(row.businessstate) || 'NY';
+      if (st !== 'NY') continue;
+      const id = String(row.licensenumber || '').replace(/\s/g, '');
+      const holder = n.clean(row.licenseholdername);
+      const biz = n.clean(row.businessname);
+      const name = biz || holder;
+      if (!id || !name || seen.has(id)) continue;
+      const exp = n.isoDate(row.licenseexpirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const individual = looksLikeIndividualSoleProp(holder, biz, null);
+      const formed = n.isoDate(row.licenseissuedate);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : row.businessaddress1,
+        address2: individual ? null : row.businessaddress2,
+        city: titleCase(row.businesscity),
+        state: 'NY',
+        zipcode: row.businesszip,
+        status: 'ACTIVE',
+        valid_from: formed,
+        valid_until: exp,
+        is_individual: individual,
+        is_home_like: individual || undefined,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: regFacts({ type: 'Salon / barbershop', formed, standing: 'ACTIVE', jurisdiction: 'NY' }),
+        private_people: holder ? [{ name: holder, role: 'licensee' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 29. New York DOL Contractor Registry (~15.6k active) ─────────────────────────────────────────────────────────────
+const nyContractors = {
+  key: 'ny_contractors',
+  files: socrataFiles('ny_contractors', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York DOL Contractors file',
+      columns: ['certificatenumber', 'businessname', 'dbaname', 'businesstype', 'address', 'address2',
+        'city', 'state', 'zipcode', 'phone', 'issueddate', 'expirationdate', 'status'],
+      optional: ['businessofficers'],
+    })) {
+      if (ctx.scope.activeOnly && !/^active$/i.test(String(row.status || '').trim())) continue;
+      const st = n.state(row.state) || 'NY';
+      if (st !== 'NY') continue;
+      const id = String(row.certificatenumber || '').replace(/\s/g, '');
+      const dba = n.clean(row.dbaname);
+      const legal = n.clean(row.businessname);
+      const name = dba || legal;
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      const individual = looksLikeIndividualSoleProp(legal, dba, row.businesstype);
+      const issued = n.isoDate(row.issueddate);
+      const expires = n.isoDate(row.expirationdate);
+      const officer = n.clean(row.businessofficers);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'contractor_licence',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : row.address,
+        address2: individual ? null : row.address2,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zipcode,
+        phone: row.phone,
+        status: 'ACTIVE',
+        valid_from: issued,
+        valid_until: expires,
+        is_individual: individual,
+        is_home_like: true,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: { licence: { type: 'Contractor', since: issued, expires } },
+        private_people: officer ? [{ name: officer, role: 'officer' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 30. New York Retail Food Stores (~23.7k active groceries, markets, delis) ────────────────────────────────────────
+const nyFoodRetail = {
+  key: 'ny_food_retail',
+  files: socrataFiles('ny_food_retail', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York Retail Food Stores file',
+      columns: ['licensenumber', 'operationtype', 'entityname', 'dbaname', 'streetnumber', 'streetname',
+        'addressline2', 'city', 'state', 'zipcode'],
+      optional: ['georeference'],
+    })) {
+      const st = n.state(row.state) || 'NY';
+      if (st !== 'NY') continue;
+      const id = String(row.licensenumber || '').replace(/\s/g, '');
+      const name = n.clean(row.dbaname) || n.clean(row.entityname);
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      const street = [row.streetnumber, row.streetname].map((v) => String(v || '').trim()).filter(Boolean).join(' ');
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: titleCase(name) || name,
+        permit: { types: [row.operationtype], ...pointOf(row.georeference) },
+        address: street,
+        // Some second lines are only "###".
+        address2: /[a-z\d]/i.test(row.addressline2) ? row.addressline2 : null,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zipcode,
+        status: 'ACTIVE',
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: regFacts({ type: 'Retail food store', standing: 'ACTIVE', jurisdiction: 'NY' }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 31. New York Food Service Establishments Outside NYC (~21.6k) ────────────────────────────────────────────────────
+const nyFoodService = {
+  key: 'ny_food_service',
+  files: socrataFiles('ny_food_service', 'inspections'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const cutoff = new Date(Date.now() - 3 * 365 * 86400000).toISOString().slice(0, 10);
+    const latest = new Map();
+    for await (const row of ctx.csvRows(ctx.file('inspections'), {
+      label: 'New York Food Service Establishments file',
+      columns: ['nyshealthoperationid', 'facility', 'description', 'facilityaddress', 'city', 'zipcode', 'lastinspected',
+        'permitexpirationdate'],
+      optional: ['permitteddba', 'permittedcorpname', 'permoperatorlastname', 'permoperatorfirstname', 'foodservicefacilitystate', 'location1'],
+    })) {
+      const id = String(row.nyshealthoperationid || '').replace(/\s/g, '');
+      const name = n.clean(row.permitteddba) || n.clean(row.facility) || n.clean(row.permittedcorpname);
+      if (!id || !name) continue;
+      const st = n.state(row.foodservicefacilitystate) || 'NY';
+      if (st !== 'NY') continue;
+      const date = n.isoDate(row.lastinspected) || '';
+      const exp = n.isoDate(row.permitexpirationdate) || '';
+      const prev = latest.get(id);
+      if (!prev || date >= prev.date) {
+        const op = [row.permoperatorfirstname, row.permoperatorlastname].map(n.clean).filter(Boolean).join(' ');
+        latest.set(id, {
+          id,
+          name,
+          date,
+          exp,
+          type: n.clean(row.description),
+          point: /\(?(-?\d+\.\d+)[, ]+(-?\d+\.\d+)\)?\s*$/.exec(row.location1 || ''),
+          address: row.facilityaddress,
+          city: row.city,
+          zipcode: row.zipcode,
+          op,
+        });
+      }
+    }
+    let kept = 0;
+    for (const item of latest.values()) {
+      const expired = item.exp && item.exp < ctx.today;
+      const stale = item.date && item.date < cutoff;
+      if (ctx.scope.activeOnly && expired && (!item.date || stale)) continue;
+      if (ctx.scope.activeOnly && !item.exp && stale) continue;
+      const more = await ctx.put({
+        source_id: item.id,
+        kind: 'registration',
+        name: titleCase(item.name) || item.name,
+        permit: item.date ? { types: [item.type], ...(item.point ? { lat: item.point[1], lng: item.point[2] } : {}) } : null,
+        address: item.address,
+        city: titleCase(item.city),
+        state: 'NY',
+        zipcode: item.zipcode,
+        status: 'ACTIVE',
+        valid_until: item.exp || null,
+        source_updated_at: item.date || null,
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: item.id },
+        facts: {
+          registration: { entity_type: 'Food establishment' },
+          ...(item.date ? { inspection: { last_date: item.date } } : {}),
+        },
+        private_people: item.op ? [{ name: item.op, role: 'operator' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 32. New York DOS Active Real Estate Brokers & Salespersons (~43k brokerages + ~103k individuals) ─────────────────
+const nyRealestate = {
+  key: 'ny_realestate',
+  files: socrataFiles('ny_realestate', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York Real Estate Licenses file',
+      columns: ['licensenumber', 'licensetype', 'licenseholdername', 'licenseexpirationdate', 'businessname',
+        'businessaddress1', 'businessaddress2', 'businesscity', 'businessstate', 'businesszip'],
+    })) {
+      const st = n.state(row.businessstate) || 'NY';
+      if (st !== 'NY') continue;
+      const id = String(row.licensenumber || '').replace(/\s/g, '');
+      const holder = n.clean(row.licenseholdername);
+      const biz = n.clean(row.businessname);
+      if (!id || seen.has(id)) continue;
+      const exp = n.isoDate(row.licenseexpirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      const licType = n.clean(row.licensetype) || '';
+      const isOffice = /office|corporate|limited liability|tradename|partnership/i.test(licType);
+      const individual = !isOffice || (!biz && looksLikePersonName(holder));
+      const name = individual ? (holder || biz) : (biz || holder);
+      if (!name) continue;
+      seen.add(id);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'contractor_licence',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : row.businessaddress1,
+        address2: individual ? null : row.businessaddress2,
+        city: titleCase(row.businesscity),
+        state: 'NY',
+        zipcode: row.businesszip,
+        status: 'ACTIVE',
+        valid_until: exp,
+        is_individual: individual,
+        is_home_like: individual || undefined,
+        individual_credential: individual,
+        identifiers: { licence: id },
+        facts: { licence: { type: isOffice ? 'Real estate brokerage' : 'Real estate license', ...(exp ? { expires: exp } : {}) } },
+        private_people: !individual && holder ? [{ name: holder, role: 'broker' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 33. Missouri Active Alcohol Licenses (~20k+ unique establishments) ───────────────────────────────────────────────
+const moLiquor = {
+  key: 'mo_liquor',
+  files: socrataFiles('mo_liquor', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'Missouri Active Alcohol Licenses file',
+      columns: ['licensee', 'dbaname', 'streetnumber', 'street', 'city', 'state', 'zipcode',
+        'phonenumber', 'primarylicense', 'primarytype'],
+      optional: ['name'],
+    })) {
+      const id = String(row.primarylicense || '').replace(/\s/g, '');
+      const name = n.clean(row.dbaname) || n.clean(row.licensee);
+      if (!id || !name || seen.has(id)) continue;
+      const rawSt = String(row.state || '').trim();
+      const st = /missouri/i.test(rawSt) ? 'MO' : (n.state(rawSt) || 'MO');
+      if (st !== 'MO') continue;
+      seen.add(id);
+      const street = [row.streetnumber, row.street].map((v) => String(v || '').trim()).filter(Boolean).join(' ');
+      const mgr = n.clean(row.name);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        permit: { types: [row.primarytype] },
+        address: street,
+        city: titleCase(row.city),
+        state: 'MO',
+        zipcode: row.zipcode,
+        phone: row.phonenumber,
+        status: 'ACTIVE',
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'liquor', type: titleCase(row.primarytype) || undefined } },
+        private_people: mgr ? [{ name: mgr, role: 'manager' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 34. Alaska Statewide Active Business Licenses (~85.9k, via DCCED ArcGIS MapServer; Owners never fetched) ─────────
+const AK_FIELDS = 'OBJECTID,LicenseNumber,BusinessName,IssueDate,ExpireDate,PhysicalLine1,PhysicalLine2,PhysicalCity,PhysicalState,PhysicalZipOut,MailingLine1,MailingLine2,MailingCity,MailingState,MailingZipOut';
+
+const akBiz = {
+  key: 'ak_biz',
+  files: () => [{
+    role: 'active',
+    name: 'ak-biz.ndjson',
+    fetch: (dest) => arcgisQueryToFile({
+      url: config.SOURCES.ak_biz.files.active.url,
+      where: "Status='Active'",
+      outFields: AK_FIELDS,
+      oidField: 'OBJECTID',
+      pageSize: 2000,
+      maxPages: 120,
+      dest,
+      label: 'Alaska Business Licenses',
+    }),
+  }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const msToIso = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null);
+    const seen = new Set();
+    let kept = 0;
+    const rl = readline.createInterface({ input: fs.createReadStream(ctx.file('active'), { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      const id = String(row.LicenseNumber || '').replace(/\s/g, '');
+      const name = n.clean(row.BusinessName);
+      if (!id || !name || seen.has(id)) continue;
+      const st = n.state(row.PhysicalState || row.MailingState) || 'AK';
+      if (st !== 'AK') continue;
+      const exp = msToIso(row.ExpireDate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const individual = looksLikeIndividualSoleProp(name, null, null);
+      const formed = msToIso(row.IssueDate);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : (n.clean(row.PhysicalLine1) || row.MailingLine1),
+        address2: individual ? null : (n.clean(row.PhysicalLine2) || row.MailingLine2),
+        city: titleCase(row.PhysicalCity || row.MailingCity),
+        state: 'AK',
+        zipcode: row.PhysicalZipOut || row.MailingZipOut,
+        status: 'ACTIVE',
+        valid_from: formed,
+        valid_until: exp,
+        is_individual: individual,
+        is_home_like: individual || undefined,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: regFacts({ type: 'Business license', formed, standing: 'ACTIVE', jurisdiction: 'AK' }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 35. Florida DBPR Hotels & Restaurants (districts 1-7; commercial food + hotels/motels/B&Bs only) ─────────────────
+async function fetchFlHrDistricts(templateUrl, dest, label) {
+  const out = fs.createWriteStream(dest, { highWaterMark: 1 << 20 });
+  let wroteHeader = false;
+  try {
+    for (let d = 1; d <= 7; d += 1) {
+      const url = templateUrl.replace('{district}', String(d));
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'PantopusCatalog/1.0' },
+        signal: AbortSignal.timeout(90000),
+      });
+      if (!res.ok) throw new Error(`${label} district ${d} answered HTTP ${res.status}`);
+      const text = Buffer.from(await res.arrayBuffer()).toString('latin1');
+      const nl = text.indexOf('\n');
+      if (nl < 0) continue;
+      const chunk = wroteHeader ? text.slice(nl + 1) : text;
+      wroteHeader = true;
+      if (!out.write(chunk.endsWith('\n') ? chunk : `${chunk}\n`)) {
+        await new Promise((resolve) => out.once('drain', resolve));
+      }
+    }
+  } finally {
+    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+  }
+}
+
+const FL_HR_FOOD_LABELS = {
+  SEAT: 'Restaurant', NOST: 'Restaurant', MFDV: 'Mobile food', CATR: 'Caterer', HTDG: 'Food cart',
+};
+const FL_HR_LODGE_LABELS = {
+  HOTL: 'Hotel', MOTL: 'Motel', BNB: 'Bed and breakfast',
+};
+
+const flDbprHr = {
+  key: 'fl_dbpr_hr',
+  files: () => [
+    { role: 'food', name: 'fl-hr-food.csv', fetch: (dest) => fetchFlHrDistricts(config.SOURCES.fl_dbpr_hr.files.food.url, dest, 'FL DBPR food') },
+    { role: 'lodging', name: 'fl-hr-lodging.csv', fetch: (dest) => fetchFlHrDistricts(config.SOURCES.fl_dbpr_hr.files.lodging.url, dest, 'FL DBPR lodging') },
+  ],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+
+    for (const [role, isLodging] of [['food', false], ['lodging', true]]) {
+      const filePath = ctx.file(role);
+      if (!filePath) continue;
+      for await (const row of ctx.csvRows(filePath, {
+        label: `FL DBPR ${role}`,
+        oneRowPerLine: true,
+        columns: ['licensenumber', 'licenseename', 'businessname', 'rankcode', 'primarystatuscode',
+          'licenseexpirydate', 'locationstreetaddress', 'locationcity', 'locationstatecode', 'locationzipcode'],
+        optional: ['locationaddressline2', 'primaryphonenumber', 'secondaryphonenumber', 'lastinspectiondate'],
+      })) {
+        if (ctx.scope.activeOnly && String(row.primarystatuscode || '').trim() !== '20') continue;
+        const rank = String(row.rankcode || '').trim().toUpperCase();
+        // For lodging, keep commercial hotels/motels/B&Bs only (skip residential apartments & vacation-rental homes/condos).
+        if (isLodging && !FL_HR_LODGE_LABELS[rank]) continue;
+        const st = n.state(row.locationstatecode) || 'FL';
+        if (st !== 'FL') continue;
+        const id = String(row.licensenumber || '').replace(/\s/g, '');
+        const dba = n.clean(row.businessname);
+        const legal = n.clean(row.licenseename);
+        const name = dba || legal;
+        if (!id || !name || seen.has(id)) continue;
+        const exp = n.isoDate(row.licenseexpirydate);
+        if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+        seen.add(id);
+        const isMobile = !isLodging && (rank === 'MFDV' || rank === 'HTDG' || rank === 'CATR');
+        const inspected = n.isoDate(row.lastinspectiondate);
+        const lastInsp = inspected && inspected <= ctx.today ? inspected : null;
+        const entityType = isLodging ? FL_HR_LODGE_LABELS[rank] : (FL_HR_FOOD_LABELS[rank] || 'Food establishment');
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'registration',
+          name: titleCase(name) || name,
+          // Licensed and not yet inspected is not yet open.
+          permit: lastInsp ? { types: [rank] } : null,
+          address: row.locationstreetaddress,
+          address2: row.locationaddressline2,
+          city: titleCase(row.locationcity),
+          state: 'FL',
+          zipcode: row.locationzipcode,
+          phone: row.secondaryphonenumber || row.primaryphonenumber,
+          status: 'ACTIVE',
+          valid_until: exp,
+          source_updated_at: lastInsp || null,
+          is_individual: false,
+          is_home_like: isMobile || false,
+          identifiers: { licence: id },
+          facts: {
+            registration: { entity_type: entityType },
+            ...(lastInsp ? { inspection: { last_date: lastInsp } } : {}),
+          },
+          private_people: legal && dba && looksLikePersonName(legal) ? [{ name: legal, role: 'licensee' }] : [],
+        });
+        if (!more) return;
+        kept += 1;
+      }
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 36. New York Registered Retail Tobacco & Vapor Dealers (~22.7k active) ───────────────────────────────────────────
+const nyTobacco = {
+  key: 'ny_tobacco',
+  files: socrataFiles('ny_tobacco', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York Retail Tobacco Dealers file',
+      columns: ['licensenumber', 'businessname', 'dba', 'streetaddress', 'city', 'state', 'zip'],
+      optional: ['seqnumber', 'revocationorsuspensionstartdate', 'revocationorsuspensionenddate'],
+    })) {
+      if (ctx.scope.activeOnly && n.clean(row.revocationorsuspensionstartdate)) {
+        const end = n.isoDate(row.revocationorsuspensionenddate);
+        if (!end || end >= ctx.today) continue;
+      }
+      const st = n.state(row.state) || 'NY';
+      if (st !== 'NY') continue;
+      const baseId = String(row.licensenumber || '').replace(/\s/g, '');
+      const seq = String(row.seqnumber || '').replace(/\s/g, '');
+      const id = seq && seq !== '0' ? `${baseId}-${seq}` : baseId;
+      const dba = n.clean(row.dba);
+      const legal = n.clean(row.businessname);
+      const name = dba || legal;
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      const individual = looksLikeIndividualSoleProp(legal, dba, null);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: individual ? name : (titleCase(name) || name),
+        address: individual ? null : row.streetaddress,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zip,
+        status: 'ACTIVE',
+        is_individual: individual,
+        is_home_like: individual || false,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: regFacts({ type: 'Retail store', standing: 'ACTIVE', jurisdiction: 'NY' }),
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 37. New York Office of Cannabis Management Active Licenses ───────────────────────────────────────────────────────
+const nyCannabis = {
+  key: 'ny_cannabis',
+  files: socrataFiles('ny_cannabis', 'active'),
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('active'), {
+      label: 'New York OCM Cannabis Licenses file',
+      columns: ['licensenumber', 'licensetype', 'licensestatus', 'entityname', 'dba',
+        'addressline1', 'addressline2', 'city', 'state', 'zipcode', 'issueddate', 'expirationdate'],
+      optional: ['businesswebsite', 'primarycontactname'],
+    })) {
+      if (ctx.scope.activeOnly && !/^active$/i.test(String(row.licensestatus || '').trim())) continue;
+      const st = n.state(row.state) || 'NY';
+      if (st !== 'NY') continue;
+      const id = String(row.licensenumber || '').replace(/\s/g, '');
+      const dba = n.clean(row.dba);
+      const legal = n.clean(row.entityname);
+      const name = dba || legal;
+      if (!id || !name || seen.has(id)) continue;
+      const exp = n.isoDate(row.expirationdate);
+      if (ctx.scope.activeOnly && exp && exp < ctx.today) continue;
+      seen.add(id);
+      const contact = n.clean(row.primarycontactname);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        address: row.addressline1,
+        address2: row.addressline2,
+        city: titleCase(row.city),
+        state: 'NY',
+        zipcode: row.zipcode,
+        website_domain: domainOf(row.businesswebsite),
+        status: 'ACTIVE',
+        valid_from: n.isoDate(row.issueddate),
+        valid_until: exp,
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'cannabis', type: titleCase(row.licensetype) || undefined, ...(exp ? { expires: exp } : {}) } },
+        private_people: contact ? [{ name: contact, role: 'contact' }] : [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   pa_dos: paDos,
   pa_sales_tax: paSalesTax,
@@ -1220,4 +2229,19 @@ module.exports = {
   kcmo_biz: kcmoBiz,
   brla_biz: brlaBiz,
   dc_bbl: dcBbl,
+  dc_corp: dcCorp,
+  tx_tdlr: txTdlr,
+  tx_insurance: txInsurance,
+  fl_dbpr: flDbpr,
+  ny_liquor: nyLiquor,
+  ny_beauty: nyBeauty,
+  ny_contractors: nyContractors,
+  ny_food_retail: nyFoodRetail,
+  ny_food_service: nyFoodService,
+  ny_realestate: nyRealestate,
+  mo_liquor: moLiquor,
+  ak_biz: akBiz,
+  fl_dbpr_hr: flDbprHr,
+  ny_tobacco: nyTobacco,
+  ny_cannabis: nyCannabis,
 };

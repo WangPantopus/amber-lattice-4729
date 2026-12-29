@@ -15,6 +15,7 @@
 //   --work                    scratch space (default <out>/work), deleted at the end
 //   --previous                a folder holding the last good build's ids.parquet and report.json; default the build that
 //                             <out>/search/current.json names
+//   --manual                  files a person downloaded, as <dir>/<source>/<file> (default <out>/manual)
 //   --atp-zip                 an AllThePlaces output.zip already downloaded
 //   --registry-file           an operator-downloaded file for a manual registry (e.g. fl_sunbiz:quarterly=<path>)
 //   --allow-unverified-terms  local measuring only: include registries awaiting legal terms sign-off
@@ -51,6 +52,7 @@ const { storefrontPins } = require('./lib/storefronts.cjs');
 const { repairRowsWithWdc } = require('./lib/repairWithWdc.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
+const { knownNames } = require('./lib/headquarters.cjs');
 const census = require('./lib/census.cjs');
 const overture = require('./sources/overture.cjs');
 const alltheplaces = require('./sources/alltheplaces.cjs');
@@ -83,6 +85,7 @@ function parseArgs(argv) {
     else if (arg === '--states') opts.states = parseStates(argv[++i]);
     else if (arg === '--work') opts.work = argv[++i];
     else if (arg === '--raw') opts.raw = argv[++i];
+    else if (arg === '--manual') opts.manual = argv[++i];
     else if (arg === '--previous') opts.previous = argv[++i];
     else if (arg === '--month') opts.month = argv[++i];
     else if (arg === '--atp-zip') opts.atpZip = argv[++i];
@@ -106,6 +109,7 @@ function parseArgs(argv) {
   opts.out = path.resolve(opts.out);
   opts.work = path.resolve(opts.work || path.join(opts.out, 'work'));
   opts.raw = path.resolve(opts.raw || path.join(opts.out, 'raw'));
+  opts.manual = path.resolve(opts.manual || path.join(opts.out, 'manual'));
   opts.month = opts.month || new Date().toISOString().slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(opts.month)) throw new Error('--month is YYYY-MM');
   return opts;
@@ -168,9 +172,48 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'pgh_food' THEN 7
   WHEN 'clark_food' THEN 7
   WHEN 'or_olcc_liquor' THEN 7
+  WHEN 'ny_liquor' THEN 7
+  WHEN 'mo_liquor' THEN 7
+  WHEN 'ny_beauty' THEN 7
+  WHEN 'ny_contractors' THEN 7
+  WHEN 'ny_food_retail' THEN 7
+  WHEN 'ny_food_service' THEN 7
+  WHEN 'nyc_food' THEN 7
+  WHEN 'de_food' THEN 7
+  WHEN 'pgc_food' THEN 7
+  WHEN 'brla_food' THEN 7
+  WHEN 'fairfax_food' THEN 7
+  WHEN 'louisville_food' THEN 7
+  WHEN 'fl_dbpr_hr' THEN 7
+  WHEN 'chicago_food' THEN 7
+  WHEN 'ny_cannabis' THEN 7
+  WHEN 'dc_alcohol' THEN 7
+  WHEN 'moco_alcohol' THEN 7
   WHEN 'seattle_biz' THEN 7
   WHEN 'la_businesses' THEN 6
   WHEN 'sf_businesses' THEN 6
+  WHEN 'sd_biz' THEN 6
+  WHEN 'berkeley_biz' THEN 6
+  WHEN 'nyc_dcwp' THEN 6
+  WHEN 'tacoma_biz' THEN 6
+  WHEN 'lasvegas_biz' THEN 6
+  WHEN 'tucson_biz' THEN 6
+  WHEN 'philly_biz' THEN 6
+  WHEN 'norfolk_biz' THEN 6
+  WHEN 'ak_biz' THEN 6
+  WHEN 'chicago_biz' THEN 6
+  WHEN 'ny_tobacco' THEN 6
+  WHEN 'detroit_biz' THEN 6
+  WHEN 'dol_5500' THEN 6
+  WHEN 'irs_ptin' THEN 5
+  WHEN 'va_dpor' THEN 6
+  WHEN 'ca_abc' THEN 7
+  WHEN 'ca_cslb' THEN 8
+  WHEN 'longbeach_biz' THEN 6
+  WHEN 'sacramento_biz' THEN 6
+  WHEN 'anaheim_biz' THEN 6
+  WHEN 'tx_insurance' THEN 6
+  WHEN 'fl_dbpr' THEN 6
   WHEN 'denver_biz' THEN 6
   WHEN 'kcmo_biz' THEN 6
   WHEN 'brla_biz' THEN 6
@@ -183,6 +226,9 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'pa_sales_tax' THEN 6
   WHEN 'nppes' THEN 6
   WHEN 'fmcsa' THEN 6
+  WHEN 'sba_loans' THEN 5
+  WHEN 'tx_tdlr' THEN 5
+  WHEN 'ny_realestate' THEN 5
   WHEN 'irs_eo_bmf' THEN 5
   WHEN 'co_tradenames' THEN 5
   WHEN 'co_dora' THEN 5
@@ -195,6 +241,11 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'or_sos' THEN 4
   WHEN 'ny_dos' THEN 4
   WHEN 'fl_sunbiz' THEN 4
+  WHEN 'dc_corp' THEN 4
+  WHEN 'sec_companies' THEN 9
+  WHEN 'va_sos' THEN 4
+  WHEN 'ia_sos' THEN 4
+  WHEN 'il_sos' THEN 4
   WHEN 'wa_doh_health' THEN 3
   WHEN 'wa_cpa' THEN 3
   ELSE 2 END`;
@@ -213,7 +264,11 @@ const DEFAULT_REG_STATUS = {
   fmcsa: 'ACTIVE',
   wa_doh_health: 'ACTIVE',
   wa_lni_contractor: 'ACTIVE',
+  wa_del_childcare: 'ACTIVE',
   or_ccb: 'ACTIVE',
+  or_sos: 'ACTIVE',
+  ny_dos: 'ACTIVE',
+  fl_sunbiz: 'ACTIVE',
   ct_sos: 'ACTIVE',
   irs_eo_bmf: 'Unconditional exemption',
   co_sos: 'Good Standing',
@@ -260,6 +315,53 @@ const DEFAULT_REG_STATUS = {
   pgh_food: 'ACTIVE',
   clark_food: 'ACTIVE',
   or_olcc_liquor: 'ACTIVE',
+  sba_loans: 'ACTIVE',
+  dc_corp: 'ACTIVE',
+  tx_tdlr: 'ACTIVE',
+  tx_insurance: 'ACTIVE',
+  fl_dbpr: 'ACTIVE',
+  ny_liquor: 'ACTIVE',
+  ny_beauty: 'ACTIVE',
+  ny_contractors: 'ACTIVE',
+  ny_food_retail: 'ACTIVE',
+  ny_food_service: 'ACTIVE',
+  ny_realestate: 'ACTIVE',
+  mo_liquor: 'ACTIVE',
+  sd_biz: 'ACTIVE',
+  berkeley_biz: 'ACTIVE',
+  nyc_dcwp: 'ACTIVE',
+  nyc_food: 'ACTIVE',
+  tacoma_biz: 'ACTIVE',
+  lasvegas_biz: 'ACTIVE',
+  tucson_biz: 'ACTIVE',
+  philly_biz: 'ACTIVE',
+  norfolk_biz: 'ACTIVE',
+  de_food: 'ACTIVE',
+  pgc_food: 'ACTIVE',
+  brla_food: 'ACTIVE',
+  fairfax_food: 'ACTIVE',
+  louisville_food: 'ACTIVE',
+  ak_biz: 'ACTIVE',
+  fl_dbpr_hr: 'ACTIVE',
+  chicago_biz: 'ACTIVE',
+  chicago_food: 'ACTIVE',
+  ny_tobacco: 'ACTIVE',
+  ny_cannabis: 'ACTIVE',
+  dc_alcohol: 'ACTIVE',
+  moco_alcohol: 'ACTIVE',
+  detroit_biz: 'ACTIVE',
+  dol_5500: 'ACTIVE',
+  irs_ptin: 'ACTIVE',
+  va_sos: 'ACTIVE',
+  va_dpor: 'ACTIVE',
+  ca_abc: 'ACTIVE',
+  ca_cslb: 'ACTIVE',
+  longbeach_biz: 'ACTIVE',
+  sacramento_biz: 'ACTIVE',
+  anaheim_biz: 'ACTIVE',
+  ia_sos: 'ACTIVE',
+  il_sos: 'ACTIVE',
+  sec_companies: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -306,6 +408,53 @@ const DEFAULT_REG_CATEGORY = {
   pgh_food: 'Food establishment',
   clark_food: 'Food establishment',
   or_olcc_liquor: 'Liquor licence',
+  sba_loans: 'Small business',
+  dc_corp: 'Business registration',
+  tx_tdlr: 'Trade license',
+  tx_insurance: 'Insurance agency',
+  fl_dbpr: 'Contractor',
+  ny_liquor: 'Liquor licence',
+  ny_beauty: 'Salon / barbershop',
+  ny_contractors: 'Contractor',
+  ny_food_retail: 'Retail food store',
+  ny_food_service: 'Food establishment',
+  ny_realestate: 'Real estate license',
+  mo_liquor: 'Liquor licence',
+  sd_biz: 'Business registration',
+  berkeley_biz: 'Business license',
+  nyc_dcwp: 'Business license',
+  nyc_food: 'Food establishment',
+  tacoma_biz: 'Business license',
+  lasvegas_biz: 'Business license',
+  tucson_biz: 'Business license',
+  philly_biz: 'Business license',
+  norfolk_biz: 'Business license',
+  de_food: 'Food establishment',
+  pgc_food: 'Food establishment',
+  brla_food: 'Food establishment',
+  fairfax_food: 'Food establishment',
+  louisville_food: 'Food establishment',
+  ak_biz: 'Business license',
+  fl_dbpr_hr: 'Restaurant',
+  chicago_biz: 'Business license',
+  chicago_food: 'Food establishment',
+  ny_tobacco: 'Retail store',
+  ny_cannabis: 'Cannabis licence',
+  dc_alcohol: 'Liquor licence',
+  moco_alcohol: 'Liquor licence',
+  detroit_biz: 'Business license',
+  dol_5500: 'Employer',
+  irs_ptin: 'Tax preparation',
+  va_sos: 'Business registration',
+  va_dpor: 'Professional license',
+  ca_abc: 'Liquor licence',
+  ca_cslb: 'Contractor',
+  longbeach_biz: 'Business license',
+  sacramento_biz: 'Business license',
+  anaheim_biz: 'Business license',
+  ia_sos: 'Business registration',
+  il_sos: 'Business registration',
+  sec_companies: 'Public company',
 };
 
 function compactSocialsSql(col) {
@@ -374,12 +523,15 @@ async function main() {
   } else {
     log('foursquare: FSQ_PORTAL_TOKEN is not set; building without Foursquare');
   }
+  const registriesLeftOut = {};
   const regList = await registries.fetchRegistries({
+    leftOut: registriesLeftOut,
     states: opts.states,
     rawDir: opts.raw,
     workDir: opts.work,
     today,
-    givenFiles: opts.registryFiles,
+    // Files a person downloaded: publish.cjs manual brings them here from the bucket.
+    givenFiles: { ...registries.givenIn(opts.manual, log), ...opts.registryFiles },
     allowUnverifiedTerms: opts.allowUnverifiedTerms,
     log,
   });
@@ -1081,7 +1233,9 @@ async function main() {
         date: r.date, file: `raw/${r.key}/${r.date}/${path.basename(r.raw || r.file)}`,
         ...(r.rows != null ? { rows: r.rows, individuals: r.individuals } : {}),
         ...(r.kept_because ? { kept_because: r.kept_because } : {}),
+        ...(r.as_of ? { as_of: r.as_of } : {}),
       }])),
+      registries_left_out: registriesLeftOut,
       census: { year: census.YEAR },
     },
     counts: {
@@ -1148,6 +1302,7 @@ async function main() {
       FROM (SELECT *, ${gh} AS geohash6 FROM final);
     DROP TABLE final;
   `, { threads: 2 });
+  report.known_companies = await knownNames({ run, workDir: opts.work, inCatalogSql: inCatalog, log });
   const exportPartSql = (dbPath, stPath, whereClause) => `INSTALL sqlite; LOAD sqlite;
     ATTACH ${literal(dbPath)} AS cat (TYPE sqlite);
     ATTACH ${literal(stPath)} AS stage (TYPE sqlite);
@@ -1195,6 +1350,8 @@ async function main() {
       'atp:' || coalesce(atp_id, ''),
       'reg:' || coalesce(reg_source, '') || ':' || coalesce(reg_source_id, '')
     );
+    INSERT INTO cat.known_names SELECT name, company, any_value(weight), min(rid) FROM known_names_out
+      WHERE in_catalog = (${whereClause === inCatalog}) GROUP BY name, company;
     INSERT INTO cat.aliases SELECT a.old_id, min(a.pantopus_id)
       FROM alias a SEMI JOIN (SELECT pantopus_id FROM numbered WHERE ${whereClause}) p ON p.pantopus_id = a.pantopus_id
       GROUP BY a.old_id;

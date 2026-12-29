@@ -19,12 +19,18 @@ const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
-  + 'available_at_location_ids';
+  + 'available_at_location_ids, external_provider, updated_at';
+// A count typed by hand is taken at its word this long. (`updated_at` is the item's last change of any kind, a sale included,
+// so a count called old is at least this old; one hidden by a later edit of the price isn't found.)
+const COUNT_GOOD_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory', 'stock_quantity', 'in_stock', 'prep_minutes'];
 
 const tracked = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
 const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0);
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
+/** Counted by hand, and nothing about the item has changed for a week: it may have run out since. A register keeps its own. */
+const oldCount = (item, nowMs = Date.now()) => inStock(item) && tracked(item) && !item.external_provider
+  && nowMs - Date.parse(item.updated_at) > COUNT_GOOD_FOR_MS;
 
 /** An item's options as a buyer sees them: never the POS's own ids. */
 function publicModifiers(modifiers) {
@@ -40,8 +46,9 @@ function publicModifiers(modifiers) {
  * The page's catalog and its `commerce` object, read here in one go. `columns` is the page's own select list;
  * `featuredFirst`: how the page orders its items (featured first, or plain sort order). The page carries the active
  * catalog, up to `most` items from `offset`, whether or not the business takes orders (`limit`: fewer while ordering is off),
- * and `total` says how many there are. `ids`: only these items. Never throws: a catalog that couldn't be read is empty,
- * with `unread` true.
+ * and `total` says how many there are. `ids`: only these items. Never throws: when the items, or what of them can be ordered,
+ * couldn't be read, `unread` is true and `commerce` says so (`catalog_unread`), so a page never passes that off as a shop
+ * with nothing to sell.
  * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean }>}
  */
 async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, most = MAX_PAGE_ITEMS, limit = most, offset = 0, ids = null }) {
@@ -60,8 +67,9 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
   // The page as it was before ordering: its first items, with none of the ordering keys.
   const plain = () => readItems(columns, limit)
     .then((items) => ({ items, total, commerce: undefined }), () => ({ items: [], total: 0, commerce: undefined, unread: true }));
+  let read = null;
   try {
-    const read = await settingsOf.read(businessUserId);
+    read = await settingsOf.read(businessUserId);
     if (!read.profile) return plain();
     const [rows, { data: categories }] = await Promise.all([
       readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? most : limit),
@@ -72,7 +80,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
-        prep_minutes: _p, available_at_location_ids: _l, ...row } = item;
+        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, ...row } = item;
       const at = soldAt(item);
       return {
         ...row,
@@ -85,7 +93,9 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         fulfillment_modes: Array.isArray(item.fulfillment_modes) ? item.fulfillment_modes : ['pickup'],
         in_stock: inStock(item),
         track_inventory: item.track_inventory === true,
-        low_stock: lowStock(item),
+        // "Few left" is a promise about a number, so not one that nobody has looked at for a week.
+        low_stock: lowStock(item) && !oldCount(item),
+        ...(oldCount(item) ? { stock_unsure: true } : {}),
         prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
         modifiers: publicModifiers(item.modifiers),
       };
@@ -95,7 +105,10 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
-    return plain();
+    // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.
+    const { items, total: found } = await plain();
+    const view = settingsOf.publicView(read ? read.settings : settingsOf.resolve(null), { payoutReady: read?.payoutReady, openNow: false });
+    return { items, total: found, unread: true, commerce: { ...view, prepaid_available: false, pay_at_pickup_available: false, catalog_unread: true } };
   }
 }
 
@@ -168,4 +181,4 @@ function teamItem(item) {
   return { ...rest, low_stock: lowStock(rest) };
 }
 
-module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, KEYS, MAX_PAGE_ITEMS };
+module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, KEYS, MAX_PAGE_ITEMS };

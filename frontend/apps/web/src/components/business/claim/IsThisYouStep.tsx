@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { Mail, Smartphone, Store } from 'lucide-react';
-import { namesReadAlike, type FindResult } from './claimApi';
+import { isFromWebsite, namesReadAlike, type FindResult } from './claimApi';
 import { Notice, PrimaryButton, SecondaryButton, SourceBadge } from './parts';
 import { placeLine } from './FindStep';
 
@@ -143,7 +143,9 @@ function ProofHint({ result }: { result: FindResult }) {
       break;
     default:
       phone = false;
-      text = "To prove it's yours, you upload its license or registration and a person at Pantopus checks it.";
+      text = isFromWebsite(result)
+        ? 'Next, look over the page we filled in. It gets the Verified mark later, once you upload your license or registration.'
+        : "To prove it's yours, you upload its license or registration and a person at Pantopus checks it.";
   }
   const Icon = phone ? Smartphone : Mail;
   return (

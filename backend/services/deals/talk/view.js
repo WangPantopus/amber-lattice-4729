@@ -182,7 +182,12 @@ async function moneyFor(gig, terms, { role, userId, deal, at }) {
   if (terms.window && Date.parse(terms.window.start) <= at.getTime()) return null;
   const body = packet.asBid(terms);
   const prefs = deal?.config || await dealStore.helperPrefs(userId);
-  const found = await takeHome.preview({ gig, userId, prefs, now: at, body: { ...body, scope: { version: gig.scope_version, ...body.scope } } });
+  // A bid carries clock times only. For a length-only offer, use the same
+  // minutes as the helper's guard without changing the task or inventing a start.
+  const previewGig = !terms.window && terms.duration_minutes
+    ? { ...gig, estimated_duration: terms.duration_minutes / 60 }
+    : gig;
+  const found = await takeHome.preview({ gig: previewGig, userId, prefs, now: at, body: { ...body, scope: { version: gig.scope_version, ...body.scope } } });
   return { rows: found.money, line: found.rate ? `${found.rate.title}. ${found.rate.line}` : 'Say how long it takes to see your hourly pay.', tone: found.rate?.tone || 'info',
     // What an offer leaves out is in its rows; who left it out isn't always the helper.
     warnings: found.warnings.filter((item) => item.kind !== 'missing') };

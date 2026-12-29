@@ -3,14 +3,16 @@
 **Continuing development?** Read the [project handoff](docs/PROJECT_HANDOFF.md)
 for current release status, completed work, next steps and evidence locations.
 
-Pantopus is a platform for people who live in the same area to connect, trade, and manage day-to-day life around their home and neighborhood. Everything is tied to **verified addresses**, so you know who you're dealing with and can build trust with real neighbors. This repo contains the backend API, the web app, the native iOS app (Swift / SwiftUI), and the native Android app (Kotlin / Jetpack Compose), plus shared packages used by the web app.
+Pantopus is one app for the place where your life actually happens. It starts with your home: the public record of any U.S. address, the people you live with, your mail, your plans and what's going on around you. Every account starts at a real home, so the people, the mail and the news around you are real. Free on iPhone, Android and the web at [pantopus.com](https://pantopus.com).
+
+This repo contains the backend API, the web app, the native iOS app (Swift / SwiftUI), and the native Android app (Kotlin / Jetpack Compose), plus shared packages used by the web app.
 
 ## What the app does
 
-- **Verified addresses** — Each home has a persistent digital identity. Users link to an address (verified by landlord/escrow or mail), which underpins trust and reduces fraud in the neighborhood.
+- **Verified addresses** — Each home has a persistent digital identity. Users link to an address (verified by landlord/escrow or mail), which underpins trust and reduces fraud.
 - **Gig marketplace** — Post and complete local tasks, get matched by skills, pay and get paid via Stripe Connect, with ratings and reviews.
-- **Digital mailbox** — Receive mail at your verified address; ad-supported delivery lets users earn per ad view and cuts down physical junk mail.
-- **Neighborhood social** — Feeds and post types for selling, hiring, sharing, and more, with verified identity so interactions feel safer.
+- **Digital mailbox** — A mailbox for your home, on your phone: mail for your verified address arrives once each morning. Zero ads.
+- **Pulse** — What's going on around you: feeds and post types for selling, hiring, sharing, and more, with verified identity so interactions feel safer.
 - **Home management** — Shared household info, maintenance logs, guest Wi‑Fi, family calendar.
 - **Real-time chat** — Direct and group messaging, gig coordination, typing indicators and read receipts (Socket.IO).
 - **Business & trust** — Business profiles, verification, discovery, public pages, wallet, trust graph, professional mode, hub, and listings.
@@ -395,4 +397,4 @@ This is a solo founder project (YP). For major changes, open an issue first.
 
 ---
 
-*Built with care by Yingpeng — transforming neighborhoods, one address at a time.*
+*Built with care by Yingpeng — real life, connected.*

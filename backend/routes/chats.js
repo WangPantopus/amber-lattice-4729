@@ -251,7 +251,12 @@ const sendMessageSchema = Joi.object({
   asBusinessUserId: Joi.string().uuid().optional(),
   topicId: Joi.string().uuid().optional(),
   clientMessageId: Joi.string().uuid().optional(),
-});
+  quoteRequest: Joi.object({
+    gigId: Joi.string().uuid().lowercase().required(),
+    scopeVersion: Joi.number().integer().positive().strict().required(),
+    businessUserId: Joi.string().uuid().lowercase().required(),
+  }).optional(),
+}).with('quoteRequest', 'clientMessageId');
 
 const chatPreferencesSchema = Joi.object({
   notificationsEnabled: Joi.boolean().strict().required(),
@@ -2626,6 +2631,23 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       { people: await senderPeople || new Map(), viewerId: userId }) });
     // A retry whose first try was stored finds it when the insert below meets the same client_message_id (23505).
 
+    const { quoteRequest } = req.body;
+    let inquirySnapshot;
+    if (quoteRequest) {
+      if (!ownSender || asBusinessUserId || room.type !== 'direct' || room.gig_id
+        || directMemberIds.length !== 1 || directMemberIds[0] !== quoteRequest.businessUserId
+        || resolvedType !== 'text' || attachedIds.length || Object.keys(metadata).length || replyToId || topicId
+        || !await isBusinessAccount(quoteRequest.businessUserId)) {
+        return res.status(400).json({ error: 'Send a quote request in the conversation with this business.' });
+      }
+      const prior = await findRetryMessage();
+      if (prior) return answerRetry(prior);
+      inquirySnapshot = await require('../services/businessInsights/funnel').taskInquirySnapshot(quoteRequest, userId);
+      if (!inquirySnapshot) {
+        return res.status(409).json({ code: 'QUOTE_REQUEST_CHANGED', error: 'Check this task and business before requesting a quote.' });
+      }
+    }
+
     // Insert message
     const messageId = randomUUID();
     const messageData = {
@@ -2751,6 +2773,12 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     const insertedMs = Date.now();
     const members = [].concat(message.delivery?.members || []).filter((member) => member.is_active);
     delete message.delivery;
+    if (inquirySnapshot) {
+      // A recording failure cannot undo an accepted message or establish an introduction.
+      await require('../services/businessInsights/funnel').recordTaskInquiry({
+        request: quoteRequest, snapshot: inquirySnapshot, customerId: userId, roomId, message, members,
+      }).catch(() => logger.warn('Task inquiry evidence unavailable', { requestId }));
+    }
     const people = await senderPeople;
     // Realtime delivery is announced synchronously inside deliverNewMessage; the sender's
     // acceptance doesn't also wait for the badge-recipient read and push hand-off after it.
