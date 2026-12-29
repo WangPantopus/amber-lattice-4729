@@ -54,7 +54,7 @@ struct CrewDayThread: View {
                 .onChange(of: text) { _, now in if now.count > 1000 { text = String(now.prefix(1000)) } }
             CrewDayProblemNote(text: problem)
             HStack(alignment: .center, spacing: Spacing.s3) {
-                Text(["Private. Only an approved quote can change the price.", hint].compactMap { $0 }.joined(separator: " "))
+                Text("Private. Only an approved quote can change the price.")
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -63,6 +63,7 @@ struct CrewDayThread: View {
                     .frame(maxWidth: 110)
                     .accessibilityIdentifier("crewDay.thread.send")
             }
+            if let hint { CrewDayQuietLine(icon: .keyRound, text: hint) }
         }
         .sendsOnCommandReturn(enabled: isTyping && !words.isEmpty, isSending: isSending) { Task { await send() } }
     }

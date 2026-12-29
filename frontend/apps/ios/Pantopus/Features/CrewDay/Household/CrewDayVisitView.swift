@@ -57,7 +57,9 @@ struct CrewDayVisitView: View {
             if let visit = model.visit {
                 ScrollViewReader { proxy in
                     CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
-                        .onChange(of: model.stepped) { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                        .onChange(of: model.stepped) { showTop(proxy) }
+                        // The crew's report, or the payment, made it another page while it was open.
+                        .onChange(of: Stage(visit)) { showTop(proxy) }
                 }
                 if !docked.isEmpty { dock(docked) }
             } else {
@@ -76,6 +78,10 @@ struct CrewDayVisitView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.visit")
+    }
+
+    private func showTop(_ proxy: ScrollViewProxy) {
+        withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) }
     }
 
     private static func takesPhotos(_ visit: CrewDayVisitDTO?) -> Bool {
@@ -127,7 +133,7 @@ struct CrewDayVisitView: View {
         header(visit).id(Self.top).crewDaySection(.leading, 0)
         state(visit).crewDaySection(.leading, 1)
         if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 2) }
-        steps(visit, proxy: proxy).crewDaySection(.leading, 3)
+        if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 4) }
         if visit.quote != nil || visit.agreement != nil { price(visit).crewDaySection(.trailing, 5) }
         included(visit).crewDaySection(.leading, 6)
@@ -144,7 +150,7 @@ struct CrewDayVisitView: View {
         state(visit).id(Self.top).crewDaySection(.leading, 0)
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 1) }
         if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 2) }
-        steps(visit, proxy: proxy).crewDaySection(.leading, 3)
+        if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         CrewDayAgreedPanel(visit: visit).crewDaySection(.trailing, 4)
         CrewDayQuietLine(icon: .lock, text: "Only you, \(crewName(visit)) and Pantopus support see these photos.")
             .crewDaySection(.trailing, 5)
@@ -167,7 +173,7 @@ struct CrewDayVisitView: View {
         CrewDayQuietLine(icon: .lock, text: "Private to you. Other people in your home can't see it.").crewDaySection(.leading, 1)
         if visit.problem != nil { state(visit).crewDaySection(.leading, 2) }
         if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 3) }
-        steps(visit, proxy: proxy).crewDaySection(.leading, 4)
+        if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 4) }
         if visit.status == "paid" { remind(visit).crewDaySection(.leading, 5) }
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.trailing, 6) }
         if let report = visit.actions.first(where: { $0.key == "report" }), let perform = model.step(for: report.key) {
@@ -232,7 +238,7 @@ struct CrewDayVisitView: View {
     /// Once reserved, leaving and "Something's wrong" wait quietly at the end of the page, never among the main steps.
     private static func foot(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
         guard visit.agreement != nil else { return [] }
-        return visit.actions.filter { ["leave", "report"].contains($0.key) && $0.style == "quiet" }
+        return ["report", "leave"].compactMap { key in visit.actions.first { $0.key == key && $0.style == "quiet" } }
     }
 
     private func foot(_ visit: CrewDayVisitDTO) -> some View {
@@ -247,10 +253,20 @@ struct CrewDayVisitView: View {
         }
     }
 
+    /// The actions that stand among the page's steps: the others are at its foot, or in a section of their own.
+    private func offered(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
+        let elsewhere = (docked + Self.foot(visit)).map(\.key) + (Stage(visit) == .receipt ? ["receipt", "report"] : [])
+        return visit.actions.filter { !elsewhere.contains($0.key) }
+    }
+
+    /// With nothing to do or say the section goes, its gap with it.
+    private func hasSteps(_ visit: CrewDayVisitDTO) -> Bool {
+        !offered(visit).isEmpty || visit.day.card != nil || (model.problem != nil && docked.isEmpty)
+    }
+
     /// What the household can do now, the most useful first. While the day still needs homes, sharing it comes first.
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
-        let elsewhere = (docked + Self.foot(visit)).map(\.key) + (Stage(visit) == .receipt ? ["receipt", "report"] : [])
-        return VStack(spacing: Spacing.s3) {
+        VStack(spacing: Spacing.s3) {
             if model.sheet == nil, docked.isEmpty { CrewDayProblemNote(text: model.problem) }
             if visit.day.card != nil, visit.day.canShare {
                 VStack(spacing: 6) {
@@ -258,7 +274,7 @@ struct CrewDayVisitView: View {
                     note("Only the public invitation is shared.").multilineTextAlignment(.center)
                 }
             }
-            ForEach(visit.actions.filter { !elsewhere.contains($0.key) }) { action in
+            ForEach(offered(visit)) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
                     CrewDayActionButton(action: action, busy: model.busy, perform: perform)
                     if action.key == "approve_extra", let hold = visit.extra?.holdText { note(hold) }
