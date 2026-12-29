@@ -14,7 +14,7 @@
  *   POST /seen                         { delivery_ids }: pieces that were on the open shelf, half on screen for a second
  *   POST /:deliveryId/tap              { what: website | directions | profile | order }: the first time a home did it
  *   POST /:deliveryId/share            tells the rest of the household about it; { shared_with, text }
- *   POST /:deliveryId/release          the checkout holding the coupon is called off; the coupon is usable again
+ *   POST /:deliveryId/release          { expected_reservation_version? }: call off the displayed checkout
  *   POST /:deliveryId/preview          { subtotal_cents, tax_cents?, page_slug?, event_type_slug? }: what the coupon
  *                                      takes off a sale (and, for a service's booking, what that booking charges and
  *                                      gives back); nothing held
@@ -200,9 +200,13 @@ router.get('/:deliveryId/qr', savedGate, async (req, res) => {
   }
 });
 
-router.post('/:deliveryId/release', savedGate, async (req, res) => {
+router.post('/:deliveryId/release', savedGate, validate(Joi.object({
+  expected_reservation_version: Joi.string().length(64).hex().strict(),
+}).unknown(false), { hide: ['expected_reservation_version'] }), async (req, res) => {
   try {
-    res.json(await redemptions.releaseForResident({ deliveryId: req.params.deliveryId, user: req.offerUser }));
+    res.json(await redemptions.releaseForResident({
+      deliveryId: req.params.deliveryId, user: req.offerUser, expectedReservationVersion: req.body?.expected_reservation_version,
+    }));
   } catch (err) {
     sendError(res, err, 'Failed to release this coupon', 'Offer release error');
   }
