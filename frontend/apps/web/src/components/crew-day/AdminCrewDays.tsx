@@ -33,7 +33,8 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
     setBusy(action);
     setProblem('');
     try {
-      onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' && cents ? { amount_cents: cents } : {}) })).visit);
+      // The sum that was just confirmed, also when it is all of it: never an amount left for the server to fill in.
+      onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left } : {}) })).visit);
       setNote('');
       toast.success('Done. Both sides were told.');
     } catch (error) { setProblem(apiError(error).message); }

@@ -105,6 +105,7 @@ private fun toneLook(tone: String): ToneLook =
         "good" -> ToneLook(PantopusColors.successBg, PantopusColors.success, PantopusIcon.CheckCircle, StatusChipVariant.Success)
         "info" -> ToneLook(PantopusColors.infoBg, PantopusColors.info, PantopusIcon.Info, StatusChipVariant.Info)
         "warn" -> ToneLook(PantopusColors.warningBg, PantopusColors.warning, PantopusIcon.AlertCircle, StatusChipVariant.Warning)
+        "error" -> ToneLook(PantopusColors.errorBg, PantopusColors.error, PantopusIcon.AlertCircle, StatusChipVariant.ErrorVariant)
         else ->
             ToneLook(
                 PantopusColors.appSurfaceSunken,
@@ -129,6 +130,7 @@ fun CrewDayStateCard(
     body: String?,
     modifier: Modifier = Modifier,
     deadline: String? = null,
+    icon: PantopusIcon? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val look = toneLook(tone)
@@ -142,7 +144,7 @@ fun CrewDayStateCard(
                 .testTag("crewDay.state"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        PantopusIconImage(look.icon, null, size = 20.dp, tint = look.ink, modifier = Modifier.padding(top = 2.dp))
+        PantopusIconImage(icon ?: look.icon, null, size = 20.dp, tint = look.ink, modifier = Modifier.padding(top = 2.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             Text(
                 title,
