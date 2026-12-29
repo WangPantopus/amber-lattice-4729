@@ -15,11 +15,11 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { money, readByIds } = require('./businessMoney/shared');
-const { inStock } = require('./businessCommerce/storefront');
+const { inStock, oldCount } = require('./businessCommerce/storefront');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids, external_provider, updated_at';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const MAX_MATCHES_A_CHUNK = 400;
 
@@ -167,6 +167,7 @@ function card(item, { ordering, bookable }) {
 
 const best = (text) => (a, b) => textRank(b, text) - textRank(a, text)
   || Number(b.is_orderable === true && inStock(b)) - Number(a.is_orderable === true && inStock(a))
+  || Number(oldCount(a)) - Number(oldCount(b))
   || (a.sort_order || 0) - (b.sort_order || 0);
 
 /**

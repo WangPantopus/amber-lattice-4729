@@ -9,7 +9,8 @@
  * (find_businesses_nearby), so a business that keeps its address private is measured to the point it shows, to the
  * nearest 100 m, and nothing here carries an address or coordinates. A thing of a shop with several places is as far as the
  * nearest one that sells it (itemPlaces.js), and past the radius it isn't here. Order: best text match, then what can be
- * bought now, then nearest. Nothing paid. How many are left of an item never leaves the server: `in_stock` alone.
+ * bought now, then what hasn't an old count, then nearest. Nothing paid. How many are left of an item never leaves the
+ * server: `in_stock`, and `stock_unsure` for a count nobody touched for a while, by the rule of the shop's own page.
  *
  * The read itself knows nobody. A caller acting for a signed-in person hands in the businesses to leave out
  * (`viewerExclusions`: the ones they blocked or are blocked by, and their own); a public caller hands in none.
@@ -18,7 +19,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
-const { inStock } = require('../businessCommerce/storefront');
+const { inStock, oldCount } = require('../businessCommerce/storefront');
 const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
@@ -77,7 +78,7 @@ async function viewerExclusions(userId) {
  *   promise of them so they are read beside the businesses; null for a public read
  * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
- *   image_url, is_orderable, in_stock, bookable, can_ask_quote, business { id, name, username, logo_url, verified,
+ *   image_url, is_orderable, in_stock, stock_unsure (only when it is), bookable, can_ask_quote, business { id, name, username, logo_url, verified,
  *   average_rating, review_count, distance_miles, open_now, ordering_enabled }, and for a shop with several places
  *   `location` { id, name }: the nearest that sells it, which `distance_miles` and `open_now` are about. `few`: fewer than three of all of them can
  *   still be had; then `names_business` when the words ask for a kind of business, not for a thing.
@@ -123,6 +124,7 @@ async function searchItems({
       && (!inStockOnly || inStock(item)))
     .sort((a, b) => storefrontItems.textRank(b, text) - storefrontItems.textRank(a, text)
       || Number(canOrder(b) && inStock(b)) - Number(canOrder(a) && inStock(a))
+      || Number(oldCount(a)) - Number(oldCount(b))
       || distance(a) - distance(b)
       || String(a.id).localeCompare(String(b.id)))
     .slice(0, most);
@@ -150,6 +152,7 @@ async function searchItems({
       image_url: item.image_url || null,
       is_orderable: orderable,
       in_stock: inStock(item),
+      ...(oldCount(item) ? { stock_unsure: true } : {}),
       bookable: isBookable,
       can_ask_quote: ASKABLE_KINDS.includes(item.kind),
       business: {
