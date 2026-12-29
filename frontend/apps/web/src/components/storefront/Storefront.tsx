@@ -246,7 +246,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       setChoosing(lost);
       return;
     }
-    if (gone.length || !lines.length) toast.info(missingWords(gone, sold));
+    if (gone.length || !lines.length) toast.info(missingWords(gone, sold), 8_000);
     if (!lines.length) {
       next(null);
       // The coupon of the link waits in the bag until something is in it.
