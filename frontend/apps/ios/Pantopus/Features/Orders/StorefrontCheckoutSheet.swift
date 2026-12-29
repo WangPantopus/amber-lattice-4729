@@ -122,37 +122,44 @@ struct StorefrontCheckoutSheet: View {
         NavigationStack {
             Group {
                 if let bag = model.bag {
-                    ScrollView {
-                        // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
-                        // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
-                        WideColumns {
-                            VStack(alignment: .leading, spacing: Spacing.s4) {
-                                pickup()
-                                if model.takesSchedule { pickupTime(bag) }
-                                priceChanged
-                                lines(bag)
-                                reward(bag)
-                                coupon(bag)
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
+                            // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
+                            WideColumns {
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    pickup()
+                                    if model.takesSchedule { pickupTime(bag) }
+                                    priceChanged
+                                    lines(bag)
+                                    reward(bag)
+                                    coupon(bag)
+                                }
+                                .placeColumn(.leading, order: 0)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    payment
+                                    giftCard(bag)
+                                    if model.mode == .prepaid { tips }
+                                    messages
+                                    summary
+                                    punchCardLine
+                                }
+                                // In one column the gap is the stack's own; beside the other column it is left out.
+                                .padding(.top, Spacing.s4)
+                                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                             }
-                            .placeColumn(.leading, order: 0)
-                            VStack(alignment: .leading, spacing: Spacing.s4) {
-                                payment
-                                giftCard(bag)
-                                if model.mode == .prepaid { tips }
-                                messages
-                                summary
-                                punchCardLine
-                            }
-                            // In one column the gap is the stack's own; beside the other column it is left out.
-                            .padding(.top, Spacing.s4)
-                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                            .padding(Spacing.s4)
+                            .frame(maxWidth: isWide ? .infinity : 640)
+                            .frame(maxWidth: .infinity)
                         }
-                        .padding(Spacing.s4)
-                        .frame(maxWidth: isWide ? .infinity : 640)
-                        .frame(maxWidth: .infinity)
+                        .scrollDismissesKeyboard(.interactively)
+                        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                        // Nothing was ordered: why is said below the fold on a phone, under the button.
+                        .onChange(of: model.isPlacing) { was, isPlacing in
+                            guard was, !isPlacing, model.placed == nil else { return }
+                            withAnimation { reader.scrollTo(model.problem == nil ? Self.noticeId : Self.problemId, anchor: .center) }
+                        }
                     }
-                    .scrollDismissesKeyboard(.interactively)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
                 } else {
                     EmptyState(
                         icon: .shoppingBag,

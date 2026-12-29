@@ -73,8 +73,9 @@ class OrderTrackerViewModel
                     while (true) {
                         delay(READ_AGAIN_MS)
                         val order = _ui.value.order
-                        // Also after pickup, while they wait for the shop's answer or for the money.
-                        if (order?.isOpen != false || order.help?.state in WAITS_FOR) read()
+                        // Also after pickup, while they wait for the shop's answer or for the money, and once it ended, while its
+                        // card is being settled.
+                        if (order?.isOpen != false || order.help?.state in WAITS_FOR || order.isSettling) read()
                     }
                 }
         }
