@@ -80,6 +80,13 @@ export interface CrewDayChargeOk { total_cents: number; card_last4: string | nul
 export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by: 'crew' | 'household'; state: 'open' | 'offered' | 'answered' | 'refused' | 'ended' | 'taken_back'; title: string; text: string | null; note: string | null; ends_text: string | null; answer_text: string | null; actions: CrewDayAction[];
   /** Another day: those the home named, what the crew agreed to, and, beside a yes that lets the card be held again, its sentence. */
   dates?: { date: string; part: 'morning' | 'afternoon' | 'any'; date_text: string; part_text: string }[]; crew_note?: string | null; offer?: { date: string; window_start: string; window_end: string; text: string } | null; card?: { total_cents: number; card_last4: string | null; text: string } | null }
+/** What a day cost the crew, by its own word: for whoever sees its money. */
+export interface CrewDayOwnCosts { work_cents: number | null; trip_cents: number | null; minutes: number | null; note: string | null }
+export interface CrewDayResult {
+  id: string; /** Whose day it is. */ business_user_id?: string; title: string; street_text: string; date: string; date_text: string; homes: number; homes_text: string; /** Nobody has paid yet. */ estimate: boolean; /** False while anything can still change. */ settled: boolean;
+  net_cents: number; tax_cents: number; before_costs_cents: number; own_costs: CrewDayOwnCosts & { text: string }; /** Null without costs. */ left_cents: number | null; result_cents: number; result_text: string; result_line: string;
+  crew_minutes: number | null; minutes_text: string | null; per_hour_cents: number | null; notes: string[];
+}
 export interface CrewDayStatementHome {
   id: string; /** "Home A": never a name or an address. */ label: string; visit_text: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
   /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
@@ -380,6 +387,11 @@ const day = (dayId: string) => `${base}/${id(dayId)}`;
 /** Every dollar of one day by home, for whoever may see money there. The same as a file is at statementCsvPath. */
 export const readStatement = (dayId: string) => get<{ statement: CrewDayStatement }>(`${day(dayId)}/statement`);
 export const statementCsvPath = (dayId: string) => `${day(dayId)}/statement.csv`;
+/** How finished days went, the newest first. `next_before` goes back as `before` for more. */
+export const readResults = (businessId: string, before?: string) => get<{ days: CrewDayResult[]; next_before: string | null; empty_text: string | null; text: string }>(`${base}/business/${id(businessId)}/results`, before ? { before } : undefined);
+export const readResult = (dayId: string) => get<{ result: CrewDayResult }>(`${day(dayId)}/result`);
+/** All of it at once; everything null takes it away for good. */
+export const setOwnCosts = (dayId: string, costs: CrewDayOwnCosts) => put<{ result: CrewDayResult }>(`${day(dayId)}/own-costs`, costs);
 const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
 
 /** What a crew charges and does for one kind of work, kept to start a day or an offer from. Nothing of a street, a date or a home. */
