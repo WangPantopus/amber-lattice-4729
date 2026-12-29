@@ -27,6 +27,7 @@ const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
 const access = require('./access');
+const asks = require('./asks');
 const paidRoutes = require('./paidRoutes');
 
 const { CrewDayError } = rules;
@@ -55,10 +56,11 @@ async function loadBooking(bookingId) {
 
 /** The booking and its day, for its own household only. */
 async function householdBooking(bookingId, who) {
-  const booking = await loadBooking(bookingId);
+  let booking = await loadBooking(bookingId);
+  if (who.token && booking && booking.status !== 'unverified') booking = await guests.startNext(booking, who.token) || booking;
   const mine = booking && booking.status !== 'unverified' && ((who.userId && String(booking.household_user_id) === String(who.userId))
     || (who.token && guests.opens(booking, who.token)));
-  if (!mine) throw bookingNotFound();
+  if (!mine) throw (who.token && booking?.status !== 'unverified' && guests.closed(booking, who.token)) || bookingNotFound();
   return { booking, day: await store.getDay(booking.crew_day_id) };
 }
 
@@ -175,7 +177,7 @@ async function homeFrom(day, body, userId) {
     address_key: rules.addressKey(address), latitude: address.latitude, longitude: address.longitude };
 }
 
-/** The household lets the crew read its address while it works out a price. Kept in `proposal`, which a home being priced has no other use for. */
+/** The household lets the crew read its address while it works out a price. Kept in `proposal`, beside what the crew asked (./asks.js). */
 const sharedAddress = (on) => (on ? { share_address: true } : null);
 
 /** What a home asks for, as it is kept: its address, what fits it, and its note. Empty for a question alone. */
@@ -417,7 +419,9 @@ async function firstMessage(bookingId) {
 
 async function applyDetails(day, booking, who, details) {
   mustBeTaking(day);
-  const placed = await transition(booking, [booking.status], { ...details, ...await placeFor(day, { ...booking, ...details }, { hasPlace: rules.ASKING.includes(booking.status) }) });
+  // What the crew asked goes on: only the sharing is said anew here, for this address.
+  const asked = details.proposal === undefined ? {} : { proposal: asks.carried(booking, details.proposal?.share_address === true, !details.address_key || details.address_key === booking.address_key) };
+  const placed = await transition(booking, [booking.status], { ...details, ...asked, ...await placeFor(day, { ...booking, ...details }, { hasPlace: rules.ASKING.includes(booking.status) }) });
   await afterPlaced(day, placed, { actorUserId: who.userId || null });
   return placed;
 }
@@ -439,7 +443,7 @@ async function requestPhotos(bookingId, who, paths) {
   if (!rules.LEAVABLE.includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "Photos can't be added now.");
   const valid = require('./photos').validPaths(booking, 'request', paths, { min: 0, max: 3 });
   if (!valid) throw invalid('Add up to three photos.', 'photo_paths');
-  return transition(booking, [booking.status], { request_photo_paths: valid });
+  return transition(booking, [booking.status], { request_photo_paths: valid, ...asks.withPhotos(booking, valid) });
 }
 
 /** POST /bookings/:id/share-address { on }: whether the crew may read the address while it works out this home's price. */
@@ -448,7 +452,7 @@ async function shareAddress(bookingId, who, body = {}) {
   if (typeof body.on !== 'boolean') throw invalid('Say whether to share your address.', 'on');
   if (!access.pricedByCrew(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', "The crew isn't working out a price for you now, so your address stays closed.");
   if (access.shared(booking) === body.on) return booking;
-  const updated = await transition(booking, [booking.status], { proposal: sharedAddress(body.on) });
+  const updated = await transition(booking, [booking.status], { proposal: asks.sharing(booking, body.on) });
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.on ? 'address_shared' : 'address_closed', visibleTo: 'both' });
   return updated;
 }
@@ -476,7 +480,7 @@ async function sendQuote(bookingId, userId, body = {}) {
   const quoted = await transition(booking, rules.ASKING, {
     status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
     line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total }],
-    quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(),
+    quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(), proposal: asks.ended(booking),
   }, (q) => q.eq('quote_no', booking.quote_no));
   await store.addEvent({ day, booking: quoted, actorUserId: userId, actorRole: 'crew', kind: 'quote_sent', visibleTo: 'both',
     data: { quote_no: quoted.quote_no, total_cents: total, tax_cents: quoted.tax_cents, items: quoted.line_items, scope, expires_at: quoted.quote_expires_at } });

@@ -55,7 +55,7 @@ async function patch(bookingId, fields, guard = (q) => q) {
 
 /** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
 async function basisFor(day, booking) {
-  const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: booking.contact_email } } : { id: booking.household_user_id };
+  const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: await require('./links').firstAddress(booking) } } : { id: booking.household_user_id };
   return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
 }
 

@@ -181,6 +181,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   result.crews_reminded = waited.reminded;
   result.households_asked = waited.asked_household;
   Object.assign(result, await require('./offers').run());
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
 
   // A spot that opened, or that the last home asked let go: the next in line hears.

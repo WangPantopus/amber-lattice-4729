@@ -119,12 +119,42 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/extra`, taken back with `DELETE`. Routes `backend/routes/crewDays.js:164` and `:165`.
-    static func extra(home id: String, description: String, amountCents: Int) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/extra", body: Extra(description: description, amountCents: amountCents))
+    static func extra(home id: String, _ body: CrewDayExtraBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/extra", body: body)
+    }
+
+    /// `POST /homes/:id/extra-note`: what a worker found, for whoever may price it.
+    static func extraNote(home id: String, _ body: CrewDayExtraBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/extra-note", body: body)
     }
 
     static func withdrawExtra(home id: String) -> Endpoint {
         Endpoint(method: .delete, path: "\(home(id))/extra")
+    }
+
+    /// `POST /homes/:id/problem-answer`: what the crew offers about a report.
+    static func answerProblem(home id: String, _ body: CrewDayProblemAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/problem-answer", body: body)
+    }
+
+    /// `POST /homes/:id/problem-done`: the return visit is finished.
+    static func problemDone(home id: String, note: String, photoPaths: [String]) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/problem-done", body: Returned(note: note, photoPaths: photoPaths))
+    }
+
+    private struct Returned: Encodable {
+        let note: String
+        let photoPaths: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case note
+            case photoPaths = "photo_paths"
+        }
+    }
+
+    /// `POST /homes/:id/problem-appeal`: support's decision looked at again, once.
+    static func appeal(home id: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/problem-appeal", body: ["note": note])
     }
 
     /// `POST /homes/:id/propose-dates`. Route `backend/routes/crewDays.js:166`.
@@ -151,8 +181,13 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/done`: photos and a summary. Route `backend/routes/crewDays.js:170`.
-    static func done(home id: String, photoPaths: [String], summary: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/done", body: Done(photoPaths: photoPaths, summary: summary))
+    /// `capturedAt` is when the photos were taken, by the phone's own clock; it decides nothing.
+    static func done(home id: String, photoPaths: [String], summary: String, capturedAt: Date?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/done", body: Done(
+            photoPaths: photoPaths,
+            summary: summary,
+            capturedAt: capturedAt?.formatted(.iso8601)
+        ))
     }
 
     private struct Quote: Encodable {
@@ -165,23 +200,47 @@ enum CrewDayCrewEndpoints {
         }
     }
 
-    private struct Extra: Encodable {
-        let description: String
-        let amountCents: Int
+    // MARK: Offers and usual terms
 
-        private enum CodingKeys: String, CodingKey {
-            case description
-            case amountCents = "amount_cents"
-        }
+    static func offer(toRequest id: String, _ body: CrewDayOfferBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/offers", body: body)
+    }
+
+    static func calendar(offer id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
+    }
+
+    /// The crew's yes: only now a day opens, at the terms it offered.
+    static func confirm(offer id: String, discoverable: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: ["discoverable": discoverable], timeout: 45)
+    }
+
+    static func decline(offer id: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/decline", body: ["note": note])
+    }
+
+    static func withdraw(offer id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/withdraw", body: [String: String]())
+    }
+
+    /// Replaces the whole template of one kind of work.
+    static func saveUsual(businessId: String, service: String, _ fields: CrewDayFormBody.Fields) -> Endpoint {
+        Endpoint(method: .put, path: "\(base)/business/\(businessId)/templates/\(service)", body: fields)
+    }
+
+    static func forgetUsual(businessId: String, service: String) -> Endpoint {
+        Endpoint(method: .delete, path: "\(base)/business/\(businessId)/templates/\(service)")
     }
 
     private struct Done: Encodable {
         let photoPaths: [String]
         let summary: String
+        let capturedAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case summary
             case photoPaths = "photo_paths"
+            case capturedAt = "captured_at"
         }
     }
 }

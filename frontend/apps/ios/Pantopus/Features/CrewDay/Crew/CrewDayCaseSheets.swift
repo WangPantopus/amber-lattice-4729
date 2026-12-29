@@ -1,0 +1,188 @@
+//
+//  CrewDayCaseSheets.swift
+//  Pantopus
+//
+//  The crew's answer to a report: come back and finish it, offer a lower price, or explain with photos. The household
+//  decides on each; a price needs the right to set prices.
+//
+
+import SwiftUI
+
+/// What the crew can do about a report now.
+enum CrewDayCaseStep: String, Hashable, CaseIterable {
+    case finish, lowerPrice = "lower_price", explain, returned, appeal
+
+    var title: String {
+        switch self {
+        case .finish: "Offer to finish it"
+        case .lowerPrice: "Offer a lower price"
+        case .explain: "Explain with photos"
+        case .returned: "Send the new photos"
+        case .appeal: "I don't agree with this decision"
+        }
+    }
+
+    var icon: PantopusIcon {
+        switch self {
+        case .finish: .calendar
+        case .lowerPrice: .dollarSign
+        case .explain: .image
+        case .returned: .camera
+        case .appeal: .messageCircle
+        }
+    }
+
+    /// `isReported`: the work was reported done. Before that another time is offered, not a visit to finish it.
+    static func offered(_ can: CrewDayProblemDTO.Can?, isReported: Bool) -> [CrewDayCaseStep] {
+        guard let can else { return [] }
+        return allCases.filter { step in
+            switch step {
+            case .finish: can.propose && isReported
+            case .explain: can.propose
+            case .lowerPrice: can.lowerPrice
+            case .returned: can.finishDone
+            case .appeal: can.appeal
+            }
+        }
+    }
+}
+
+struct CrewDayCaseSheet: View {
+    let step: CrewDayCaseStep
+    let page: CrewDayHomePageDTO
+    let model: CrewDayHomeModel
+    @State private var text = ""
+    @State private var cents: Int?
+    @State private var date: Date?
+    @State private var from: Date
+    @State private var until: Date
+    @State private var tray: CrewDayPhotoTray
+    @State private var pressed = false
+
+    init(step: CrewDayCaseStep, page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
+        self.step = step
+        self.page = page
+        self.model = model
+        _from = State(initialValue: CrewDayClock.time(page.day.windowStart))
+        _until = State(initialValue: CrewDayClock.time(page.day.windowEnd))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4))
+    }
+
+    private var words: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var key: String {
+        "case_\(step.rawValue)"
+    }
+
+    private var missing: String? {
+        if step == .finish, date == nil { return "Pick when you can come." }
+        if step == .lowerPrice, cents == nil { return "Enter what they'd pay in all." }
+        if step == .returned, tray.paths.isEmpty { return "Add at least one photo of the finished work." }
+        return words.isEmpty ? "Write a short note." : nil
+    }
+
+    var body: some View {
+        if step == .appeal {
+            CrewDayAppealSheet(isBusy: model.busy != nil, problem: model.problem, onClose: model.close) { note in
+                await model.run(key, CrewDayCrewEndpoints.appeal(home: page.id, note: note), done: "Sent. Support looks at it again.")
+            }
+            .environment(\.mainButtonKind, .business)
+        } else {
+            offer
+        }
+    }
+
+    private var offer: some View {
+        CrewDaySheet(
+            title: step.title,
+            line: page.home.shownName,
+            holdsWork: !words.isEmpty || cents != nil || date != nil || !tray.photos.isEmpty,
+            isBusy: model.busy != nil || tray.isBusy,
+            detents: [.large],
+            onClose: model.close
+        ) {
+            if step == .finish { when }
+            if step == .lowerPrice { price }
+            CrewDayField(label: step == .returned ? "Photos of the finished work" : "Photos (optional)", isGroup: true) {
+                CrewDayPhotoPicker(tray: tray)
+            }
+            CrewDayTextBox(
+                label: "Note",
+                text: $text,
+                hint: "The household and Pantopus support see this.",
+                problem: pressed && words.isEmpty ? "Write a short note." : nil,
+                limit: 1000,
+                lines: 3...8,
+                identifier: "crewDay.step.text"
+            )
+        } dock: {
+            CrewDayProblemNote(text: model.problem ?? (pressed ? missing : nil))
+            PrimaryButton(
+                title: step == .returned ? "Send the photos" : step == .explain ? "Send photos and note" : "Send this offer",
+                isLoading: model.busy == key,
+                isEnabled: !tray.isBusy
+            ) { await send() }
+                .accessibilityIdentifier("crewDay.step.send")
+        }
+        .environment(\.mainButtonKind, .business)
+    }
+
+    @ViewBuilder private var when: some View {
+        CrewDayDateBox(
+            label: "When can you come?",
+            date: $date,
+            range: CrewDayClock.fromToday(0)...CrewDayClock.fromToday(21),
+            problem: pressed && date == nil ? "Pick when you can come." : nil,
+            identifier: "crewDay.case.date"
+        )
+        CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
+            CrewDayTimeBox(label: "From", time: $from)
+            CrewDayTimeBox(label: "Until", time: $until)
+        }
+        CrewDayQuietLine(icon: .info, text: "No extra pay. They get new photos and time to look again.")
+    }
+
+    /// Not said once it is paid: some of it may have gone back already, and only the server knows how much.
+    private var agreed: Int? {
+        page.home.status == "paid" ? nil : page.home.priceCents
+    }
+
+    @ViewBuilder private var price: some View {
+        CrewDayDollarBox(
+            label: "What they'd pay in all, tax included",
+            cents: $cents,
+            hint: agreed.map { "Agreed: \(CrewDayMoney.text($0)). From that down to $0." },
+            identifier: "crewDay.case.total"
+        )
+        if let cents, let agreed, cents <= agreed {
+            CrewDayPanel {
+                CrewDayRows(rows: [
+                    .init(label: "Agreed total", value: CrewDayMoney.text(agreed)),
+                    .init(label: "Taken off", value: CrewDayMoney.text(agreed - cents)),
+                    .init(label: "They'd pay", value: CrewDayMoney.text(cents), isStrong: true)
+                ])
+            }
+        }
+        CrewDayQuietLine(icon: .info, text: "Nothing changes until they agree.")
+    }
+
+    private func send() async {
+        pressed = true
+        guard missing == nil else { return }
+        if step == .returned {
+            let endpoint = CrewDayCrewEndpoints.problemDone(home: page.id, note: words, photoPaths: tray.paths)
+            await model.run(key, endpoint, done: "Sent. They look at it again.")
+            return
+        }
+        var body = CrewDayProblemAnswerBody(kind: step.rawValue, note: words, photoPaths: tray.paths)
+        if step == .finish, let date {
+            body.date = CrewDayClock.day(date)
+            body.windowStart = CrewDayClock.hour(from)
+            body.windowEnd = CrewDayClock.hour(until)
+        }
+        if step == .lowerPrice { body.totalCents = cents }
+        await model.run(key, CrewDayCrewEndpoints.answerProblem(home: page.id, body), done: "Sent. The household decides.")
+    }
+}
