@@ -24,7 +24,7 @@ import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import GuestOrderGate from './GuestOrderGate';
 import { emptyBag, reorder } from './bag';
-import { letGoOf, unfinishedCheckout } from './lastCheckout';
+import { became, letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -166,6 +166,10 @@ export default function OrderTracker({ id }: { id: string }) {
     emptyBag(businessId);
     letGoOf(businessId, orderId, false);
   }, [sent, orderId, businessId]);
+
+  // It ended with nothing left on a card, and they have seen so: the bag it was started from may begin another.
+  const nothingLeft = order ? became(order) === 'over' : false;
+  useEffect(() => { if (nothingLeft && orderId && businessId) letGoOf(businessId, orderId, false); }, [nothingLeft, orderId, businessId]);
 
   const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
   const [stars, setStars] = useState(0);

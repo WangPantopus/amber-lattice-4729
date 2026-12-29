@@ -33,14 +33,16 @@ export type Became =
   /** It came to nothing, and money that was charged isn't all back. */
   | 'charged';
 
-/** A guest's link alone says nothing of the card; the answer to the request that made the order does (`card_settled`). */
-export type Known = Pick<BuyerOrder, 'id' | 'status' | 'payment_mode'> & { payment_state?: string | null; card_settled?: boolean };
+/** A guest's link says how far it is and nothing of the card. */
+export type Known = Pick<BuyerOrder, 'id' | 'status' | 'payment_mode'> & { payment_state?: string | null; placed_at?: string | null };
 
 export function became(order: Known): Became {
   if (order.status === 'pending_payment') return 'open';
   // One paid at pickup that the business declined, or never answered, did reach it.
   if (order.status !== 'cancelled' && !(order.payment_mode === 'prepaid' && (order.status === 'expired' || order.status === 'declined'))) return 'in';
-  const state = order.payment_state ?? (order.card_settled ? 'released' : null);
+  const state = order.payment_state;
+  // It never reached the business, which alone can take the money: nothing can be charged for it any more.
+  if (state === undefined && order.placed_at === null) return 'over';
   if (order.payment_mode !== 'prepaid' || state === 'released' || state === 'refunded') return 'over';
   return state === 'paid' || state === 'partially_refunded' ? 'charged' : 'settling';
 }
@@ -48,9 +50,19 @@ export function became(order: Known): Became {
 /** What this tab keeps of one person's order here: their account's own, or a guest's. */
 export const bagScopeOf = (businessId: string, account: string | null) => (account ? `bag:${businessId}:${account}` : `bag:${businessId}`);
 
-/** The order as the server has it now; null while nobody knows, also when it can't be read as whoever is here now. */
-export const asItIs = (orderId: string, token: string | null): Promise<Known | null> =>
-  asMyself<{ order: unknown }>(() => (token ? storefrontOrders.getGuestOutline(orderId, token) : storefrontOrders.getOrder(orderId))).then((answer) => answer.order as Known, () => null);
+/**
+ * The order as the server has it now; null while nobody knows, also when it can't be read as whoever is here now. A guest who
+ * confirmed their email for it on this tab hears all of it.
+ */
+export async function asItIs(orderId: string, token: string | null): Promise<Known | null> {
+  try {
+    if (!token) return (await asMyself(() => storefrontOrders.getOrder(orderId))).order;
+    const proof = keptPurchase(`order:${orderId}`)?.proof;
+    return (await asMyself(() => (proof ? storefrontOrders.openGuestOrder(token, proof) : storefrontOrders.getGuestOutline(orderId, token)))).order as Known;
+  } catch {
+    return null;
+  }
+}
 
 /** Calls the order off and answers how it stands. */
 export const callOff = (orderId: string, token: string | null): Promise<Known | null> =>
