@@ -78,7 +78,7 @@ final class CrewDayPhotoTray {
                 added = true
             } catch {
                 photos.removeAll { $0.id == photo.id }
-                problem = error is NoRoom ? "This phone has no room left for the photo." : CrewDayErrors.message(error)
+                problem = error is NoRoom ? "This device has no room left for the photo." : CrewDayErrors.message(error)
             }
         }
         return added

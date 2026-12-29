@@ -59,7 +59,7 @@ struct CrewDayFinishSheet: View {
                 CrewDayStateCard(
                     tone: "warn",
                     title: "No signal. You can still finish",
-                    words: "Photos and notes stay on this phone until you're online. Nobody is told before that."
+                    words: "Photos and notes stay on this device until you're online. Nobody is told before that."
                 )
             }
             photos
@@ -75,7 +75,7 @@ struct CrewDayFinishSheet: View {
             )
         } dock: {
             CrewDayProblemNote(text: problem ?? (pressed ? missing : nil))
-            PrimaryButton(title: isOnline ? "Send the report" : "Save on this phone", isEnabled: !tray.isBusy) { finish() }
+            PrimaryButton(title: isOnline ? "Send the report" : "Save on this device", isEnabled: !tray.isBusy) { finish() }
                 .accessibilityIdentifier("crewDay.step.send")
         }
         .environment(\.mainButtonKind, .business)
@@ -93,7 +93,7 @@ struct CrewDayFinishSheet: View {
             isGroup: true
         ) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                CrewDayPhotoPicker(tray: tray, tag: isOnline ? nil : "On this phone")
+                CrewDayPhotoPicker(tray: tray, tag: isOnline ? nil : "On this device")
                 if isUnsafe {
                     CrewDayStateCard(
                         tone: "warn",
@@ -152,7 +152,7 @@ struct CrewDayFinishSheet: View {
         make(&changed)
         // One the server refused is being put right: it is a draft until it is sent again.
         changed.stage = .draft
-        problem = reports.keep(changed) ? nil : "This phone has no room left to keep the report. Free some space, then try again."
+        problem = reports.keep(changed) ? nil : "This device has no room left to keep the report. Free some space, then try again."
         report = changed
     }
 
@@ -168,7 +168,7 @@ struct CrewDayFinishSheet: View {
     private func finish() {
         pressed = true
         guard missing == nil, let report else { return }
-        if reports.finish(report) { onClose() } else { problem = "This phone couldn't keep the report. Free some space, then try again." }
+        if reports.finish(report) { onClose() } else { problem = "This device couldn't keep the report. Free some space, then try again." }
     }
 
     /// Closing keeps what was made; an empty one leaves nothing behind.

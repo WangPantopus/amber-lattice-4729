@@ -45,16 +45,21 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     var note = ""
     var stage = Stage.draft
     var said: String?
+    /// When the worker finished it, by this device's clock: only to say so here. The server's clock starts everything else.
+    var finishedAt: Date?
     var changedAt = Date()
 
     var id: String {
         homeId
     }
 
-    /// The words the household reads: the worker's own, or the list of what was done.
+    /// The words the household reads: what was done, then the worker's own. The server takes 500 letters, and the
+    /// worker's own come first where both don't fit.
     var summary: String {
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return String((words.isEmpty ? done.joined(separator: ". ") + (done.isEmpty ? "" : ".") : words).prefix(500))
+        guard !done.isEmpty else { return String(words.prefix(500)) }
+        let both = "Done: \(done.joined(separator: ". ")).\(words.isEmpty ? "" : " \(words)")"
+        return both.count <= 500 || words.isEmpty ? String(both.prefix(500)) : String(words.prefix(500))
     }
 }
 
@@ -78,7 +83,7 @@ final class CrewDayReports {
     private static let month: TimeInterval = 30 * 24 * 60 * 60
 
     init() {
-        all = CrewDayReportFiles.all().filter { Date().timeIntervalSince($0.changedAt) < Self.month }
+        all = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
         opening = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -150,6 +155,7 @@ final class CrewDayReports {
     /// The worker finished it: it goes now, or as soon as it can.
     func finish(_ report: CrewDayReport) -> Bool {
         var report = report
+        if report.stage == .draft { report.finishedAt = Date() }
         report.stage = .waiting
         report.said = nil
         sent.remove(report.homeId)
@@ -268,20 +274,25 @@ final class CrewDayReports {
 
     private func settle() {
         switch AuthManager.shared.state {
-        case let .signedIn(user): keepOnly { $0.account == user.id }
-        case .signedOut: if AuthManager.shared.didSignOutDeliberately { keepOnly { _ in false } }
+        case let .signedIn(user): stay { $0 == user.id }
+        case .signedOut: if AuthManager.shared.didSignOutDeliberately { stay { _ in false } }
         // A session that ran out keeps the work for the same person.
         case .unknown, .resumable: break
         }
         sendWaiting()
     }
 
-    private func keepOnly(_ stays: (CrewDayReport) -> Bool) {
-        for report in all where !stays(report) {
-            CrewDayReportFiles.remove(report)
-        }
-        guard all.contains(where: { !stays($0) }) else { return }
-        all.removeAll { !stays($0) }
+    /// Whose reports stay on this device. The app asks this of everything saved as it starts, signs in and signs out.
+    func keepOnly(accounts stays: (String) -> Bool) {
+        stay(stays)
+        sendWaiting()
+    }
+
+    private func stay(_ stays: (String) -> Bool) {
+        let gone = all.filter { !stays($0.account) }
+        guard !gone.isEmpty else { return }
+        gone.forEach(CrewDayReportFiles.remove)
+        all.removeAll { !stays($0.account) }
         CrewDayReportReminder.set(for: mine)
     }
 }

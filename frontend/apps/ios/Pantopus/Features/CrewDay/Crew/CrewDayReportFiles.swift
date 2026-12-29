@@ -27,11 +27,20 @@ enum CrewDayReportFiles {
         folder(report).appendingPathComponent(id).appendingPathExtension("jpg")
     }
 
-    static func all() -> [CrewDayReport] {
+    /// What is kept. A folder nobody changed since `oldest` goes for good, its pictures and its address with it. One that
+    /// can't be read goes by its own date: before the phone's first unlock even a new report can't be read.
+    static func all(since oldest: Date) -> [CrewDayReport] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return folders.compactMap { folder in
-            guard let data = try? Data(contentsOf: folder.appendingPathComponent(words)) else { return nil }
-            return try? JSONDecoder().decode(CrewDayReport.self, from: data)
+            let report = (try? Data(contentsOf: folder.appendingPathComponent(words)))
+                .flatMap { try? JSONDecoder().decode(CrewDayReport.self, from: $0) }
+            let changed = report?.changedAt
+                ?? (try? FileManager.default.attributesOfItem(atPath: folder.path)[.modificationDate]) as? Date
+            if let changed, changed < oldest {
+                try? FileManager.default.removeItem(at: folder)
+                return nil
+            }
+            return report
         }
     }
 

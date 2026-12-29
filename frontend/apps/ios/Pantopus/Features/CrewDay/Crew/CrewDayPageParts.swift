@@ -210,7 +210,12 @@ struct CrewDayHomeRow: View {
 
     @ViewBuilder private var names: some View {
         Text(home.shownName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-        CrewDayChip(text: home.state.label, tone: home.state.tone)
+        // The server still says "Working": what is finished and waits on this device is said first.
+        if [.waiting, .needsYou].contains(CrewDayReports.shared.report(of: home.id)?.stage) {
+            CrewDayChip(text: "Not sent", tone: "warn")
+        } else {
+            CrewDayChip(text: home.state.label, tone: home.state.tone)
+        }
         if home.unread {
             Circle().fill(Theme.Color.businessSolid).frame(width: 9, height: 9).accessibilityLabel("New message")
         }

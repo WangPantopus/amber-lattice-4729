@@ -56,25 +56,25 @@ struct CrewDayReportWords {
         switch report.stage {
         case .draft:
             title = "Report started, not sent"
-            words = "It's on this phone only. Open the stop to finish it."
+            words = "It's on this device only. Open the stop to finish it."
             (tone, icon) = ("neutral", .pencil)
         case .waiting where CrewDayReports.shared.sending == report.homeId:
             title = "Sending \(count)"
             words = "Keep the app open if you can. If it stops, we try again when you open it."
             (tone, icon) = ("info", .uploadCloud)
         case .waiting:
-            title = "Saved on this phone, not sent"
+            title = "Saved on this device, not sent"
             words = "The household hasn't been told yet. It goes by itself when you're online or open the app again. Don't delete the "
                 + "app before that."
             (tone, icon) = ("warn", .smartphone)
         case .needsYou:
             title = "Your report didn't go through"
-            words = (report.said.map { "\($0) " } ?? "") + "The household hasn't been told. Your photos are still on this phone."
+            words = (report.said.map { "\($0) " } ?? "") + "The household hasn't been told. Your photos are still on this device."
             (tone, icon) = ("warn", .alertCircle)
         case .offRoute:
             title = "This route isn't yours any more"
-            words = "The report wasn't sent, and the address is closed on your phone. If you did this work, tell your manager. Your photos "
-                + "stay here until you remove them."
+            words = "The report wasn't sent, and the address is closed on your device. If you did this work, tell your manager. "
+                + "Your photos stay here until you remove them."
             (tone, icon) = ("neutral", .info)
         }
     }
@@ -120,13 +120,12 @@ struct CrewDayKeptReportSheet: View {
                     photos(of: report)
                     if !report.summary.isEmpty { CrewDayWords(text: report.summary) }
                     CrewDayRows(rows: [
-                        .init(label: "Saved here", value: StorefrontTime.clock(report.changedAt)),
-                        .init(label: "Received by Pantopus", value: "Not yet"),
-                        .init(label: "Household told", value: "Not yet")
+                        .init(label: "Finished", value: report.finishedAt.map { StorefrontTime.clock($0) } ?? "Not yet"),
+                        .init(label: "Received by Pantopus", value: "Not confirmed yet")
                     ])
                 }
                 if reports.sending != homeId {
-                    CrewDayQuietButton(title: "Remove it from this phone") { asksToRemove = true }
+                    CrewDayQuietButton(title: "Remove it from this device") { asksToRemove = true }
                         .confirmationDialog("Remove this report?", isPresented: $asksToRemove, titleVisibility: .visible) {
                             Button("Remove it", role: .destructive) {
                                 reports.remove(report)
@@ -168,7 +167,7 @@ struct CrewDayKeptReportSheet: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .accessibilityElement()
-                    .accessibilityLabel("Photo \(index + 1), \(photo.path == nil ? "on this phone" : "received")")
+                    .accessibilityLabel("Photo \(index + 1), \(photo.path == nil ? "on this device" : "received")")
             }
         }
     }
