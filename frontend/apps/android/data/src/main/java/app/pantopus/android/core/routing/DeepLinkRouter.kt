@@ -922,11 +922,10 @@ object DeepLinkRouter {
         link: String?,
         metadata: Any?,
     ): String? {
-        val fields = metadata as? Map<*, *> ?: return null
         if (type != "payment" || link != "/app/wallet") return null
-        val listing = (fields["listingId"] as? String)?.takeIf(MAIL_UUID::matches) ?: return null
-        val offer = (fields["offerId"] as? String)?.takeIf(MAIL_UUID::matches) ?: return null
-        return "/listings/$listing/handover/$offer"
+        val fields = metadata as? Map<*, *>
+        val (listing, offer) = listOf("listingId", "offerId").map { (fields?.get(it) as? String)?.takeIf(MAIL_UUID::matches) }
+        return if (listing != null && offer != null) "/listings/$listing/handover/$offer" else null
     }
 
     /** True when [destination] is a Plans page. Those open only while the `plans` flag is on. */
