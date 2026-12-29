@@ -56,7 +56,7 @@ final class LocalOfferDetailViewModel {
     private(set) var isLoadingQR = false
     var showsQR = false
     var open = LocalOfferOpenParts()
-    private(set) var isClipping = false
+    var isClipping = false
     private(set) var isStopping = false
     var isCancellingCheckout = false
     /// The others at home are being told ("Share with household").
@@ -139,6 +139,8 @@ final class LocalOfferDetailViewModel {
             nextHeartbeatAtMs = Double(start.heartbeatAfterMs)
             earnEligible = start.earnEligible && start.earnRewardCents > 0
             earnRewardCents = start.earnRewardCents
+            // Refused to them while this was on its way: it doesn't come back.
+            if case .gone = state { return }
             state = .loaded(start.offer)
             // Opening it marks it opened: the shelf's pill follows.
             NotificationCenter.default.post(name: .localOffersChanged, object: nil)
@@ -157,6 +159,7 @@ final class LocalOfferDetailViewModel {
         do {
             let response: LocalOfferResponse = try await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
             readClosed = true
+            if case .gone = state { return }
             state = .loaded(response.offer)
         } catch let second {
             if case .notFound = second as? APIError {
@@ -262,37 +265,6 @@ final class LocalOfferDetailViewModel {
 
     var isInVault: Bool {
         offer?.vaultMailId != nil
-    }
-
-    /// Clips the coupon for the home; `saveToVault` also files it in the Vault's "Local Offers" folder.
-    @discardableResult
-    func clip(saveToVault: Bool, announce: String? = nil) async -> LocalOfferRedemptionDTO? {
-        guard !isClipping else { return offer?.redemption }
-        isClipping = true
-        defer { isClipping = false }
-        do {
-            let clipped: OfferClipResponse = try await api.request(
-                MailOffersEndpoints.clip(deliveryId: deliveryId, saveToVault: saveToVault)
-            )
-            changed()
-            state = .loaded(clipped.offer)
-            if clipped.redemption.isHeld { hideHeldCode() }
-            if saveToVault {
-                if clipped.vaultMailId ?? clipped.offer.vaultMailId != nil {
-                    toast = ToastMessage(text: announce ?? "Saved to your Vault, in Local Offers.", kind: .success)
-                    NotificationCenter.default.post(name: .mailboxMailChanged, object: nil)
-                } else {
-                    toast = ToastMessage(text: "Clipped, but it couldn't be filed in the Vault. Try again.", kind: .error)
-                }
-            }
-            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
-            return clipped.redemption
-        } catch {
-            if Self.isRefusal(error) { hideHeldCode() }
-            toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't save this coupon."), kind: .error)
-            await reread()
-            return nil
-        }
     }
 }
 

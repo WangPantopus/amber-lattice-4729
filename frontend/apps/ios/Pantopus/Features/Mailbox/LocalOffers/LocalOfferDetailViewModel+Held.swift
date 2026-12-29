@@ -25,6 +25,18 @@ extension LocalOfferDetailViewModel {
         }
     }
 
+    /// Their no: no code stays, no answer that was asked for before it brings the offer back, and one that isn't theirs, or isn't there
+    /// any more, leaves the screen.
+    private func refused(_ error: any Error) {
+        guard Self.isRefusal(error) else { return }
+        hideHeldCode()
+        changed()
+        switch error as? APIError {
+        case .forbidden, .notFound: state = .gone
+        default: break
+        }
+    }
+
     /// The code to show, never one of a coupon that is held.
     var shownQR: OfferQRResponse? {
         offer?.redemption?.isHeld == true ? nil : qr
@@ -42,8 +54,46 @@ extension LocalOfferDetailViewModel {
             guard let now = try await readNow(), let redemption = now.redemption, redemption.isReady, !now.isRedeemed else { return nil }
             return redemption
         } catch {
-            if Self.isRefusal(error) { hideHeldCode() }
+            refused(error)
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't check this coupon. Try again."), kind: .error)
+            return nil
+        }
+    }
+
+    /// Clips the coupon for the home; `saveToVault` also files it in the Vault's "Local Offers" folder.
+    @discardableResult
+    func clip(saveToVault: Bool, announce: String? = nil) async -> LocalOfferRedemptionDTO? {
+        guard !isClipping else { return offer?.redemption }
+        isClipping = true
+        defer { isClipping = false }
+        asked += 1
+        let turn = asked
+        do {
+            let clipped: OfferClipResponse = try await api.request(
+                MailOffersEndpoints.clip(deliveryId: deliveryId, saveToVault: saveToVault)
+            )
+            // The offer was read again meanwhile, or refused to them: only what it is now counts, and this answer brings nothing back.
+            guard turn >= shown else {
+                NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+                return await reread(announce: true) ? offer?.redemption : nil
+            }
+            changed()
+            state = .loaded(clipped.offer)
+            if clipped.redemption.isHeld { hideHeldCode() }
+            if saveToVault {
+                if clipped.vaultMailId ?? clipped.offer.vaultMailId != nil {
+                    toast = ToastMessage(text: announce ?? "Saved to your Vault, in Local Offers.", kind: .success)
+                    NotificationCenter.default.post(name: .mailboxMailChanged, object: nil)
+                } else {
+                    toast = ToastMessage(text: "Clipped, but it couldn't be filed in the Vault. Try again.", kind: .error)
+                }
+            }
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+            return clipped.redemption
+        } catch {
+            if Self.isRefusal(error) { hideHeldCode() }
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't save this coupon."), kind: .error)
+            await reread()
             return nil
         }
     }
@@ -82,22 +132,17 @@ extension LocalOfferDetailViewModel {
 
     /// The offer as it is now (after a checkout, a scan at the counter, coming back to the app).
     /// `announce`: they are waiting for it, so a read that fails is said.
-    func reread(announce: Bool = false) async {
+    /// True when the offer on screen is that answer.
+    @discardableResult
+    func reread(announce: Bool = false) async -> Bool {
         do {
-            _ = try await readNow()
+            return try await readNow() != nil
         } catch {
-            if Self.isRefusal(error) {
-                hideHeldCode()
-                // An answer that was asked for before this no doesn't bring it back.
-                changed()
-            }
-            // Not theirs, or not there any more: nothing of it stays on screen.
-            switch error as? APIError {
-            case .forbidden, .notFound: return state = .gone
-            default: break
-            }
-            guard announce, toast == nil, !Task.isCancelled else { return }
+            refused(error)
+            if case .gone = state { return false }
+            guard announce, toast == nil, !Task.isCancelled else { return false }
             toast = ToastMessage(text: "Couldn't read this coupon again. Check your connection.", kind: .error)
+            return false
         }
     }
 
