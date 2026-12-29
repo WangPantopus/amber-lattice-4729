@@ -237,6 +237,12 @@ const addToGroupSchema = Joi.object({
   userId: Joi.string().uuid(),
 }).xor('userIds', 'userId');
 
+const quoteRequestSchema = Joi.object({
+  gigId: Joi.string().uuid().lowercase().required(),
+  scopeVersion: Joi.number().integer().positive().strict().required(),
+  businessUserId: Joi.string().uuid().lowercase().required(),
+});
+
 const sendMessageSchema = Joi.object({
   roomId: Joi.string().uuid().required(),
   messageText: Joi.string().max(10000).when('messageType', {
@@ -251,11 +257,7 @@ const sendMessageSchema = Joi.object({
   asBusinessUserId: Joi.string().uuid().optional(),
   topicId: Joi.string().uuid().optional(),
   clientMessageId: Joi.string().uuid().optional(),
-  quoteRequest: Joi.object({
-    gigId: Joi.string().uuid().lowercase().required(),
-    scopeVersion: Joi.number().integer().positive().strict().required(),
-    businessUserId: Joi.string().uuid().lowercase().required(),
-  }).optional(),
+  quoteRequest: quoteRequestSchema.optional(),
 }).with('quoteRequest', 'clientMessageId');
 
 const chatPreferencesSchema = Joi.object({
@@ -1598,6 +1600,34 @@ router.get('/business/:businessUserId/rooms', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Business chat rooms fetch error', { requestId: req.requestId, userId: req.user?.id, error: err.message });
     sendChatReadError(res, err, 'Failed to fetch business chat rooms');
+  }
+});
+
+// Recover a lost acknowledgement without sending, or counting, a second message.
+// A business seat cannot act as the original personal sender.
+router.get('/rooms/:roomId/quote-requests/:clientMessageId', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const missing = () => res.status(404).json({ error: 'Quote request could not be confirmed.' });
+  const { roomId, clientMessageId } = req.params;
+  const { scopeVersion } = req.query;
+  if (!isUuid(roomId) || !isUuid(clientMessageId) || typeof scopeVersion !== 'string'
+    || !/^[1-9]\d*$/.test(scopeVersion)) return missing();
+  const { value, error } = quoteRequestSchema.validate({ ...req.query, scopeVersion: Number(scopeVersion) });
+  if (error || value.businessUserId === req.user.id) return missing();
+
+  try {
+    const userId = req.user.id;
+    const room = await readRoomForWrite(roomId);
+    if (room?.type !== 'direct' || !room.is_active || room.gig_id) return missing();
+    const { ids } = await readDirectRoomMembers(room.id);
+    if (ids.length !== 2 || !ids.includes(userId) || !ids.includes(value.businessUserId)) return missing();
+
+    const message = await retryMessage(clientMessageId, room.id, userId, userId);
+    if (message?.type !== 'text' || message.deleted || message.deleted_at || !message.created_at) return missing();
+    const receipt = await require('../services/businessInsights/funnel').taskInquiryReceipt(value, userId, message);
+    return receipt ? res.json(receipt) : missing();
+  } catch {
+    return res.status(503).json({ error: 'Unable to check this quote request right now.' });
   }
 });
 

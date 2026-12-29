@@ -57,6 +57,24 @@ async function taskInquirySnapshot({ gigId, scopeVersion, businessUserId }, cust
   return allowed ? gig : null;
 }
 
+function inquiryKey({ gigId, scopeVersion, businessUserId }, customerId) {
+  const key = ['task-inquiry-v1', customerId, businessUserId, gigId, scopeVersion].join(':');
+  return createHash('sha256').update(key).digest('hex').slice(0, 32);
+}
+
+// A receipt is historical. A later edit or closure of the Task cannot turn a
+// different message into the original inquiry or undo its confirmed send.
+async function taskInquiryReceipt(request, customerId, message) {
+  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata, created_at')
+    .eq('id', inquiryKey(request, customerId)).eq('actor_user_id', customerId)
+    .eq('business_user_id', request.businessUserId).eq('action', 'quote.request_sent')
+    .eq('target_type', 'ChatMessage').eq('target_id', message.id).maybeSingle();
+  if (error) throw error;
+  if (data?.metadata?.gig_id !== request.gigId || data.metadata.scope_version !== request.scopeVersion
+    || data.metadata.room_id !== message.room_id || data.created_at !== message.created_at) return null;
+  return { sent: true, messageId: message.id, sentAt: message.created_at };
+}
+
 /** Only the confirmed insertion may record a request. A later retry cannot attach a Task to an old text. */
 async function recordTaskInquiry({ request, snapshot, customerId, roomId, message, members }) {
   const { gigId, businessUserId, scopeVersion } = request;
@@ -68,8 +86,7 @@ async function recordTaskInquiry({ request, snapshot, customerId, roomId, messag
   if (!latest || !isDeepStrictEqual(latest, snapshot)) return;
 
   // The audit primary key arbitrates concurrent sends from multiple devices.
-  const key = ['task-inquiry-v1', customerId, businessUserId, gigId, scopeVersion].join(':');
-  const id = createHash('sha256').update(key).digest('hex').slice(0, 32);
+  const id = inquiryKey(request, customerId);
   const { error } = await supabaseAdmin.from('BusinessAuditLog').insert({
     id, actor_user_id: customerId, business_user_id: businessUserId, action: 'quote.request_sent',
     target_type: 'ChatMessage', target_id: message.id, created_at: message.created_at,
@@ -210,5 +227,5 @@ function _resetForTests() {
 
 module.exports = {
   viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, sameVisit,
-  trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests, taskInquirySnapshot, recordTaskInquiry,
+  trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests, taskInquirySnapshot, recordTaskInquiry, taskInquiryReceipt,
 };
