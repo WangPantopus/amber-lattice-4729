@@ -23,6 +23,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
+const clock = require('./clock');
 const notices = require('./notices');
 const cards = require('./cards');
 
@@ -673,28 +674,43 @@ async function resumePayout(booking) {
 
 // ── The clock ──────────────────────────────────────────────────
 
+// Below the four minutes a run may keep its lock, with room for what follows it.
+const HOLDS_RUN_MS = 150 * 1000;
+// Visits whose hold went wrong here for something other than the card, until it goes well.
+const stumbled = new Set();
+
 /** Every ten minutes: homes whose visit is within 48 hours have their card held, on days that are going ahead. */
-async function runHolds({ now = new Date(), limit = 100 } = {}) {
-  const soon = DateTime.fromJSDate(now).plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate();
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null)
-    .or('hold_state.is.null,hold_state.eq.placed').lte('service_date', soon).order('service_date').limit(limit);
-  if (error) throw store.unavailable('holds_due', error);
-  const days = await store.daysById((data || []).map((b) => b.crew_day_id));
-  const result = { looked: 0, placed: 0, failed: 0, strays: await releaseStrays(now) };
-  for (const booking of data || []) {
+async function runHolds({ now = new Date() } = {}) {
+  const at = DateTime.fromJSDate(now);
+  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
+    .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()).order('service_date').order('window_start').order('id'), 'holds_due');
+  const days = await store.daysById(rows.map((b) => b.crew_day_id));
+  const due = rows.filter((booking) => {
     const day = days.get(String(booking.crew_day_id));
-    if (!day?.confirmed_at || !['open', 'in_progress'].includes(day.status) || covers(booking, day)) continue;
-    const hours = rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now);
-    if (hours > rules.HOLD_WITHIN_HOURS || booking.service_date < rules.todayIn(day.timezone, now)) continue;
+    return day?.confirmed_at && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
+      && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.HOLD_WITHIN_HOURS;
+  });
+  const result = { looked: 0, placed: 0, failed: 0, left: 0, strays: 0 };
+  // The soonest first; one that went wrong last time waits behind those nobody has asked yet.
+  const order = [...due.filter((b) => !stumbled.has(b.id)), ...due.filter((b) => stumbled.has(b.id))];
+  result.left = await clock.lanes(order, async (booking) => {
     result.looked += 1;
     try {
-      const after = await placeHold(booking, day); // eslint-disable-line no-await-in-loop -- one card at a time
+      const after = await placeHold(booking, days.get(String(booking.crew_day_id)));
+      stumbled.delete(booking.id);
       if (after?.hold_state === 'placed') result.placed += 1;
       else if (after?.hold_state === 'failed') result.failed += 1;
     } catch (err) {
+      stumbled.add(booking.id);
       logger.warn('crewDay.hold_next_run', { bookingId: booking.id, error: err.message });
     }
-  }
+  }, { ms: HOLDS_RUN_MS });
+  if (result.left) logger.warn('crewDay.holds_left_for_next_run', { left: result.left });
+  // Gone from the list: answered, moved or over.
+  const still = new Set(due.map((b) => b.id));
+  for (const id of stumbled) if (!still.has(id)) stumbled.delete(id);
+  // After the new ones: a card to hold is never kept waiting by one to let go.
+  result.strays = await releaseStrays(now);
   return result;
 }
 
