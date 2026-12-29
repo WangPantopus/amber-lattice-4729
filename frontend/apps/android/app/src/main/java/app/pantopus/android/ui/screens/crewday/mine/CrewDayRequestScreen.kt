@@ -191,8 +191,16 @@ fun CrewDayRequestScreen(
             }
             if (request.offers.isNotEmpty()) {
                 CrewDayPaused(page.paidRoutes)
-                CrewDayHeading(if (request.offers.size == 1) "One crew can come" else "${request.offers.size} crews can come")
-                CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
+                // One that ran out stays readable, but nobody comes for it.
+                val live = request.offers.count { it.status != "expired" }
+                CrewDayHeading(
+                    when (live) {
+                        0 -> "No offer is open now"
+                        1 -> "One crew can come"
+                        else -> "$live crews can come"
+                    },
+                )
+                if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
             }

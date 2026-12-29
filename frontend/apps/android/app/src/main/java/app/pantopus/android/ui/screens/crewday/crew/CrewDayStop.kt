@@ -165,7 +165,8 @@ internal const val BLOCKED = "cant_get_in"
 /** By when this home's report is due, or that a late one still counts. */
 @Composable
 internal fun ReportBy(home: CrewDayHomeDto) {
-    val text = home.reportByText ?: return
+    // Stopped work isn't reported done: what was finished is asked for on its own.
+    val text = home.reportByText?.takeIf { home.stop == null } ?: return
     if (home.reportLate) CrewDayCaution(text, icon = PantopusIcon.Clock) else CrewDayIconLine(PantopusIcon.Clock, text, style = smallBold)
 }
 
