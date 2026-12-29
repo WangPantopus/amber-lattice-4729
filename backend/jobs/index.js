@@ -562,6 +562,10 @@ function startJobs(options = {}) {
   // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
   scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('handover-problems', () => require('../services/marketplace/handoverProblems').remind()), { scheduled: true, timezone: 'UTC' });
 
+  // ─── "Watch for this" ───
+  // Every 10 minutes: a new item of a shop near somebody who watches for one like it.
+  scheduleCron('9,19,29,39,49,59 * * * *', wrapJob('shop-watches', () => require('./jobLock').withJobLock('shop-watches', 10 * 60, () => require('../services/marketplace/shopWatches').tellOfNewItems())), { scheduled: true, timezone: 'UTC' });
+
   // ─── Compute Reputation Scores (Marketplace) ───
   // Runs every 30 minutes at :07/:37.
   // Recomputes reputation for users with recent reviews

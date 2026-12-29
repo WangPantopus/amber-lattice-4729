@@ -30,6 +30,7 @@ const store = require('./store');
 const crews = require('./crews');
 const notices = require('./notices');
 const interest = require('./interest');
+const paidRoutes = require('./paidRoutes');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -44,6 +45,8 @@ const REMIND_AFTER_DAYS = 1;
 const ASK_OTHERS_AFTER_DAYS = 2;
 // How many crews hear of a request at once.
 const CREWS_AT_ONCE = 3;
+// A crew that was asked counts as one of them for a day (an hour less, so that the daily look is never a minute early).
+const ASKED_FOR_MS = 23 * 60 * 60 * 1000;
 const CONFIRM_WAIT_DAYS = 3;
 const NAMED_DAYS = 10;
 
@@ -83,7 +86,7 @@ async function create(userId, body = {}) {
     city: home.city || 'Unknown', state: home.state || 'WA', center_latitude: home.point.latitude,
     center_longitude: home.point.longitude, timezone,
     request_months: months, request_note: note || null, request_home_id: home.id, status: 'requested',
-    pilot: { neighbors: body.neighbors === true, fit: interest.fitFrom(body.fit), ...(!crewId && activeFrom(months, timezone) > rules.todayIn(timezone) ? { advance: true } : {}) },
+    pilot: { neighbors: body.neighbors === true, fit: interest.fitFrom(body.fit, body.service), ...(!crewId && activeFrom(months, timezone) > rules.todayIn(timezone) ? { advance: true } : {}) },
   }).select('*').single();
   if (error) throw store.unavailable('request_create', error);
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'request_created', visibleTo: 'operator' });
@@ -131,7 +134,7 @@ async function change(requestId, userId, body = {}) {
   if (body.ask_others === true) return askOthers(request, userId);
   const fields = {};
   if (typeof body.neighbors === 'boolean') fields.neighbors = body.neighbors;
-  if (body.fit !== undefined) fields.fit = interest.fitFrom(body.fit);
+  if (body.fit !== undefined) fields.fit = interest.fitFrom(body.fit, request.service, request.pilot?.fit);
   if (body.renew === true) {
     if (!endsAt(request)) throw invalid('Only a request for any month is kept open longer.', 'renew');
     fields.renewed_at = nowIso();
@@ -165,17 +168,18 @@ async function askOthers(request, userId) {
 
 // ── An open request's own story ────────────────────────────────
 
-const noStory = () => ({ told: new Set(), passed: new Set(), started: new Map() });
-/** What happened to these requests so far: request id → { told, passed: business ids, started: business id → the day it still has for it }. */
+const noStory = () => ({ told: new Set(), toldAt: new Map(), passed: new Set(), offered: new Set(), started: new Map() });
+/** What happened to these requests so far: request id → { told, passed, offered: business ids, toldAt: business id → when, started: business id → the day it still has for it }. */
 async function storiesOf(ids) {
   const stories = new Map(ids.map((id) => [String(id), noStory()]));
   if (!ids.length) return stories;
-  const pages = await Promise.all(crews.chunks(ids, 100).map((some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data').in('crew_day_id', some)
-    .in('kind', ['request_sent', 'request_passed', 'request_started']).order('created_at').limit(1000)));
+  const pages = await Promise.all(crews.chunks(ids, 100).map((some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data, created_at').in('crew_day_id', some)
+    .in('kind', ['request_sent', 'request_passed', 'request_started', 'offer_sent']).order('created_at').limit(1000)));
   for (const { error } of pages) if (error) throw store.unavailable('request_stories', error);
-  for (const { crew_day_id: id, kind, data: d } of pages.flatMap((page) => page.data || [])) {
+  for (const { crew_day_id: id, kind, data: d, created_at: at } of pages.flatMap((page) => page.data || [])) {
     const story = stories.get(String(id));
-    if (kind === 'request_sent') for (const crew of d.business_user_ids || []) story.told.add(String(crew));
+    if (kind === 'request_sent') for (const crew of d.business_user_ids || []) { story.told.add(String(crew)); story.toldAt.set(String(crew), at); }
+    if (kind === 'offer_sent') story.offered.add(String(d.business_user_id));
     if (kind === 'request_passed') story.passed.add(String(d.business_user_id));
     if (kind === 'request_started') story.started.set(String(d.business_user_id), String(d.crew_day_id));
   }
@@ -184,18 +188,30 @@ async function storiesOf(ids) {
   for (const { started } of stories.values()) {
     for (const [crew, id] of started) {
       const day = days.get(id);
-      if (!day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone))) started.delete(crew);
+      if (!day || day.status === 'cancelled' || (rules.NOT_OPENED.includes(day.status) && day.service_date < rules.todayIn(day.timezone))) started.delete(crew);
     }
   }
   return stories;
 }
 
+/** How many more crews may be asked now: three at most have it before them at once. One that answered, or was asked a day ago, no longer counts. */
+function roomFor(story, now = Date.now()) {
+  const waiting = [...story.told].filter((id) => !story.passed.has(id) && !story.offered.has(id) && !story.started.has(id) && now - Date.parse(story.toldAt.get(id)) < ASKED_FOR_MS);
+  return Math.max(0, CREWS_AT_ONCE - waiting.length);
+}
+
 /** Tells the next few local crews that do this work and haven't heard yet, best first. Answers the ones told now. */
 async function tell(request, story = noStory(), { homes = 1 } = {}) {
-  const found = (await crews.forRequest(request, { limit: CREWS_AT_ONCE + story.told.size + story.passed.size })).filter((crew) => !story.told.has(crew.id) && !story.passed.has(crew.id)).slice(0, CREWS_AT_ONCE);
+  const room = roomFor(story);
+  if (!room) return [];
+  const found = (await crews.forRequest(request, { limit: CREWS_AT_ONCE + story.told.size + story.passed.size })).filter((crew) => !story.told.has(crew.id) && !story.passed.has(crew.id)).slice(0, room);
+  return sendTo(request, found, { homes });
+}
+/** Asks exactly these crews, in this order. */
+async function sendTo(request, found, { homes = 1, byUserId = null } = {}) {
   if (!found.length) return [];
   // Written first, so that a stop halfway never tells the same crew twice.
-  await store.addEvent({ day: request, actorRole: 'system', kind: 'request_sent', data: { business_user_ids: found.map((crew) => crew.id) }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorUserId: byUserId, actorRole: byUserId ? 'operator' : 'system', kind: 'request_sent', data: { business_user_ids: found.map((crew) => crew.id) }, visibleTo: 'operator' });
   for (const crew of found) await notices.requestNearby(request, crew.id, crews.distanceText(crew.meters), { homes }).catch(() => {}); // eslint-disable-line no-await-in-loop
   return found;
 }
@@ -237,8 +253,9 @@ function waitingText(request, crew, story, offers = []) {
   if (request.fulfilled_by) return ['The crew is setting up your day', "We'll tell you as soon as it opens."];
   const checking = offers.find((offer) => offer.status === 'chosen');
   if (checking) return [`${checking.crew?.name || 'The crew'} is checking its calendar`, `Nothing is booked and no money moves. They answer by ${checking.confirm_by_text}.`];
-  const open = offers.filter((offer) => offer.status === 'pending').length;
-  if (open) return [count(open, 'offer'), 'Compare the days and prices, then ask one crew to confirm. Every home still books for itself.'];
+  const pending = offers.filter((offer) => offer.status === 'pending');
+  const why = pending.some((offer) => offer.can.choose) ? null : pending.find((offer) => offer.choose_text)?.choose_text;
+  if (pending.length) return [count(pending.length, 'offer'), why ? `Compare the days and prices. ${why}` : 'Compare the days and prices, then ask one crew to confirm. Every home still books for itself.'];
   if (monthIsClose(request)) return [`${interest.monthsText(request.request_months)} is close. Still right?`, 'Check your home and months, so crews see current details.'];
   if (!active(request)) return ['Saved for later', `We ask crews from ${rules.formatDay(activeFrom(request.request_months, request.timezone))}.`];
   if (crew && Date.now() - Date.parse(request.created_at) > ASK_OTHERS_AFTER_DAYS * DAY_MS) return [`${crew.name} hasn't answered`, 'They had 48 hours. You can ask other local crews too, or keep waiting.'];
@@ -251,7 +268,7 @@ function waitingText(request, crew, story, offers = []) {
 }
 
 /** A request as its household sees it. `crew` and `day`: who was asked, and the day that answered it. */
-function card(request, crew = null, day = null, story = noStory(), { offers = [], homes = 1 } = {}) {
+function card(request, crew = null, day = null, story = noStory(), { offers = [], homes = 1, no = null } = {}) {
   // Its day was called off: it is waiting again (the clock says so on the row within minutes).
   const again = request.status === 'offer_ready' && day?.status === 'cancelled';
   const [waiting, next] = again ? ['Looking again', "That day was called off. We'll tell you when another one opens."]
@@ -266,7 +283,7 @@ function card(request, crew = null, day = null, story = noStory(), { offers = []
     status: again ? 'requested' : request.status, status_text: status, answer_note: next || request.review_note, answered_at: request.reviewed_at, created_at: request.created_at,
     crew: crew ? store.publicCrew(crew) : null,
     offer: day && ['open', 'in_progress'].includes(day.status) ? { crew_day_id: day.id, code: day.share_code, title: day.title } : null,
-    neighbors: request.pilot?.neighbors === true, fit: request.pilot?.fit || {}, homes_text: interest.bandText(homes), offers, months_text: interest.monthsText(request.request_months),
+    neighbors: request.pilot?.neighbors === true, fit: request.pilot?.fit || {}, homes_text: interest.bandText(homes), offers, last_no: request.status === 'requested' ? no : null, months_text: interest.monthsText(request.request_months),
     ends_text: request.status === 'requested' && endsAt(request) ? `Ends ${rules.formatDay(endsAt(request).toISODate())}` : null,
     can: {
       ask_others: Boolean(crew) && request.status === 'requested' && !request.fulfilled_by && Date.now() - Date.parse(request.created_at) > ASK_OTHERS_AFTER_DAYS * DAY_MS,
@@ -289,7 +306,8 @@ function stepsOf(request, crew, story, offers, day) {
   const asked = Boolean(crew) || story.told.size > 0;
   const steps = [['You asked', at(request.created_at), true],
     [crew ? `${crew.name} was asked` : 'Crews were asked', asked ? (crew ? at(request.created_at) : `${count(story.told.size, 'crew')} that ${story.told.size === 1 ? 'covers' : 'cover'} ${request.city}`) : active(request) ? 'None near you yet' : 'Once your month is close', asked],
-    ['Offers', live ? count(live, 'offer') : 'None yet', chosen || opened], ['A crew confirms its time', 'Only after you choose one', opened], ['You reserve, if you like', 'Your own price and card', false]];
+    ['Offers', opened ? 'One became your day' : live ? count(live, 'offer') : 'None yet', chosen || opened],
+    ['A crew confirms its time', opened ? rules.formatDay(day.service_date, { long: true }) : chosen ? 'It is checking its calendar' : 'Only after you choose one', opened], ['You reserve, if you like', 'Your own price and card', false]];
   const now = steps.findIndex(([, , done]) => !done);
   return steps.map(([title, text], i) => ({ title, text, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
 }
@@ -352,6 +370,7 @@ async function waitingFor(businessUserId) {
       street_label: r.street_label, city: r.city, state: r.state, months: months.includes('any') ? ['any'] : months.sort(), created_at: r.created_at,
       // Every app puts quotation marks around it.
       note: notes,
+      fit_text: interest.fitText(asked.flatMap((o) => [o.pilot?.fit, ...(rows.get(String(o.id)) || []).map((row) => row.fit)]), r.service), offer_from: offersOf.firstDates(r),
       any_crew: meters !== null, homes: interest.band(here.size), homes_text: interest.bandText(here.size),
       // Only whether there is room for an offer: a crew never learns that another sent one, or its price.
       my_offer: mine && offersOf.forItsCrew(mine, place), asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by), detail: detail.filter(Boolean).join(' '),
@@ -393,10 +412,10 @@ async function streetOfRequest(request, businessUserId) {
 }
 
 /** The crew started a day for a request. The household hears once it opens. */
-async function link(request, day) {
+async function link(request, day, { byUserId = null } = {}) {
   if (!request.business_user_id) {
     for (const one of await streetOfRequest(request, day.business_user_id)) {
-      await store.addEvent({ day: one, actorRole: 'crew', kind: 'request_started', data: { business_user_id: day.business_user_id, crew_day_id: day.id }, visibleTo: 'operator' }); // eslint-disable-line no-await-in-loop
+      await store.addEvent({ day: one, actorUserId: byUserId, actorRole: byUserId ? 'operator' : 'crew', kind: 'request_started', data: { business_user_id: day.business_user_id, crew_day_id: day.id }, visibleTo: 'operator' }); // eslint-disable-line no-await-in-loop
     }
     return;
   }
@@ -489,7 +508,7 @@ async function withdraw(requestId, userId) {
   if (request.status === 'requested') {
     const days = await store.daysById(started).catch(() => new Map());
     // eslint-disable-next-line no-await-in-loop -- a crew or two
-    for (const day of days.values()) if (['draft', 'pending_review'].includes(day.status)) await notices.requestWithdrawn(request, day).catch(() => {});
+    for (const day of days.values()) if (['draft', 'pending_review', 'awaiting_crew'].includes(day.status)) await notices.requestWithdrawn(request, day).catch(() => {});
   }
   return { withdrawn: true };
 }
@@ -635,18 +654,19 @@ async function page(requestId, userId) {
 async function pages(list, userId) {
   const offersOf = require('./offers');
   const ids = list.map((r) => r.id);
-  const [rows, keys, offers, again, stories, dayOf] = await Promise.all([interest.rowsOf(ids), interest.keysOf(list), offersOf.rowsOf(ids), offersOf.askedAgain(ids), storiesOf(ids), store.daysById(list.map((r) => r.fulfilled_by))]);
-  const facts = await store.crewFacts([...list.map((r) => r.business_user_id), ...[...offers.values()].flat().map((o) => o.business_user_id)]);
+  const [rows, keys, offers, again, stories, dayOf, paid] = await Promise.all([interest.rowsOf(ids), interest.keysOf(list), offersOf.rowsOf(ids), offersOf.askedAgain(ids), storiesOf(ids), store.daysById(list.map((r) => r.fulfilled_by)), paidRoutes.view('household')]);
+  const [facts, nos] = await Promise.all([store.crewFacts([...list.map((r) => r.business_user_id), ...[...offers.values()].flat().map((o) => o.business_user_id)]), offersOf.lastNo(ids, offers)]);
   return new Map(list.map((r) => {
     const id = String(r.id);
     const starter = String(r.created_by) === String(userId);
     const own_ = rows.get(id).filter((row) => String(row.user_id) === String(userId));
-    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again });
-    const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], rows, keys).size });
+    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, paid });
+    const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], rows, keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];
-    return [id, { ...theirs, answer_note: r.status === 'requested' ? answerNote : null, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: 'Nothing is booked' })) }];
+    return [id, { ...theirs, answer_note: r.status !== 'requested' ? null : shown.some((o) => o.status === 'pending') && !shown.some((o) => o.status === 'chosen' || o.can.choose)
+      ? `Compare the days and prices, and recommend one. ${paid.open ? 'The home that asked chooses first.' : paid.text}` : answerNote, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: 'Nothing is booked' })) }];
   }));
 }
 
@@ -657,4 +677,4 @@ async function joinedBy(userId) {
   return [...(await store.daysById(data.map((row) => row.request_id))).values()].filter((r) => ['requested', 'offer_ready'].includes(r.status) && String(r.created_by) !== String(userId));
 }
 
-module.exports = { change, page, pages, joinedBy, secondHome, active, create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link, answerFrom, decline, withdraw, runWaiting, keepLooking };
+module.exports = { openFor, activeFrom, roomFor, sendTo, CREWS_AT_ONCE, change, page, pages, joinedBy, secondHome, active, create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link, answerFrom, decline, withdraw, runWaiting, keepLooking };

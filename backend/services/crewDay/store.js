@@ -88,6 +88,18 @@ async function eventsFor(dayId, audience, { bookingId = null, limit = 200 } = {}
 }
 
 /**
+ * Whom a worker on the route calls when something goes wrong: the phone number on the business's own page, as { text, number }.
+ * There is no number kept for a crew alone. One the owner took off the page is empty here too. Null without one, and when it
+ * can't be read: the route never waits for it.
+ */
+async function managerPhone(businessUserId) {
+  const { data, error } = await supabaseAdmin.from('BusinessProfile').select('public_phone').eq('business_user_id', businessUserId).maybeSingle();
+  if (error) logger.warn('crewDay.manager_phone_unread', { error: error.message });
+  const number = require('../fastCheck/phoneProvider').normalizeUsNumber(data?.public_phone);
+  return number ? { text: require('../businessClaim/proofs').displayPhone(number), number } : null;
+}
+
+/**
  * What a household, the crew and the operator see about a crew's business: name and page, the "Insured and
  * registered" mark (documents verified by Pantopus), reviews, and the operator's facts (published, payouts on).
  */
@@ -133,6 +145,13 @@ function publicCrew(facts) {
   return { business_user_id: businessUserId, name, username, avatar_url: avatarUrl, verified, rating };
 }
 
+const OFFER_NEEDS = { publish_page: 'publish your page', set_up_payouts: 'set up payouts', verify_documents: 'have your documents checked by Pantopus' };
+/** What a crew still has to do before it can send an offer, in one sentence. Null when nothing is missing. */
+function offerText(missing) {
+  const list = missing.map((key) => OFFER_NEEDS[key]);
+  return list.length ? `Before you can send an offer, ${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]}.` : null;
+}
+
 /**
  * Can this business run a Crew Day: a published page and payouts switched on. One whose documents Pantopus has checked
  * opens its days itself; any other day waits for Pantopus to look at it first. A business whose payouts look off is asked Stripe once more, since the account can
@@ -156,12 +175,17 @@ async function readiness(businessUserId) {
   const missing = [];
   if (!facts?.published) missing.push('publish_page');
   if (!facts?.payouts_enabled) missing.push('set_up_payouts');
+  // A day of its own can wait for Pantopus to look at it; an offer to homes that asked can't.
+  const offerMissing = [...missing, ...(facts?.verified ? [] : ['verify_documents'])];
   return {
     published: Boolean(facts?.published),
     payouts_enabled: Boolean(facts?.payouts_enabled),
     documents_verified: Boolean(facts?.verified),
     missing,
     ready: missing.length === 0,
+    can_offer: offerMissing.length === 0,
+    offer_missing: offerMissing,
+    offer_text: offerText(offerMissing),
     facts,
   };
 }
@@ -227,4 +251,6 @@ module.exports = {
   publicCrew,
   readiness,
   daysById,
+  inParts,
+  managerPhone,
 };

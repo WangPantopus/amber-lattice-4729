@@ -506,6 +506,13 @@ export async function createOffer(
   return post(`/api/listings/${listingId}/offers`, params);
 }
 
+/** Something of the Marketplace that the signed-in person's own card is held for, as their payment. */
+export interface HeldItem { id: string; payer_id: string; listing_id: string; offer_id: string; amount_total: number; description: string | null; created_at: string }
+/** All of them, newest first. */
+export async function getHeldItems(): Promise<{ held: HeldItem[] }> {
+  return get('/api/listings/offers/held');
+}
+
 export async function getListingOffers(listingId: string): Promise<{ offers: ListingOffer[] }> {
   return get(`/api/listings/${listingId}/offers`);
 }
@@ -575,6 +582,8 @@ export interface ItemSearchFilters {
   is_wanted?: boolean;
   min_price?: number;
   max_price?: number;
+  /** "Watch for this": what shops sell too. It ends 30 days after `created_at`. */
+  shops?: boolean;
 }
 
 export interface SavedSearch {
@@ -650,8 +659,9 @@ export async function createSavedSearch(
   return post('/api/marketplace/saved-searches', params);
 }
 
-export async function getSavedSearches(): Promise<{ searches: SavedSearch[] }> {
-  return get('/api/marketplace/saved-searches');
+/** The searches for items; with `shops`, the shop watches instead. */
+export async function getSavedSearches(params?: { shops: 1 }): Promise<{ searches: SavedSearch[] }> {
+  return get('/api/marketplace/saved-searches', params);
 }
 
 export async function deleteSavedSearch(id: string): Promise<{ deleted: boolean }> {

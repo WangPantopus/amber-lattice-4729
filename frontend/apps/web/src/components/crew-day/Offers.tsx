@@ -20,8 +20,8 @@ export function OfferTerms({ offer }: { offer: Pick<crewDays.CrewDayOfferTerms, 
  * The offers to one request, to compare. Asking a crew to confirm opens nothing and books nobody: that crew checks its
  * calendar first. The other offers stay until they run out on their own.
  */
-export default function Offers({ offers, waiting = false, busy, onChoose, onChangeMind, onRecommend, onAskAgain }: {
-  offers: Offered[]; /** One crew is checking its calendar, so nobody else can be asked yet. */ waiting?: boolean; busy: string; onChoose: (offer: Offered) => void; onChangeMind: (offer: Offered) => void; onRecommend: (offer: Offered) => void; onAskAgain: (offer: Offered) => void;
+export default function Offers({ offers, waiting = false, closed = false, busy, onChoose, onChangeMind, onRecommend, onAskAgain }: {
+  offers: Offered[]; /** Paid routes are closed: no crew can be asked to confirm. */ closed?: boolean; /** One crew is checking its calendar, so nobody else can be asked yet. */ waiting?: boolean; busy: string; onChoose: (offer: Offered) => void; onChangeMind: (offer: Offered) => void; onRecommend: (offer: Offered) => void; onAskAgain: (offer: Offered) => void;
 }) {
   const lowest = (offer: Offered) => { const prices = offer.price_options.flatMap((o) => (o.price_cents === null ? [] : [o.price_cents])); return prices.length ? Math.min(...prices) : null; };
   return (
@@ -45,7 +45,7 @@ export default function Offers({ offers, waiting = false, busy, onChoose, onChan
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}
             <div className="mt-auto space-y-2 pt-1">
               <p className="text-sm font-medium leading-5 text-app-text">{offer.status === 'chosen' && offer.confirm_by_text ? `They answer by ${offer.confirm_by_text}` : offer.expires_text}</p>
-              {offer.can.choose && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => onChoose(offer)}>Ask {name} to confirm</button>}
+              {offer.can.choose && !closed && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => onChoose(offer)}>Ask {name} to confirm</button>}
               {offer.can.recommend && <button type="button" aria-pressed={offer.recommended_by_me} className={secondaryButton} disabled={Boolean(busy)} onClick={() => onRecommend(offer)}><Busy on={busy === `recommend${offer.id}`}><ThumbsUp className="h-4 w-4 flex-none" aria-hidden />{offer.recommended_by_me ? 'You recommend this' : `Recommend ${name}`}</Busy></button>}
               {waiting && offer.status === 'pending' && !offer.can.choose && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">This crew can be asked if the other one says no.</p>}
               {offer.choose_text && !waiting && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{offer.choose_text}</p>}

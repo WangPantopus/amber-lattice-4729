@@ -13,6 +13,7 @@ const rules = require('./rules');
 const store = require('./store');
 const bookings = require('./bookings');
 const money = require('./money');
+const again = require('./again');
 const notices = require('./notices');
 
 const HOUR = 60 * 60 * 1000;
@@ -96,6 +97,32 @@ async function runDeadlines({ now = new Date() } = {}) {
       return true;
     });
 
+  // An open case whose hold ends within a day, weekends too: support hears once, while there is time to answer.
+  const cases = await read(homes().eq('problem_status', 'open').eq('hold_state', 'placed').gt('hold_expires_at', at).lte('hold_expires_at', new Date(now.getTime() + 24 * HOUR).toISOString()), 'cases_holds');
+  await step('holds_ending', cases.filter((b) => b.proposal?.case?.hold_told !== b.hold_expires_at), async (b, day) => {
+    const told = await money.patch(b.id, { proposal: { ...(b.proposal || {}), case: { ...(b.proposal?.case || {}), hold_told: b.hold_expires_at } } }, (q) => q.eq('updated_at', b.updated_at));
+    if (!told) return false;
+    await notices.holdEnding(day, told, b.hold_expires_at).catch(() => {});
+    return true;
+  });
+  // A payment that waits: its household is reminded once, the morning after it was asked. Support hears after a day, and every day.
+  const unpaid = (await read(homes().eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)), 'payments_waiting')).filter((b) => b.problem_status !== 'open' && again.payOf(b)?.asked_at);
+  const marked = async (b, fields) => money.patch(b.id, { proposal: again.withPay(b, fields) }, (q) => q.eq('updated_at', b.updated_at).eq('status', 'payment_failed'));
+  const since = (iso) => now.getTime() - Date.parse(iso);
+  await step('payments_reminded', unpaid.filter((b) => !again.payOf(b).reminded_at), async (b, day) => {
+    const [here, asked] = [DateTime.fromJSDate(now), DateTime.fromISO(again.payOf(b).asked_at)].map((one) => one.setZone(day.timezone));
+    if (here.hour < 9 || here.toISODate() <= asked.toISODate() || since(again.payOf(b).asked_at) < 12 * HOUR) return false;
+    const mine = await marked(b, { reminded_at: at });
+    if (!mine) return false;
+    await notices.paymentStillWaits(day, mine).catch(() => {});
+    return true;
+  });
+  await step('payments_unanswered', unpaid.filter((b) => since(again.payOf(b).asked_at) >= 24 * HOUR && !(since(again.payOf(b).support_at) < 24 * HOUR)), async (b, day) => {
+    const mine = await marked(await money.readBooking(b.id), { support_at: at });
+    if (!mine || !again.waits(mine)) return false;
+    await notices.paymentUnanswered(day, mine).catch(() => {});
+    return true;
+  });
   // A day called off whose homes weren't all told (the server stopped halfway): the rest end now.
   const calledOff = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'cancelled')
     .gte('cancelled_at', new Date(now.getTime() - 30 * 24 * HOUR).toISOString()).lte('cancelled_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'called_off');
@@ -106,7 +133,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   const tiedTo = await store.daysById(tied.map((r) => r.fulfilled_by));
   await step('requests_freed', tied, async (request) => {
     const day = tiedTo.get(String(request.fulfilled_by));
-    const dead = !day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone, now));
+    const dead = !day || day.status === 'cancelled' || (rules.NOT_OPENED.includes(day.status) && day.service_date < rules.todayIn(day.timezone, now));
     if (!dead) return false;
     const { error } = await supabaseAdmin.from('CrewDay').update({ status: 'requested', fulfilled_by: null, reviewed_at: null, updated_at: at }).eq('id', request.id).eq('fulfilled_by', request.fulfilled_by);
     if (error) throw store.unavailable('request_freed', error);
@@ -119,6 +146,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   result.crews_reminded = waited.reminded;
   result.households_asked = waited.asked_household;
   Object.assign(result, await require('./offers').run());
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
@@ -134,11 +162,11 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('missed', past, async (b, day) => {
     const end = rules.localInstant(b.service_date, b.window_end, day.timezone);
     // Nobody tapped Start: the crew is asked once, an hour after. Only a day that is over makes it a missed visit.
-    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
+    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && !rules.skipped(b) && !rules.stopped(b) && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
     const over = b.cant_get_in_at ? end.plus({ hours: 4 }) : DateTime.max(end.plus({ hours: 4 }), DateTime.fromISO(b.service_date, { zone: day.timezone }).plus({ days: 1 }));
     if (DateTime.fromJSDate(now) < over || !day.confirmed_at) return false;
     if (b.started_at) {
-      if (now - Date.parse(b.started_at) > 12 * HOUR) await notices.reportWork(day, b).catch(() => {});
+      if (!rules.stopped(b) && now - Date.parse(b.started_at) > 12 * HOUR) await notices.reportWork(day, b).catch(() => {});
       return false;
     }
     if (!b.missed_at) {
@@ -152,6 +180,9 @@ async function runDeadlines({ now = new Date() } = {}) {
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;
     return endFor('missed')(b, day);
   });
+
+  // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
+  result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });
 
   // A day is over once its dates have passed and none of its homes waits for work, an answer or money.
   const live = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).lt('service_date', DateTime.fromJSDate(now).toISODate()), 'live_days');

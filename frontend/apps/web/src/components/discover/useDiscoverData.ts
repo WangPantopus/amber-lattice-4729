@@ -385,6 +385,7 @@ export function useDiscoverData() {
     useMyLocation: area.useCurrentArea,
     homeCenter,
     areaLabel: area.viewingLabel,
+    areaChanged: area.retryResolveArea,
     gpsCenter,
 
     // Search
