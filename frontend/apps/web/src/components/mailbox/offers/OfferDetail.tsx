@@ -87,6 +87,16 @@ function ReadRing({ fraction, earn }: { fraction: number; earn: { status: string
   );
 }
 
+/** What "Order" opens: the storefront, a service booked and paid online, or the business's counter checkout. */
+function whereSpent(offer: Offer) {
+  const target = offer.creative.order_target;
+  const booking = target && target.kind !== 'business_page' ? target.booking ?? null : null;
+  // Wave D: the business's storefront, whole or at one item, with the coupon already in the bag.
+  const storefront = target?.storefront && target.available !== false ? target.storefront : null;
+  const counterUsername = target?.username || offer.business.username;
+  return { booking, storefront, counterUsername, closed: target?.available === false || (!booking && !storefront && !counterUsername) };
+}
+
 /**
  * An opened Local Offer (Wave E, design A17.5): the perforated coupon, its timed read, "Order with N% off" into the
  * business's Pantopus checkout with the coupon attached, the rotating in-store QR with its typed code, Save to
@@ -207,6 +217,12 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     if (qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
   }, [qrOpen, redeemed, expired, held]);
   useEffect(() => () => { qrWanted.current = false; if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
+  // The offer on screen, for an answer that comes after they left it.
+  const here = useRef<string | null>(null);
+  useEffect(() => {
+    here.current = deliveryId;
+    return () => { here.current = null; };
+  }, [deliveryId]);
   // The code opens under the ticket, below the fold when the offer has a photo: bring all of it into view.
   const qrPanel = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -258,13 +274,8 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const place = offer.place;
   const directions = place ? mapsPlaceOf(place, businessName) : null;
   const distance = milesText(offer.distance_miles);
-  // What "Order" opens: a service booked and paid online, or the business's counter checkout.
-  const target = c.order_target;
-  const booking = target && target.kind !== 'business_page' ? target.booking ?? null : null;
-  // Wave D: the business's storefront, whole or at one item, with the coupon already in the bag.
-  const storefront = target?.storefront && target.available !== false ? target.storefront : null;
-  const counterUsername = target?.username || offer.business.username;
-  const orderClosed = canOrder && (target?.available === false || (!booking && !storefront && !counterUsername));
+  const { booking, storefront, closed } = whereSpent(offer);
+  const orderClosed = canOrder && closed;
 
   // What was tapped, for the business's totals: never waited for, and never an error here.
   const tapped = (what: mailCoupons.OfferTap) => { mailCoupons.offerTapped(deliveryId, what).catch(() => {}); };
@@ -284,13 +295,17 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
       const now = redemption ? (await mailCoupons.getOffer(deliveryId)).offer : (await clip(false)).offer;
       setOffer(now);
       const mine = now.redemption;
-      if (!mine || mine.status !== 'clipped') return;
+      // They went elsewhere, or to another offer, while it was looked at: nothing opens over that.
+      if (!mine || mine.status !== 'clipped' || now.status === 'expired' || here.current !== deliveryId) return;
+      // Where it is spent, as the business has it now.
+      const to = whereSpent(now);
       const query = `coupon=${encodeURIComponent(mine.id)}&offer=${encodeURIComponent(deliveryId)}`;
       // The storefront, or the service, the business chose (paid with the coupon taken off); otherwise its counter checkout.
-      if (storefront) {
-        router.push(businessPagePath(storefront.username, 'mail_coupon', { order: '1', offer_delivery_id: deliveryId, ...(storefront.item_id ? { item: storefront.item_id } : {}) }));
-      } else if (booking) router.push(`/book/${encodeURIComponent(booking.page_slug)}/${encodeURIComponent(booking.event_type_slug)}?${query}`);
-      else if (counterUsername) router.push(`/pay/b/${encodeURIComponent(counterUsername)}?${query}`);
+      if (to.closed) toast.error("This business isn't taking orders on Pantopus right now.");
+      else if (to.storefront) {
+        router.push(businessPagePath(to.storefront.username, 'mail_coupon', { order: '1', offer_delivery_id: deliveryId, ...(to.storefront.item_id ? { item: to.storefront.item_id } : {}) }));
+      } else if (to.booking) router.push(`/book/${encodeURIComponent(to.booking.page_slug)}/${encodeURIComponent(to.booking.event_type_slug)}?${query}`);
+      else if (to.counterUsername) router.push(`/pay/b/${encodeURIComponent(to.counterUsername)}?${query}`);
       else toast.error("This business isn't taking orders on Pantopus right now.");
     } catch (error) {
       toast.error(apiError(error).message);
@@ -488,8 +503,8 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
         <p className="-mt-1.5 text-xs text-app-text-secondary" data-testid="offer-order-target">
           {orderClosed
             ? `${businessName} isn't taking orders on Pantopus right now.${canQr ? ' You can still show the QR in store.' : ''}`
-            : storefront ? `Opens ${storefront.item_id && target?.label ? target.label : `${businessName}'s menu`} with your coupon in the bag.`
-            : `Opens ${target?.label || 'the booking'}${booking?.price_cents ? ` · ${formatCents(booking.price_cents)} before your coupon` : ''}. You pick a time, then pay.`}
+            : storefront ? `Opens ${storefront.item_id && c.order_target?.label ? c.order_target.label : `${businessName}'s menu`} with your coupon in the bag.`
+            : `Opens ${c.order_target?.label || 'the booking'}${booking?.price_cents ? ` · ${formatCents(booking.price_cents)} before your coupon` : ''}. You pick a time, then pay.`}
         </p>
       ) : null}
       {live && !isCoupon && c.cta_url && c.cta_label ? (

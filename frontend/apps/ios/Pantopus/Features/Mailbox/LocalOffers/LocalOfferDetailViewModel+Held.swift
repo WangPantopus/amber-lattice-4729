@@ -58,17 +58,14 @@ extension LocalOfferDetailViewModel {
         await reread()
     }
 
-    /// The booking flow closed, swiped away too: the coupon stops riding along; one that wasn't used is let go, then
-    /// the offer is read again (a paid booking used it up).
+    /// The booking flow closed, swiped away too: the coupon stops riding along, and the offer is read again (a paid booking
+    /// used it up). A hold that is found then may be another checkout's, so it is only shown, with the way to cancel it.
     func bookingClosed() {
         bookingCoupon = nil
-        Task {
-            await reread()
-            if let held = offer?.redemption, held.isHeld {
-                let call = MailOffersEndpoints.release(deliveryId: deliveryId, version: held.reservationVersion)
-                _ = try? await api.request(call, as: OfferReleaseResponse.self)
-                await reread()
-            }
-        }
+        Task { await reread() }
+    }
+
+    func say(_ words: String) {
+        toast = ToastMessage(text: words, kind: .neutral)
     }
 }

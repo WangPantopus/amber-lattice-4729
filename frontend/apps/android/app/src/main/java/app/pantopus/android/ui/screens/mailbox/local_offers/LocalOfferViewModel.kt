@@ -226,29 +226,17 @@ class LocalOfferViewModel
                 runRead()
             }
             // Back from the checkout or from another app: the coupon may have been used meanwhile.
-            val fromBooking = bookingClosed()
-            if (_state.value is LocalOfferUiState.Loaded) {
-                viewModelScope.launch {
-                    refreshOffer()
-                    if (fromBooking) letGoOfUnpaidCheckout()
-                }
-            }
+            // A hold that is found then may be another checkout's, so it is only shown, with the way to cancel it.
+            bookingClosed()
+            if (_state.value is LocalOfferUiState.Loaded) viewModelScope.launch { refreshOffer() }
             if (content()?.qr != null) watchQr()
         }
 
-        /** The booking flow this page opened is over: no later booking takes the coupon along. True when there was one. */
-        private fun bookingClosed(): Boolean {
-            if (!bookingOpened) return false
+        /** The booking flow this page opened is over: no later booking takes the coupon along. */
+        private fun bookingClosed() {
+            if (!bookingOpened) return
             bookingOpened = false
             offers.clearBookingCoupon()
-            return true
-        }
-
-        /** A booking left before it was paid for still holds the coupon: it is the home's again at once, not in half an hour. */
-        private suspend fun letGoOfUnpaidCheckout() {
-            val held = content()?.offer?.redemption?.takeIf { it.isHeld } ?: return
-            offers.release(deliveryId, held.reservationVersion)
-            refreshOffer()
         }
 
         /** The page left the screen, or the app went behind another: the time stops counting. */
@@ -352,7 +340,10 @@ class LocalOfferViewModel
             if (offer.redemption?.isHeld == true) return
             offers.noteTap(deliveryId, "order")
             act(OfferAction.Order) {
-                couponToOrderWith(offer.redemption != null)?.let { openCheckout(offer, it.id) }
+                val coupon = couponToOrderWith(offer.redemption != null)
+                // The offer as it is now, its business's choice of where it is spent too. Nothing opens over a page they left.
+                val now = content()?.offer?.takeUnless { it.isExpired || !inForeground }
+                if (coupon != null && now != null) openCheckout(now, coupon.id)
             }
         }
 
@@ -390,7 +381,7 @@ class LocalOfferViewModel
             if (storefront != null) {
                 return _events.emit(LocalOfferEvent.OpenStorefront(storefront.businessId, storefront.itemId, deliveryId))
             }
-            val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
+            val booking = target?.booking?.takeIf { target.available && it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
             if (booking != null && LaunchFeatures.publicScheduling && schedulingFlags.paidSchedulingEnabled) {
                 offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, deliveryId)
                 bookingOpened = true
