@@ -235,7 +235,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
           {visit.problem && (
-            <CaseReport title="Your report" problem={visit.problem} photos={visit.problem.photos} className="order-2">
+            <CaseReport title={visit.problem.note ? 'Your report' : 'Being looked at'} problem={visit.problem} photos={visit.problem.photos} className="order-2">
               {visit.problem.money_text && <p className="mt-3 text-sm font-medium leading-5 text-app-text">{visit.problem.money_text}</p>}
               {can?.help && !offered && <button type="button" className={`${secondaryButton} mt-3`} disabled={Boolean(busy)} onClick={() => void run('help', () => crewDays.answerProblem(id, { answer: 'help' }, who), 'Pantopus support has it.')}><Busy on={busy === 'help'}>Ask Pantopus to step in</Busy></button>}
               {can?.withdraw && <button type="button" className={`${quietButton} mt-2 w-full`} disabled={Boolean(busy)} onClick={unpause}><Busy on={busy === 'unpause'}>It was a mistake. Unpause.</Busy></button>}
