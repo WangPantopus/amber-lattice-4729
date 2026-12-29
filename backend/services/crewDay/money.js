@@ -349,13 +349,15 @@ async function letGo(booking) {
   }
 }
 
-/** Changes a home's `extra` from what it is now, again when something else changed it in between. */
+/** Changes a home's `extra` from what it is now, again when something else changed it in between. `change` answers null to leave it. */
 async function patchExtra(bookingId, change) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
     const now = await readBooking(bookingId);
-    const done = now && await patch(bookingId, { extra: change(now.extra || {}) }, (q) => q.eq('updated_at', now.updated_at));
-    if (done || !now) return done;
+    const extra = now && change(now.extra || {});
+    if (!extra) return null;
+    const done = await patch(bookingId, { extra }, (q) => q.eq('updated_at', now.updated_at));
+    if (done) return done;
     /* eslint-enable no-await-in-loop */
   }
   throw store.unavailable('extra_write', new Error('it kept changing'));
@@ -780,5 +782,5 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
