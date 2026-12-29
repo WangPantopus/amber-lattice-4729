@@ -188,7 +188,7 @@ async function acceptLower(day, booking, who, offer) {
     // Taken first, so two taps give back once; put back as it was when the refund doesn't go through.
     const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: { ...offer, status: 'accepted', answered_at: nowIso() } }) }, (q) => sameOffer(offer)(q).eq('refunded_cents', booking.refunded_cents));
     try {
-      if (offer.back_cents > 0) await problems.refundPaid(taken, offer.back_cents, null, 'Crew Day price lowered by agreement');
+      if (offer.back_cents > 0) await problems.refundPaid(taken, offer.back_cents, null, { key: `offer:${offer.id}`, description: 'Crew Day price lowered by agreement' });
     } catch (err) {
       const now = await bookings.loadBooking(booking.id);
       logger.error('crewDay.lower_price_not_refunded', { bookingId: booking.id, error: err.message });
