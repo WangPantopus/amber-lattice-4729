@@ -39,6 +39,8 @@ const ENDS = ['approved', 'declined', 'withdrawn', 'expired'];
 const kept = (extra) => (extra?.holds?.length ? { holds: extra.holds } : {});
 const closed = () => new CrewDayError(409, 'EXTRA_CLOSED', 'This proposal is no longer open. Your original agreement stands as it was.');
 const noTime = (message) => new CrewDayError(409, 'EXTRA_NO_TIME', message);
+/** Another answer to the same proposal is being checked (./paidRoutes.js). */
+const claimLive = (extra) => Boolean(extra?.claimed_at) && Date.now() - Date.parse(extra.claimed_at) < 2 * MINUTE;
 const sameOpen = (id) => (q) => q.eq('extra->>id', id).eq('extra->>status', 'open');
 
 // ── Whether it fits ────────────────────────────────────────────
@@ -219,20 +221,43 @@ async function answer(bookingId, who, body = {}) {
     await end(booking, day, 'no_time');
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }
-  await paidRoutes.mustBeOpen('household', { cents: extra.amount_cents });
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
+  // Its claim first, then whether there is room (./paidRoutes.js): another server may be approving something this very moment.
+  const write = (from, change) => money.patch(booking.id, { extra: change }, (q) => sameOpen(extra.id)(q.in('status', ON_ROUTE)).eq('updated_at', from.updated_at));
+  const { claimed_at: _ranOut, ...plain } = extra;
+  let mine = booking;
+  const letGo = async () => { mine = await write(mine, plain) || mine; };
+  const at = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, letGo,
+    claim: async () => {
+      const said = nowIso();
+      const written = !claimLive(mine.extra) && await write(mine, { ...plain, claimed_at: said });
+      if (!written) throw new CrewDayError(409, 'CHANGED', 'Your answer is being checked right now. Refresh in a moment to see where it stands.');
+      mine = written;
+      return said;
+    } });
+  // The bank is asked under this claim. One that ran out meanwhile adds nothing, and what the bank held is let go.
+  const stillMine = (q) => (paidRoutes.stands(at) ? sameOpen(extra.id)(q).eq('extra->>claimed_at', at) : q.is('id', null));
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
-  const updated = await money.holdExtra(booking, day, {
-    card, guard: sameOpen(extra.id),
+  const updated = await money.holdExtra(mine, day, {
+    card, guard: stillMine,
     hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents },
-    fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...extra, status: 'approved', answered_at: nowIso() },
+    fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...plain, status: 'approved', answered_at: nowIso() },
       line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
       consent_text: cards.extraConsent(booking, extra, card), consent_at: nowIso() },
+  }).catch(async (err) => {
+    mine = await bookings.loadBooking(booking.id);
+    if (mine.extra?.claimed_at === at) await letGo();
+    throw err;
   });
   if (!updated) {
     // The same tap twice, or the crew was quicker.
     const now = await bookings.loadBooking(booking.id);
     if (now.extra?.id === extra.id && now.extra.status === 'approved') return now;
+    if (now.extra?.claimed_at === at) {
+      mine = now;
+      await letGo();
+      throw new CrewDayError(503, 'UNAVAILABLE', 'That took too long, so nothing was added and nothing is held for it. Please try again.');
+    }
     if (rules.extraOpen(now)) throw new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
     throw closed();
   }

@@ -533,22 +533,26 @@ async function reserve(bookingId, who, body = {}) {
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
   if (walking) await walkUp().mustBeKnown(booking);
   const card = await cards.chosen(booking, body);
-  // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
-  const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
-  try {
-    await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
-  } catch (err) {
-    await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
-    throw err;
+  // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
+  // One of the same home that still runs is another tap: that one goes on, and this one hears so.
+  const letGo = (at) => money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', at));
+  const claimed = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo,
+    claim: async () => (await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no).or(`consent_at.is.null,consent_at.lt.${paidRoutes.claimsSince()}`))).consent_at });
+  if (!paidRoutes.stands(claimed)) {
+    await letGo(claimed);
+    throw new CrewDayError(503, 'UNAVAILABLE', 'That took too long, so nothing was reserved and no card was used. Please try again.');
   }
   let reserved;
   try {
     reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : null, consent_at: nowIso(),
-      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no).eq('consent_at', claimed));
   } catch (err) {
-    if (err.code !== 'DAY_FULL') throw err;
+    if (err.code !== 'DAY_FULL') {
+      await letGo(claimed);
+      throw err;
+    }
     if (walking) {
-      await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
+      await letGo(claimed);
       throw new CrewDayError(409, 'TIME_TAKEN', 'Another home just took the last opening today. Nothing was charged.');
     }
     // The last spot went to someone else this second: first in line for the next one.
