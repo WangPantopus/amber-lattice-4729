@@ -22,7 +22,7 @@ enum StorefrontOrderOutcome {
     case charged
 }
 
-extension StorefrontOrderDTO {
+extension StorefrontOrderCore {
     var became: StorefrontOrderOutcome {
         if status == .pendingPayment { return .open }
         // One paid at pickup that the business declined, or never answered, did reach it.
