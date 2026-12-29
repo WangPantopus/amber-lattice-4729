@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
 const store = require('./store');
 const bookings = require('./bookings');
@@ -33,6 +34,8 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
   return at.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO();
 }
 
+/** What a case is called: one opened by a late report says so until its household adds words of its own. */
+const labelOf = (booking) => (booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
   && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
 
@@ -86,21 +89,40 @@ async function settle(booking, day, operatorId, resolution, note, fields = {}) {
   return updated;
 }
 
-/** Money back, after the charge: all of it, or part (the crew's share is priced again for what is left). */
-async function refundPaid(booking, amount, operatorId, description = 'Crew Day support refund') {
+// A refund the bank refused for good is asked for again under the next of these; anything else keeps its first one.
+const REFUND_TRIES = 3;
+
+/**
+ * The request a refund is known by at the payment company: the same decision (`key`) asks for the same refund however often
+ * it is tried, so one whose answer was lost is found again and never made twice.
+ */
+async function refundRequestId(key, paymentId, amount) {
+  const { uuidFrom } = require('../businessMoney/invoicePayments');
+  const ids = Array.from({ length: REFUND_TRIES }, (_, n) => uuidFrom(`crew-day-refund:v1:${key}:${paymentId}:${amount}:${n}`));
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids);
+  if (error) throw store.unavailable('refund_requests', error);
+  const refused = new Set(data.filter((r) => ['failed', 'canceled'].includes(r.status)).map((r) => r.id));
+  const id = ids.find((one) => !refused.has(one));
+  if (!id) throw new CrewDayError(409, 'REFUND_FAILED', 'The bank refused this refund several times. Pantopus support has to look at the payment.');
+  return id;
+}
+
+/** Money back, after the charge: all of it, or part (the crew's share is priced again for what is left). `key` names the decision. */
+async function refundPaid(booking, amount, operatorId, { key, description = 'Crew Day support refund' }) {
   // The latest extra first, the visit's own payment last.
   const payments = [...((await money.paymentsOf([booking])).get(String(booking.id)) || [])].reverse();
   if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
   let left = amount;
   for (const payment of payments) {
+    /* eslint-disable no-await-in-loop -- a payment or two */
     const kept = payment.amount_total - (payment.refunded_amount || 0);
     const part = Math.min(left, kept);
     if (part <= 0) continue;
-    // eslint-disable-next-line no-await-in-loop -- a payment or two
     const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === kept ? null : part,
-      reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true, requestId: crypto.randomUUID(), description });
+      reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true, requestId: await refundRequestId(key, payment.id, part), description });
     if (!result?.success) throw new CrewDayError(502, 'REFUND_FAILED', "The refund didn't go through. Check the payment and try again.");
     left -= part;
+    /* eslint-enable no-await-in-loop */
   }
 }
 
@@ -126,11 +148,13 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
+    // A late report that support accepts is charged when its household's 24 hours are over, never sooner.
+    const looking = rules.lateReport(booking) && Date.parse(booking.charge_due_at) > Date.now();
     const settled = await settle(booking, day, operatorId, body.action === 'release' ? 'released' : 'resolved', note,
-      body.action === 'release' && booking.status === 'done' ? { charge_due_at: nowIso() } : {});
+      body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
-    const after = body.action === 'release' && settled.status === 'done' ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : 'Your case is closed.');
+    const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, release, refund or resolve.', 'action');
@@ -143,7 +167,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     const withOffer = (from, status) => ({ proposal: { ...from.proposal, case: { ...from.proposal.case, offer: { ...offer, status } } } });
     const taken = offer?.status === 'open' ? await bookings.transition(booking, ['paid'], withOffer(booking, 'replaced'), asRead(booking)) : booking;
     try {
-      await refundPaid(taken, amount, operatorId);
+      await refundPaid(taken, amount, operatorId, { key: `support:${booking.id}:${booking.refunded_cents || 0}` });
     } catch (err) {
       if (taken !== booking) await bookings.transition(taken, ['paid'], withOffer(taken, 'open'), asRead(taken)).catch(() => {});
       throw err;
@@ -176,4 +200,4 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   return after;
 }
 
-module.exports = { KINDS, reportable, report, refundPaid, operatorAction, nextBusinessDayFivePm };
+module.exports = { KINDS, labelOf, reportable, report, refundPaid, operatorAction, nextBusinessDayFivePm };

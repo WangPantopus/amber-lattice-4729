@@ -626,6 +626,11 @@ async function onRefundRecorded(payment) {
 async function confirm(booking, day, who) {
   if (booking.status === 'paid') return booking;
   if (booking.status !== 'done') throw new CrewDayError(409, 'NOT_DONE', "The crew hasn't reported your work done yet.");
+  if (rules.lateReport(booking)) {
+    const fine = await require('./cases').acceptLate(booking);
+    await store.addEvent({ day, booking: fine, actorUserId: who.userId, actorRole: 'household', kind: 'household_confirmed', visibleTo: 'both' });
+    return charge(fine, { reason: 'confirmed' });
+  }
   if (booking.problem_status === 'open') {
     throw new CrewDayError(409, 'PROBLEM_OPEN', 'Pantopus support has your report, and the charge waits until it is sorted.');
   }
@@ -755,5 +760,5 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
