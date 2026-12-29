@@ -32,8 +32,9 @@ const months = (list: string[]) => list.map((m) => (m === 'any' ? 'Any time' : n
 const OFFER_TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'warn', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
 
 /** A street that wants this crew's work: how wide the interest is, in the server's words, and this crew's own offer. */
-function StreetCard({ businessId, request, ready, onPass }: { businessId: string; request: crewDays.CrewDayStreet; ready: boolean; onPass: () => void }) {
+function StreetCard({ businessId, request, ready, checked, onPass }: { businessId: string; request: crewDays.CrewDayStreet; ready: boolean; /** Pantopus checked this crew's documents: only then it may send offers. */ checked: boolean; onPass: () => void }) {
   const mine = request.my_offer;
+  const offers = Boolean(request.can_offer) && checked;
   const live = mine && (mine.status === 'pending' || mine.status === 'chosen');
   const setUp = `/app/businesses/${businessId}/crew-days/new?request=${request.id}`;
   return (
@@ -49,10 +50,11 @@ function StreetCard({ businessId, request, ready, onPass }: { businessId: string
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
-        {ready && request.can_offer && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
-        {ready && !live && <Link href={setUp} className={`${request.can_offer ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
-        {ready && request.can_offer && !live && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">Homes compare offers first. A day you set up opens straight away.</p>}
-        {!live && <button type="button" className={`${request.can_offer ? quietButton : secondaryButton} !w-auto`} onClick={onPass}>{request.any_crew ? 'Not for us' : <>Can&apos;t make it</>}</button>}
+        {ready && offers && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
+        {ready && !live && <Link href={setUp} className={`${offers ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
+        {ready && request.can_offer && !checked && !live && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">You can make offers here once Pantopus has checked your documents.</p>}
+        {ready && offers && !live && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">Homes compare offers first. A day you set up opens straight away.</p>}
+        {!live && <button type="button" className={`${offers ? quietButton : secondaryButton} !w-auto`} onClick={onPass}>{request.any_crew ? 'Not for us' : <>Can&apos;t make it</>}</button>}
       </div>
     </Card>
   );
@@ -78,7 +80,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   // Homes that chose this crew wait for its answer, so they come before everything else.
   const chosen = list.requests.filter((request) => request.my_offer?.status === 'chosen');
   const looking = list.requests.filter((request) => request.my_offer?.status !== 'chosen');
-  const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} onPass={() => { setNote(''); setDeclining(request); }} />;
+  const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} checked={list.readiness.documents_verified !== false} onPass={() => { setNote(''); setDeclining(request); }} />;
   const empty = !chosen.length && !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
   const decline = async () => {
     if (!declining) return;
