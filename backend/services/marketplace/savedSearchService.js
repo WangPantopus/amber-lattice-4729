@@ -16,6 +16,7 @@ const { createBulkNotifications } = require('../notificationService');
 const { applyLocationPrivacyWithSearchPoints } = require('./locationPrivacy');
 const { applyMuteAndBlockFilters } = require('./marketplaceService');
 const { searchWords, watchIsOver } = require('./savedSearchWords');
+const { MAX_Q } = require('../storefrontItems');
 const { MOST: MAX_SHOP_WATCHES, isWatch, start } = require('./watchPlaces');
 
 const MAX_SAVED_SEARCHES = 20;
@@ -213,8 +214,11 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
     if (!words) throw refused('Search for something first.');
     // What a shop sells isn't looked at by price, category or "Free" here, so a watch with one would tell of the wrong things.
     if (Object.keys(filters).length > 1) throw refused('A watch looks for words only. Take the price and the other filters off first.', 'WATCH_FILTERS');
-    const { watch, updated, full } = await start({ user_id: userId, query: words, filters, label }, place);
+    // As long as item search takes.
+    if (words.length > MAX_Q) throw refused(`Watch for something in ${MAX_Q} letters or fewer.`);
+    const { watch, updated, full, gone } = await start({ user_id: userId, query: words, filters, label }, place);
     if (full) throw refused(`You can watch for up to ${MAX_SHOP_WATCHES} things at a time. Take one off in Saved first.`, 'WATCH_LIMIT');
+    if (gone) throw refused('This watch was taken off in the meantime.', 'WATCH_GONE');
     return { search: await require('./shopWatches').begin(watch), updated };
   }
   const update = async (row) => {
