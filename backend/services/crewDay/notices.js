@@ -502,7 +502,8 @@ async function invite(day, visit, stopToken) {
   const title = `${name} is back near you`;
   const body = `${day.title}, ${rules.formatDay(day.service_date, { long: true })}. Check your price and book again if you like.`;
   const letter = { subject: title, lead: body, fact: day.title, button: 'Check my price', link, why: `You asked to hear when ${name} is back near you.`,
-    stop: { label: 'Stop these emails', path: `/crew-day/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
+    // Under /crew-day/visit/, which the iPhone app leaves to the website: the rest of /crew-day/ opens in the app.
+    stop: { label: 'Stop these emails', path: `/crew-day/visit/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
   if (!visit.household_user_id) return queueEmail(() => stopMail.send(visit.contact_email, letter));
   const told = await notify([visit.household_user_id], { type: 'crew_day_invite', title, body, link, metadata: { crew_day_id: day.id, code: day.share_code }, key: `crew-day-invite:${day.id}` });
   if (told.length) queueEmail(async () => { for (const to of await addressesOf(told)) await stopMail.send(to, letter); }); // eslint-disable-line no-await-in-loop

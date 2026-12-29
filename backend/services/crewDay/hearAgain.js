@@ -93,19 +93,34 @@ const TOKEN = /^([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
 /** It only ever stops: it opens no visit and says nothing about one. */
 const stopToken = (booking) => `${String(booking.id).replace(/-/g, '')}${guests.sign(stopText(booking))[0]}`;
 
-/** POST /hear-again/stop { token }, no sign-in. The same answer the second time. */
-async function stop(body = {}) {
-  const token = String(body.token || '');
-  const gone = () => new CrewDayError(404, 'NOT_FOUND', 'This link doesn\'t work. You can turn these emails off on your visit, or write to us.');
+/** What a token of such an email belongs to: { booking, day, name }. Anything else is no link of ours, and nothing more is said. */
+async function byToken(given) {
+  const token = String(given || '');
+  const gone = () => new CrewDayError(404, 'NOT_FOUND', 'You can turn these emails off on the page of your visit, or write to us.', { title: 'This link doesn\'t work' });
   const id = TOKEN.test(token) ? guests.idIn(token) : null;
   if (!id || !guests.sign(stopText({ id })).some((mine) => guests.same(token.slice(32), mine))) throw gone();
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').select(ON_THE_VISIT).eq('id', id).maybeSingle();
   if (error) throw store.unavailable(KIND, error);
   const day = booking && await store.getDay(booking.crew_day_id);
   if (!day) throw gone();
-  if (personOf(booking) && await isOn(booking, day)) await write(booking, false, 'household');
   const facts = (await store.crewFacts([day.business_user_id])).get(String(day.business_user_id));
-  return { title: `You won't hear from ${facts?.name || 'this crew'} about new days`, text: 'Emails about visits you\'ve booked still come.' };
+  return { booking, day, name: facts?.name || 'this crew' };
+}
+const STILL = 'Emails about visits you\'ve booked still come.';
+const stopped = (name) => ({ stopped: true, title: `You won't hear from ${name} about new days`, text: STILL, button: null });
+
+/** GET /hear-again/stop: whose emails these are, before anything is stopped. Reading it changes nothing. */
+async function stopView(token) {
+  const { booking, day, name } = await byToken(token);
+  if (!personOf(booking) || !await isOn(booking, day)) return stopped(name);
+  return { stopped: false, title: `Stop hearing from ${name} about new days?`, text: STILL, button: 'Stop these emails' };
+}
+
+/** POST /hear-again/stop { token }, no sign-in. The same answer the second time. */
+async function stop(token) {
+  const { booking, day, name } = await byToken(token);
+  if (personOf(booking) && await isOn(booking, day)) await write(booking, false, 'household');
+  return stopped(name);
 }
 
 // ── The crew's side ────────────────────────────────────────────
@@ -209,4 +224,4 @@ async function invite(dayId, userId, body = {}) {
   return tell.length ? { invited: tell.length, text: `${homesText(tell.length)} invited` } : nobody;
 }
 
-module.exports = { view, set, stop, stopToken, count, list, invite };
+module.exports = { view, set, stop, stopView, stopToken, count, list, invite };

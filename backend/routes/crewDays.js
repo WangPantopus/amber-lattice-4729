@@ -84,8 +84,9 @@ const seen = async (booking) => (review.waits(booking) ? review.start(booking.id
 // A guest who lost the link. The answer never says whether that address has a visit.
 router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
 // "Stop these emails": from the page the email leads to, and from a mail app's own button. Looking at a link stops nothing.
-router.post('/hear-again/stop', startLimiter, answer('hear_again_stop', async (req) => hearAgain.stop(req.body || {})));
-router.post('/hear-again/stop/:token', startLimiter, answer('hear_again_stop', async (req) => hearAgain.stop({ token: req.params.token })));
+router.get('/hear-again/stop', privateLimiter, answer('hear_again_read', (req) => hearAgain.stopView(req.headers['x-crew-day-token'])));
+router.post('/hear-again/stop', startLimiter, answer('hear_again_stop', (req) => hearAgain.stop(req.body?.token || req.headers['x-crew-day-token'])));
+router.post('/hear-again/stop/:token', startLimiter, answer('hear_again_stop', (req) => hearAgain.stop(req.params.token)));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
