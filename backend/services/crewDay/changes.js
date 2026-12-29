@@ -167,6 +167,7 @@ async function answerDate(bookingId, who, body = {}) {
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
   pilot.mustFit(pick, { rain: pick.date === day.pilot?.rain_date?.date, field: 'choice' });
+  await require('./paidRoutes').mustNotBeStopped();
   const updated = await bookings().transition(booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
