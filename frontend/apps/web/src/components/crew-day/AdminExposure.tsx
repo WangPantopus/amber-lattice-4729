@@ -114,13 +114,14 @@ function Counted({ one, lost = false }: { one: crewDays.AdminCrewDayCounted; /**
 
 const DRAFT = 'crew-day-exposure-review';
 /** After a stop: what happened, what changes, what was decided and when to look again. It is written down with today's sums, and opens nothing. */
-function ReviewForm({ now, onWritten }: { now: Full; onWritten: (now: Now) => void }) {
+function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap: the first question is next. */ focus: boolean; onWritten: (now: Now) => void }) {
   // Kept in this tab until it is written down: looking up the charge leaves this page.
   const [said, setSaid] = useState<Record<string, string>>(() => { try { return JSON.parse(window.sessionStorage.getItem(DRAFT) || '{}'); } catch { return {}; } });
   useEffect(() => { try { if (Object.values(said).some(Boolean)) window.sessionStorage.setItem(DRAFT, JSON.stringify(said)); else window.sessionStorage.removeItem(DRAFT); } catch { /* It still works on this page. */ } }, [said]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (focus) form.current?.querySelector('textarea')?.focus(); }, [focus]);
   const send = async () => {
     if (busy) return;
     if (said.next_review && said.next_review < today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
@@ -162,8 +163,8 @@ export function ExposurePage() {
   const { now, setNow, problem, load } = useExposure();
   const [all, setAll] = useState(false);
   // A review begun before is there again.
-  const [writing, setWriting] = useState(false);
-  useEffect(() => { try { if (window.sessionStorage.getItem(DRAFT)) setWriting(true); } catch { /* Nothing was kept. */ } }, []);
+  const [writing, setWriting] = useState<false | 'again' | 'tapped'>(false);
+  useEffect(() => { try { if (window.sessionStorage.getItem(DRAFT)) setWriting('again'); } catch { /* Nothing was kept. */ } }, []);
   const back = <Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Street days</Link>;
   if (!now) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}{problem ? <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => void load()}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Reading what is at risk…</p>}</div>;
   if (!isFull(now)) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}<Exposure /></div>;
@@ -174,16 +175,9 @@ export function ExposurePage() {
   const room = largest(now);
   // A review counts from where it stood: after it, the loss may pass the limit once more.
   const past = now.state !== 'closed' && next === 'none' && Boolean(review) && Boolean(limits?.max_loss_cents) && now.loss_cents >= (limits?.max_loss_cents ?? 0);
-  return (
-    <div className="mx-auto max-w-5xl px-4 py-4">
-      {back}
-      <h1 className="mt-1 text-2xl font-bold tracking-tight text-app-text">Money at risk</h1>
-      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">Every charge counts in full{more ? ` and ${formatCents(more)} more` : ''}, from the moment its card is asked, over all crews together.</p>
-      {problem && <div className="mb-5"><Problem>{problem} What you see may be old.</Problem></div>}
-      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8">
-        <div className="contents lg:block lg:space-y-5">
-          <div className="order-1"><Standing now={now} toReview={next !== 'none'} /></div>
-          <div className="order-3 space-y-5"><Card title="At risk now">
+  // The order somebody reads and tabs through is the order on a phone: after a stop, what to do comes before the long list.
+  const list = (
+    <div className="space-y-5 lg:col-start-1 lg:row-start-2"><Card title="At risk now">
             <p className="text-2xl font-bold tabular-nums tracking-tight text-app-text">{formatCents(now.outstanding_cents)}<span className="text-base font-medium text-app-text-secondary">{outOf(limits?.max_outstanding_cents)}</span></p>
             <p className="mt-1 text-sm leading-5 text-app-text-strong">{room !== null ? (more ? `Room for one more charge of up to ${formatCents(room)}.` : `${formatCents(room)} left, less what is added to each charge.`) : now.state === 'open' || isFullUp(now) ? 'No room for another charge.' : 'Nothing new is taken, for the reason above.'}</p>
             {counted.length === 0 ? <p className="mt-3 text-sm text-app-text-secondary">Nothing counts right now.</p> : <>
@@ -196,13 +190,9 @@ export function ExposurePage() {
             <p className="mt-1 text-sm leading-5 text-app-text-strong">What Pantopus is out of pocket on, added up over the whole pilot. {past ? `Reviewed. Everything new stops again after ${formatCents(Math.max(0, (review?.loss_cents ?? 0) + (limits?.max_loss_cents ?? 0) - now.loss_cents))} more.` : 'At the limit everything new stops.'}</p>
             {now.losses.length > 0 && <ul className="mt-3 divide-y divide-app-border-subtle">{now.losses.map((one) => <Counted key={one.payment_id} lost one={{ key: one.payment_id, kind: one.booking_id ? 'visit' : 'link', booking_id: one.booking_id, day_id: one.day_id, cents: one.cents, risk_cents: one.cents, why: one.dispute ? 'After a bank\'s dispute' : 'After money went back' }} />)}</ul>}
           </Card></div>
-        </div>
-        <div className="contents lg:block lg:space-y-5">
-          <div className="order-4"><Card title="The money behind it">
-            <Rows rows={[{ label: <>Set aside<span className="mt-0.5 block text-[0.8125rem] leading-5 text-app-text-secondary">{fundingText(funding)}</span></>, value: formatCents(funding.cents), wide: true }, { label: 'Protected, never counted on', value: set(limits?.contingency_cents) }, { label: 'Most that may be at risk', value: set(limits?.max_outstanding_cents) }, { label: 'Limits', value: setText(now) }]} />
-            <p className="mt-3 text-sm leading-5 text-app-text-secondary">Only the founder changes these, on the server.</p>
-          </Card></div>
-          <div id="crew-day-review" className={`scroll-mt-20 ${next === 'none' ? 'order-5' : 'order-2'}`}><Card title="Review">
+  );
+  const reviewing = (
+    <div id="crew-day-review" tabIndex={-1} className="scroll-mt-20 outline-none"><Card title="Review">
             <div className="space-y-4">
               {next === 'founder' && <StateCard tone="info" title="Waits for the founder" body="A review is written. New reservations stay paused until the founder sets the date they open again, on the server." />}
               {next === 'date' && <StateCard tone="info" title="The founder's date hasn't come yet" body="A review is written, and new reservations open again on that date." />}
@@ -211,10 +201,24 @@ export function ExposurePage() {
                 <div className="space-y-3 text-sm leading-5"><dl className="space-y-3">{Object.entries(now.review_fields).map(([key, question]) => <div key={key}><dt className="font-semibold text-app-text">{question}</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{key === 'next_review' ? nextReview(review.next_review) : String((review as unknown as Record<string, unknown>)[key] ?? '')}</dd></div>)}</dl>
                   <p className="text-app-text-secondary">Written {moment(review.at)}.</p></div>
               ) : next === 'none' && <p className="text-sm leading-5 text-app-text-secondary">No review yet. After a bank&apos;s dispute, or at the loss limit, everything new stops until one is written and the founder opens it again.</p>}
-              {writing ? <ReviewForm now={now} onWritten={(next) => { setNow(next); setWriting(false); }} /> : <button type="button" className={next === 'write' ? primaryButton : secondaryButton} onClick={() => setWriting(true)}>{review ? 'Write a new review' : 'Write the review'}</button>}
+              {writing ? <ReviewForm now={now} focus={writing === 'tapped'} onWritten={(next) => { setNow(next); setWriting(false); setTimeout(() => document.getElementById('crew-day-review')?.focus(), 0); }} /> : <button type="button" className={next === 'write' ? primaryButton : secondaryButton} onClick={() => setWriting('tapped')}>{review ? 'Write a new review' : 'Write the review'}</button>}
             </div>
           </Card></div>
-        </div>
+  );
+  const behind = <Card title="The money behind it">
+            <Rows rows={[{ label: <>Set aside<span className="mt-0.5 block text-[0.8125rem] leading-5 text-app-text-secondary">{fundingText(funding)}</span></>, value: formatCents(funding.cents), wide: true }, { label: 'Protected, never counted on', value: set(limits?.contingency_cents) }, { label: 'Most that may be at risk', value: set(limits?.max_outstanding_cents) }, { label: 'Limits', value: setText(now) }]} />
+            <p className="mt-3 text-sm leading-5 text-app-text-secondary">Only the founder changes these, on the server.</p>
+          </Card>;
+  const beside = <div className="space-y-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">{next === 'none' ? <>{behind}{reviewing}</> : <>{reviewing}{behind}</>}</div>;
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-4">
+      {back}
+      <h1 className="mt-1 text-2xl font-bold tracking-tight text-app-text">Money at risk</h1>
+      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">Every charge counts in full{more ? ` and ${formatCents(more)} more` : ''}, from the moment its card is asked, over all crews together.</p>
+      {problem && <div className="mb-5"><Problem>{problem} What you see may be old.</Problem></div>}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
+        <div className="lg:col-start-1 lg:row-start-1"><Standing now={now} toReview={next !== 'none'} /></div>
+        {next === 'none' ? <>{list}{beside}</> : <>{beside}{list}</>}
       </div>
     </div>
   );
