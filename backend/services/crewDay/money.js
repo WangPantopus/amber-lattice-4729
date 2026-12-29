@@ -666,8 +666,11 @@ async function waitForYes(day, booking, held) {
     const now = await readBooking(booking.id);
     if (!['done', 'payment_failed'].includes(now?.status)) return now;
     const pay = again.payOf(now);
+    // Extra work charged from its own hold since then was taken, not let go.
+    const was = pay?.held_cents ?? held;
+    const gone = was === null ? null : was - (again.apart(now) - again.apart(booking));
     const waiting = await patch(now.id, { status: 'payment_failed', charge_failure: pay?.why || (again.neverHeld(booking) ? again.WHY.changed : again.WHY.ended), charge_claimed_at: null, invoice_id: null, hold_state: null, hold_expires_at: null,
-      proposal: again.withPay(now, { held_cents: pay?.held_cents ?? held, asked_at: nowIso(), approved: null, reminded_at: null, support_at: null }) }, (q) => q.eq('updated_at', now.updated_at));
+      proposal: again.withPay(now, { held_cents: gone, asked_at: nowIso(), approved: null, reminded_at: null, support_at: null }) }, (q) => q.eq('updated_at', now.updated_at));
     if (waiting) {
       await store.addEvent({ day, booking: waiting, actorRole: 'system', kind: 'payment_waits', data: { why: waiting.charge_failure, due_cents: rules.dueCents(waiting) }, visibleTo: 'operator' });
       await notices.paymentWaits(day, waiting, await holdsGone(waiting.id).catch(() => false)).catch(() => {});
