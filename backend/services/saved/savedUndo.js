@@ -52,6 +52,11 @@ async function putBack(rows, userId) {
   let back = 0;
   for (const { table, row } of rows) {
     if (!(table in TABLES) || String(row.user_id) !== String(userId)) continue;
+    // A shop watch comes back only while there is a place for it: ten are the most.
+    if (table === 'SavedSearch' && row.filters?.shops === true) {
+      if (await require('../marketplace/watchPlaces').putBack(row)) back += 1;
+      continue;
+    }
     let error;
     if (table === 'ListingSave') {
       try {

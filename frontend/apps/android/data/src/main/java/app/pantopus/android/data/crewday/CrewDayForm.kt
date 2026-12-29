@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,6 +33,10 @@ data class CrewDayForm(
     val discoverable: Boolean = false,
     val minutesPerHome: Int? = null,
     val busy: List<CrewDayBusyDto> = emptyList(),
+    /** The backup date, or empty for none; its hours are the visit's own unless changed. */
+    val rainDate: String = "",
+    val rainStart: String = "",
+    val rainEnd: String = "",
     val replyHours: Int = 24,
     val taxRateBp: Int = 0,
     val included: List<String> = emptyList(),
@@ -64,6 +69,7 @@ data class CrewDayForm(
                 "discoverable" to discoverable,
                 "minutes_per_home" to minutesPerHome,
                 "busy" to JSONArray(busy.map { JSONObject().put("start", it.start).put("end", it.end) }),
+                "rain_date" to rainDate.takeIf(String::isNotEmpty)?.let { rainJson() },
                 "reply_hours" to replyHours,
                 "tax_rate_bp" to taxRateBp,
                 "included" to JSONArray(included.map(String::trim).filter(String::isNotEmpty)),
@@ -77,6 +83,36 @@ data class CrewDayForm(
             all.filterKeys { fields == null || it in fields }.forEach { (key, value) -> body.put(key, value ?: JSONObject.NULL) }
         }
     }
+
+    private fun rainJson(): JSONObject =
+        JSONObject()
+            .put("date", rainDate)
+            .put("window_start", rainStart.ifEmpty { windowStart })
+            .put("window_end", rainEnd.ifEmpty { windowEnd })
+
+    /** What an offer for a street that asked says: its street, service and place come from the request. */
+    fun offer(
+        note: String,
+        hours: Int,
+    ): JSONObject = json(OFFERED).put("note", note.trim()).put("hours", hours)
+
+    /** What a template keeps: nothing about a street, a date or a home. */
+    fun template(): JSONObject = json(KEPT)
+
+    /** This form with a service's saved prices and work; its own street, date and hours stay. */
+    fun using(template: CrewDayTemplateDto): CrewDayForm =
+        copy(
+            taxRateBp = template.taxRateBp,
+            included = template.included,
+            excluded = template.excluded,
+            outsideOnly = template.outsideOnly,
+            prepNote = template.prepNote.orEmpty(),
+            capacity = template.capacity ?: capacity,
+            radiusM = template.radiusM ?: radiusM,
+            minutesPerHome = template.minutesPerHome ?: minutesPerHome,
+            priceOptions = template.priceOptions.map { it.copy(id = null) },
+            addOns = template.addOns.map { it.copy(id = null) },
+        )
 
     /** Every field as it stands, to come back to after the app was closed; [kept] reads it. Prices are kept as typed, elsewhere. */
     fun keep(): JSONObject =
@@ -95,6 +131,7 @@ data class CrewDayForm(
 
         fun lines(key: String): List<String> = saved.optJSONArray(key)?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
         val jobs = saved.optJSONArray("busy")
+        val rain = saved.optJSONObject("rain_date")
         return copy(
             service = words("service").orEmpty(),
             streetLabel = words("street_label").orEmpty(),
@@ -118,6 +155,9 @@ data class CrewDayForm(
                     val job = jobs?.optJSONObject(at)
                     CrewDayBusyDto(job?.optString("start").orEmpty(), job?.optString("end").orEmpty())
                 },
+            rainDate = rain?.optString("date").orEmpty(),
+            rainStart = rain?.optString("window_start").orEmpty(),
+            rainEnd = rain?.optString("window_end").orEmpty(),
             replyHours = saved.optInt("reply_hours", replyHours),
             included = lines("included"),
             excluded = lines("excluded"),
@@ -137,6 +177,13 @@ data class CrewDayForm(
             }
 
     companion object {
+        private val KEPT =
+            listOf(
+                "price_options", "add_ons", "included", "excluded", "outside_only", "prep_note", "tax_rate_bp", "capacity", "radius_m",
+                "minutes_per_home",
+            )
+        private val OFFERED = KEPT + listOf("service_date", "window_start", "window_end", "commitment", "min_homes", "rain_date")
+
         /** A blank form for the crew's first service, or for a street that asked ([request]). */
         fun blank(
             list: CrewDayListDto,
@@ -176,6 +223,9 @@ data class CrewDayForm(
                 discoverable = day.discoverable,
                 minutesPerHome = day.minutesPerHome,
                 busy = if (repeat) emptyList() else day.busy.orEmpty(),
+                rainDate = day.rainDate?.date.orEmpty().takeUnless { repeat }.orEmpty(),
+                rainStart = day.rainDate?.windowStart.orEmpty(),
+                rainEnd = day.rainDate?.windowEnd.orEmpty(),
                 replyHours = day.replyHours,
                 taxRateBp = day.taxRateBp,
                 included = day.included,

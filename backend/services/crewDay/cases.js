@@ -316,6 +316,9 @@ const LINES = {
   // The household reads that work stopped, never who is hurt or what the crew wrote about it.
   work_stopped: (d, day, side) => (side === 'household' ? require('./stops').REASONS[d.reason].home : `Stopped work: ${require('./stops').REASONS[d.reason].crew.toLowerCase()}.${d.note ? ` ${d.note}` : ''}`),
   stop_note: (d) => d.note,
+  late_stop: (d) => `Pressed Stop, too late to stop the visit: ${require('./stops').REASONS[d.reason].crew.toLowerCase()}.${d.note ? ` ${d.note}` : ''}`,
+  late_stop_sent: (d) => `Told Pantopus support: ${require('./stops').REASONS[d.reason].crew.toLowerCase()}.`,
+  late_stop_answered: (d) => `Answered. ${d.note}`,
   stop_reported: (d) => [d.done.length ? `Done: ${d.done.join('. ')}.` : null, d.note].filter(Boolean).join(' ') || 'Added photos of what was done.',
   stop_cleared: (d) => `Said that work may go on. ${d.note}`,
   problem_note: (d) => d.note,

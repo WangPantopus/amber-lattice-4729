@@ -49,6 +49,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
@@ -143,6 +144,7 @@ fun CrewDayBoardScreen(
         }
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
+            if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             BoardFirst(page, busy, actions, ::open)
             val onDay = page.onTheDay
@@ -278,7 +280,8 @@ private fun Route(
     onDate: (String) -> Unit,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
-    val next = route.nextStop()
+    val held by viewModel.held.collectAsStateWithLifecycle()
+    val next = route.nextStop(held)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (next != null) {
             StopCard(
@@ -372,6 +375,10 @@ private fun NoHomes(
     }
 }
 
+/** A percent only where it is true for every home of the day; the amount is the server's own. */
+private fun CrewDayMoneyDto.feeLabel(): String =
+    feePct?.takeIf { !feeMixed && it > 0 }?.let { "Pantopus fee (${percent(it)} before tax)" } ?: "Pantopus fee"
+
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @Composable
 private fun Money(
@@ -403,16 +410,23 @@ private fun Money(
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
             Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
-                "${homes(money.homes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
                 color = ink,
             )
+            if (money.stoppedHomes > 0) {
+                Text(
+                    "Without ${homes(money.stoppedHomes)} where work stopped, until a price is agreed.",
+                    style = PantopusTextStyle.small,
+                    color = ink,
+                )
+            }
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(
             listOf(
                 CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText("Pantopus fee (${percent(money.feePct)} before tax)", crewDollars(-money.feeCents)),
+                CrewDayRowText(money.feeLabel(), crewDollars(-money.feeCents)),
             ),
             ink = ink,
             quiet = ink,
@@ -441,6 +455,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
                 CrewDayRowText("Goes ahead", ahead).takeUnless { over },
                 CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
+                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeUnless { over },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),

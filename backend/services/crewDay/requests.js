@@ -45,6 +45,8 @@ const REMIND_AFTER_DAYS = 1;
 const ASK_OTHERS_AFTER_DAYS = 2;
 // How many crews hear of a request at once.
 const CREWS_AT_ONCE = 3;
+// A crew that was asked counts as one of them for a day (an hour less, so that the daily look is never a minute early).
+const ASKED_FOR_MS = 23 * 60 * 60 * 1000;
 const CONFIRM_WAIT_DAYS = 3;
 const NAMED_DAYS = 10;
 
@@ -166,17 +168,18 @@ async function askOthers(request, userId) {
 
 // ── An open request's own story ────────────────────────────────
 
-const noStory = () => ({ told: new Set(), passed: new Set(), started: new Map() });
-/** What happened to these requests so far: request id → { told, passed: business ids, started: business id → the day it still has for it }. */
+const noStory = () => ({ told: new Set(), toldAt: new Map(), passed: new Set(), offered: new Set(), started: new Map() });
+/** What happened to these requests so far: request id → { told, passed, offered: business ids, toldAt: business id → when, started: business id → the day it still has for it }. */
 async function storiesOf(ids) {
   const stories = new Map(ids.map((id) => [String(id), noStory()]));
   if (!ids.length) return stories;
-  const pages = await Promise.all(crews.chunks(ids, 100).map((some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data').in('crew_day_id', some)
-    .in('kind', ['request_sent', 'request_passed', 'request_started']).order('created_at').limit(1000)));
+  const pages = await Promise.all(crews.chunks(ids, 100).map((some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data, created_at').in('crew_day_id', some)
+    .in('kind', ['request_sent', 'request_passed', 'request_started', 'offer_sent']).order('created_at').limit(1000)));
   for (const { error } of pages) if (error) throw store.unavailable('request_stories', error);
-  for (const { crew_day_id: id, kind, data: d } of pages.flatMap((page) => page.data || [])) {
+  for (const { crew_day_id: id, kind, data: d, created_at: at } of pages.flatMap((page) => page.data || [])) {
     const story = stories.get(String(id));
-    if (kind === 'request_sent') for (const crew of d.business_user_ids || []) story.told.add(String(crew));
+    if (kind === 'request_sent') for (const crew of d.business_user_ids || []) { story.told.add(String(crew)); story.toldAt.set(String(crew), at); }
+    if (kind === 'offer_sent') story.offered.add(String(d.business_user_id));
     if (kind === 'request_passed') story.passed.add(String(d.business_user_id));
     if (kind === 'request_started') story.started.set(String(d.business_user_id), String(d.crew_day_id));
   }
@@ -185,18 +188,30 @@ async function storiesOf(ids) {
   for (const { started } of stories.values()) {
     for (const [crew, id] of started) {
       const day = days.get(id);
-      if (!day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone))) started.delete(crew);
+      if (!day || day.status === 'cancelled' || (rules.NOT_OPENED.includes(day.status) && day.service_date < rules.todayIn(day.timezone))) started.delete(crew);
     }
   }
   return stories;
 }
 
+/** How many more crews may be asked now: three at most have it before them at once. One that answered, or was asked a day ago, no longer counts. */
+function roomFor(story, now = Date.now()) {
+  const waiting = [...story.told].filter((id) => !story.passed.has(id) && !story.offered.has(id) && !story.started.has(id) && now - Date.parse(story.toldAt.get(id)) < ASKED_FOR_MS);
+  return Math.max(0, CREWS_AT_ONCE - waiting.length);
+}
+
 /** Tells the next few local crews that do this work and haven't heard yet, best first. Answers the ones told now. */
 async function tell(request, story = noStory(), { homes = 1 } = {}) {
-  const found = (await crews.forRequest(request, { limit: CREWS_AT_ONCE + story.told.size + story.passed.size })).filter((crew) => !story.told.has(crew.id) && !story.passed.has(crew.id)).slice(0, CREWS_AT_ONCE);
+  const room = roomFor(story);
+  if (!room) return [];
+  const found = (await crews.forRequest(request, { limit: CREWS_AT_ONCE + story.told.size + story.passed.size })).filter((crew) => !story.told.has(crew.id) && !story.passed.has(crew.id)).slice(0, room);
+  return sendTo(request, found, { homes });
+}
+/** Asks exactly these crews, in this order. */
+async function sendTo(request, found, { homes = 1, byUserId = null } = {}) {
   if (!found.length) return [];
   // Written first, so that a stop halfway never tells the same crew twice.
-  await store.addEvent({ day: request, actorRole: 'system', kind: 'request_sent', data: { business_user_ids: found.map((crew) => crew.id) }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorUserId: byUserId, actorRole: byUserId ? 'operator' : 'system', kind: 'request_sent', data: { business_user_ids: found.map((crew) => crew.id) }, visibleTo: 'operator' });
   for (const crew of found) await notices.requestNearby(request, crew.id, crews.distanceText(crew.meters), { homes }).catch(() => {}); // eslint-disable-line no-await-in-loop
   return found;
 }
@@ -397,10 +412,10 @@ async function streetOfRequest(request, businessUserId) {
 }
 
 /** The crew started a day for a request. The household hears once it opens. */
-async function link(request, day) {
+async function link(request, day, { byUserId = null } = {}) {
   if (!request.business_user_id) {
     for (const one of await streetOfRequest(request, day.business_user_id)) {
-      await store.addEvent({ day: one, actorRole: 'crew', kind: 'request_started', data: { business_user_id: day.business_user_id, crew_day_id: day.id }, visibleTo: 'operator' }); // eslint-disable-line no-await-in-loop
+      await store.addEvent({ day: one, actorUserId: byUserId, actorRole: byUserId ? 'operator' : 'crew', kind: 'request_started', data: { business_user_id: day.business_user_id, crew_day_id: day.id }, visibleTo: 'operator' }); // eslint-disable-line no-await-in-loop
     }
     return;
   }
@@ -493,7 +508,7 @@ async function withdraw(requestId, userId) {
   if (request.status === 'requested') {
     const days = await store.daysById(started).catch(() => new Map());
     // eslint-disable-next-line no-await-in-loop -- a crew or two
-    for (const day of days.values()) if (['draft', 'pending_review'].includes(day.status)) await notices.requestWithdrawn(request, day).catch(() => {});
+    for (const day of days.values()) if (['draft', 'pending_review', 'awaiting_crew'].includes(day.status)) await notices.requestWithdrawn(request, day).catch(() => {});
   }
   return { withdrawn: true };
 }
@@ -662,4 +677,4 @@ async function joinedBy(userId) {
   return [...(await store.daysById(data.map((row) => row.request_id))).values()].filter((r) => ['requested', 'offer_ready'].includes(r.status) && String(r.created_by) !== String(userId));
 }
 
-module.exports = { change, page, pages, joinedBy, secondHome, active, create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link, answerFrom, decline, withdraw, runWaiting, keepLooking };
+module.exports = { openFor, activeFrom, roomFor, sendTo, CREWS_AT_ONCE, change, page, pages, joinedBy, secondHome, active, create, answer, card, stillShown, storiesOf, streetOf, waitingFor, noneWaitingText, waitingLine, forCrew, link, answerFrom, decline, withdraw, runWaiting, keepLooking };

@@ -69,7 +69,7 @@ export const FILTER_PILLS = [
   { key: 'nearby', label: '< 1 mi' },
   { key: 'new_today', label: 'New Today' },
   { key: 'remote', label: 'Remote' },
-  { key: 'price_0_25', label: 'Under $25' },
+  { key: 'price_0_25', label: 'Up to $25' },
   { key: 'price_25_100', label: '$25–100' },
   { key: 'price_100_up', label: '$100+' },
 ] as const;
