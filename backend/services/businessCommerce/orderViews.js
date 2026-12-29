@@ -28,7 +28,7 @@ const CLOSED = ['completed', 'declined', 'cancelled', 'expired', 'no_show'];
 const RELEASED = ['declined', 'cancelled', 'expired'];
 const CAPTURED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refund_pending', 'disputed']);
 // The card's side of an ended order is over, for certain. Any other word, an unknown one too, is still being settled.
-const NOTHING_HELD = new Set(['canceled', 'authorization_failed', 'none', 'setup_pending', 'ready_to_authorize']);
+const NOTHING_HELD = new Set(['canceled', 'none', 'setup_pending', 'ready_to_authorize']);
 const NO_SHOW_GRACE_MS = 30 * 60 * 1000;
 
 const money = (cents) => shared.money(cents);
