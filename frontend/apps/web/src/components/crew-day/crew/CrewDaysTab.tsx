@@ -49,7 +49,12 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-xl font-bold text-app-text">Crew Days</h2><p className="text-sm leading-5 text-app-text-secondary">Serve several homes on one trip. Pantopus keeps {list.fee_pct}% of each price before tax, card processing included.</p></div>
-        {list.can_edit && list.readiness.ready && <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${crewButton} !w-auto`}><Plus className="h-4 w-4" aria-hidden />Create a Crew Day</Link>}
+        {list.can_edit && list.readiness.ready && (
+          <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
+            <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${crewButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Plus className="h-4 w-4" aria-hidden />Create a Crew Day</Link>
+            {!empty && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${secondaryButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Clock className="h-4 w-4 flex-none" aria-hidden />Fill my schedule</Link>}
+          </div>
+        )}
       </div>
       {!list.readiness.ready && list.can_edit && (
         <StateCard tone="warn" title="Before you open a Crew Day" body="Homes reserve with a card, so your page and payouts have to be ready first.">
@@ -57,8 +62,11 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
             {list.readiness.missing.includes('set_up_payouts') && <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={`${secondaryButton} !w-auto`}>Set up payouts</Link>}</div>
         </StateCard>
       )}
+      {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={list.paid_routes.text} />}
+      {group('Needs you', list.needs_you)}
+      {group('Coming up', list.active)}
       {list.requests.length > 0 && (
-        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Streets that want a crew</h3>
+        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>
           {list.requests.map((request) => (
             <Card key={request.id}><p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p><p className="text-sm leading-5 text-app-text-secondary">{months(request.months)}. {request.detail}</p>
               {request.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.note}”</p>}
@@ -67,8 +75,6 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </section>
       )}
       {list.requests_note && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{list.requests_note}</p>}
-      {group('Needs you', list.needs_you)}
-      {group('Open', list.active)}
       {group('Drafts', list.drafts)}
       {group('Past', list.past)}
       {empty && list.readiness.ready && (
@@ -79,7 +85,6 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
             {list.can_edit && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${secondaryButton} mt-3`}>Fill a day</Link>}</Card>
         </div>
       )}
-      {!empty && list.can_edit && list.readiness.ready && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${secondaryButton} !w-auto`}><Clock className="h-4 w-4" aria-hidden />Fill my remaining schedule</Link>}
       <BottomSheet open={declining !== null} onClose={() => setDeclining(null)} title={declining?.any_crew ? 'Pass on this street?' : "Tell them you can't make it"}>
         <div className="space-y-4 pb-4">{declining?.any_crew ? <p className="text-sm leading-5 text-app-text-secondary">It leaves your list for good. Other crews can still take it, and nobody is told you passed.</p> : <Field label="A short note (optional)">{(p) => <TextArea {...p} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're full until April." />}</Field>}<button type="button" className={crewButton} disabled={busy} onClick={() => void decline()}><Busy on={busy}>{declining?.any_crew ? 'Pass' : 'Send'}</Busy></button></div>
       </BottomSheet>

@@ -71,19 +71,49 @@ export function CrewLine({ crew, href }: { crew: crewDays.CrewDayCrew; href?: st
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={src} alt="" className="h-11 w-11 flex-none rounded-xl object-cover" />
         : <span aria-hidden className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-app-business-bg text-lg font-bold text-app-business">{crew.name.slice(0, 1).toUpperCase()}</span>}
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-[0.9375rem] font-semibold leading-5 text-app-text"><span className="truncate">{crew.name}</span>
+      <span className="min-w-[min(10rem,70%)] flex-1">
+        <span className="flex items-center gap-1.5 text-[0.9375rem] font-semibold leading-5 text-app-text"><span className="min-w-0 break-words">{crew.name}</span>
           {crew.verified && <BadgeCheck className="h-4 w-4 flex-none text-app-info" aria-hidden />}</span>
         <span className="flex flex-wrap items-center gap-x-3 text-[0.8125rem] leading-5 text-app-text-secondary">
-          {crew.verified && <span className="inline-flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Business documents checked</span>}
-          {crew.rating ? <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5" aria-hidden />{crew.rating.average.toFixed(1)} from {crew.rating.count} {crew.rating.count === 1 ? 'review' : 'reviews'}</span>
+          {crew.verified && <span className="inline-flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 flex-none" aria-hidden />Business documents checked</span>}
+          {crew.rating ? <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 flex-none" aria-hidden />{crew.rating.average.toFixed(1)} from {crew.rating.count} {crew.rating.count === 1 ? 'review' : 'reviews'}</span>
             : !crew.verified && <span>No reviews yet</span>}
         </span>
       </span>
     </>
   );
-  const box = 'flex w-full items-center gap-3 text-left';
+  const box = 'flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left';
   return href ? <a href={href} className={`${box} rounded-xl hover:opacity-80`}>{inside}<span className="flex-none text-sm font-semibold text-app-link">Profile</span></a> : <div className={box}>{inside}</div>;
+}
+
+/**
+ * A bar that stays in view at the foot of a phone's window (above the app's own tab bar, where there is one) and stands in
+ * its column on a wide one. In a very low window it scrolls. `aboveFoot` goes on the page around it: a field reached by the
+ * keyboard then stops above the bar, not under it.
+ */
+export const aboveFoot = '[&_:is(input,textarea,button,a,select)]:scroll-mb-40';
+export const footBar = 'sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 border-t border-app-border bg-app-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 [@media(max-height:30rem)]:static';
+
+/** In the app the round plus stands over the bar's right end: its buttons stop short of it. */
+export const besidePlus = 'pr-24 lg:pr-0';
+
+/** On a signed-in page the round chat and plus buttons stand at the window's right edge until it is wide enough for both. */
+export const besideRound = 'lg:pr-24 min-[1360px]:pr-4';
+
+/** After a press that couldn't go on: to the first field that says what is missing. */
+export const toFirstMissing = (form: HTMLElement | null) => requestAnimationFrame(() => form?.querySelector<HTMLElement>('[aria-invalid="true"], [data-missing="true"] input')?.focus());
+
+/** "Mon, Dec 28 at 11:33 PM", where the visit is. */
+export const whenIn = (iso: string, timeZone: string) => { const at = new Date(iso); return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' })} at ${at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })}`; };
+
+/** One fact with its own small picture. */
+export function Fact({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return <li className="flex gap-2.5 text-sm leading-5 text-app-text-strong"><Icon className="mt-0.5 h-4 w-4 flex-none text-app-text-secondary" aria-hidden />{children}</li>;
+}
+
+/** "Canceling: free until the crew starts." */
+export function Term({ name, children }: { name: string; children: ReactNode }) {
+  return <p className="text-sm leading-5 text-app-text-secondary"><strong className="font-semibold text-app-text">{name}:</strong> {children}</p>;
 }
 
 export function When({ children }: { children: ReactNode }) {
@@ -99,13 +129,16 @@ export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; str
     <dl className="divide-y divide-app-border-subtle">
       {rows.map((row, i) => (
         <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm leading-5">
-          <dt className={row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}>{row.label}</dt>
-          <dd className={`min-w-0 break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
+          <dt className={`min-w-0 break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
+          <dd className={`break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
         </div>
       ))}
     </dl>
   );
 }
+
+/** The words beside a total, with the tax that is inside it. */
+export const totalLabel = (tax: number): ReactNode => <>Total{tax > 0 && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(tax)} sales tax</span>}</>;
 
 export function Card({ title, aside, children, className = '' }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -142,7 +175,7 @@ export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
 export function DollarInput({ cents, onCents, parse, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
   cents: number | null; onCents: (cents: number | null) => void; parse: (text: string) => number | null;
 }) {
-  const [typed, setTyped] = useState(cents === null ? '' : String(cents / 100));
+  const [typed, setTyped] = useState(cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0));
   return (
     <span className="relative block">
       <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-app-text-secondary">$</span>
@@ -151,12 +184,12 @@ export function DollarInput({ cents, onCents, parse, ...props }: Omit<InputHTMLA
   );
 }
 
-export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled }: {
-  checked: boolean; onChange: () => void; title: ReactNode; detail?: ReactNode; aside?: ReactNode; type?: 'radio' | 'checkbox'; name?: string; disabled?: boolean;
+export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false }: {
+  checked: boolean; onChange: () => void; title: ReactNode; detail?: ReactNode; aside?: ReactNode; type?: 'radio' | 'checkbox'; name?: string; disabled?: boolean; /** In the business's own colour. */ crew?: boolean;
 }) {
   return (
-    <label className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${checked ? 'border-primary-600 bg-app-info-bg' : 'border-app-border-strong bg-app-surface hover:bg-app-hover'} ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
-      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} className="mt-0.5 h-5 w-5 flex-none accent-primary-600" />
+    <label className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${checked ? (crew ? 'border-app-business bg-app-business-bg' : 'border-primary-600 bg-app-info-bg') : 'border-app-border-strong bg-app-surface hover:bg-app-hover'} ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
+      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
       <span className="min-w-0 flex-1 text-[0.9375rem] font-medium leading-6 text-app-text">{title}{detail && <span className="block text-[0.8125rem] font-normal leading-5 text-app-text-secondary">{detail}</span>}</span>
       {aside && <span className="flex-none text-[0.9375rem] font-semibold leading-6 tabular-nums text-app-text">{aside}</span>}
     </label>
@@ -173,9 +206,9 @@ export function Photos({ photos, label, lead = false }: { photos: crewDays.CrewD
   return (
     <ul className="flex flex-wrap gap-2">
       {photos.map((photo, i) => (
-        <li key={photo.path} className={lead && i === 0 ? 'w-full' : undefined}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
+        <li key={photo.path} className={!lead ? undefined : i === 0 ? 'w-full' : 'w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.34rem)]'}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${lead && i === 0 ? 'max-h-96 w-full' : 'h-20 w-20'}`} /></a></li>
+          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a></li>
       ))}
     </ul>
   );
