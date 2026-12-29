@@ -150,20 +150,34 @@ async function invitationView(day, crewName) {
   return { open, title, text, until_text: until, option_ids: open ? options : [] };
 }
 
+/** What the home ticks, and what is kept of it word for word. */
+const consentText = (booking) => `Hold ${rules.formatReceipt(booking.price_cents)} now and charge it after my 24 hours to look, unless I report a problem. The crew may see my address now.`;
+
+/** Homes still to be visited before this one today. */
+async function before(booking, day) {
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
+  const place = (b) => [b.route_position ?? 1e6, String(b.created_at)];
+  const [mine, at] = place(booking);
+  return onRoute(day, rows, () => false).filter((b) => b.id !== booking.id && !rules.workDone(b)).filter((b) => { const [theirs, then] = place(b); return theirs < mine || (theirs === mine && then < at); }).length;
+}
+const joinedTitle = (ahead) => (ahead ? 'You\'re on today\'s route' : 'You\'re next');
+
 /** On the household's page: beside its price, while its card is asked, and once it has joined. */
 async function homeView(booking, day) {
   const own = mark(booking);
   if (own) {
     const waits = rules.asking(booking);
-    return { state: waits ? 'asking' : 'joined', arrives_text: own.arrives_text, done_by_text: own.done_by_text, text: waits ? 'There\'s no visit until your card is held.' : 'The crew has your address now. These times are its estimate.' };
+    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), arrives_text: own.arrives_text, done_by_text: own.done_by_text, text: waits ? askingWords(booking)[1] : 'The crew has your address now. These times are its estimate.' };
   }
   if (booking.status !== 'price_offered' || bookings().isTaking(day)) return null;
   const found = await look(day, { exceptId: booking.id });
   if (!found) return null;
-  return found.open ? { state: 'price', ...arrival(found, day), text: `We check the time once more, then hold ${rules.formatReceipt(booking.price_cents)}.`,
-    consent_text: `Hold ${rules.formatReceipt(booking.price_cents)} now and charge it after my 24 hours to look, unless I report a problem. The crew may see my address now.` }
-    : { state: 'closed', arrives_text: null, done_by_text: null, text: REFUSED[found.reason] };
+  return found.open ? { state: 'price', title: 'A visit still fits today', ...arrival(found, day), text: `We check the time once more, then hold ${rules.formatReceipt(booking.price_cents)}.`,
+    consent_text: consentText(booking) }
+    : { state: 'closed', title: 'No visit fits today any more', arrives_text: null, done_by_text: null, text: REFUSED[found.reason] };
 }
+/** While its card is asked: a title and a sentence. */
+const askingWords = (booking) => (booking.hold_state === 'failed' ? ['Your bank wants your approval', 'Approve it with your bank, or try another card. There\'s no visit until your card is held.'] : ['Your card is being checked', 'There\'s no visit until your card is held.']);
 const arrival = (found, day) => ({ arrives_text: about(found.at, day), done_by_text: about(found.at, day, day.minutes_per_home) });
 
 // ── The card, and the place ────────────────────────────────────
@@ -216,7 +230,7 @@ async function keep(booking, now = Date.now()) {
 async function tell(day, booking, who = {}) {
   const notices = require('./notices');
   await store.addEvent({ day, booking, actorUserId: who.userId || booking.household_user_id || null, actorRole: 'household', kind: 'quote_accepted', visibleTo: 'both', data: { quote_no: booking.quote_no, total_cents: booking.price_cents, consent: booking.consent_text, walk_up: true } });
-  await notices.walkUpJoined(day, booking).catch(() => {});
+  await notices.walkUpJoined(day, booking, joinedTitle(await before(booking, day).catch(() => 1))).catch(() => {});
   await notices.homeJoined(day, booking).catch(() => {});
 }
 
@@ -259,6 +273,21 @@ async function finish(reserved, day, who) {
     throw UNSURE();
   }
   return { booking: await settle(held, who), approve: null };
+}
+
+/**
+ * Another card while the first one waits for its bank (POST /visits/:id/card): a new attempt. What was asked before is let go
+ * first, and it ends as every attempt does: with a visit, or with neither visit nor hold.
+ */
+async function anotherCard(booking, day, card, who) {
+  if (money.claimLive(booking.hold_claimed_at)) throw new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
+  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, thisTry(booking));
+  if (!next) return { booking: await checked(await money.readBooking(booking.id), who), approve: null };
+  if (!await money.allKnown(next).catch(() => false)) {
+    await undo(next, { unsure: true });
+    throw UNSURE();
+  }
+  return finish(next, day, who);
 }
 
 /** From a hold that stands to a visit, or to neither. */
@@ -311,4 +340,4 @@ async function run({ now = Date.now() } = {}) {
   return result;
 }
 
-module.exports = { applies, crewView, setSwitch, look, mustTake, priceUntil, invitationView, homeView, mustBeKnown, asked, finish, checked, run };
+module.exports = { applies, crewView, setSwitch, look, mustTake, priceUntil, invitationView, homeView, mustBeKnown, consentText, askingWords, anotherCard, asked, finish, checked, run };
