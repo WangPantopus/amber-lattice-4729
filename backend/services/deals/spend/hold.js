@@ -670,8 +670,7 @@ async function endedByUs(payment) {
 
 /** Stripe says that a card is held, and no payment of ours knows of it: one that is still being written is finished by sweep, and any other is let go right now. */
 async function turnedUp(intent) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('dispatch_state').eq('id', intent.metadata.agent_attempt_id).maybeSingle();
-  if (error) throw failed('Hold read failed', error);
+  const data = await require('../../marketplace/holdWatchman').unrecordedItem(intent);
   // One of another place that uses the same account, or one that holdWatchman.js has to look at.
   if (!data || data.dispatch_state === 'claiming') return;
   logger.error('deals.hold_turned_up_late', { attemptId: intent.metadata.agent_attempt_id });
