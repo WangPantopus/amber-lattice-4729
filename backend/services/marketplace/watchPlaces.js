@@ -31,7 +31,8 @@ const isRunning = (search) => isWatch(search) && !isHeld(search) && !hasEnded(se
 const takesPlace = (search, now = Date.now()) => isWatch(search) && !hasEnded(search, now)
   && (!isHeld(search) || now - Date.parse(search.filters.held) < HOLD_MS);
 
-const plain = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+// A phone types ’ where a computer types ': "mother’s day card" is one watch, not two.
+const plain = (text) => String(text || '').trim().replace(/\s+/g, ' ').replace(/[’‘ʼ`´]/g, "'").toLowerCase();
 const sameWords = (one, other) => plain(one.query) === plain(other.query);
 
 const pause = (least, most) => new Promise((resolve) => { setTimeout(resolve, least + Math.random() * (most - least)); });
