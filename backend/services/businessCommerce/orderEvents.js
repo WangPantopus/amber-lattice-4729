@@ -390,11 +390,4 @@ async function giftRefunded(order, { cents, key }) {
   await emailGuest(order, { subject: title, words: `${business.name} refunded ${shared.money(cents)} of your order ${order.order_number}. It is back ${where}.` });
 }
 
-/** Support put a guest's mistyped address right: the link to their order goes to the new one. */
-async function addressCorrected(order) {
-  const business = await businessOf(order);
-  await emailGuest(order, { subject: `Your order from ${business.name}`,
-    words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
-}
-
-module.exports = { addressCorrected, helpChanged, refundChanged, giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { helpChanged, refundChanged, giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

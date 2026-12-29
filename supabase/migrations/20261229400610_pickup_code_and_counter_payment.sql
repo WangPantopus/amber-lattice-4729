@@ -325,6 +325,8 @@ BEGIN
   IF p_matches IS NULL OR p_code_version IS NULL OR p_actor IS NULL THEN RAISE EXCEPTION 'hand_over_business_order: p_matches, p_code_version and p_actor are required'; END IF;
   SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_NOT_FOUND'); END IF;
+  -- Asked again now that the order is locked: someone taken off the team a moment ago hands nothing over.
+  IF NOT business_has_permission(o.business_user_id, 'orders.manage', p_actor) THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_ALLOWED'); END IF;
   v_now := clock_timestamp();
   IF NOT o.pickup_code_required THEN RETURN jsonb_build_object('ok', false, 'error', 'NO_CODE', 'current_status', o.status); END IF;
   -- The same tap again, or a lost answer: it was handed over with this very code, and nothing happens twice.
@@ -361,6 +363,8 @@ BEGIN
   IF p_actor IS NULL OR p_paid IS NULL THEN RAISE EXCEPTION 'record_counter_payment: p_actor and p_paid are required'; END IF;
   SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_NOT_FOUND'); END IF;
+  -- Asked again now that the order is locked: someone taken off the team a moment ago records nothing.
+  IF NOT business_has_permission(o.business_user_id, 'orders.manage', p_actor) THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_ALLOWED'); END IF;
   IF o.payment_mode <> 'pay_at_pickup' THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_AT_PICKUP', 'current_status', o.status); END IF;
   IF (o.counter_paid_at IS NOT NULL) = p_paid THEN RETURN jsonb_build_object('ok', true, 'changed', false, 'order', to_jsonb(o)); END IF;
   IF o.status NOT IN ('accepted', 'preparing', 'ready') THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_ALREADY_CLOSED', 'current_status', o.status); END IF;

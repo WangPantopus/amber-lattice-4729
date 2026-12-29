@@ -947,17 +947,9 @@ async function counterPayment(order, paid, { actorId }) {
   return done.order;
 }
 
-/** Support put a mistyped address right (routes/adminOrders.js). */
-async function correctGuestEmail(order, email) {
-  const saved = await transition(order.id, null, null, { guest_email: email });
-  if (!saved.ok) throw notFound();
-  await events.addressCorrected(saved.order);
-  return saved.order;
-}
-
 /** A new pickup code for the buyer; the one before stops working. */
-async function newPickupCode(order, { unlock = false } = {}) {
-  const now = await pickupCode.replace(order, { unlock });
+async function newPickupCode(order) {
+  const now = await pickupCode.replace(order);
   await events.helpChanged(now).catch(() => null);
   return now;
 }
@@ -1718,7 +1710,7 @@ async function sweepStale({ limit = 50 } = {}) {
 }
 
 module.exports = {
-  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, correctGuestEmail, decline, buyerCancel, expire, cancelRefunded, refund,
+  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,

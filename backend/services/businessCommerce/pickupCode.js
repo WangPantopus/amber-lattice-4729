@@ -9,7 +9,7 @@
  *  - The code is not in the database: it is worked out here from the order, `pickup_code_version` and the server's key. So nothing the shop's
  *    team can read has it, and no notice, email or log line does either. The buyer's own page shows it once the order is ready.
  *  - Five wrong tries close the order's handover for 15 minutes (hand_over_business_order counts them under the row lock).
- *  - A new code ends the one before. The buyer may ask for one; Pantopus support may too, and may lift the 15 minutes (routes/adminOrders.js).
+ *  - A new code ends the one before. The buyer asks for it on their order; the 15 minutes go on all the same.
  *  - Money taken at the counter is recorded on its own, once, before the handover (record_counter_payment). Pantopus moves none of it.
  */
 
@@ -40,6 +40,7 @@ function refusal(answer, order) {
   const number = order.order_number;
   switch (answer.error) {
     case 'ORDER_NOT_FOUND': return fail(404, 'NOT_FOUND', 'Not found');
+    case 'NOT_ALLOWED': return fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
     case 'NO_CODE': return fail(409, 'NO_PICKUP_CODE', `Order ${number} has no pickup code. Mark it picked up instead.`);
     case 'NOT_READY': return fail(409, 'NOT_READY', `Mark order ${number} ready first. The customer gets their code then.`);
     case 'PAYMENT_NOT_RECORDED': return fail(409, 'PAYMENT_NOT_RECORDED', `Take the ${shared.money(order.total_cents)} and record it first.`);
@@ -89,8 +90,8 @@ async function counterPayment(order, paid, actorId) {
   return { order: done.order, changed: done.changed };
 }
 
-/** A new code; the one before stops working. `unlock`: also ends the 15 minutes (support only). */
-const replace = async (order, { unlock = false } = {}) => (await ask('replace_pickup_code', order, { p_unlock: unlock })).order;
+/** A new code; the one before stops working. The 15 minutes after five wrong tries go on. */
+const replace = async (order) => (await ask('replace_pickup_code', order, {})).order;
 
 /** What a tap on "Picked up" is told for an order that has a code. Said by the server, so that an older app says it too. */
 const codeNeeded = (order) => fail(409, 'PICKUP_CODE_REQUIRED', order.status === 'ready'
