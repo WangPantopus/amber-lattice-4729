@@ -34,7 +34,9 @@ export default function SaveTaskSearch({ words, filters, place, radiusMiles, fin
   /** Reads the person's area again, once they chose one. */
   findPlace: () => Promise<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
+  // Keep the settings the person saw even if the query refreshes while editing.
+  const [dialog, setDialog] = useState<{ saved: SavedTaskSearch | null } | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [choosingPlace, setChoosingPlace] = useState(false);
   const kind = filters.categories?.[0];
   const looks = Boolean(words.trim() || kind || filters.minPrice || filters.maxPrice || filters.max_distance);
@@ -47,34 +49,62 @@ export default function SaveTaskSearch({ words, filters, place, radiusMiles, fin
   if (!looks) return null;
 
   const saved = searches.data?.find((one) => isSame(one, words, filters)) ?? null;
+  const previous = dialog?.saved;
+  const open = () => {
+    setConflict(false);
+    setDialog({ saved });
+  };
   const miles = filters.max_distance ? Math.round((filters.max_distance / METERS_PER_MILE) * 10) / 10 : radiusMiles;
   return (
     <>
-      <SaveSearchButton saved={saved !== null} onClick={() => (place ? setOpen(true) : setChoosingPlace(true))} testId="gigs.saveSearch" />
+      <SaveSearchButton saved={saved !== null} onClick={() => (place ? open() : setChoosingPlace(true))} testId="gigs.saveSearch" />
       {choosingPlace && (
         <ChangeLocationModal
           onClose={() => setChoosingPlace(false)}
-          onLocationChanged={() => void findPlace().then((found) => { if (found) setOpen(true); })}
+          onLocationChanged={() => void findPlace().then((found) => { if (found) open(); })}
         />
       )}
-      {open && place && (
+      {conflict && (
+        <p role="alert" className="text-sm text-app-text-secondary">
+          This search changed. Open it again to review the latest settings.
+        </p>
+      )}
+      {dialog && place && (
         <SaveSearchDialog
           words={[words.trim() ? `“${words.trim()}”` : null, kind, priceWords(filters)].filter(Boolean).join(' · ') || 'All tasks'}
           note={filters.deadline ? `“${TIME_LABELS[filters.deadline] ?? 'When'}” isn’t kept: a saved search looks at every day.` : undefined}
-          saved={saved && {
-            id: saved.id, miles: Number(saved.radius_miles) || null, tells: saved.notify, latitude: saved.latitude, longitude: saved.longitude,
-          }}
+          saved={previous ? {
+            id: previous.id, miles: Number(previous.radius_miles) || null, tells: previous.notify,
+            latitude: previous.latitude, longitude: previous.longitude,
+          } : null}
           place={place}
           distances={DISTANCES}
           lookingWithin={miles}
           things="tasks"
           searchesKey={SEARCHES_KEY}
-          onSave={(within, tells) => api.gigs.saveTaskSearch({
-            search: words.trim() || null, category: kind ?? null, min_price: filters.minPrice ?? null, max_price: filters.maxPrice ?? null,
-            latitude: place.latitude, longitude: place.longitude, radius_miles: within, notify: tells,
-          })}
+          onSave={async (within, tells) => {
+            const params = {
+              search: words.trim() || null, category: kind ?? null,
+              min_price: filters.minPrice ?? null, max_price: filters.maxPrice ?? null,
+              latitude: place.latitude, longitude: place.longitude, radius_miles: within, notify: tells,
+              previous: previous ? {
+                id: previous.id, name: previous.name, notify: previous.notify,
+                latitude: previous.latitude, longitude: previous.longitude, radius_miles: previous.radius_miles,
+              } : undefined,
+            };
+            try {
+              return await api.gigs.saveTaskSearch(params);
+            } catch (err) {
+              if ((err as { statusCode?: number }).statusCode === 409) {
+                setDialog(null);
+                setConflict(true);
+                void searches.refetch();
+              }
+              throw err;
+            }
+          }}
           onDelete={api.gigs.deleteSavedTaskSearch}
-          onClose={() => setOpen(false)}
+          onClose={() => setDialog(null)}
         />
       )}
     </>
