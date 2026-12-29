@@ -21,6 +21,7 @@ const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
+const hearAgain = require('../services/crewDay/hearAgain');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
 const messages = require('../services/crewDay/messages');
@@ -82,6 +83,9 @@ const seen = async (booking) => (review.waits(booking) ? review.start(booking.id
 
 // A guest who lost the link. The answer never says whether that address has a visit.
 router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
+// "Stop these emails": from the page the email leads to, and from a mail app's own button. Looking at a link stops nothing.
+router.post('/hear-again/stop', startLimiter, answer('hear_again_stop', async (req) => hearAgain.stop(req.body || {})));
+router.post('/hear-again/stop/:token', startLimiter, answer('hear_again_stop', async (req) => hearAgain.stop({ token: req.params.token })));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
@@ -142,6 +146,7 @@ router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
+router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
 router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
 
 // Into the home's shared record, only when asked: who reads it first, then the save.
@@ -208,6 +213,7 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
   const extra = await fn(req.params.id, req.user.id, req.body || {});
   return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
 });
+router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) => hearAgain.list(req.params.id, req.user.id)));
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
 router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
@@ -215,7 +221,7 @@ router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
 router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
-router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => changes.invitePast(id, userId)));
+router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId, body) => hearAgain.invite(id, userId, body)));
 router.post('/:id/route/order', verifyToken, crewDay('route_order', (id, userId, body) => dayOf.order(id, userId, body)));
 router.post('/:id/running-late', verifyToken, crewDay('running_late', (id, userId, body) => dayOf.runningLate(id, userId, body)));
 

@@ -37,6 +37,8 @@ function keys() {
   return all;
 }
 const sign = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
+/** The signatures of a text that count now, the one to give out first: for a link that does one thing and opens no visit. */
+const signatures = (text) => keys().map((key) => sign(key, text));
 const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
   return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -206,4 +208,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
+module.exports = { sign: signatures, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
