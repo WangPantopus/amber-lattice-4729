@@ -66,13 +66,13 @@ function textRank(item, text) {
 
 /**
  * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
- * Throws when the catalog can't be read.
+ * `itemIds`: only these items, all of them that match. Throws when the catalog can't be read.
  */
-async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false } = {}) {
+async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null } = {}) {
   if (!businessIds.length) return [];
-  return readByIds(businessIds, (ids) => {
+  return readByIds(itemIds || businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
-      .in('business_user_id', ids).eq('status', 'active')
+      .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active')
       .textSearch('search_tsv', lookFor(text), { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.

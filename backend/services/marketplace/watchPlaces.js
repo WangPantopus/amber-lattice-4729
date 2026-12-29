@@ -18,10 +18,12 @@ const logger = require('../../utils/logger');
 const { hasEnded } = require('./savedSearchWords');
 
 const MOST = 10;
-const MOST_TRIES = 4;
+const MOST_TRIES = 6;
 // A hold is taken off well before it stops counting for the others.
 const HOLD_MS = 60 * 1000;
 const START_WITHIN_MS = 30 * 1000;
+// One about to end may have lost its place to another by the time it is written: it is started again like one that has ended.
+const NEARLY_OVER_MS = 2 * 60 * 1000;
 
 const isWatch = (search) => search.filters?.shops === true;
 const isHeld = (search) => Boolean(search.filters?.held);
@@ -44,6 +46,8 @@ async function watchesOf(userId) {
 
 /** How many places are taken, but for `except`'s. */
 const placesTaken = (watches, except = null) => watches.filter((watch) => watch.id !== except?.id && takesPlace(watch)).length;
+/** No place, and none to wait for: a held one may still step back. */
+const isFull = (watches, except = null) => watches.filter((watch) => watch.id !== except?.id && isRunning(watch)).length >= MOST;
 
 /** Only this very row, as it was read or written. */
 function exactly(query, row) {
@@ -68,7 +72,13 @@ async function run(watch) {
   if (all.some((other) => other.id !== watch.id && takesPlace(other) && sameWords(other, watch))) return { why: 'twice' };
   if (placesTaken(all) > MOST || Date.now() - Date.parse(watch.filters.held) > START_WITHIN_MS) return { why: 'full' };
   const running = await changeExactly(watch, { filters: { held: undefined } });
-  return running ? { watch: running } : { why: 'changed' };
+  if (!running) return { why: 'changed' };
+  // It took so long that the hold had stopped counting for the others: counted once more, now that it runs.
+  if (Date.now() - Date.parse(watch.filters.held) > HOLD_MS && placesTaken(await watchesOf(watch.user_id)) > MOST) {
+    const heldAgain = await changeExactly(running, { filters: { held: watch.filters.held } });
+    return heldAgain ? { why: 'full', written: heldAgain } : { why: 'changed' };
+  }
+  return { watch: running };
 }
 
 /**
@@ -99,7 +109,7 @@ async function runOrStepBack(watch, before = null) {
     await stepBack(watch, before).catch(() => {});
     throw err;
   }
-  if (came.why === 'full' || came.why === 'twice') await stepBack(watch, before);
+  if (came.why === 'full' || came.why === 'twice') await stepBack(came.written || watch, before);
   return came;
 }
 
@@ -117,7 +127,7 @@ async function start(wanted, place) {
     const all = await watchesOf(wanted.user_id);
     const same = all.find((watch) => sameWords(watch, wanted)) || null;
     const values = { ...place, ...(wanted.label ? { label: wanted.label } : {}), created_at: new Date().toISOString() };
-    if (same && isRunning(same)) {
+    if (same && isRunning(same) && !hasEnded(same, Date.now() + NEARLY_OVER_MS)) {
       // It has its place already.
       const changed = await changeExactly(same, values);
       if (changed) return { watch: changed, updated: true };
@@ -125,7 +135,7 @@ async function start(wanted, place) {
     }
     if (placesTaken(all, same) >= MOST) {
       // Two that take the last place at the same moment both step back; after a moment one of them may have it.
-      if (attempt === 1) return { full: true };
+      if (isFull(all, same)) return { full: true };
       continue;
     }
     let held;
@@ -149,26 +159,41 @@ async function start(wanted, place) {
   return { full: true };
 }
 
-/** Undo: puts a removed watch back while there is a place for it. @returns {Promise<boolean>} whether it, or the same one started again, is there */
+/**
+ * Undo: puts a removed watch back while there is a place for it. The answer is what is so in the end, also when the same Undo
+ * comes twice at once, or two for the same words: one watch runs, and both are told so.
+ * @returns {Promise<boolean>} whether it, or one for the same words, is there
+ */
 async function putBack(row) {
   const { held: _held, ...filters } = row.filters || {};
   const ended = hasEnded(row);
   for (let attempt = 1; attempt <= MOST_TRIES; attempt += 1) {
     if (attempt > 1) await pause(40, 300);
-    if (!ended && placesTaken(await watchesOf(row.user_id), row) >= MOST) {
-      if (attempt === 1) return false;
+    const all = await watchesOf(row.user_id);
+    const there = all.find((watch) => sameWords(watch, row) && takesPlace(watch));
+    if (there && isRunning(there)) return true;
+    // Somebody is starting it at this moment: how that ends is the answer.
+    if (there) continue;
+    const left = all.find((watch) => watch.id === row.id) || null;
+    if (left && ended) return true;
+    if (!ended && placesTaken(all, left) >= MOST) {
+      if (isFull(all, left)) return false;
       continue;
     }
-    const { data, error } = await supabaseAdmin.from('SavedSearch')
-      .upsert({ ...row, filters: { ...filters, ...(ended ? {} : hold()), rev: newRev() } }, { onConflict: 'id', ignoreDuplicates: true }).select();
-    // The person is gone (23503); the same search is there already (23505).
-    if (error?.code === '23503') return false;
-    if (error && error.code !== '23505') throw new Error(`Failed to put the watch back: ${error.message}`);
-    if (ended || !data?.length) return true;
-    const { why } = await runOrStepBack(data[0]);
-    if (why !== 'full') return true;
+    let held;
+    if (left) held = await changeExactly(left, { created_at: row.created_at, filters: hold() });
+    else {
+      const { data, error } = await supabaseAdmin.from('SavedSearch')
+        .upsert({ ...row, filters: { ...filters, ...(ended ? {} : hold()), rev: newRev() } }, { onConflict: 'id', ignoreDuplicates: true }).select();
+      // The person is gone.
+      if (error?.code === '23503') return false;
+      if (error) throw new Error(`Failed to put the watch back: ${error.message}`);
+      [held] = data || [];
+      if (ended) return true;
+    }
+    if (held && (await runOrStepBack(held, left)).watch) return true;
   }
-  return false;
+  return (await watchesOf(row.user_id)).some((watch) => sameWords(watch, row) && isRunning(watch));
 }
 
 module.exports = { MOST, isWatch, isHeld, isRunning, changeExactly, start, putBack };

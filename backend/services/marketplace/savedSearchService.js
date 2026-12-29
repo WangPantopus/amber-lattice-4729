@@ -109,18 +109,23 @@ async function matchNewListing(listing) {
       told.push(...some.filter((_, at) => shown[at]));
     }
     // A shop watch is looked at again and claimed first (shopWatches.js), and says nothing of what it is about.
-    const { NOTICE, claim, isQuietFor } = require('./shopWatches');
+    const { NOTICE, claim, settle, isQuietFor } = require('./shopWatches');
     const loud = [];
     const silent = [];
-    const matched = [];
+    const matchedBy = new Map();
+    const claimedBy = new Map();
     const now = Date.now();
     const tell = async (userId) => {
       const searches = byPerson.get(userId).filter((search) => !isWatch(search));
       const watches = [];
-      for (const watch of byPerson.get(userId).filter(isWatch)) if (await claim(watch, now).catch(() => false)) watches.push(watch);
+      for (const watch of byPerson.get(userId).filter(isWatch)) {
+        const claimed = await claim(watch, now).catch(() => null);
+        if (claimed) watches.push(claimed);
+      }
+      claimedBy.set(userId, watches);
       const [search = watches[0]] = searches;
       if (!search) return;
-      matched.push(...searches.map((one) => one.id));
+      matchedBy.set(userId, searches.map((one) => one.id));
       const notice = {
         userId,
         type: 'saved_search_match',
@@ -135,9 +140,16 @@ async function matchNewListing(listing) {
       (isWatch(search) && await isQuietFor(search, now) ? silent : loud).push(notice);
     };
     for (let i = 0; i < told.length; i += AT_ONCE) await Promise.all(told.slice(i, i + AT_ONCE).map(tell));
-    if (loud.length) await createBulkNotifications(loud);
-    if (silent.length) await createBulkNotifications(silent, { sendPush: false });
-    if (!matched.length) return { matchedCount: loud.length + silent.length };
+    const sent = [
+      ...(loud.length ? await createBulkNotifications(loud) : []),
+      ...(silent.length ? await createBulkNotifications(silent, { sendPush: false }) : []),
+    ];
+    // Only who was told counts as told: for the others the next one may come at once.
+    const reached = new Set(sent.map((notice) => String(notice.user_id)));
+    await Promise.all([...claimedBy].flatMap(([userId, watches]) => watches.map((watch) => settle(watch, reached.has(String(userId)))
+      .catch((err) => logger.warn('savedSearch.match.settle_error', { error: err.message })))));
+    const matched = [...matchedBy].filter(([userId]) => reached.has(String(userId))).flatMap(([, ids]) => ids);
+    if (!matched.length) return { matchedCount: reached.size };
 
     const { error } = await supabaseAdmin
       .from('SavedSearch')
@@ -145,7 +157,7 @@ async function matchNewListing(listing) {
       .in('id', matched);
     if (error) logger.warn('savedSearch.match.update_error', { error: error.message });
 
-    return { matchedCount: loud.length + silent.length };
+    return { matchedCount: reached.size };
   } catch (err) {
     logger.error('savedSearch.matchNewListing.error', { error: err.message });
     return { matchedCount: 0 };
@@ -199,6 +211,8 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
   const place = { latitude, longitude, radius_miles: radiusMiles, notify_new_matches: notify };
   if (filters.shops) {
     if (!words) throw refused('Search for something first.');
+    // What a shop sells isn't looked at by price, category or "Free" here, so a watch with one would tell of the wrong things.
+    if (Object.keys(filters).length > 1) throw refused('A watch looks for words only. Take the price and the other filters off first.', 'WATCH_FILTERS');
     const { watch, updated, full } = await start({ user_id: userId, query: words, filters, label }, place);
     if (full) throw refused(`You can watch for up to ${MAX_SHOP_WATCHES} things at a time. Take one off in Saved first.`, 'WATCH_LIMIT');
     return { search: await require('./shopWatches').begin(watch), updated };
