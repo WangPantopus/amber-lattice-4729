@@ -58,6 +58,9 @@ struct StorefrontBag: Codable, Hashable {
         var orderId: String?
         /// What was in the bag it was sent with (`StorefrontBag.contents`): a bag that is another one by now isn't emptied for it.
         var contents: String?
+
+        /// Went out with more than one bag and was never answered: no bag is known to be its own.
+        static let unsure = "?"
     }
 
     /// The time it will be picked up, when it isn't as soon as possible.
@@ -110,10 +113,14 @@ struct StorefrontBag: Codable, Hashable {
     }
 
     /// What would be ordered with it: the things in it and how many of each, however they are ordered, where and when it is picked
-    /// up, and its coupon.
+    /// up, its coupon, reward, gift card and note.
     var contents: String {
         let things = lines.map { "\($0.quantity)x\($0.id)" }.sorted()
-        return (things + [locationId ?? "", pickup?.startAt ?? "", coupon?.deliveryId ?? coupon?.code ?? ""]).joined(separator: "|")
+        let rest = [
+            locationId, pickup?.startAt, coupon?.deliveryId ?? coupon?.code, usesReward == true ? "reward" : nil, giftCardId,
+            note.trimmingCharacters(in: .whitespacesAndNewlines)
+        ]
+        return (things + rest.map { $0 ?? "" }).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -333,10 +340,14 @@ final class StorefrontBags {
         edit(businessId) { $0.attempt = attempt }
     }
 
-    /// The server's answer to a request: the order it made. Only that request is told, of the person who sent it.
-    func made(_ orderId: String, by requestId: String, businessId: String, account asked: String?) {
+    /// The server's answer to a request: the order it made, and the bag that is known to be its own. Only that request is told, of
+    /// the person who sent it.
+    func made(_ orderId: String, by requestId: String, with contents: String? = nil, businessId: String, account asked: String?) {
         guard asked == account, bags[businessId]?.attempt?.requestId == requestId else { return }
-        edit(businessId) { $0.attempt?.orderId = orderId }
+        edit(businessId) { bag in
+            bag.attempt?.orderId = orderId
+            if let contents { bag.attempt?.contents = contents }
+        }
     }
 
     /// That order, or a request nothing was made of, is off file. Another one begun meanwhile stays.

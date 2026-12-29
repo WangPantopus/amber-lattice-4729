@@ -517,6 +517,8 @@ export interface OrderErrorDetails {
   /** `ORDER_REQUEST_REUSED`: the order that request made, null when it is somebody else's. */
   order_id?: string | null;
   current_status?: OrderStatus | (string & {});
+  /** The same: how that order is paid. */
+  payment_mode?: OrderPaymentMode;
   /** The same, to the guest who made it: opens it. */
   guest_receipt_token?: string;
   reason?: string;

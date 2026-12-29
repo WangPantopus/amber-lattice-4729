@@ -44,7 +44,11 @@ const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6'
 const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
 
 const GUEST_ENDED = 'Your last order here ended. Open it and confirm your email to see how your card stands. Then you can order again.';
-const wentThrough = (guest: boolean) => `Your last order here went through: ${guest ? 'its receipt is in your email' : 'it’s in Orders, bookings & rewards'}. What’s in your bag now is another order.`;
+
+// The mark of a request that went out with more than one bag and was never answered: no bag is known to be its own.
+const UNSURE = '?';
+
+const wentThrough = (guest: boolean) => `Your last order here went through. ${guest ? 'Look for it in your email' : 'See it in Orders, bookings & rewards'} before you order what’s in your bag.`;
 
 /** An order this bag made before that came to nothing: its card never started, its time ran out, or it was taken back. */
 const cameToNothing = (order: Known) => !['open', 'in'].includes(became(order));
@@ -299,7 +303,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     const token = said?.guest_receipt_token ?? purchase.receiptToken ?? keptPurchase(`order:${made}`)?.receiptToken ?? null;
     if (keptPurchase(bagScope)?.requestId === purchase.requestId) keepPurchase(bagScope, { ...purchase, orderId: made, ...(token ? { receiptToken: token } : {}) });
     let order: Known | null = await asItIs(made, token)
-      ?? (said?.current_status ? { id: made, status: said.current_status as Known['status'], payment_mode: 'prepaid' } : null);
+      ?? (said?.current_status ? { id: made, status: said.current_status as Known['status'], payment_mode: said.payment_mode ?? 'prepaid' } : null);
     // Nobody authorized a card for it: it is given up for the new one.
     if (order && became(order) === 'open') order = await callOff(made, token);
     if (!order || became(order) === 'open') return MAYBE_ORDERED;
@@ -330,7 +334,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // in the email, since, and the server says which it is.
     let firstTry = !kept;
     const contents = contentsOf(bagOf(businessId));
-    let purchase: GuestPurchase = kept ? { ...kept, what, email, name, contents } : { requestId: requestId(), what, email, name, contents };
+    let purchase: GuestPurchase = kept ? { ...kept, what, email, name, contents: kept.orderId || (kept.contents ?? contents) === contents ? kept.contents ?? contents : UNSURE } : { requestId: requestId(), what, email, name, contents };
     const send = async () => {
       keepPurchase(bagScope, purchase);
       const answer = await asMyself(() => storefrontOrders.createOrder(businessId, {
@@ -341,7 +345,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         customer_note: note.trim() || null,
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
-      purchase = { ...purchase, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
+      purchase = { ...purchase, contents, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
       if (!superseded()) keepPurchase(bagScope, purchase);
       return answer;
     };

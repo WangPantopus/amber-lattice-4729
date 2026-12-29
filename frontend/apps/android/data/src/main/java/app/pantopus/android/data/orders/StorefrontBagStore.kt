@@ -74,9 +74,22 @@ data class StorefrontBag(
     val subtotalCents: Int get() = lines.sumOf { it.totalCents }
     val isEmpty: Boolean get() = lines.isEmpty()
 
-    /** What would be ordered with it, in short: the things in it and how many of each, however they are ordered, where, and its coupon. */
+    /**
+     * What would be ordered with it, in short: the things in it and how many of each, however they are ordered, where, its coupon, reward,
+     * gift card and note.
+     */
     val contents: String
-        get() = listOf(lines.map { "${it.quantity}x${it.key}" }.sorted(), locationId, offerDeliveryId, couponCode).hashCode().toString()
+        get() =
+            listOf(
+                lines.map { "${it.quantity}x${it.key}" }.sorted(),
+                locationId,
+                offerDeliveryId,
+                couponCode,
+                useReward,
+                giftCardId,
+                note.trim(),
+            )
+                .hashCode().toString()
 
     fun adding(line: BagLine): StorefrontBag {
         val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line, seenCents = null)
