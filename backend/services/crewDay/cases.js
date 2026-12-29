@@ -81,7 +81,9 @@ async function propose(bookingId, userId, body = {}) {
     return told;
   }
   if (!['finish', 'lower_price'].includes(body.kind)) throw invalid('Come back to finish, offer a lower price, or explain.', 'kind');
-  if (!settledWork(booking)) throw refuse('NOT_REPORTED', 'This work wasn\'t reported done. Offer the household another time instead.');
+  const partial = rules.stopped(booking) && Boolean(booking.started_at);
+  if (require('./stops').uncleared(booking)) throw refuse('NOT_CLEARED', require('./stops').NOT_CLEARED);
+  if (!settledWork(booking) && !partial) throw refuse('NOT_REPORTED', 'This work wasn\'t reported done. Offer the household another time instead.');
   if (caseOf(booking).return?.status === 'booked') throw refuse('RETURN_BOOKED', 'You already agreed to come back. Report that visit when it is done.');
   let terms;
   if (body.kind === 'finish') terms = returnVisit(day, body);
@@ -89,11 +91,15 @@ async function propose(bookingId, userId, body = {}) {
     if (!(await days.crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess) throw new CrewDayError(403, 'NOT_ALLOWED', 'Only someone who sets prices for the business can offer a lower price.');
     const total = body.total_cents;
     if (!Number.isInteger(total) || total < 0 || total > paysNow(booking)) throw invalid(`Offer a total from $0 to ${rules.formatReceipt(paysNow(booking))}.`, 'total_cents');
+    // Stopped work is never charged in full, unless the crew came back and finished it.
+    if (caseOf(booking).stopped && caseOf(booking).return?.status !== 'reported' && total >= paysNow(booking)) throw invalid(`The work was stopped before it was finished, so offer less than ${rules.formatReceipt(paysNow(booking))}.`, 'total_cents');
     if (booking.status !== 'paid' && total > 0 && total < MIN_CARD_CENTS) throw invalid('A card can\'t be charged less than $0.50. Offer that or more, or nothing at all.', 'total_cents');
     terms = { total_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), back_cents: paysNow(booking) - total };
   }
   const offer = { id: crypto.randomUUID(), kind: body.kind, status: 'open', ...terms, note, photo_paths: paths, sent_at: nowIso() };
-  const offered = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer, original_total_cents: caseOf(booking).original_total_cents ?? booking.price_cents }) }, (q) => unchanged(booking)(q.eq('problem_status', 'open')));
+  // A price for stopped work: from here on the visit counts as reported, and its case ends like any other.
+  const base = partial ? await require('./stops').asReported(booking, userId) : booking;
+  const offered = await bookings.transition(base, [base.status], { proposal: withCase(base, { offer, original_total_cents: caseOf(booking).original_total_cents ?? booking.price_cents }) }, (q) => unchanged(base)(q.eq('problem_status', 'open')));
   await store.addEvent({ day, booking: offered, actorUserId: userId, actorRole: 'crew', kind: 'problem_offered', data: { ...offer, replaces: caseOf(booking).offer?.status === 'open' ? caseOf(booking).offer.id : null }, visibleTo: 'both' });
   await notices.caseAnswered(day, offered, offerTitle(offer), note).catch(() => {});
   return offered;
@@ -267,7 +273,7 @@ async function acceptLate(booking) {
 /** One press opened it and nobody has said or decided anything since: its household can take it back. */
 function mistaken(booking) {
   const { offer, return: visit, with_support_at: help, appeals, closed_by: by } = caseOf(booking);
-  return isOpen(booking) && !caseOf(booking).late && !booking.problem_note && !booking.problem_photo_paths?.length && !offer && !visit && !help && !appeals && !by;
+  return isOpen(booking) && !caseOf(booking).late && !caseOf(booking).stopped && !caseOf(booking).incident && !booking.problem_note && !booking.problem_photo_paths?.length && !offer && !visit && !help && !appeals && !by;
 }
 
 /** POST /visits/:id/problem-withdraw: "It was a mistake." The money goes on from where it stood; the time to look isn't shortened by the pause. */
@@ -307,6 +313,11 @@ function moneyText(booking, side) {
 const LINES = {
   problem_opened: (d) => (d.kind === 'other' && !d.note ? 'Reported a problem.' : `Reported: ${problems.KINDS[d.kind]}.${d.note ? ` ${d.note}` : ''}`),
   report_late: (d, day) => `The crew's report came after midnight, with no start time.${d.captured_at ? ` Their phone says the photos are from ${rules.formatDeadline(d.captured_at, day.timezone)}.` : ''}`,
+  // The household reads that work stopped, never who is hurt or what the crew wrote about it.
+  work_stopped: (d, day, side) => (side === 'household' ? require('./stops').REASONS[d.reason].home : `Stopped work: ${require('./stops').REASONS[d.reason].crew.toLowerCase()}.${d.note ? ` ${d.note}` : ''}`),
+  stop_note: (d) => d.note,
+  stop_reported: (d) => [d.done.length ? `Done: ${d.done.join('. ')}.` : null, d.note].filter(Boolean).join(' ') || 'Added photos of what was done.',
+  stop_cleared: (d) => `Said that work may go on. ${d.note}`,
   problem_note: (d) => d.note,
   problem_explained: (d) => d.note,
   problem_offered: (d) => `${d.kind === 'finish' ? `Offered to come back ${visitText(d)}` : `Offered a total of ${rules.formatReceipt(d.total_cents)}`}. ${d.note}`,
@@ -330,8 +341,10 @@ async function view(booking, day, side, events, reader = {}) {
   const works = side === 'crew' && (reader.canEdit || reader.onRoute);
   const answerBy = booking.problem_due_at ? `Pantopus support answers by ${rules.formatDeadline(booking.problem_due_at, day.timezone)} if nothing is agreed.` : null;
   const showMoney = side !== 'crew' || reader.seesMoney;
+  // Reported work, or work that stopped after it began, once support has answered an urgent stop.
+  const priceable = settledWork(booking) || (rules.stopped(booking) && Boolean(booking.started_at) && !require('./stops').uncleared(booking));
   const signed = async (paths) => photos.signedUrls(paths || []);
-  const since = events.findLastIndex((e) => ['problem_opened', 'report_late'].includes(e.kind));
+  const since = events.findLastIndex((e) => ['problem_opened', 'report_late', 'work_stopped'].includes(e.kind));
   return {
     offer: offer ? {
       id: offer.id, kind: offer.kind, status: offer.status, note: offer.note, photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
@@ -342,14 +355,15 @@ async function view(booking, day, side, events, reader = {}) {
     return: visit ? { status: visit.status, visit_text: visitText(visit), note: visit.note || null, photos: await signed(visit.photo_paths) } : null,
     history: events.slice(Math.max(0, since)).filter((e) => LINES[e.kind] && (showMoney || !['refunded'].includes(e.kind))).map((e) => ({ at: e.created_at, at_text: rules.formatDeadline(e.created_at, day.timezone),
       who: e.actor_role === side ? 'you' : ['system', 'operator'].includes(e.actor_role) ? 'pantopus' : e.actor_role,
-      text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day) })),
+      text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day, side) })),
     can: {
       answer: side === 'household' && open && (offer?.status === 'open' || visit?.status === 'reported'),
       help: side === 'household' && open && !now.with_support_at,
       withdraw: side === 'household' && mistaken(booking),
       appeal: (side === 'household' || Boolean(reader.canEdit)) && side !== 'operator' && mayAppeal(booking, side),
       propose: works && open && !giveBack().pending(booking) && visit?.status !== 'booked',
-      lower_price: works && Boolean(reader.canEdit) && open && !giveBack().pending(booking) && settledWork(booking) && paysNow(booking) > 0 && visit?.status !== 'booked',
+      lower_price: works && Boolean(reader.canEdit) && open && !giveBack().pending(booking) && priceable && paysNow(booking) > 0 && visit?.status !== 'booked',
+      finish: works && open && !giveBack().pending(booking) && priceable && visit?.status !== 'booked',
       finish_done: works && open && visit?.status === 'booked' && visit.date <= rules.todayIn(day.timezone),
     },
     with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side === 'crew' ? 'crew' : 'household') : null,

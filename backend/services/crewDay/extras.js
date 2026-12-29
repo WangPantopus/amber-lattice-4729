@@ -67,6 +67,13 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
   return Math.floor(Math.min(free - here - others.reduce((sum, b) => sum + left(b), 0), untilNext - here));
 }
 
+/** Whether what is left on the route still fits today, for whoever is working it. Null while it does, or nobody can tell. */
+async function shortText(booking, day) {
+  if (!ON_ROUTE.includes(booking.status) || booking.missed_at || rules.stopped(booking) || !day.minutes_per_home || !day.confirmed_at || booking.service_date !== rules.todayIn(day.timezone)) return null;
+  const spare = await spareMinutes(booking, day, 0);
+  return spare < 0 ? `About ${Math.ceil(-spare / 5) * 5} minutes short for the homes left today.` : null;
+}
+
 // ── Reading ────────────────────────────────────────────────────
 
 /** The open proposal as both sides read it; null when there is none, or its time has passed. */
@@ -131,6 +138,7 @@ async function propose(bookingId, userId, body = {}) {
     throw new CrewDayError(403, 'NOT_ALLOWED', 'Only someone who sets prices for the business can propose extra work. Send them a note instead.');
   }
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
+  if (rules.stopped(booking)) throw new CrewDayError(409, 'STOPPED', 'Work is stopped at this home. Go on first, or agree with the household on what was done.');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
@@ -344,4 +352,4 @@ async function run() {
   return result;
 }
 
-module.exports = { open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+module.exports = { shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

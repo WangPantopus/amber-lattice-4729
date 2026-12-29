@@ -38,7 +38,7 @@ function visit(b, day, person) {
     charge_due_text: b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
     problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
       due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
-    can_refund: ['done', 'payment_failed', 'paid'].includes(b.status) && b.price_cents > b.refunded_cents,
+    can_refund: (['done', 'payment_failed', 'paid'].includes(b.status) || (rules.stopped(b) && Boolean(b.started_at))) && b.price_cents > b.refunded_cents,
   };
 }
 
@@ -57,6 +57,12 @@ async function dayCards(days) {
   return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null }));
 }
 
+/** A visit with its stop and its case: the same in the queue, on the day's page and in the answer to a decision. */
+async function whole(b, day, person) {
+  const stops = require('./stops');
+  return { ...visit(b, day, person), urgent: stops.urgent(b), stop: await stops.crewView(b, day, { operator: true }), case: await caseFor(b, day) };
+}
+
 /** GET /?tab= */
 async function list(tab) {
   const [waiting, open, done, troubled, asked] = await Promise.all([
@@ -69,7 +75,10 @@ async function list(tab) {
     waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
     problems: async () => {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
-      return Promise.all(troubled.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return { ...visit(b, day, people.get(String(b.household_user_id))), case: await caseFor(b, day) }; }));
+      const stops = require('./stops');
+      // Due soonest first as read, the urgent ones before all others.
+      const queue = [...troubled].sort((a, b) => Number(stops.urgent(b)) - Number(stops.urgent(a)));
+      return Promise.all(queue.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return whole(b, day, people.get(String(b.household_user_id))); }));
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
@@ -110,7 +119,7 @@ async function detail(dayId, operatorId) {
   if (!recent.length) await store.addEvent({ day, actorUserId: operatorId, actorRole: 'operator', kind: 'operator_viewed', visibleTo: 'operator' });
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const [facts, people, totals] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows)]);
-  const visits = await Promise.all(rows.map(async (b) => ({ ...visit(b, day, people.get(String(b.household_user_id))), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths), case: await caseFor(b, day) })));
+  const visits = await Promise.all(rows.map(async (b) => ({ ...await whole(b, day, people.get(String(b.household_user_id))), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
   return { day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits };
 }
 
@@ -141,4 +150,4 @@ async function prepare(operatorId, body = {}) {
   return require('./days').create(operatorId, { ...body, business_id: crew.id }, { operatorId });
 }
 
-module.exports = { list, detail, visit, households, notePilot, prepare };
+module.exports = { list, detail, whole, households, notePilot, prepare };
