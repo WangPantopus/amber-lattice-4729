@@ -190,7 +190,8 @@ fun CrewDayRequestScreen(
                 CrewDayPaused(page.paidRoutes)
                 CrewDayHeading(if (request.offers.size == 1) "One crew can come" else "${request.offers.size} crews can come")
                 CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
-                request.offers.forEach { offer -> OfferToCompare(offer, page.paidRoutes?.open != false, busy, viewModel) { choosing = offer.id } }
+                val taking = page.paidRoutes?.open != false
+                request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
             }
             CrewDayTimeline("What happened", request.steps)
             if (page.role == "nearby") Join(request.id, busy, viewModel)

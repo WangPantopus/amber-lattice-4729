@@ -169,7 +169,7 @@ fun CrewDaysTab(
             if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready
             if (canCreate && !empty) CreateButton(businessId, actions)
-            val mayOffer = list.readiness.ready && list.readiness.documentsVerified != false
+            val mayOffer = list.mayOffer()
             Section("Streets that want a crew", list.requests) { request ->
                 AskingStreet(
                     request,
@@ -190,9 +190,7 @@ fun CrewDaysTab(
                     },
                 )
             }
-            if (list.requests.isNotEmpty() && list.readiness.ready && !mayOffer) {
-                CrewDayQuiet("You can send offers once your business documents are checked.")
-            }
+            OffersWait(list)
             list.requestsNote?.takeIf(String::isNotBlank)?.let { CrewDayCard { CrewDayQuiet(it) } }
             Section("Needs you", list.needsYou) { DayRow(it, open) }
             if (canCreate && empty) FirstDay(businessId, actions)
@@ -254,6 +252,15 @@ private fun Readiness(
             }
         }
     }
+}
+
+/** The server takes an offer only from a crew whose documents were checked. */
+private fun CrewDayListDto.mayOffer(): Boolean = readiness.ready && readiness.documentsVerified != false
+
+@Composable
+private fun OffersWait(list: CrewDayListDto) {
+    if (list.requests.isEmpty() || !list.readiness.ready || list.mayOffer()) return
+    CrewDayQuiet("You can send offers once your business documents are checked.")
 }
 
 @Composable
