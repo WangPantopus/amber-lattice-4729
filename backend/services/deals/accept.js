@@ -12,7 +12,6 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
-const homes = require('../dispatch/homes');
 const pauses = require('../ai/pauses');
 const standing = require('../ai/rules');
 const notificationService = require('../notificationService');
@@ -76,10 +75,10 @@ function inDoubt(gig, more, covers) {
   return more.requires_insurance || more.deposit_required || fixedWork.said(more.required_tools) || fixedWork.said(more.special_instructions) || fixedWork.said(more.recurrence) || fixedWork.said(more.schedule_pattern) ? 'words' : null;
 }
 
-/** The poster can be counted on as far as we can see: an adult with a home we verified. A failed read is no yes. */
+/** Both the posted-price and negotiated paths require an eligible, verified poster. */
 async function posterStands(userId) {
   if (await gigEligibility.adultRefusal(userId, 'post tasks')) return false;
-  return (await homes.verifiedHomeIds(userId)).length > 0;
+  return verified.hasBoth(userId);
 }
 
 /** The yes to a job at its own price, as terms: everything asked for, in the first free hours. Null when it doesn't fit after all. */
@@ -296,7 +295,7 @@ async function tell(row, gig, bid, { settled = false } = {}) {
 
 /** Once for an instruction, with the way to it. */
 const tellVerify = (row) => standing.notify(row.user_id, {
-  title: 'Verify who you are to go on', body: 'Pantopus says yes to jobs for you only once your home and your identity are verified. Until then I find work for you, and you answer. Bids that are out stay.',
+  title: 'Verify who you are to go on', body: 'Pantopus can say yes only when you and the poster each have a verified home and identity. Until then I find work for you, and you answer. Bids that are out stay.',
   link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:not-verified`, ruleId: row.id, kind: 'deal_not_verified',
 });
 /** The server stopped between a yes and saying so: said now, once. A yes of the last two minutes is still being said by whoever wrote it. */

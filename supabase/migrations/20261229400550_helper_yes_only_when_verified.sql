@@ -1,4 +1,4 @@
--- Pantopus says yes to a job for a helper only when their home and their identity are verified (the founder, December 27, 2026; docs/product/deal-agent/21-hiring-hold-contract.md, section 3.1): the same question
+-- Pantopus says yes to a job for a helper only when the poster and helper each have a verified home and identity (the founder, December 29, 2026; docs/product/deal-agent/21-hiring-hold-contract.md, section 3.1): the same question
 -- as for a booking by itself (hiring_lacks, 20261229400214). Nothing else in send_bid_by_rule changes (20261229400440).
 --
 -- Backwards compatible: yes. The server before this one reads "not eligible" and goes on to the next job.
@@ -32,13 +32,13 @@ BEGIN
  starts := (p_bid->>'starts_at')::timestamptz; ends := (p_bid->>'ends_at')::timestamptz; until := (r.config->>'until')::timestamptz;
  IF starts IS NULL OR ends IS NULL OR ends <= starts OR starts <= clock_timestamp() + interval '2 hours' OR ends > until OR ends > r.ends_at THEN RETURN jsonb_build_object('error', 'OUTSIDE'); END IF;
 
- -- Both people, now: no block either way, a poster who lives somewhere we verified, a helper who is an adult, whom Stripe hasn't refused to pay out (gigEligibility.payeeRefusal), and whose home and identity are verified (hiring_lacks).
+ -- Both people, now: no block either way, a poster with a verified home and identity, a helper who is an adult, whom Stripe hasn't refused to pay out (gigEligibility.payeeRefusal), and whose home and identity are verified (hiring_lacks).
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = g.user_id AND blocked_user_id = r.user_id) OR (blocker_user_id = r.user_id AND blocked_user_id = g.user_id))
-   OR NOT EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = g.user_id AND is_active AND verification_status = 'verified')
+   OR cardinality(public.hiring_lacks(g.user_id)) IS DISTINCT FROM 0
    OR EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = r.user_id AND is_active AND age_band IN ('child', 'teen'))
    OR NOT EXISTS (SELECT FROM public."User" u WHERE u.id = r.user_id AND (u.adult_attested_at IS NOT NULL OR u.date_of_birth IS NOT NULL) AND (u.date_of_birth IS NULL OR u.date_of_birth <= (now() AT TIME ZONE 'UTC')::date - interval '18 years'))
    OR EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND requirements->>'disabled_reason' LIKE 'rejected%')
-   OR cardinality(public.hiring_lacks(r.user_id)) > 0 THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
+   OR cardinality(public.hiring_lacks(r.user_id)) IS DISTINCT FROM 0 THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
 
  b := jsonb_populate_record(NULL::public."GigBid", p_bid);
  IF p_thread_id IS NULL THEN
@@ -50,6 +50,14 @@ BEGIN
   IF NOT FOUND OR t.state <> 'agreed' OR t.agreed_revision IS DISTINCT FROM p_thread_revision OR t.expires_at <= clock_timestamp() THEN RETURN jsonb_build_object('error', 'OVER'); END IF;
   SELECT terms INTO agreed FROM public."DealProposal" WHERE thread_id = t.id AND revision = t.agreed_revision;
   IF NOT public.deal_bid_is_as_agreed(agreed, b) THEN RETURN jsonb_build_object('error', 'OUTSIDE'); END IF;
+ END IF;
+
+ -- Waiting for the agreed terms can outlast a verification. Read both people again under
+ -- the same locks until the bid is written. The caller gets no details about the other person.
+ PERFORM 1 FROM public."User" WHERE id IN (g.user_id, r.user_id) ORDER BY id FOR SHARE;
+ PERFORM 1 FROM public."HomeOccupancy" WHERE user_id IN (g.user_id, r.user_id) AND is_active ORDER BY id FOR SHARE;
+ IF cardinality(public.hiring_lacks(g.user_id)) IS DISTINCT FROM 0 OR cardinality(public.hiring_lacks(r.user_id)) IS DISTINCT FROM 0 THEN
+  RETURN jsonb_build_object('error', 'NOT_ELIGIBLE');
  END IF;
 
  BEGIN

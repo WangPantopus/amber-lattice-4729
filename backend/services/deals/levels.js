@@ -12,7 +12,7 @@ const OFF_LINE = 'This isn’t available right now.';
 const LINES = {
   helper: {
     assist: ['Find work for me', 'You choose which jobs to apply for.'], negotiate: ['Negotiate for me', 'I find work and negotiate. You confirm.'],
-    handle: ['Handle everything', 'I say yes to matching jobs within your rules. The poster still picks and pays.'],
+    handle: ['Handle everything', 'I say yes within your rules only when you and the poster each have a verified home and identity. The poster still picks and pays.'],
   },
   poster: {
     assist: ['Assist me', 'I compare bids and draft replies.'], negotiate: ['Negotiate for me', 'I ask and send proposals. You approve the hire.'],
