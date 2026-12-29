@@ -407,7 +407,8 @@ async function couponEndedError(order) {
     order.payment_id ? payments.readPayment(order.payment_id).catch(() => undefined) : null,
     readRedemption(order.coupon_redemption_id).catch(() => null),
   ]);
-  const status = payment === null ? 'canceled' : payment?.payment_status;
+  // No payment was ever started, or its hold is confirmed gone. One that is named and can't be found is not known.
+  const status = order.payment_id ? payment?.payment_status : 'canceled';
   const card = status === 'canceled' ? 'Nothing was charged.' : status === 'refunded_full' ? 'Your payment went back to your card.'
     : "We're still settling your card. Open the order to see how it stands.";
   const saved = redemption?.status === 'clipped' ? ' Your coupon stays saved.' : '';
