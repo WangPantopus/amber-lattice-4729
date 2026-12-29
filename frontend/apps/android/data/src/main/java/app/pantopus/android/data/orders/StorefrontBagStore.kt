@@ -91,6 +91,17 @@ data class StorefrontBag(
                 },
         )
 
+    /** The same thing with other options, in its place; with a line that is already the same, they become one. */
+    fun changing(
+        key: String,
+        to: BagLine,
+    ): StorefrontBag {
+        if (lines.none { it.key == key }) return this
+        val twin = lines.firstOrNull { it.key == to.key && it.key != key }
+        val whole = to.copy(quantity = (to.quantity + (twin?.quantity ?: 0)).coerceAtMost(MAX_QUANTITY))
+        return copy(seenCents = null, lines = lines.filter { it !== twin }.map { if (it.key == key) whole else it })
+    }
+
     /** Each line at what the server just priced it, so the bag says what the total says. [items] come back in the bag's order. */
     fun pricedAs(items: List<OrderPreviewItemDto>): StorefrontBag {
         if (items.size != lines.size) return this

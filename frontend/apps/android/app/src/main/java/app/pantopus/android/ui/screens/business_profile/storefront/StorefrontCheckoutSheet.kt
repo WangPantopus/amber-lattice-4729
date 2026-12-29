@@ -86,6 +86,8 @@ internal fun StorefrontCheckoutSheet(
     onVerify: () -> Unit,
     /** Opens the two-step phone check over the bag. */
     onVerifyPhone: () -> Unit = {},
+    /** Opens a line's item over the bag, for its options to be chosen again; null where it can't be read. */
+    onChooseAgain: ((BagLine) -> Unit)? = null,
 ) {
     val palette = commercePalette
     // While the order is on its way the sheet stays: swiped out of sight, it would still be over the page.
@@ -125,7 +127,7 @@ internal fun StorefrontCheckoutSheet(
                 return@Column
             }
             PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
-            BagLines(ui, viewModel)
+            BagLines(ui, viewModel, onChooseAgain)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
             RewardRow(ui, viewModel)
@@ -149,7 +151,14 @@ internal fun StorefrontCheckoutSheet(
             ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
             ui.failed?.let {
                 CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("checkout.failed"))
-                CommerceButton("Try again", viewModel::priceAgain, style = CommerceButtonStyle.Outline, modifier = Modifier.fillMaxWidth())
+                if (ui.chooseAgain == null) {
+                    CommerceButton(
+                        "Try again",
+                        viewModel::priceAgain,
+                        style = CommerceButtonStyle.Outline,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             PlaceButton(ui, viewModel)
         }
@@ -263,16 +272,20 @@ private fun EmptyBag(
 private fun BagLines(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
+    onChooseAgain: ((BagLine) -> Unit)?,
 ) {
     CommerceCard {
         ui.bag.lines.forEachIndexed { index, line ->
             if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
             val here = ui.places.isSold(line.itemId, ui.place)
             val elsewhere = onlyAtWords(ui.places.soldAt[line.itemId], ui.places.places) ?: "Another location has it"
+            val changed = here && ui.chooseAgain?.isFor(line) == true
             BagLineRow(
                 line = line,
                 gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
                 notHere = "Not sold here. $elsewhere.".takeUnless { here },
+                changed = changed,
+                onChooseAgain = onChooseAgain?.takeIf { changed }?.let { open -> { open(line) } },
                 enabled = !ui.placing,
             ) {
                 viewModel.step(line.key, it)
@@ -287,6 +300,9 @@ private fun BagLineRow(
     gone: SoldOutLine?,
     /** Why it can't be picked up where the bag is; null when it can. */
     notHere: String?,
+    /** Its options aren't what they were. */
+    changed: Boolean,
+    onChooseAgain: (() -> Unit)?,
     enabled: Boolean,
     onStep: (Int) -> Unit,
 ) {
@@ -297,7 +313,7 @@ private fun BagLineRow(
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (gone != null || notHere != null) {
+                    if (gone != null || notHere != null || changed) {
                         Modifier.border(1.dp, palette.down, RoundedCornerShape(Radii.md)).padding(Spacing.s2)
                     } else {
                         Modifier
@@ -321,12 +337,29 @@ private fun BagLineRow(
                     modifier = Modifier.testTag("checkout.line.notHere"),
                 )
             }
+            if (changed) {
+                Text("Its options changed", color = palette.down, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                onChooseAgain?.let {
+                    CommerceButton(
+                        title = "Choose again",
+                        onClick = it,
+                        enabled = enabled,
+                        minHeight = 44.dp,
+                        modifier =
+                            Modifier
+                                .padding(top = Spacing.s1)
+                                .semantics { contentDescription = "Choose the options for ${line.name} again" }
+                                .testTag("checkout.line.chooseAgain"),
+                    )
+                }
+            }
             gone?.takeIf { notHere == null }?.let {
                 val left = it.available ?: 0
                 CommercePill(if (left > 0) "Only $left left" else "Sold out", tone)
             }
         }
-        if (notHere != null || (gone != null && (gone.available ?: 0) <= 0)) {
+        val soldOut = gone != null && (gone.available ?: 0) <= 0
+        if (notHere != null || changed || soldOut) {
             CommerceButton(
                 title = "Take out",
                 onClick = { onStep(-line.quantity) },

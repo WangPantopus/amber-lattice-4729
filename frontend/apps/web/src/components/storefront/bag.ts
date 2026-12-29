@@ -142,6 +142,19 @@ export function setCoupon(businessId: string, offerDeliveryId: string | null): v
   change(businessId, (bag) => ({ ...bag, offerDeliveryId }));
 }
 
+/** The same thing with other options, in its place in the bag: with a line that is already the same, they become one. */
+export function changeLine(businessId: string, key: string, to: { quantity: number; optionIds: string[]; note: string }): void {
+  change(businessId, (bag) => {
+    const old = bag.lines.find((l) => l.key === key);
+    if (!old) return bag;
+    const note = to.note.trim();
+    const next = { ...old, key: lineKey(old.itemId, to.optionIds, note), quantity: to.quantity, optionIds: to.optionIds, note };
+    const twin = bag.lines.find((l) => l.key === next.key && l.key !== key);
+    const quantity = Math.min(MAX_QUANTITY, to.quantity + (twin?.quantity ?? 0));
+    return { ...bag, seenCents: null, lines: bag.lines.filter((l) => l !== twin).map((l) => (l === old ? { ...next, quantity } : l)) };
+  });
+}
+
 export function setPickup(businessId: string, pickup: BagPickup | null): void {
   change(businessId, (bag) => ({ ...bag, pickup }));
 }

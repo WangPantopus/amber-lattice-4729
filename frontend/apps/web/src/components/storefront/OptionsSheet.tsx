@@ -8,14 +8,19 @@ import { optionsOk } from './bag';
 import Stepper from './Stepper';
 
 type Add = (quantity: number, optionIds: string[], note: string) => void;
+/** What is in the bag already, for its options to be chosen again. */
+type Before = { quantity: number; optionIds: string[]; note: string };
 
 /** An item on its way into the bag: its options, how many, and a note for the counter. `body` scrolls; `button` stays in view. */
-function useOptions(item: PublicCatalogItem, onAdd: Add): { body: ReactNode; button: ReactNode } {
+function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { body: ReactNode; button: ReactNode } {
   const groups = item.modifiers ?? [];
-  // A group that has to be chosen from, with only one way to choose it, is chosen.
-  const [chosen, setChosen] = useState<string[]>(() => groups.flatMap((group) => (group.required && group.options.length === 1 ? [group.options[0].id] : [])));
-  const [quantity, setQuantity] = useState(1);
-  const [note, setNote] = useState('');
+  // A group that has to be chosen from, with only one way to choose it, is chosen. So is what was chosen before and is still there.
+  const [chosen, setChosen] = useState<string[]>(() => groups.flatMap((group) => {
+    const kept = group.options.filter((option) => before?.optionIds.includes(option.id)).slice(0, Math.max(1, group.max_select)).map((option) => option.id);
+    return kept.length || !group.required || group.options.length !== 1 ? kept : [group.options[0].id];
+  }));
+  const [quantity, setQuantity] = useState(before?.quantity ?? 1);
+  const [note, setNote] = useState(before?.note ?? '');
   const [tried, setTried] = useState(false);
   const missing = groups.filter((group) => group.required && !group.options.some((option) => chosen.includes(option.id)));
   const extra = groups.flatMap((group) => group.options).filter((option) => chosen.includes(option.id)).reduce((sum, option) => sum + option.price_delta_cents, 0);
@@ -81,17 +86,17 @@ function useOptions(item: PublicCatalogItem, onAdd: Add): { body: ReactNode; but
           onAdd(quantity, chosen, note);
         }}
         className="h-12 flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">
-        Add to bag{item.price_cents != null ? ` · ${formatCents((item.price_cents + extra) * quantity)}` : ''}
+        {before ? 'Update bag' : 'Add to bag'}{item.price_cents != null ? ` · ${formatCents((item.price_cents + extra) * quantity)}` : ''}
       </button>
     </div>
   );
   return { body, button };
 }
 
-/** On a business's page: in a sheet of its own. */
-export default function OptionsSheet({ item, onClose, onAdd }: { item: PublicCatalogItem; onClose: () => void; onAdd: Add }) {
-  const { body, button } = useOptions(item, onAdd);
-  return <BottomSheet open onClose={onClose} title={item.name} subhead={item.description || undefined} footer={button}>{body}</BottomSheet>;
+/** On a business's page: in a sheet of its own. With `before`, over the bag it is in. */
+export default function OptionsSheet({ item, before, onClose, onAdd }: { item: PublicCatalogItem; before?: Before; onClose: () => void; onAdd: Add }) {
+  const { body, button } = useOptions(item, onAdd, before);
+  return <BottomSheet open overTable={Boolean(before)} onClose={onClose} title={item.name} subhead={item.description || undefined} footer={button}>{body}</BottomSheet>;
 }
 
 /** Inside something that is a sheet already (a Moment's viewer). */

@@ -379,6 +379,31 @@ final class StorefrontCheckoutModel {
     }
 }
 
+// MARK: - Options chosen again
+
+extension StorefrontCheckoutModel {
+    /// A line's item as it is sold now, for its options to be chosen again. Reading the page for it is not a page view.
+    func readItem(of line: StorefrontBagLine) async -> StorefrontItem? {
+        let page = BusinessProfileViewModel(businessId: businessId, countsView: false)
+        guard await page.readPage(), case let .loaded(content) = page.state, let menu = content.storefront else {
+            notice = "Couldn't read what they have now. Check your connection and try again."
+            return nil
+        }
+        var item = menu.item(line.itemId)
+        if item == nil { item = await page.menuItems([line.itemId], places: menu.places)?.first }
+        guard let item, item.canOrder, item.inStock else {
+            notice = "\(line.name) can't be ordered right now. Take it out to go on."
+            return nil
+        }
+        return item
+    }
+
+    func change(_ line: StorefrontBagLine, to new: StorefrontBagLine) {
+        bags.change(line.id, to: new, businessId: businessId)
+        changed(after: .zero)
+    }
+}
+
 // MARK: - Proof to pay at pickup
 
 extension StorefrontCheckoutModel {
