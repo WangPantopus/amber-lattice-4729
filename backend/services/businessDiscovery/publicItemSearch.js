@@ -17,9 +17,11 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
+const { inStock } = require('../businessCommerce/storefront');
 const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
+const nearbyShops = require('./nearbyShops');
 
 const DEFAULT_RADIUS_MILES = 10;
 const MAX_RADIUS_MILES = 30;
@@ -65,17 +67,20 @@ async function viewerExclusions(userId) {
  * @param {boolean} [args.inStockOnly=false]    leave out what is sold out
  * @param {number} [args.page=1]
  * @param {number} [args.pageSize=20]
+ * @param {boolean} [args.withShops=false]  when the first page has little that can still be had, also name a few shops near
+ *   the point that may carry it (nearbyShops.js): `shops`, or `shops_unread: true` when they couldn't be read
  * @param {Set<string>|Promise<Set<string>>|null} [args.exclude]  business ids to leave out (viewerExclusions), or a
  *   promise of them so they are read beside the businesses; null for a public read
- * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean }>} the
+ * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
  *   image_url, is_orderable, in_stock, bookable, can_ask_quote, business { id, name, username, logo_url, verified,
- *   average_rating, review_count, distance_miles, open_now, ordering_enabled }.
+ *   average_rating, review_count, distance_miles, open_now, ordering_enabled }. `few`: fewer than three of all of them can
+ *   still be had.
  * @throws when the businesses, the catalog or `exclude` cannot be read
  */
 async function searchItems({
   lat, lon, text, radiusMiles = DEFAULT_RADIUS_MILES, kinds = null, orderableOnly = false, inStockOnly = false,
-  page = 1, pageSize = DEFAULT_PAGE_SIZE, exclude = null,
+  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, exclude = null,
 }) {
   const [{ data: nearby, error: nearbyError }, left] = await Promise.all([
     supabaseAdmin.rpc('find_businesses_nearby', {
@@ -105,15 +110,20 @@ async function searchItems({
   const distance = (item) => parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0;
   const ranked = matches
     .filter((item) => businesses.has(String(item.business_user_id)) && (!orderableOnly || canOrder(item))
-      && (!inStockOnly || item.in_stock !== false))
+      && (!inStockOnly || inStock(item)))
     .sort((a, b) => storefrontItems.textRank(b, text) - storefrontItems.textRank(a, text)
-      || Number(canOrder(b) && b.in_stock !== false) - Number(canOrder(a) && a.in_stock !== false)
+      || Number(canOrder(b) && inStock(b)) - Number(canOrder(a) && inStock(a))
       || distance(a) - distance(b)
       || String(a.id).localeCompare(String(b.id)))
     .slice(0, MAX_RESULTS);
 
+  // What is sold out is listed, and says so, but it is no answer to somebody who wants one.
+  const few = ranked.filter(inStock).length < nearbyShops.FEW;
   const shown = ranked.slice((page - 1) * pageSize, page * pageSize);
-  const bookable = await storefrontItems.bookableIds(shown.map((item) => item.id));
+  const [bookable, near] = await Promise.all([
+    storefrontItems.bookableIds(shown.map((item) => item.id)),
+    withShops && few && page === 1 ? nearbyShops.shopsFor({ lat, lon, text, radiusMiles, businesses: nearby || [], now }) : null,
+  ]);
   const items = shown.map((item) => {
     const business = businesses.get(String(item.business_user_id));
     const orderable = canOrder(item);
@@ -127,7 +137,7 @@ async function searchItems({
       price_text: storefrontItems.priceText(item),
       image_url: item.image_url || null,
       is_orderable: orderable,
-      in_stock: item.in_stock !== false,
+      in_stock: inStock(item),
       bookable: isBookable,
       can_ask_quote: ASKABLE_KINDS.includes(item.kind),
       business: {
@@ -145,7 +155,8 @@ async function searchItems({
     };
   });
 
-  return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length };
+  return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length, few,
+    ...(near && (near.unread ? { shops_unread: true } : { shops: near.shops })) };
 }
 
 module.exports = {

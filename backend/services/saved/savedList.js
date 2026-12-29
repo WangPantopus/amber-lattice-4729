@@ -15,7 +15,7 @@ const { inWords } = require('../../utils/inWords');
 const { wantedText } = require('../../utils/wantedBudget');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const blockService = require('../blockService');
-const { searchWords } = require('../marketplace/savedSearchWords');
+const { searchWords, watchEnds } = require('../marketplace/savedSearchWords');
 const { setListingSaved } = require('./listingSaves');
 const { undoToken } = require('./savedUndo');
 
@@ -434,6 +434,17 @@ const searchRows = async () => (key) => {
   const filters = row.filters || {};
   // Without a distance (saved before there was one) it tells of nothing.
   const within = row.radius_miles == null ? null : Number(row.radius_miles);
+  const ends = watchEnds(row);
+  if (ends) {
+    const over = ends.getTime() <= Date.now();
+    return {
+      title: clip(name, 140) || 'Items for sale',
+      subtitle: joined(...details.map((detail) => clip(detail, 60)), within ? `Within ${within} mi` : null,
+        over ? 'Not watching any more' : row.notify_new_matches ? `Watching until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}` : 'Alerts off'),
+      image_url: null, query: row.query || '', filters: within ? { radius_miles: within } : {},
+      link: searchLink('/app/discover', { scope: 'items', q: row.query }),
+    };
+  }
   return {
     title: clip(name, 140) || 'Items for sale',
     subtitle: joined(...details.map((detail) => clip(detail, 60)), within ? `Within ${within} mi` : null,

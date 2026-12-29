@@ -185,6 +185,8 @@ const createSavedSearchSchema = Joi.object({
     is_wanted: Joi.boolean().allow(null),
     min_price: Joi.number().min(0).max(10000000).allow(null),
     max_price: Joi.number().min(0).max(10000000).allow(null),
+    // "Watch for this": what shops sell too, for 30 days.
+    shops: Joi.boolean().allow(null),
   }).default({}),
   label: Joi.string().trim().max(100).allow('', null),
   latitude: Joi.number().min(-90).max(90).required(),
@@ -206,7 +208,7 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
     });
     res.status(updated ? 200 : 201).json({ search, updated });
   } catch (err) {
-    if (err.status === 400) return res.status(400).json({ error: err.message });
+    if (err.status === 400) return res.status(400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     logger.error('Create saved search error', { error: err.message });
     res.status(500).json({ error: 'Failed to create saved search' });
   }
@@ -218,7 +220,10 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
  */
 router.get('/saved-searches', verifyToken, async (req, res) => {
   try {
-    const { searches } = await savedSearchService.getSavedSearches(req.user.id);
+    const { searches: all } = await savedSearchService.getSavedSearches(req.user.id);
+    // Shop watches come only when asked for (`shops=1`): an app that doesn't know them would take one for its own search.
+    const wanted = req.query.shops === '1';
+    const searches = all.filter((search) => savedSearchService.isWatch(search) === wanted);
     res.json({ searches });
   } catch (err) {
     logger.error('Get saved searches error', { error: err.message });

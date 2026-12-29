@@ -1332,6 +1332,23 @@ export interface ItemSearchResult {
   };
 }
 
+/** A shop of the business map near a search that found little: where to look, never what it has or asks for. */
+export interface NearbyShop {
+  id: string;
+  name: string;
+  category: string | null;
+  group: BusinessMapGroup;
+  street: string | null;
+  city: string | null;
+  lat: number;
+  lng: number;
+  distance_miles: number;
+  open_now: boolean | null;
+  website: string | null;
+  /** The day its listing was last renewed. */
+  listed_on: string | null;
+}
+
 export async function searchItemsNearby(params: {
   /** 2 to 80 characters. */
   q: string;
@@ -1342,9 +1359,18 @@ export async function searchItemsNearby(params: {
   orderable_only?: boolean;
   /** Comma-separated kinds. */
   kind?: string;
+  /** 1: with few found, `shops` too, while the business map is on for the person. */
+  shops?: 1;
   page?: number;
   page_size?: number;
-}, options?: { signal?: AbortSignal }): Promise<{ items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean }> {
+}, options?: { signal?: AbortSignal }): Promise<{
+  items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean;
+  /** Fewer than three of them can still be had. */
+  few?: boolean;
+  shops?: NearbyShop[];
+  /** They were asked for and couldn't be read. */
+  shops_unread?: boolean;
+}> {
   return get('/api/businesses/items/search', params, options);
 }
 

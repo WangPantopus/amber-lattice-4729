@@ -52,6 +52,8 @@ async function putBack(rows, userId) {
   let back = 0;
   for (const { table, row } of rows) {
     if (!(table in TABLES) || String(row.user_id) !== String(userId)) continue;
+    // Another watch took its place meanwhile: ten are the most.
+    if (table === 'SavedSearch' && row.filters?.shops && await require('../marketplace/savedSearchService').watchesAreFull(userId)) continue;
     let error;
     if (table === 'ListingSave') {
       try {

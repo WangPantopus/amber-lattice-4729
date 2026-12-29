@@ -8,6 +8,7 @@ import { businesses, type ItemSearchResult, type MatchedItem } from '@pantopus/a
 import type { BusinessPageSource } from '@pantopus/api';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import { searchFailedText } from '@/lib/searchText';
+import FewFound, { useNearbyShops, type SearchedArea } from './FewFound';
 
 // Finding the thing, not only the shop (Wave D): what a search matched on a business, and a list of things to buy or book
 // nearby. Every order of results is the server's (the words, what can be ordered, how near); nothing in it is paid for.
@@ -109,7 +110,7 @@ const SLOW_MS = 2000;
  * [waiting] holds the businesses back a moment; things that take longer stay in their own tab, never pushing down what
  * is already being read.
  */
-export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; waiting: boolean } {
+export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; waiting: boolean } {
   const list = useItemsNearby(ask, false, on);
   const key = JSON.stringify(ask);
   const [tooSlow, setTooSlow] = useState('');
@@ -121,41 +122,58 @@ export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchRe
   }, [waiting, key]);
   // Not asked for: none, also of the ones an earlier look has kept.
   const first = on && tooSlow !== key ? list.data?.pages[0] : undefined;
-  return { items: first?.items ?? [], total: first?.total ?? 0, waiting };
+  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, waiting };
 }
 
 /** "Items nearby": things to buy or book, the nearest good match first. */
-export default function ItemResults({ words, point, radiusMiles, source }: ItemsAsk & {
+export default function ItemResults({ words, point, radiusMiles, source, area, useMyLocation }: ItemsAsk & {
   /** Which search opened them, for the business's count of its visits. */
   source?: BusinessPageSource;
+  /** Where it looks, for a page that can look elsewhere. */
+  area?: SearchedArea;
+  /** Asks the browser where the person is, on their tap. */
+  useMyLocation?: () => void;
 }) {
   const [orderable, setOrderable] = useState(false);
   const q = words.trim();
   const list = useItemsNearby({ words, point, radiusMiles }, orderable);
+  const few = list.data?.pages[0].few === true && !list.isPlaceholderData;
+  const nearby = useNearbyShops({ words, point, radiusMiles }, few);
   if (q.length < 2) return <p className="p-6 text-center text-sm text-app-text-secondary">Search for what you want to buy or book nearby, like sourdough, a haircut or an AC tune-up.</p>;
   const items = [...new Map((list.data?.pages ?? []).flatMap((page) => page.items).map((item) => [item.id, item])).values()];
   const code = (list.error as { code?: string } | null)?.code;
   return (
     <div data-testid="items-nearby">
       <div className="flex items-center justify-between gap-3 px-3 py-2">
-        <p className="text-xs text-app-text-secondary" role="status">{list.data && !list.isPlaceholderData ? `${list.data.pages[0].total} nearby` : 'Looking nearby…'}</p>
+        <p className="text-xs text-app-text-secondary" role="status">{list.data && !list.isPlaceholderData ? `${list.data.pages[0].total} nearby` : list.isError ? '' : 'Looking nearby…'}</p>
         <button type="button" aria-pressed={orderable} onClick={() => setOrderable(!orderable)}
           className={`h-8 rounded-full border px-3 text-xs font-semibold ${orderable ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>Order now</button>
       </div>
       {list.isError && !list.data ? (
-        <p role="alert" className="p-6 text-center text-sm text-app-text-secondary">
-          {code === 'LOCATION_REQUIRED' ? 'Add your home, or share where you are, to look nearby.' : <>{searchFailedText(list.error, 'This search didn’t load.')} <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></>}
-        </p>
+        <div role="alert" className="p-6 text-center text-sm text-app-text-secondary">
+          {code === 'LOCATION_REQUIRED' ? (
+            <>
+              <p>{area ? 'Choose an area, add your home or share where you are, to look nearby.' : 'Add your home, or share where you are, to look nearby.'}</p>
+              {(area || useMyLocation) && (
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {area && <button type="button" onClick={area.change} className="h-10 rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700">Choose an area</button>}
+                  {useMyLocation && <button type="button" onClick={useMyLocation} className="h-10 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover">Use my location</button>}
+                </div>
+              )}
+            </>
+          ) : <>{searchFailedText(list.error, 'This search didn’t load.')} <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></>}
+        </div>
       ) : list.isPending || (list.isPlaceholderData && items.length === 0) ? (
         <div className="space-y-2 p-3" aria-busy="true">{[0, 1, 2].map((n) => <div key={n} className="h-16 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>
       ) : items.length === 0 ? (
-        <p className="p-6 text-center text-sm text-app-text-secondary">Nothing nearby matches “{q}”{orderable ? ' that you can order now' : ''} yet. Try another word.</p>
+        <p className="p-6 text-center text-sm text-app-text-secondary">Nothing nearby matches “{q}”{orderable ? ' that you can order now' : ''} yet.{few ? '' : ' Try another word.'}</p>
       ) : (
         <>
           <ul>{items.map((item) => <ItemResult key={item.id} item={item} source={source} />)}</ul>
           {list.hasNextPage && <button type="button" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} className="m-3 h-10 w-[calc(100%-1.5rem)] rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">{list.isFetchingNextPage ? 'Loading…' : 'Show more'}</button>}
         </>
       )}
+      {few && <FewFound inCard words={words} point={point} radiusMiles={radiusMiles} nearby={nearby} area={area} found={items.length > 0} />}
     </div>
   );
 }
