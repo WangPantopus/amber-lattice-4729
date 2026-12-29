@@ -61,6 +61,7 @@ struct StorefrontCheckoutSheet: View {
     /// A line whose options are chosen again, over the bag; its item is read first.
     @State private var choosing: ChoosingAgain?
     @State private var isReadingItem = false
+    @State private var cantChoose: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the bag in two columns on a wide sheet.
@@ -205,8 +206,14 @@ struct StorefrontCheckoutSheet: View {
     private func chooseAgain(_ line: StorefrontBagLine) {
         guard !isReadingItem else { return }
         isReadingItem = true
+        cantChoose = nil
         Task {
-            if let item = await model.readItem(of: line) { choosing = ChoosingAgain(line: line, item: item) }
+            do throws(StorefrontCheckoutModel.CantChoose) {
+                choosing = try await ChoosingAgain(line: line, item: model.readItem(of: line))
+            } catch {
+                cantChoose = error.words
+                AccessibilityNotification.Announcement(error.words).post()
+            }
             isReadingItem = false
         }
     }
@@ -389,6 +396,13 @@ extension StorefrontCheckoutSheet {
                     .disabled(isReadingItem || model.isPlacing)
                     .accessibilityLabel("Choose the options for \(line.name) again")
                     .accessibilityIdentifier("checkout.line.chooseAgain")
+                    if let cantChoose {
+                        Text(cantChoose)
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.line.cantChoose")
+                    }
                 } else if let left {
                     Text(left > 0 ? "Only \(left) left" : "Sold out")
                         .scaledFont(12.5, weight: .semibold)
