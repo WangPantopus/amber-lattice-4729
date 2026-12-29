@@ -24,7 +24,7 @@ import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import GuestOrderGate from './GuestOrderGate';
 import { emptyBag, reorder } from './bag';
-import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
+import { letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -78,8 +78,11 @@ export default function OrderTracker({ id }: { id: string }) {
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
       if (!status) return false;
-      // A finished order changes no more. A guest's is still asked for now and then, as their check can be ended early.
-      if (CLOSED.has(status)) return guest?.proof ? 60_000 : false;
+      // Over, but its card isn't settled yet: this page says when it is. A guest's is asked for now and then all the same, as their
+      // check can be ended early.
+      const answer = query.state.data;
+      const settling = answer && !answer.needs_proof && ['releasing', 'paid'].includes(answer.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show';
+      if (CLOSED.has(status)) return settling ? 20_000 : guest?.proof ? 60_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
@@ -146,8 +149,7 @@ export default function OrderTracker({ id }: { id: string }) {
     setChecking(true);
     asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
       emptyBag(businessId);
-      forgetCheckout(businessId);
-      dropPurchase(`bag:${businessId}`);
+      letGoOf(businessId, orderId, false);
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
@@ -162,8 +164,7 @@ export default function OrderTracker({ id }: { id: string }) {
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
     emptyBag(businessId);
-    forgetCheckout(businessId);
-    dropPurchase(`bag:${businessId}`);
+    letGoOf(businessId, orderId, false);
   }, [sent, orderId, businessId]);
 
   const [busy, setBusy] = useState<'cancel' | 'message' | 'code' | null>(null);

@@ -66,6 +66,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     /// "$50.00", the most an order paid at the counter may be.
     public let capText: String?
     public let currentStatus: String?
+    /// The order that was made under the same request (`ORDER_REQUEST_REUSED`).
+    public let orderId: String?
     /// When the next import read with AI is possible.
     public let resetsAt: String?
     /// The other ways to import, best first.
@@ -92,6 +94,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         case resumeAt = "resume_at"
         case capText = "cap_text"
         case currentStatus = "current_status"
+        case orderId = "order_id"
         case resetsAt = "resets_at"
         case suggestedLanes = "suggested_lanes"
         case availableAt = "available_at"
@@ -105,6 +108,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         resumeAt = c.lenient(String.self, forKey: .resumeAt)
         capText = c.lenient(String.self, forKey: .capText)
         currentStatus = c.lenient(String.self, forKey: .currentStatus)
+        orderId = c.lenient(String.self, forKey: .orderId)
         resetsAt = c.lenient(String.self, forKey: .resetsAt)
         suggestedLanes = c.lenient([String].self, forKey: .suggestedLanes) ?? []
         availableAt = c.lenient(String.self, forKey: .availableAt)

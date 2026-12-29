@@ -19,6 +19,8 @@ export interface GuestPurchase {
   proof?: string;
   /** When the proof runs out, by this device's clock. */
   proofUntil?: number;
+  /** What the server made of it, once it answered. */
+  orderId?: string;
 }
 
 const key = (scope: string) => `pantopus.guest-purchase.${scope}`;
@@ -76,6 +78,15 @@ function takeReturned(scope: string): void {
   } catch { /* The page then asks them to pay or sign in, and their receipt is in their email. */ }
 }
 
+/** The scopes this tab keeps a purchase for that begin like this. */
+export function keptScopes(prefix: string): string[] {
+  try {
+    return Object.keys(window.sessionStorage).filter((name) => name.startsWith(key(prefix))).map((name) => name.slice(key('').length));
+  } catch {
+    return [];
+  }
+}
+
 /** `scope`: the page it is paid on (`link:<token>`, `counter:<username>`…). */
 export function keptPurchase(scope: string): GuestPurchase | null {
   takeReturned(scope);
@@ -86,6 +97,7 @@ export function keptPurchase(scope: string): GuestPurchase | null {
       requestId: kept.requestId, what: String(kept.what ?? ''), email: String(kept.email ?? ''), name: String(kept.name ?? ''),
       ...(typeof kept.receiptToken === 'string' && kept.receiptToken ? { receiptToken: kept.receiptToken } : {}),
       ...(typeof kept.proof === 'string' && kept.proof ? { proof: kept.proof, ...(typeof kept.proofUntil === 'number' ? { proofUntil: kept.proofUntil } : {}) } : {}),
+      ...(typeof kept.orderId === 'string' && kept.orderId ? { orderId: kept.orderId } : {}),
     };
   } catch {
     return null;

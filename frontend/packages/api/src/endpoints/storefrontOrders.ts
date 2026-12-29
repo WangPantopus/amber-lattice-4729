@@ -514,8 +514,13 @@ export interface OrderErrorDetails {
   resume_at?: string | null;
   cap_cents?: number;
   cap_text?: string;
-  order_id?: string;
+  /** `ORDER_REQUEST_REUSED`: the order that request made, null when it is somebody else's. */
+  order_id?: string | null;
   current_status?: OrderStatus | (string & {});
+  /** The same, of one that ended: whether nothing of it is left on a card. */
+  card_settled?: boolean;
+  /** The same, to the guest who made it: opens it. */
+  guest_receipt_token?: string;
   reason?: string;
 }
 
@@ -534,7 +539,7 @@ export interface GuestOrderOutline {
   accept_deadline_at: string | null;
   business: { id: string; name: string; username: string | null; logo_url: string | null };
   is_guest: boolean;
-  /** Of one that ended: whether nothing of it is left on a card. */
+  /** Only to the request that made it, of one that ended: whether nothing of it is left on a card. */
   card_settled?: boolean;
 }
 export type GuestOrderAnswer =
