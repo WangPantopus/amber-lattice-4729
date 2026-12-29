@@ -35,7 +35,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import { streetLine } from './shared/streetLine';
 import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/HolidayHours';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import { Package, ShieldCheck, Utensils } from 'lucide-react';
+import { BriefcaseBusiness, Package, ShieldCheck, Utensils } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
 import BusinessCrewDays from '@/components/crew-day/BusinessCrewDays';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
@@ -361,7 +361,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const bookPage = businessBookPath(catalog);
   const shop = ordering && activeTab === 'catalog';
   const cover = shop && business.cover_photo_url;
-  const logo = shop ? 'size-[76px] rounded-2xl border-4 border-app-surface' : 'size-24 rounded-2xl border-2 border-app-border';
+  const logo = shop ? 'size-[76px] rounded-[20px] border-4 border-app-surface' : 'size-24 rounded-2xl border-2 border-app-border';
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -460,11 +460,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         <Image src={cover} alt="" width={1440} height={250} sizes="100vw" priority
           className="h-[140px] w-full object-cover sm:h-[250px]" />
       )}
-      <div className={shop ? 'mx-auto grid max-w-6xl items-start gap-x-6 px-4 pb-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px]' : ''}>
+      <div className={shop ? 'mx-auto grid max-w-6xl items-start gap-x-7 px-4 pb-6 sm:px-6 lg:px-8 lg:grid-cols-[minmax(0,1fr)_320px]' : ''}>
       <div className={shop ? 'contents' : 'bg-app-surface border-b border-app-border'}>
         <div className={shop ? 'contents' : 'max-w-4xl mx-auto px-4 sm:px-6 py-8'}>
           <div className={shop ? 'contents' : 'flex flex-col sm:flex-row gap-5'}>
-            <div className={shop ? 'flex min-w-0 items-start gap-3 pt-4 lg:col-start-1' : 'contents'}>
+            <div className={shop ? 'flex min-w-0 flex-col items-start gap-3 pt-4 lg:col-start-1' : 'contents'}>
             {/* Logo / Avatar */}
             <div className={cover ? 'relative -mt-12 shrink-0' : 'shrink-0'}>
               {business.profile_picture_url ? (
@@ -486,7 +486,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
             {/* Info */}
             <div className="flex-1 min-w-0">
-              <h1 className={shop ? 'break-words text-[26px] leading-8 font-bold text-app-text sm:text-[32px] sm:leading-10' : 'text-2xl sm:text-3xl font-bold text-app-text'}>{business.name}</h1>
+              <h1 className={shop ? 'break-words text-[26px] leading-8 font-bold text-app-text' : 'text-2xl sm:text-3xl font-bold text-app-text'}>{business.name}</h1>
               {(claimOn || trustKeysSent) && (verifiedBadge === 'verified' || verifiedBadge === 'gov_verified') && (
                 <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-medium text-violet-700 dark:text-violet-300" data-testid="business-verified-mark">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -546,7 +546,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             </div>
 
             {/* Keep contact, booking and other business actions alongside the shop on wide screens. */}
-            <div className={shop ? 'order-last mt-5 flex flex-wrap gap-2 rounded-2xl border border-app-border bg-app-surface p-4 lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex-col' : 'flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0'}>
+            <div className={shop ? 'mt-3 flex min-w-0 items-center gap-2 overflow-x-auto py-1 max-lg:[&>*]:w-auto max-lg:[&>*]:shrink-0 max-lg:[&>*]:whitespace-nowrap lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex-col lg:items-stretch lg:overflow-visible lg:rounded-2xl lg:border lg:border-app-border lg:bg-app-surface lg:p-4' : 'flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0'}>
               {shop && <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />}
               {/* The main button: the menu where people order, Book where a service books online, otherwise Ask for a quote (as on Android). */}
               {ordering && !shop && !isTeam && (
@@ -946,11 +946,13 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
   // Keep keyboard and screen-reader order aligned with the first visible product.
   const shown = shop && lead ? [lead, ...menu.shown.filter((item) => item !== lead)] : menu.shown;
   for (const item of shown) {
-    const k = shop ? 'shop' : byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
+    const k = byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(item);
   }
 
+  const leadGroup = lead && (byCategory ? lead.category_name?.trim() || 'other' : lead.kind || 'other');
+  const showGroups = !shop || Object.keys(grouped).length > 1;
   const kindLabels: Record<string, string> = {
     service: 'Services',
     product: 'Products',
@@ -968,14 +970,17 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
       <MenuFilters menu={menu} />
       {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
       {/* What has no group of its own comes after those that have one. */}
-      {Object.entries(grouped).sort(([a], [b]) => (byCategory ? Number(a === 'other') - Number(b === 'other') : 0)).map(([group, items]) => (
+      {Object.entries(grouped).sort(([a], [b]) => {
+        if (shop && leadGroup && (a === leadGroup || b === leadGroup)) return Number(b === leadGroup) - Number(a === leadGroup);
+        return byCategory ? Number(a === 'other') - Number(b === 'other') : 0;
+      }).map(([group, items]) => (
         <div key={group}>
-          {!shop && <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[group] || group}</h3>}
+          {showGroups && <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[group] || group}</h3>}
           <div className={shop ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'}>
             {items.map((item: CatalogItem) => {
               const featured = shop && item === lead;
               const photo = shop ? `${featured ? 'h-[210px]' : 'h-32'} sm:h-[150px]` : 'h-36';
-              const Art = item.kind === 'menu_item' ? Utensils : Package;
+              const Art = item.kind === 'menu_item' ? Utensils : item.kind === 'service' ? BriefcaseBusiness : Package;
               const openItem = store && item.is_orderable && item.in_stock !== false;
               const picture = item.image_url ? (
                 <Image src={item.image_url} alt="" className={`w-full object-cover ${photo}`} width={480} height={240}
