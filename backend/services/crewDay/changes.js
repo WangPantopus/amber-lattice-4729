@@ -244,4 +244,4 @@ async function invitePast(dayId, userId) {
   return { invited: invited.length };
 }
 
-module.exports = { proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay, pastCustomers, invitePast };
+module.exports = { parseDates, proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay, pastCustomers, invitePast };

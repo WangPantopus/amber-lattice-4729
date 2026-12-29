@@ -15,7 +15,7 @@ import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
 import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
 import { NamedDays } from '../AnotherDay';
-import AgreeToDay from './AgreeToDay';
+import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
 import DatesForm from './DatesForm';
 import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
 
@@ -102,6 +102,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   // What was typed or photographed for a step stays until it is sent: a stray tap beside the sheet loses nothing.
   const drafts = useRef(new Map<string, { text: string; cents: number | null; minutes: number | null; photos: PickedPhoto[]; when: typeof when }>());
   const typed = useRef<StopTyped>({});
+  const agreeing = useRef<AgreeTyped>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const load = useCallback(() => { crewDays.readHome(homeId).then((r) => setHome(r.home)).catch((error) => setProblem(apiError(error).message)); }, [homeId]);
   useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(first === 'cant_get_in' ? OUTSIDE : ''); load(); }, [load, first]);
@@ -109,6 +110,10 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   const shownId = home?.id;
   useEffect(() => { if (shownId && !first && window.matchMedia('(min-width: 1024px)').matches) heading.current?.focus({ preventScroll: true }); }, [shownId, first]);
   useEffect(() => { const timer = setInterval(() => { if (document.visibilityState === 'visible' && !step && !busy) load(); }, 20_000); return () => clearInterval(timer); }, [load, step, busy]);
+
+  // The home took its question about another day back, or it ended: its sheet goes, and what was said about it stands on the page.
+  const askIsOver = (step === 'agree_date' || step === 'date_no') && Boolean(home) && !home?.asks?.some((ask) => ask.kind === 'date' && ask.state === 'open');
+  useEffect(() => { if (askIsOver) setStep(null); }, [askIsOver]);
 
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
     if (busy) return;
@@ -125,9 +130,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
       then?.();
     } catch (error) {
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
-      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN'].includes(String(apiError(error).code))) load();
-      // The home took it back, or it changed meanwhile: the words belong on the page, where the question was.
-      if (['agree_date', 'date_no'].includes(key) && ['CHANGED', 'ASK_CLOSED'].includes(String(apiError(error).code))) setStep(null);
+      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) load();
     }
     setBusy('');
   };
@@ -265,7 +268,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
         {step === 'new_time' ? <DatesForm min={1} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
           <div className="space-y-4 pb-4">
             {step === 'quote' && <><Field label="Total, tax included">{(p) => <DollarInput {...p} autoFocus cents={cents} parse={parseDollars} onCents={setCents} />}</Field>{words('What it includes', 'They approve exactly this price and scope. It stands even if you change it later in a message.')}{submit(cents ? `Send quote for ${dollars(cents)}` : 'Send quote', 'quote', () => crewDays.quoteHome(home.id, cents ?? 0, text.trim()), !cents ? 'Enter the total.' : !text.trim() && 'Say what the price includes.', 'Private quote sent.')}</>}
-            {step === 'agree_date' && dateAsk && <AgreeToDay ask={dateAsk} busy={busy === 'agree_date'} problem={problem} onAgree={(to) => void run('agree_date', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, ...to }))} />}
+            {step === 'agree_date' && dateAsk && <AgreeToDay ask={dateAsk} typed={agreeing.current} onEdit={() => setProblem('')} busy={busy === 'agree_date'} problem={problem} onAgree={(to) => void run('agree_date', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, ...to }))} />}
             {step === 'date_no' && dateAsk && <><p className="text-sm leading-5 text-app-text-strong">They hear that you can&apos;t come another day. The visit stays as it is, and they can still cancel free.</p>{words('A short note (optional)', undefined, "We're only on your street that day.")}{submit('Tell them', 'date_no', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, no: true, ...(text.trim() ? { note: text.trim() } : {}) }), false, 'They know. The visit stays.')}</>}
             {step === 'ask_photo' && <>{words('What should it show?', 'They read this. Never ask anyone to climb.', 'Could you send the front gutter? From the ground is fine.')}{submit('Ask for a photo', 'ask_photo', () => crewDays.askHome(home.id, { kind: 'photo', note: text.trim() }), !text.trim() && 'Say what the photo should show.', 'Asked. You can still send a quote without it.')}</>}
             {step === 'decline' && <>{words('A short note (optional)', undefined, "We don't do three-story homes.")}{submit('Tell them', 'decline', () => crewDays.declineHome(home.id, text.trim()))}</>}

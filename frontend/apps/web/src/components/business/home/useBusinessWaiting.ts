@@ -59,7 +59,8 @@ export function useBusinessWaiting(businessId: string, { drawn, bookings, quotes
   return {
     bookings: bookings ? requests.data?.bookings?.length ?? 0 : 0,
     // Asked and not answered yet: one already quoted waits for the customer.
-    quotes: quotes && dispatchOn ? (invites.data?.invites ?? []).filter((invite) => invite?.id && invite.dispatch_id && invite.status === 'sent').length : 0,
+    quotes: quotes && dispatchOn && me.isSuccess && invites.isSuccess && !invites.isPaused
+      ? (invites.data.invites ?? []).filter((invite) => invite?.id && invite.dispatch_id && invite.status === 'sent').length : 0,
     reading: (bookings && (!free || requests.isPending)) || (quotes && (!free || me.isPending || (dispatchOn && invites.isPending))),
     failed: (bookings && lost(requests)) || (quotes && (lost(me) || (dispatchOn && lost(invites)))),
   };
