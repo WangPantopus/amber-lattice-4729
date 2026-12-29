@@ -79,7 +79,7 @@ async function paymentsOf(rows) {
 }
 
 /** Why a home pays the rate it does, for its crew. */
-const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: ${pct}%${cardFee ? ' and the card\'s fee' : ''}` : `New to you through Pantopus: ${pct}%${cardFee ? ' and the card\'s fee' : ', card\'s fee included'}`);
+const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: ${pct}%${cardFee ? ' and the card\'s fee' : ''}` : `New to you through Pantopus: ${pct}%${cardFee ? ' and the card\'s fee' : '. Pantopus pays the card\'s fee.'}`);
 /**
  * What the crew has of one payment that was taken, after everything that went back: { left, net, platform }. A share worked out
  * anew for exactly this refund is what is paid out. Money that went back after the payout is owed by the crew, as the wallet

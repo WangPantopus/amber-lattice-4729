@@ -29,6 +29,7 @@ const notices = require('./notices');
 const access = require('./access');
 const asks = require('./asks');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -540,6 +541,12 @@ async function reserve(bookingId, who, body = {}) {
   const letGo = (mark) => claims().giveBack(booking.id, 'home', mark);
   const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo,
     claim: () => claims().write(booking.id, 'home', (now) => now.status === 'price_offered' && now.quote_no === booking.quote_no) });
+  try {
+    pilot.mustTake('household', day, booking);
+  } catch (err) {
+    await letGo(mark);
+    throw err;
+  }
   let reserved;
   try {
     reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),

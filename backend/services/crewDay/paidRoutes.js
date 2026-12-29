@@ -7,9 +7,10 @@
  * Closed or stopped: nobody opens a day, reserves, joins at the truck or adds extra work. Asking, questions, prices and quotes
  * work, and every home that reserved carries on: its hold, its visit, its charge and its refund.
  *
- *  - Two servers can never both give away the last room, without a lock and without a table (`take`). Each writes its claim on
- *    its own row first, and only then adds everything up, other claims included. Both have written before either counts, so
- *    whoever counts last sees both. When both are refused, each takes its claim back, waits a moment by chance and tries again.
+ *  - THE LOCK IS STILL TO COME: one step in the database that counts and claims at once, shared with the payment code. Until it is
+ *    there nothing here is promised for two servers that take the last room at the same moment, and paid days stay closed.
+ *    Meanwhile each writes its claim on its own row first and only then adds everything up, other claims included (`take`). When
+ *    both are refused, each takes its claim back, waits a moment by chance and tries again.
  *  - A claim counts until it became a commitment, its own attempt took it back, or somebody found out what became of it
  *    (./claims.js). Time alone never gives room back, and a server that wakes up late can't commit on an old one.
  *  - The two older ways, a day asked for through a request (dispatch/crewDays.js) and a street's payment link
@@ -26,6 +27,8 @@ const commitment = require('./commitment');
 
 const { CrewDayError } = rules;
 const TRIES = 4;
+// Of what counts, on staff's page; how many there are is said beside it.
+const SHOWN = 200;
 const REVIEWED = 'exposure_review';
 // A day asked for through a request: booked and not settled, then settled.
 const ASKED_OPEN = ['scheduled', 'changed', 'in_motion', 'reported_done', 'needs_attention'];
@@ -110,17 +113,18 @@ async function standing(now = Date.now()) {
   const waiting = await promised();
   const [charges, others, seen] = await Promise.all([taken(), asked(config, now), reviews()]);
   const counted = [...waiting, ...others, ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
-    .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until }))]
+    .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
     .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
   const losses = charges.map((charge) => ({ payment_id: charge.payment_id, booking_id: charge.booking_id, day_id: charge.day_id, dispute: charge.dispute, cents: charge.disputed ? 0 : commitment.lossOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) })).filter((one) => one.cents > 0);
   const lossCents = losses.reduce((sum, one) => sum + one.cents, 0);
-  const stopped = commitment.stops({ disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen }, config, now);
+  const found = { disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen };
+  const stopped = commitment.stops(found, config, now);
   const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
   const closed = !config.on || config.missing.length > 0;
-  return { config, counted, losses, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
+  return { config, counted, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
     state: closed ? 'closed' : stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
     reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text),
-      ...(!closed && outstanding >= commitment.ceiling(config) ? [`At risk is all there is room for, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
+      ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
 }
 
 // ── Letting one more in ────────────────────────────────────────
@@ -188,9 +192,15 @@ async function exposure() {
   const now = await standing();
   const { config } = now;
   const newest = now.reviews[0] || null;
+  // Whether the founder's date, set now, would open it: a stop from after the newest review needs a review of its own first.
+  const covers = Boolean(now.stopped.length && newest) && !commitment.stops(now.found, { ...config, reopened_at: Date.now() }).length;
+  // What somebody has to see comes first, however small it is: a bank that hasn't answered, then disputes, then other claims.
+  const first = (one) => (one.claim?.waits_for_bank ? 3 : one.disputed ? 2 : one.claim ? 1 : 0);
+  const shown = now.counted.sort((a, b) => first(b) - first(a) || b.risk_cents - a.risk_cents).slice(0, SHOWN)
+    .map(({ claim, ...one }) => ({ ...one, disputed: one.disputed === true, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null }));
   return { state: now.state, reasons: now.reasons, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
-    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, counted: now.counted.sort((a, b) => b.risk_cents - a.risk_cents).slice(0, 200).map(({ claim, ...one }) => ({ ...one, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null })), losses: now.losses,
-    stops: now.stopped, review: newest, review_waits_for_founder: Boolean(now.stopped.length && newest && !(config.reopened_at && config.reopened_at >= Date.parse(newest.at))), review_fields: commitment.REVIEW, next_review: newest?.next_review || null,
+    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, extra_cents: config.extra_cents, counted: shown, counted_total: now.counted.length, losses: now.losses,
+    stops: now.stopped, review: newest, review_covers_stops: covers, review_waits_for_founder: covers, review_fields: commitment.REVIEW, next_review: newest?.next_review || null,
     limits: config.limits && { reserve_cents: config.limits.funded_cents, max_outstanding_cents: now.ceiling_cents, contingency_cents: config.limits.protected_cents, max_loss_cents: config.max_loss_cents } };
 }
 
@@ -199,6 +209,7 @@ async function review(userId, body = {}) {
   const said = Object.fromEntries(Object.keys(commitment.REVIEW).map((key) => [key, String(body[key] || '').trim().slice(0, 2000)]));
   const [missing] = commitment.missingIn(said);
   if (missing) throw new CrewDayError(422, 'VALIDATION', commitment.REVIEW[missing], { field: missing });
+  if (said.next_review <= rules.todayIn(commitment.RULES.zone)) throw new CrewDayError(422, 'VALIDATION', 'Pick a day after today for the next review.', { field: 'next_review' });
   const now = await standing();
   const first = [...now.losses, ...now.counted].find((one) => one.day_id)?.day_id || (await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').order('created_at', { ascending: false }).limit(1).maybeSingle()).data?.id;
   if (!first) throw new CrewDayError(409, 'NOTHING_TO_REVIEW', 'There is no Crew Day to review yet.');
