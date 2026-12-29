@@ -673,7 +673,7 @@ describe('private helper tracking on the existing public task room', () => {
       accepted_at: null, started_at: null, updated_at: null, helper_last_location: null,
       helper_location_updated_at: null, helper_eta_minutes: null,
       exact_location: 'SRID=4326;POINT(-74.006 40.7128)', is_urgent: true, starts_asap: false,
-      urgent_details: { shareLocationDuringTask: false },
+      urgent_details: { shareLocationDuringTask: false, ...(kind === 'eta' ? { current_fulfillment_status: 'on_the_way' } : {}) },
     }]);
     const owner = await connect(TOKEN_U1);
     const ownerSecondDevice = await connect(TOKEN_U1);

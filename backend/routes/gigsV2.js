@@ -277,6 +277,17 @@ router.post('/:gigId/share-status', verifyToken, async (req, res) => {
   }
 });
 
+// Only an explicit departure starts a leg. A task can stay assigned through
+// arrival, pickup and drop-off. Older clients stored the details as JSON text.
+function currentDeparture(gig) {
+  if (!gig.accepted_by || !['assigned', 'in_progress'].includes(gig.status)) return null;
+  let details = gig.urgent_details;
+  if (typeof details === 'string') {
+    try { details = JSON.parse(details); } catch { return null; }
+  }
+  return details?.current_fulfillment_status === 'on_the_way' ? details : null;
+}
+
 // Public bearer-link reader. Recheck the link after the helper lookup so a
 // revoked/expired link or replaced helper cannot use the opening snapshot.
 router.get('/status/:token', async (req, res) => {
@@ -340,7 +351,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes')
+      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, urgent_details, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes')
       .eq('id', gigId)
       .maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Unable to verify the current task' });
@@ -348,8 +359,9 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
     if (gig.accepted_by !== helperId) {
       return res.status(403).json({ error: 'Only the assigned helper can update location' });
     }
-    if (!['assigned', 'in_progress'].includes(gig.status)) {
-      return res.status(409).json({ error: 'Location updates require an active task' });
+    const departure = currentDeparture(gig);
+    if (!departure) {
+      return res.status(409).json({ error: 'Location updates require a current trip. Refresh the task.' });
     }
     const previousUpdate = Date.parse(gig.helper_location_updated_at);
     if (Number.isFinite(previousUpdate) && Date.now() - previousUpdate < LOCATION_UPDATE_INTERVAL_MS) {
@@ -361,7 +373,9 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
       && Math.abs(target.latitude) <= 90 && Math.abs(target.longitude) <= 180
       ? Math.max(1, Math.round((haversineKm(latitude, longitude, target.latitude, target.longitude) / 30) * 60))
       : null;
-    const pointWkt = `SRID=4326;POINT(${longitude} ${latitude})`;
+    // The estimate can be shared without retaining the person's coordinates.
+    const sharePoint = departure.shareLocationDuringTask === true;
+    const pointWkt = sharePoint ? `SRID=4326;POINT(${longitude} ${latitude})` : null;
     const now = new Date().toISOString();
     const updateData = {
       helper_last_location: pointWkt,
@@ -372,29 +386,34 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
 
     // Preserve the exact work relationship, target and previously observed update.
     // Competing requests cannot both replace the same snapshot, even on separate servers.
-    let update = supabaseAdmin.from('Gig').update(updateData).eq('id', gigId);
+    let update = supabaseAdmin.from('Gig').update(updateData).eq('id', gigId)
+      .eq('urgent_details', JSON.stringify(gig.urgent_details));
     for (const field of ['user_id', 'accepted_by', 'status', 'accepted_at', 'started_at', 'updated_at',
       'exact_location', 'helper_last_location', 'helper_location_updated_at', 'helper_eta_minutes']) {
       update = gig[field] == null ? update.is(field, null) : update.eq(field, gig[field]);
     }
     const { data: saved, error: updateErr } = await update
-      .select('id, user_id, accepted_by, status, helper_last_location, helper_location_updated_at, helper_eta_minutes')
+      .select('id, user_id, accepted_by, status, accepted_at, started_at, urgent_details, helper_last_location, helper_location_updated_at, helper_eta_minutes')
       .maybeSingle();
     if (updateErr) {
       logger.error('Failed to update helper location', { gigId, error: updateErr.message });
       return res.status(503).json({ error: 'Unable to confirm the location update' });
     }
     if (!saved) return res.status(409).json({ error: 'Task changed. Refresh before updating location' });
-    const savedLocation = parsePostGISPoint(saved.helper_last_location);
+    const savedLocation = sharePoint ? parsePostGISPoint(saved.helper_last_location) : null;
+    const pointMatches = sharePoint
+      ? savedLocation?.latitude === latitude && savedLocation?.longitude === longitude
+      : saved.helper_last_location === null;
     if (saved.id !== gigId || saved.user_id !== gig.user_id || saved.accepted_by !== helperId
+      || saved.accepted_at !== gig.accepted_at || saved.started_at !== gig.started_at
+      || !require('node:util').isDeepStrictEqual(saved.urgent_details, gig.urgent_details)
       || saved.status !== gig.status || saved.helper_eta_minutes !== etaMinutes
-      || Date.parse(saved.helper_location_updated_at) !== Date.parse(now)
-      || savedLocation?.latitude !== latitude || savedLocation?.longitude !== longitude) {
+      || Date.parse(saved.helper_location_updated_at) !== Date.parse(now) || !pointMatches) {
       return res.status(503).json({ error: 'Unable to confirm the location update' });
     }
 
     // Real-time ETA event
-    await emitPrivateGigUpdate(req.app.get('io'), gig, 'gig:eta-update', {
+    await emitPrivateGigUpdate(req.app.get('io'), saved, 'gig:eta-update', {
       gigId,
       eventType: 'eta-update',
       timestamp: Date.now(),
