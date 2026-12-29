@@ -284,7 +284,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   };
 
   /** An order was made with another bag, or for another email, under this request: what became of that one comes first. Answers what to say. */
-  const reused = async (purchase: GuestPurchase, said: OrderErrorDetails | undefined): Promise<string> => {
+  const reused = async (purchase: GuestPurchase, said: OrderErrorDetails | null | undefined): Promise<string> => {
     const made = said?.order_id ?? purchase.orderId;
     // Without a word on which one, nobody knows: it stays.
     if (!made) return MAYBE_ORDERED;
