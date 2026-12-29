@@ -53,6 +53,8 @@ async function open(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireCrew(day, userId);
   await require('./statement').mustSeeMoney(day.business_user_id, userId);
+  const appWords = require('./appWords');
+  appWords.mustBeRightFor(day, appWords.paths.crew(day));
   return day;
 }
 
@@ -130,6 +132,8 @@ async function list(businessId, userId, before = null) {
   const found = (data || []).map(({ work: _work, ...day }) => day);
   const more = found.length > DAYS_AT_ONCE;
   const whole = found.slice(0, DAYS_AT_ONCE);
+  const appWords = require('./appWords');
+  if (whole.some(appWords.since)) appWords.mustBeRight(appWords.paths.crews(businessId));
   const [rowsOf, costs] = await Promise.all([store.bookingsByDay(whole.map((day) => day.id)), costsOf(whole.map((day) => day.id))]);
   const days = [];
   for (const day of whole) {

@@ -25,6 +25,8 @@ const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const dayTime = require('./dayTime');
+const pilot = require('./pilot');
+const appWords = require('./appWords');
 
 const { CrewDayError } = rules;
 const PRICE_MINUTES = 15;
@@ -78,6 +80,7 @@ async function setSwitch(dayId, userId, body = {}) {
   const spare = body.spare_minutes ?? null;
   if (spare !== null && !(Number.isInteger(spare) && spare >= 0 && spare <= SPARE_MOST)) throw new CrewDayError(422, 'VALIDATION', `Keep up to ${SPARE_MOST} minutes spare.`, { field: 'spare_minutes' });
   const saved = await writeOn(dayId, (day) => {
+    if (body.on) appWords.mustBeRightFor(day, appWords.paths.crew(day));
     if (body.on && !mayHave(day)) throw new CrewDayError(409, day.minutes_per_home ? 'DAY_NOT_OPEN' : 'NO_MINUTES', crewView(day, true).why || 'This day doesn\'t take homes any more.');
     const was = day.pilot?.walk_ups;
     return { ...(day.pilot || {}), walk_ups: { ...(was?.date === day.service_date ? { kept: was.kept || [] } : {}), on: body.on, date: day.service_date, spare_minutes: spare ?? (was?.date === day.service_date ? was.spare_minutes : 0) ?? 0, by: userId, at: nowIso() } };
@@ -128,7 +131,7 @@ async function mustTake(day, { exceptId = null, optionId = null } = {}) {
   if (!found) bookings().mustBeTaking(day);
   if (!found.open) throw new CrewDayError(409, 'NO_TIME_TODAY', REFUSED[found.reason], { reason: found.reason });
   if (optionId && (day.price_options || []).find((one) => one.id === optionId)?.needs_look) throw new CrewDayError(409, 'NEEDS_LOOK', 'The crew has to look at this one first, so it can\'t join today. Ask for another day.');
-  if (!(await require('./paidRoutes').view('household')).open) bookings().mustBeTaking(day);
+  if (!pilot.within(await require('./paidRoutes').view('household'), 'household', day).open) bookings().mustBeTaking(day);
   return true;
 }
 /** A walk-up's price stands for a quarter of an hour, and never past the day. */
@@ -140,7 +143,8 @@ const about = (instant, day, plus = 0) => `About ${rules.formatTime(DateTime.fro
 async function invitationView(day, crewName) {
   if (bookings().isTaking(day)) return null;
   const found = await look(day);
-  if (!found) return null;
+  // Nothing paid is taken, on this day or at all: `paid_routes` says so, and nobody is told that a visit fits.
+  if (!found || !pilot.within(await require('./paidRoutes').view('household'), 'household', day).open) return null;
   const options = (day.price_options || []).filter((one) => !one.needs_look).map((one) => one.id);
   const open = found.open && options.length > 0;
   const until = `${crewName} is on ${day.street_label} until ${rules.formatTime(rules.localInstant(day.service_date, day.window_end, day.timezone).toUTC().toISO(), day.timezone)}`;
@@ -170,12 +174,14 @@ async function homeView(booking, day) {
   const own = mark(booking);
   if (own) {
     const waits = rules.asking(booking);
-    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at && booking.service_date === day.service_date ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), ...(asJoined(booking, day) ? { arrives_text: own.arrives_text, done_by_text: own.done_by_text } : { arrives_text: null, done_by_text: null }), text: waits ? askingWords(booking)[1] : 'The crew has your address now. These times are its estimate.' };
+    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at && booking.service_date === day.service_date ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), ...(asJoined(booking, day) ? { arrives_text: own.arrives_text, done_by_text: own.done_by_text } : { arrives_text: null, done_by_text: null }), text: waits ? askingWords(booking)[1] : (asJoined(booking, day) && own.arrives_text ? 'The crew has your address now. These times are its estimate.' : 'The crew has your address now.') };
   }
   if (booking.status !== 'price_offered' || bookings().isTaking(day)) return null;
   const found = await look(day, { exceptId: booking.id });
   // Switched off, or the day's hours are over, with this price still in hand.
   if (!found) return day.service_date === rules.todayIn(day.timezone) ? { state: 'closed', title: 'No more visits today', arrives_text: null, done_by_text: null, text: applies({ ...day, pilot: { ...day.pilot, walk_ups: { on: true, date: day.service_date } } }) ? 'The crew isn\'t taking more homes today.' : REFUSED.late } : null;
+  const paid = pilot.within(await require('./paidRoutes').view('household'), 'household', day, booking);
+  if (!paid.open) return { state: 'closed', title: 'No more visits today', arrives_text: null, done_by_text: null, text: paid.text };
   return found.open ? { state: 'price', title: 'A visit still fits today', ...arrival(found, day), text: `We check the time once more, then hold ${rules.formatReceipt(booking.price_cents)}.`,
     consent_text: consentText(booking) }
     : { state: 'closed', title: 'No visit fits today any more', arrives_text: null, done_by_text: null, text: REFUSED[found.reason] };
