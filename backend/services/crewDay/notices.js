@@ -398,6 +398,17 @@ async function quoteNeeded(day, booking) {
 async function homeReserved(day, booking, committed) {
   await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, plain: 'A home reserved', body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : `${committed} of ${day.min_homes} homes committed`}.`, booking });
 }
+/** A home that joined at the truck, once its money is held. The page has its address; a notice never does. */
+async function homeJoined(day, booking) {
+  await crew(day, { type: 'crew_day_new_booking', title: `A home joined your route: ${m(booking.price_cents)} held`, plain: 'A home joined your route', body: `${day.title}. Its card is held. It's your last stop, with its address.`, booking, key: `crew-day-joined:${booking.id}` });
+}
+async function walkUpJoined(day, booking, title) {
+  const { arrives_text: arrives } = booking.proposal.walk_up;
+  await household(day, booking, { type: 'crew_day_booked', title: `${title}: ${m(booking.price_cents)} is held`, push: false, body: `${await crewName(day)} arrives ${arrives.replace('About', 'about')}. ${m(booking.price_cents)} is held, not charged. Cancel free any time before the work starts.`, rows: totalRows(booking), button: 'Open my visit', key: `crew-day-walk-up:${booking.id}` });
+}
+async function walkUpOver(day, booking) {
+  await household(day, booking, { type: 'crew_day_ended', title: 'There\'s no visit today', push: false, body: 'Your card wasn\'t held in time, so you\'re not on the crew\'s route. Nothing was charged, and any hold is let go.', button: 'See the details' });
+}
 async function homeLeft(day, booking, wasReserved) {
   await crew(day, { type: visit('booking_cancelled'), title: wasReserved ? 'A home cancelled' : 'A home withdrew its request', body: `${day.title}.${wasReserved ? ' Every other price stays the same.' : ''}`, booking, push: wasReserved });
 }
@@ -661,4 +672,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

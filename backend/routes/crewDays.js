@@ -23,6 +23,7 @@ const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
 const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
+const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
 const statement = require('../services/crewDay/statement');
@@ -140,7 +141,7 @@ router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.
 router.post('/visits/:id/card', visit('card', (id, who, body) => bookings.useCard(id, who, body)));
 router.post('/visits/:id/pay', visit('pay', (id, who, body) => bookings.payAgain(id, who, body)));
 // After the household approved a hold with its bank: what Stripe says now.
-router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { await own(id, who); return money.checkCard(id); }));
+router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); }));
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
@@ -224,6 +225,7 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
   const extra = await fn(req.params.id, req.user.id, req.body || {});
   return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
 });
+router.put('/:id/walk-ups', verifyToken, crewDay('walk_ups', async (id, userId, body) => { await walkUp.setSwitch(id, userId, body); }));
 router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) => hearAgain.list(req.params.id, req.user.id)));
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 // Every dollar of the day by home, for whoever may see money there, and the same as a file.
