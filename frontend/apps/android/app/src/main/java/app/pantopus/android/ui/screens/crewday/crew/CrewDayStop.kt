@@ -118,6 +118,8 @@ internal fun StopCard(
             CrewDayHeading(home.address?.line ?: home.label, style = PantopusTextStyle.h2)
             CrewDayQuiet(listOfNotNull(home.label.takeIf { home.address != null }, home.details).joinToString(", "))
         }
+        home.startedText?.let { CrewDayQuiet(it) }
+        ReportBy(home)
         home.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
@@ -138,6 +140,13 @@ internal fun StopCard(
 }
 
 internal const val BLOCKED = "cant_get_in"
+
+/** By when this home's report is due, or that a late one still counts. */
+@Composable
+internal fun ReportBy(home: CrewDayHomeDto) {
+    val text = home.reportByText ?: return
+    if (home.reportLate) CrewDayCaution(text, icon = PantopusIcon.Clock) else CrewDayIconLine(PantopusIcon.Clock, text, style = smallBold)
+}
 
 /** The way there, and what to do when it can't be done now: beside each other, each only when there is one. */
 @Composable

@@ -2105,14 +2105,19 @@ router.get('/team-availability', withOwner('view'), asyncHandler(async (req, res
   if (req.scheduling.ownerType !== 'business') return res.status(400).json({ error: 'BUSINESS_ONLY' });
   const { from, to } = req.query;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
-  const { data: team } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', req.scheduling.ownerId).eq('is_active', true);
-  const memberIds = [...new Set((team || []).map((m) => m.user_id))];
+  const team = await readAllRows((start, end) => supabaseAdmin.from('BusinessTeam')
+    .select('user_id', { count: 'exact' }).eq('business_user_id', req.scheduling.ownerId)
+    .eq('is_active', true).neq('role_base', 'viewer').order('id').range(start, end));
+  const memberIds = [...new Set(team.map((m) => m.user_id))];
   const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', availability_source: 'hybrid' };
   const freeByMember = {};
   for (const id of memberIds) {
-    freeByMember[id] = await availabilityService.computeSlots({
+    const slots = await availabilityService.computeSlots({
       ownerType: 'business', ownerId: req.scheduling.ownerId, hostUserId: id, eventType: probe, from, to, viewerTimezone: req.query.tz,
     });
+    // A removed host can fall back to the owner's opening hours during this read.
+    // Only show times that can actually be assigned to this team member.
+    freeByMember[id] = slots.filter((slot) => slot.eligibleHosts.includes(id));
   }
   res.json({ members: memberIds, freeByMember });
 }));

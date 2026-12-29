@@ -34,6 +34,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -138,6 +139,7 @@ fun CrewDaysTab(
             val keeps = percent(list.feePct)
             CrewDayQuiet("Serve several homes on one trip. Pantopus keeps $keeps of each price before tax, card processing included.")
             Readiness(list, businessId, actions)
+            if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready
             if (canCreate && !empty) CreateButton(businessId, actions)
             Section("Streets that want a crew", list.requests) { request ->

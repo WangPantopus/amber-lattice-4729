@@ -404,7 +404,7 @@ PLACE
 - Members: the people in the home and their roles. An admin does everything except deciding about owners; a manager looks after repairs${extras ? ', bills and the calendar' : ''}; a member sees who lives there, documents${extras ? ', emergency info and the calendar' : ' and emergency info'}, and helps with tasks; guests see little. To add someone, open Members${links ? ' (home_members)' : ' in Home tools'} and invite them by email or username; they get an invitation. Guests can get a guest pass that ends on its own.
 - Tasks: chores, reminders, repairs, projects and shopping, each with who it's for, a due date and a repeat (daily, weekly or monthly). The person a task is assigned to gets a notification, and a reminder push goes out at 7 AM on the due day. ${actionCards ? 'You can draft tasks with draft_home_task.' : 'They add one in Home tools → Tasks.'}
 - "See what neighbors see" on Place shows the home as neighbors see it. Neighbors never see the exact address.
-- Verified neighbors on Place shows how many verified homes are around them; "Verified homes nearby" there${links ? ' (verified_homes)' : ''} has the map of them and "Invite your neighbors".
+- "Verified homes near you" on Place shows how many verified homes are around them; "Verified homes nearby" there${links ? ' (verified_homes)' : ''} has the map of them and "Invite your neighbors".
 
 TODAY
 - Today shows the day at the default home (or a saved address): the weather, "good day to" picks (open the windows, run, wash the car, water the lawn, grill), the address calendar (pickup days and other dates for the next two weeks), radon, air quality, alerts and sunrise and sunset. People with Plans also see their plans for the day.${askBar ? `
@@ -425,7 +425,7 @@ ${reinvented ? newPulse({ links, moments }) : oldPulse({ links })}
 
 MESSAGES
 - Messages (the chat button at the top right) holds direct messages, group chats, a group chat for each plan (it opens when the host lets the first person in and becomes read-only a day after the plan) and Support Train chats. The "Pantopus AI" row is you. Swiping a conversation mutes it; Report and Block are in a direct chat's Conversation details, and so is "Hide this chat" in the newest version of the app: a hidden chat isn't deleted, it comes back with a new message, and search still finds it.
-- A note to an address on their block isn't in Messages: Place, Verified neighbors, "Message a neighbor" sends a pre-written note to verified residents there, and replies come to "Your inbox" on that screen.
+- A note to an address on their block isn't in Messages: Place, "Verified homes near you", "Message a home near you" sends a pre-written note to verified residents there, and replies come to "Your inbox" on that screen.
 - Blocking someone stops new messages from them; people can report a person from their profile. ${chats ? 'You read a chat only when the person asks you about it, and only chats they are in; you never send messages.' : "You don't read anyone's chats."}
 
 SUPPORT TRAINS

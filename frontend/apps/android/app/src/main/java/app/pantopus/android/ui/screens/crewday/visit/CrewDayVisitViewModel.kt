@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -123,6 +124,7 @@ class CrewDayVisitViewModel
                     optionId = now.request?.optionId,
                     addOnIds = now.request?.addOnIds.orEmpty(),
                     note = now.request?.note.orEmpty(),
+                    shares = now.addressShared,
                 ),
             )
         }
@@ -144,6 +146,11 @@ class CrewDayVisitViewModel
                 }
             }
         }
+
+        fun shareAddress(on: Boolean) =
+            step("share_address", if (on) "The crew can see your address." else "The crew can't see your address now.") {
+                repository.shareAddress(id, on)
+            }
 
         fun removePricePhoto(path: String) {
             val paths = visit?.request?.photos.orEmpty().map { it.path } - path
@@ -187,19 +194,73 @@ class CrewDayVisitViewModel
             step(NO_DATE) { repository.pickDate(id, proposal.id, "cancel") }
         }
 
+        private val _extraCard = MutableStateFlow(false)
+
+        /** The card wasn't good for the extra; while there is time, another one can be. */
+        val extraCard: StateFlow<Boolean> = _extraCard.asStateFlow()
+
         fun answerExtra(approve: Boolean) {
             val extra = visit?.extra ?: return
             step(if (approve) "approve_extra" else "decline_extra") {
-                repository.answerExtra(id, CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents))
+                repository.answerExtra(id, CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents)).also(::extraAnswered)
             }
         }
 
+        private fun extraAnswered(result: NetworkResult<*>) {
+            _extraCard.value = (result as? NetworkResult.Failure)?.error?.crewDayCode == EXTRA_CARD_FAILED
+        }
+
+        /** Stripe's form for another card, for this extra alone and exactly the total on screen. */
+        fun useCardForExtra() {
+            val extra = visit?.extra ?: return
+            if (busy.value != null) return
+            forgetCard()
+            kept[EXTRA] = extra.id
+            kept[TOTAL] = extra.totalCents
+            openForm("Use this card")
+        }
+
         fun looksGood() = step("looks_good") { repository.looksGood(id) }
+
+        /** One press pauses the payment; what is wrong is asked after it. [then]: the form, also when the press didn't get through. */
+        fun pauseAndReport(then: () -> Unit) {
+            if (busy.value != null) return
+            working("report")
+            viewModelScope.launch {
+                val opened = repository.reportProblem(id, CrewDayReportBody())
+                if (opened is NetworkResult.Success) show(opened.data)
+                working(null)
+                then()
+                if (opened is NetworkResult.Failure) notPaused(opened.error)
+            }
+        }
+
+        /** Only the server's yes is a pause: without one the form says so, unless the visit shows it went through after all. */
+        private suspend fun notPaused(error: NetworkError) {
+            val refused = error.code?.let { it < SERVER_FAULT } == true
+            say(if (refused) error.crewDayMessage else "We couldn't confirm that the payment is paused. Sending this pauses it.")
+            refresh()
+            if (visit?.problem?.isOpen == true) clearProblem()
+        }
 
         fun report(
             kind: String,
             note: String,
         ) = step(REPORT) { repository.reportProblem(id, CrewDayReportBody(kind, note.trim(), reportPhotos.paths)) }
+
+        /** Yes or no to the crew's offer, for exactly the total on screen; or `help` from Pantopus. */
+        fun settle(answer: String) {
+            val offer = visit?.problem?.offer
+            if (offer == null && answer != HELP) return
+            step("$SETTLE$answer") {
+                repository.settleProblem(id, CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }))
+            }
+        }
+
+        /** Opened with one press, by mistake: the payment goes on as before. */
+        fun unpause() = step(UNPAUSE, "Unpaused. Nothing was reported.") { repository.withdrawProblem(id) }
+
+        fun appeal(note: String) = step(APPEAL, "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
 
         fun remind(on: Boolean) = step("remind") { repository.remindNextSeason(id, on) }
 
@@ -209,10 +270,17 @@ class CrewDayVisitViewModel
         fun useCard(
             quote: CrewDayTermsDto?,
             button: String,
+            /** They ticked that they may arrange this work; null where it wasn't asked. */
+            mayArrange: Boolean? = null,
         ) {
             if (busy.value != null) return
+            kept[MAY_ARRANGE] = mayArrange
             kept[QUOTE_NO] = quote?.no
             kept[TOTAL] = quote?.totalCents
+            openForm(button)
+        }
+
+        private fun openForm(button: String) {
             clearProblem()
             working(CARD)
             viewModelScope.launch {
@@ -251,10 +319,18 @@ class CrewDayVisitViewModel
 
         private suspend fun sendCard() {
             val setup = kept.get<String>(SETUP) ?: return working(null)
+            val extra = kept.get<String>(EXTRA)
+            if (extra != null) {
+                val answer = CrewDayExtraAnswerBody(extra, approve = true, kept.get<Int>(TOTAL) ?: 0, setup)
+                forgetCard()
+                working(null)
+                step("approve_extra") { repository.answerExtra(id, answer).also(::extraAnswered) }
+                return
+            }
             val quoteNo = kept.get<Int>(QUOTE_NO)
             val result =
                 if (quoteNo != null) {
-                    repository.reserve(id, CrewDayCardBody(setup, quoteNo, kept[TOTAL], consent = true))
+                    repository.reserve(id, CrewDayCardBody(setup, quoteNo, kept[TOTAL], consent = true, mayArrange = kept[MAY_ARRANGE]))
                 } else {
                     repository.changeCard(id, CrewDayCardBody(setup))
                 }
@@ -308,7 +384,7 @@ class CrewDayVisitViewModel
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
-            listOf(SETUP, SAVED, QUOTE_NO, TOTAL).forEach { kept.remove<Any>(it) }
+            listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE).forEach { kept.remove<Any>(it) }
         }
 
         companion object {
@@ -321,11 +397,19 @@ class CrewDayVisitViewModel
             const val REPORT = "report"
             const val LEAVE = "leave"
             const val NO_DATE = "cancel_dates"
+            const val APPEAL = "appeal"
+            const val UNPAUSE = "unpause"
+            const val SETTLE = "settle_"
+            const val ACCEPT = "accept"
+            const val HELP = "help"
             const val PRICE_PHOTOS = 3
             private const val SETUP = "crewDay.card.setup"
             private const val SAVED = "crewDay.card.saved"
             private const val QUOTE_NO = "crewDay.card.quote"
             private const val TOTAL = "crewDay.card.total"
+            private const val EXTRA = "crewDay.card.extra"
+            private const val MAY_ARRANGE = "crewDay.card.mayArrange"
+            private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"
             private const val SERVER_FAULT = 500

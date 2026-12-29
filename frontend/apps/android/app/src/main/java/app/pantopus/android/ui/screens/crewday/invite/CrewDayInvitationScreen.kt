@@ -58,6 +58,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPair
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -150,6 +151,7 @@ fun CrewDayOfferView(
         day.card?.takeIf { it.tone != "good" }?.let { card ->
             CrewDayStateCard(card.tone, card.title, card.body, content = card.progress?.let { { CrewDayProgress(it) } })
         }
+        CrewDayPaused(day.paidRoutes)
         buttons?.let { CrewDayCard(content = it) }
         Prices(day)
         CrewDayCard(title = "What's included") {
@@ -159,6 +161,7 @@ fun CrewDayOfferView(
             if (day.outsideOnly) CrewDayQuiet("Outside only. You don't need to be home.")
         }
         CrewDayCard(title = "Paying, canceling and privacy") {
+            day.rainDate?.let { CrewDayNamed("Rain date", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.") }
             CrewDayNamed(
                 "Paying",
                 "Your card is held 24 to 48 hours before the visit, or right away if you book later. It's charged after the work, " +

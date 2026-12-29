@@ -40,7 +40,11 @@ internal fun CrewDayHomeDto.agreedWork(
     val work = if (own.isEmpty() || dayIncludes.all { it.trimEnd('.') in own }) dayIncludes else listOf(own)
     // The server names them in one line ("One story, gutter guards check").
     val taken = addOns.orEmpty().map { it.label }.filter { it.isNotBlank() && details.orEmpty().contains(", $it", ignoreCase = true) }
-    return (work + taken).distinct()
+    // Approved extra work is agreed work; what was let go isn't.
+    val approved =
+        extras.orEmpty().filter { it.state != "released" && it.label.isNotBlank() }.groupBy { it.label }
+            .map { (label, same) -> if (same.size > 1) "$label (${same.size})" else label }
+    return (work + taken + approved).distinct()
 }
 
 /** A report on this phone, or one that arrived. */

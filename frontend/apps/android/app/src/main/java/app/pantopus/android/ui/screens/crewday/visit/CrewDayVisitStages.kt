@@ -20,7 +20,10 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.rememberCrewDayLeft
 import app.pantopus.android.ui.screens.crewday.semibold
+import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -51,10 +54,11 @@ internal fun FinishedWork(
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
+    report: @Composable () -> Unit,
 ) {
     CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
-    Report(visit)
+    report()
     Steps(visit, visit.pageSteps(), busy, onStep)
     Work(visit, "What ${visit.crewName} sent")
     visit.agreement?.let { terms ->
@@ -85,6 +89,7 @@ internal fun Work(
     CrewDayCard(title = title) {
         CrewDayPhotos(work.photos, "Photo of the finished work", lead = true)
         work.summary?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.body, color = PantopusColors.appTextStrong) }
+        work.receivedText?.let { CrewDayQuiet(it) }
     }
 }
 
@@ -100,6 +105,7 @@ internal fun Receipt(
     busy: String?,
     onStep: (String) -> Unit,
     onRemind: (Boolean) -> Unit,
+    report: @Composable () -> Unit,
 ) {
     val steps = visit.pageSteps()
     val help = steps.filter { it.key == "report" }
@@ -129,7 +135,7 @@ internal fun Receipt(
     }
     Private("Private to you. Other people in your home can't see it.")
     CrewDayProblem(problem)
-    Report(visit)
+    report()
     Steps(visit, steps.filter { it.key != "receipt" && it.key != "report" }, busy, onStep)
     Work(visit, "The finished work")
     if (visit.status == "paid") {
@@ -146,5 +152,44 @@ internal fun Receipt(
             CrewDayQuiet("Tell us and Pantopus support looks into it. The crew hears too, so it can put it right.")
             Steps(visit, help.map { it.copy(style = "secondary") }, busy, onStep)
         }
+    }
+}
+
+/**
+ * Extra work the crew found: what it saw, what changes to the cent, and how long there is to answer. Approving and keeping
+ * the original stand under it; saying nothing keeps the original.
+ */
+@Composable
+internal fun ExtraWork(
+    visit: CrewDayVisitDto,
+    onOver: () -> Unit,
+) {
+    val extra = visit.extra
+    if (extra == null) {
+        val last = visit.extraLast ?: return
+        last.text?.takeIf(String::isNotBlank)?.let { CrewDayStateCard(if (last.status == "approved") "good" else "neutral", it, null) }
+        return
+    }
+    val left = rememberCrewDayLeft(extra, onOver)
+    if (extra.photos.isNotEmpty()) {
+        CrewDayCard(
+            title = "What they saw",
+        ) { CrewDayPhotos(extra.photos, "Photo of the extra work", lead = true) }
+    }
+    CrewDayCard(title = "What changes", modifier = Modifier.testTag("crewDay.extra.card")) {
+        val more = extra.additionalCents ?: extra.amountCents
+        CrewDayRows(
+            listOfNotNull(
+                visit.agreement?.let { CrewDayRowText("Agreed total", crewDollars(it.totalCents)) },
+                CrewDayRowText(extra.description ?: "Extra work", crewDollars(more)),
+                CrewDayRowText("New total", crewDollars(extra.totalCents), strong = true),
+                extra.minutes?.let { CrewDayRowText("Extra time", "$it minutes") },
+            ),
+            lined = true,
+        )
+        listOfNotNull(extra.expiresText, left?.said).takeIf { it.isNotEmpty() }?.let {
+            CrewDayIconLine(PantopusIcon.Clock, it.joinToString(". "), style = smallBold, color = PantopusColors.appText)
+        }
+        visit.agreement?.let { CrewDayQuiet("If you don't answer, the crew does the agreed work for ${crewDollars(it.totalCents)}.") }
     }
 }
