@@ -435,14 +435,13 @@ async function readBusinessHosts(businessId, eventType, hostUserId) {
       .order('created_at', { ascending: true }),
   ]);
   if (assignees.error || team.error) throw (assignees.error || team.error);
-  const onTeam = new Set((team.data || []).map((m) => m.user_id));
+  const onTeam = new Set((team.data || []).filter((m) => m.role_base !== 'viewer').map((m) => m.user_id));
   const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
   const assigned = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id)).filter((id) => onTeam.has(id));
   // A customer who picked a person can only move to that person's openings. Even by opening hours,
   // never substitute the owner if that person is gone, no longer does the service or can only view.
   if (eventType.requireSelectedHost) {
-    const eligible = eventType.assignment_mode === 'round_robin' && hostUserId && assigned.includes(hostUserId)
-      && (team.data || []).some((m) => m.user_id === hostUserId && m.role_base !== 'viewer');
+    const eligible = eventType.assignment_mode === 'round_robin' && hostUserId && assigned.includes(hostUserId);
     if (!eligible) return () => [];
   }
   const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one') && onTeam.has(hostUserId);

@@ -28,7 +28,7 @@ const { DateTime } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
-const { chosenHost, withHosts } = require('../services/scheduling/hostChoice');
+const { chosenHost, withHosts, hostChoices } = require('../services/scheduling/hostChoice');
 const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
@@ -702,6 +702,26 @@ async function businessToMessage(booking, viewerId) {
   }
 }
 
+// A manage link may repeat a name still offered on the public service. Never
+// return a staff account ID, a stale display name or a name from another page.
+async function selectedHostName({ booking, eventType, page, closed }, viewerId) {
+  if (closed || !schedulingOn() || booking.owner_type !== 'business' || !booking.host_user_id
+    || booking.policy_snapshot?.selected_host_only !== true || !eventType?.is_active
+    || !page?.is_live || page.is_paused || page.id !== eventType.page_id
+    || page.owner_id !== booking.owner_id || eventType.owner_id !== booking.owner_id) return null;
+  try {
+    if (await isUnpublishedBusinessPage(page)) return null;
+    const person = (await hostChoices(eventType)).find(({ userId }) => userId === booking.host_user_id);
+    if (!person) return null;
+    for (const id of new Set([viewerId, booking.invitee_user_id])) {
+      if (id && (await isBlocked(id, booking.owner_id) || await isBlocked(id, booking.host_user_id))) return null;
+    }
+    return person.view.name;
+  } catch {
+    return null;
+  }
+}
+
 /** The money of a business's booking, for whoever opened its link: the way to pay it only for its customer, and not across a block. */
 async function ownMoney(booking, viewerId) {
   const money = (await moneyShown([booking], 'customer', viewerId)).get(booking.id) || null;
@@ -749,6 +769,8 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       location_mode: booking.location_mode,
       location_detail: booking.location_detail,
       previous_start_at: booking.previous_start_at,
+      ...(booking.policy_snapshot?.selected_host_only === true
+        ? { selected_host_name: await selectedHostName(ctx, req.user?.id) } : {}),
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
       // The new time the business suggested, and the two answers to it (14-ordering-contract.md, section 9).

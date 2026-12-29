@@ -417,7 +417,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         )}
 
         <BookingSummaryCard
-          hostName={hostName}
+          hostName={booking.selected_host_name ? `${hostName} · With ${booking.selected_host_name}` : hostName}
           eventName={eventName}
           pillar={pillar}
           startISO={booking.start_at}
