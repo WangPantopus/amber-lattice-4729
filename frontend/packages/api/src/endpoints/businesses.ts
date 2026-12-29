@@ -1345,6 +1345,7 @@ export interface NearbyShop {
   distance_miles: number;
   open_now: boolean | null;
   website: string | null;
+  phone_e164: string | null;
   /** The day its listing was last renewed. */
   listed_on: string | null;
 }

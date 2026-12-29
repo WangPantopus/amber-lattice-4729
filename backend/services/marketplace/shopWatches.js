@@ -7,13 +7,16 @@
  * The answer is item search's own (businessDiscovery/publicItemSearch.js), so a watch never tells of what that search
  * wouldn't show this person: a business they blocked, one too far, unpublished or their own, or something sold out.
  * What could be had when the watch began, and what was told since, is kept with it (`filters.seen`), so an item is told once,
- * whatever becomes of the notice, and one that was sold out or a draft then is news when it can be had.
+ * whatever becomes of the notice, and one that was sold out or a draft then is news when it can be had. Nobody is told in
+ * their quiet hours: the first look after them tells of what can still be had.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
 const { createBulkNotifications } = require('../notificationService');
+const { quietHoursOf, inQuietHours } = require('../plans/planNotifications');
+const { timezoneFromCoordinates } = require('../../utils/timezone');
 const { WATCH_DAYS, QUIET_MINUTES } = require('./savedSearchService');
 
 const TYPE = 'saved_search_match';
@@ -87,6 +90,8 @@ async function tellOne(watch, now) {
   if (!fresh.size) return false;
   const found = (await answersTo(watch)).filter((item) => fresh.has(String(item.id)));
   if (!found.length) return false;
+  const zone = timezoneFromCoordinates(watch.latitude, watch.longitude, 'America/Los_Angeles');
+  if (inQuietHours(await quietHoursOf(watch.user_id, zone), new Date(now))) return false;
 
   const [first] = found;
   const others = found.length - 1;

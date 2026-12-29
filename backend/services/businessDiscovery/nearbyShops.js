@@ -5,8 +5,8 @@
  * catalog, that by their name or kind may carry the thing.
  *
  * A shop here is a lead and nothing more. Nobody has said what it has in stock, so an answer never carries an item, a
- * price, a rating or a way to order; only who it is, where, how far, whether it is open by its listed hours and its own
- * website when the listing has one.
+ * price, a rating or a way to order; only who it is, where, how far, whether it is open by its listed hours, and its own
+ * website and phone number when the listing has them.
  *
  * Never listed: a place that serves an area from a home, a closed or hidden one, one somebody has claimed or that is on
  * Pantopus already (the item search has looked there, and one the person blocked stays out by this too), and a listing
@@ -30,6 +30,9 @@ const METERS_A_MILE = 1609.344;
 
 /** The kinds of place that sell things. Words that name a kind of business themselves ("haircut", "tires") may be any. */
 const SELLS_THINGS = ['shops', 'groceries', 'food_drink', 'coffee', 'pets', 'kids', 'health'];
+
+// Of what is about health only these sell things; the map's words for a pharmacy also find a practice called "Apothecary".
+const SELLS_HEALTH = /pharmac|drug|chemist|optic|eyewear|medical suppl|vitamin/i;
 
 /** Things, and the kinds of shop that sell them, in the words the business map's search knows. */
 const SOLD_AT = [
@@ -81,8 +84,9 @@ async function look({ lat, lon, text, radiusMiles, businesses, now }) {
   })));
 
   const names = new Set();
-  const near = answers.flatMap(({ listings }) => besides(listings, businesses)
-    .filter((listing) => !listing.serves_area && !listing.respelled && !listing.guess && Number.isFinite(listing.lat)
+  const near = answers.flatMap(({ listings }, i) => besides(listings, businesses)
+    .filter((listing) => (!asks[i].groups || listing.group !== 'health' || SELLS_HEALTH.test(listing.category || ''))
+      && !listing.serves_area && !listing.respelled && !listing.guess && Number.isFinite(listing.lat)
       // One that goes by its own address ("SE 165th Ave") has no name to look for.
       && !searchWords.readsAsAddress(listing.name) && listing.distance_m <= radiusMiles * METERS_A_MILE && listing.confidence >= LEAST_CONFIDENCE)
     .sort((a, b) => a.distance_m - b.distance_m))
@@ -110,6 +114,7 @@ async function look({ lat, lon, text, radiusMiles, businesses, now }) {
       distance_miles: Math.round((listing.distance_m / METERS_A_MILE) * 10) / 10,
       open_now: card.open_now ?? null,
       website: card.website || null,
+      phone_e164: card.phone_e164 || null,
       listed_on: card.source_date || null,
     }));
   // Some of the places there were still being read: with nothing to show, that isn't "none".
