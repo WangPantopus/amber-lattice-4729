@@ -1,8 +1,10 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { Copy } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
-import { Card, Photos, Rows, dollars } from './parts';
+import { toast } from '@/components/ui/toast-store';
+import { Card, Photos, Rows, dollars, quietButton } from './parts';
 
 type Case = crewDays.CrewDayCase & { kind_label: string; note: string | null; outcome_text?: string | null };
 const WHO: Record<string, string> = { you: 'You', crew: 'The crew', household: 'The household', pantopus: 'Pantopus' };
@@ -20,6 +22,20 @@ export function CaseHistory({ history }: { history: NonNullable<crewDays.CrewDay
   );
 }
 
+/** The number to name when somebody calls or writes. */
+export function CaseNumber({ number }: { number: string }) {
+  return <span className="inline-flex flex-wrap items-center justify-end gap-x-2"><span className="tabular-nums">{number}</span><button type="button" aria-label={`Copy case number ${number}`} className={`${quietButton} -my-3 -mr-3`} onClick={() => void navigator.clipboard.writeText(number).then(() => toast.success('Copied.')).catch(() => toast.error('Press and hold the number to copy it.'))}><Copy className="h-4 w-4" aria-hidden />Copy</button></span>;
+}
+/** A case at a glance: its number, whose turn it is and by when, and who has it at Pantopus. Nothing on an older server. */
+export function CaseFacts({ problem, className = '' }: { problem: crewDays.CrewDayCase; className?: string }) {
+  const { case_no: number, next, owner_text: owner } = problem;
+  if (!number && !next && !owner) return null;
+  return (
+    <div className={className}><Rows rows={[...(number ? [{ label: 'Case', value: <CaseNumber number={number} /> }] : []), ...(owner ? [{ label: 'Who has it', value: owner }] : []),
+      ...(next ? [{ label: 'Next', value: <>{next.text}{next.by_text && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">{next.by_text}</span>}</> }] : [])]} /></div>
+  );
+}
+
 /** What was reported, as its household wrote it. */
 export function CaseReport({ title, problem, photos, quiet = false, className = '', children }: { title: string; problem: Case; photos: crewDays.CrewDayPhoto[]; /** Leaves out what kind of report it is, where nobody made one. */ quiet?: boolean; className?: string; children?: ReactNode }) {
   return (
@@ -27,6 +43,7 @@ export function CaseReport({ title, problem, photos, quiet = false, className = 
       {!quiet && <p className="text-sm font-semibold leading-5 text-app-text">{problem.kind_label}</p>}
       {problem.note && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">{problem.note}</p>}
       {photos.length > 0 && <div className="mt-3"><Photos photos={photos} label="Photo from the report" /></div>}
+      <CaseFacts problem={problem} className="mt-2" />
       {problem.outcome_text && <p className="mt-3 rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">{problem.outcome_text}</p>}
       {children}
     </Card>

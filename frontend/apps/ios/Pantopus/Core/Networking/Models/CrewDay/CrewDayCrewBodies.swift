@@ -65,6 +65,8 @@ struct CrewDayFormBody: Encodable {
         var busy: [CrewDayBusy]?
         var replyHours: Int?
         var taxRateBp: Int?
+        /// The crew's own word that this work isn't taxed; a rate of 0 alone says nothing.
+        var notTaxed: Bool?
         var included: [String]?
         var excluded: [String]?
         var outsideOnly: Bool?
@@ -89,6 +91,7 @@ struct CrewDayFormBody: Encodable {
             case minutesPerHome = "minutes_per_home"
             case replyHours = "reply_hours"
             case taxRateBp = "tax_rate_bp"
+            case notTaxed = "not_taxed"
             case outsideOnly = "outside_only"
             case prepNote = "prep_note"
             case priceOptions = "price_options"
@@ -123,7 +126,10 @@ struct CrewDayFormBody: Encodable {
             drop(.minutesPerHome) { $0.minutesPerHome = nil }
             drop(.busy) { $0.busy = nil }
             drop(.replyHours) { $0.replyHours = nil }
-            drop(.taxRateBp) { $0.taxRateBp = nil }
+            drop(.taxRateBp) {
+                $0.taxRateBp = nil
+                $0.notTaxed = nil
+            }
             drop(.included) { $0.included = nil }
             drop(.excluded) { $0.excluded = nil }
             drop(.outsideOnly) { $0.outsideOnly = nil }

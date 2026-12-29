@@ -447,7 +447,9 @@ private fun Money(
 /** What is over (called off, or done) no longer says whether it goes ahead or when booking closes. */
 @Composable
 private fun ThisDay(day: CrewDayDetailDto) {
-    val ahead = if (day.confirmed) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
+    // Without a minimum the crew comes whoever books, also before the day opens.
+    val sure = day.confirmed || day.commitment == "guaranteed"
+    val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
     val over = day.status == "cancelled" || day.status == "done"
     CrewDayCard(title = "This day") {
         CrewDayRows(
@@ -460,6 +462,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),
         )
+        day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
     }
 }
 

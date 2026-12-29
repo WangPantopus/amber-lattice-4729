@@ -16,6 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
+const { agreedMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -48,15 +49,18 @@ const sameOpen = (id) => (q) => q.eq('extra->>id', id).eq('extra->>status', 'ope
  * must also end before the crew's next other job.
  */
 async function spareMinutes(booking, day, minutes, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state')
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
   const others = data.filter((b) => b.id !== booking.id && b.hold_state !== 'failed');
   const each = day.minutes_per_home || 0;
-  const left = (b) => Math.max(0, each - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
+  // Extra work a household agreed to before is part of what its home takes.
+  const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
-  const start = booking.started_at || at > opens ? at : opens;
+  // On its way there, the crew begins when it told this home it comes.
+  const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
+  const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
   const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
@@ -158,8 +162,6 @@ async function propose(bookingId, userId, body = {}) {
     : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents));
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: { ...said, photos: paths.length, id: extra.id, amount_cents: amount, total_cents: extra.total_cents, expires_at: extra.expires_at }, visibleTo: 'both' });
   await notices.extraProposed(day, updated).catch(() => {});
-  soon(extra.remind_at, () => remind(updated.id));
-  soon(extra.expires_at, () => expire(updated.id));
   return updated;
 }
 
@@ -310,12 +312,6 @@ async function remind(bookingId) {
 async function expire(bookingId) {
   const booking = await money.readBooking(bookingId);
   return Boolean(booking && await lapse(booking, await store.getDay(booking.crew_day_id)));
-}
-
-/** This server's own timer, so a reminder is on time; `run` does what a restart lost. */
-function soon(iso, fn) {
-  if (!iso) return;
-  setTimeout(() => fn().catch((err) => logger.warn('crewDay.extra_timer', { error: err.message })), Math.max(0, Date.parse(iso) - Date.now()) + 200).unref();
 }
 
 const PAGE = 200;

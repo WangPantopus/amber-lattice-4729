@@ -57,6 +57,15 @@ async function leftWithout(businessId, removedId) {
   return data.filter((item) => !listedAt(item).some((id) => open.has(id))).length;
 }
 
+/** How many orders are still to be made and picked up at a location. */
+async function openOrdersAt(businessId, locationId) {
+  const { count, error } = await supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
+    .eq('business_user_id', businessId).eq('location_id', locationId).eq('fulfillment_mode', 'pickup')
+    .in('status', ['placed', 'accepted', 'preparing', 'ready']);
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
+
 /**
  * Where a service that is booked at `current` (null: the main location) is booked from now on: there, while it is offered
  * there, else at the first location it is offered at.
@@ -96,4 +105,4 @@ async function pickupNames(businessId) {
   }
 }
 
-module.exports = { pickupNames, placeName, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, bookedAt };
+module.exports = { pickupNames, placeName, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };

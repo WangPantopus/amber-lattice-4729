@@ -63,7 +63,8 @@ class CrewDayBoardViewModel
 
         override suspend fun read(): NetworkResult<CrewDayDetailDto> = repository.day(dayId)
 
-        fun openDay() = act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId) }
+        fun openDay(notTaxed: Boolean = false) =
+            act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
 
         fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
 

@@ -2434,7 +2434,12 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
       logger.warn('Items of a deleted location unread', { businessId, error: err.message });
       return 0;
     });
-    res.json({ message: 'Location deleted', items_sold_nowhere: unsold });
+    // Orders waiting there keep that address: their buyers still go there, so the shop is told. Null: nobody could tell.
+    const openOrders = await soldAt.openOrdersAt(businessId, locationId).catch((err) => {
+      logger.warn('Open orders of a deleted location unread', { businessId, error: err.message });
+      return null;
+    });
+    res.json({ message: 'Location deleted', items_sold_nowhere: unsold, open_orders: openOrders });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
     res.status(500).json({ error: 'Failed to delete location' });
@@ -4918,6 +4923,8 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
     }
 
     res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
+    // A Task outreach draft is unsent. Only chat can confirm an actual request.
+    if (req.body?.source === 'gig_outreach') return;
     // "Ask for a quote" (the app says so, or names a service) is a quote request in the business's Insights (Wave F),
     // and where the person opened the conversation from (`source`, allowlisted) becomes their way in if they become a
     // customer (quotes.recordQuoteCustomer).

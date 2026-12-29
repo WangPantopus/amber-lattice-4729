@@ -469,8 +469,8 @@ export async function updateLocation(businessId: string, locationId: string, dat
   return patch(`/api/businesses/${businessId}/locations/${locationId}`, data);
 }
 
-/** `items_sold_nowhere`: how many items were sold only there. Absent from an older server. */
-export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number }> {
+/** `items_sold_nowhere`: how many items were sold only there; `open_orders`: how many are still to be picked up there, null when that couldn't be read. Absent from an older server. */
+export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number; open_orders?: number | null }> {
   return del(`/api/businesses/${businessId}/locations/${locationId}`);
 }
 
@@ -1329,6 +1329,8 @@ export interface ItemSearchResult {
     distance_miles: number | null;
     open_now: boolean | null;
     ordering_enabled: boolean;
+    /** The nearest of its places that sells it, which the distance and the hours are about. Only for one with several. */
+    location?: { id: string; name: string | null };
   };
 }
 

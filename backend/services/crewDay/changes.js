@@ -13,7 +13,6 @@ const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const blockService = require('../blockService');
 const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
@@ -212,36 +211,4 @@ async function cancelDay(dayId, actorId, { reason, byOperator }) {
   return cancelled;
 }
 
-/** Accounts this crew served within this day's area in the last 400 days and hasn't told of this day, the latest first. */
-async function pastCustomers(day) {
-  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('household_user_id, latitude, longitude, service_date, day:crew_day_id!inner(business_user_id)')
-    .eq('day.business_user_id', day.business_user_id).neq('crew_day_id', day.id).eq('status', 'paid')
-    .not('household_user_id', 'is', null).gte('service_date', DateTime.now().minus({ days: 400 }).toISODate()).order('service_date', { ascending: false });
-  if (error) throw store.unavailable('past_customers', error);
-  const { data: sent } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', day.id).eq('kind', 'invited_past');
-  const here = new Set([...(await store.bookingsByDay([day.id])).get(String(day.id)).map((b) => b.household_user_id), ...(sent || []).flatMap((e) => e.data?.household_user_ids || [])].map(String));
-  const seen = new Map();
-  for (const row of rows || []) {
-    const id = String(row.household_user_id);
-    if (!here.has(id) && !seen.has(id) && rules.inArea(day, row)) seen.set(id, row);
-  }
-  return [...seen.values()];
-}
-
-/** POST /:id/invite-past: each past customer near here is told once. */
-async function invitePast(dayId, userId) {
-  const day = await store.getDay(dayId, { kind: 'offer' });
-  await days().requireCrew(day, userId, 'profile.edit');
-  if (!bookings().isTaking(day)) throw new CrewDayError(409, 'DAY_NOT_OPEN', 'Invite past customers while the Crew Day is open.');
-  const invited = [];
-  for (const past of await pastCustomers(day)) {
-    const id = String(past.household_user_id);
-    if (await blockService.isBlocked(id, day.business_user_id)) continue; // eslint-disable-line no-await-in-loop
-    await notices.invite(day, id).catch(() => {}); // eslint-disable-line no-await-in-loop
-    invited.push(id);
-  }
-  if (invited.length) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'invited_past', data: { household_user_ids: invited, count: invited.length }, visibleTo: 'operator' });
-  return { invited: invited.length };
-}
-
-module.exports = { proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay, pastCustomers, invitePast };
+module.exports = { parseDates, proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay };

@@ -65,7 +65,7 @@ extension ItemSearchFilters {
         switch (minPrice.flatMap { $0 > 0 ? Int($0) : nil }, maxPrice.map { Int($0) }) {
         case let (min?, max?): "$\(min)–\(max)"
         case let (min?, nil): "$\(min)+"
-        case let (nil, max?): "Under $\(max)"
+        case let (nil, max?): "Up to $\(max)"
         case (nil, nil): nil
         }
     }
