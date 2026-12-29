@@ -72,6 +72,9 @@ fun CrewDayPreviewScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f)) {
                 CrewDayColumn(padded = false) {
+                    Box(modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s4)) {
+                        CrewDayCreateSteps(CrewDayEditorViewModel.LOOK)
+                    }
                     val offer = day.offer()
                     CrewDayOfferView(offer, onOpenBusiness = null) {
                         offer.bookByLine?.let {

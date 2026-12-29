@@ -62,6 +62,17 @@ private const val DECIDE_HOUR = 18
 internal fun CrewDayFormFields(
     ui: CrewDayEditorUi,
     viewModel: CrewDayEditorViewModel,
+    /** One step of a new day's form, or null: all of it on one page. */
+    step: Int? = null,
+) {
+    if (step != CrewDayEditorViewModel.PRICES) WorkAndTime(ui, viewModel)
+    if (step != CrewDayEditorViewModel.WORK) PricesAndScope(ui, viewModel)
+}
+
+@Composable
+private fun WorkAndTime(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
 ) {
     if (ui.can("service")) {
         CrewDayCard(title = "The work") {
@@ -70,6 +81,13 @@ internal fun CrewDayFormFields(
     }
     if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
     if (ui.can("capacity")) HowManyHomes(ui, viewModel)
+}
+
+@Composable
+private fun PricesAndScope(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
     Prices(ui, viewModel)
     WhatToKnow(ui, viewModel)
     CrewDayCard(title = "Who can find it") {
