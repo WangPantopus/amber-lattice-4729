@@ -39,7 +39,7 @@ const { businessNameOf } = require('../services/scheduling/bookingNotifyService'
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -933,7 +933,8 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   }
   const { desired_from: from, desired_to: to } = req.body;
   const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
-  if (to && Date.parse(to) - earliest < eventType.default_duration * 60000) {
+  const [shortest] = waitlistLengths(eventType);
+  if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
     return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
   }
   const email = normalizeEmail(req.body.email);
