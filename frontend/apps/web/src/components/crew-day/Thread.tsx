@@ -19,11 +19,12 @@ export default function Thread({ items, side, other, canWrite, onSend, startOpen
   const [problem, setProblem] = useState('');
   const [all, setAll] = useState(startOpen);
   const end = useRef<HTMLDivElement>(null);
+  // Only somebody's own message moves the page: a line that comes in by itself never does, whatever they are about to press.
   const count = items.length;
-  const seen = useRef(count);
+  const sent = useRef(false);
   useEffect(() => {
-    if (count > seen.current) end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    seen.current = count;
+    if (sent.current) end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    sent.current = false;
   }, [count]);
   const shown = all ? items : items.slice(-8);
   const send = async () => {
@@ -32,15 +33,16 @@ export default function Thread({ items, side, other, canWrite, onSend, startOpen
     setBusy(true);
     setProblem('');
     try {
+      sent.current = true;
       await onSend(words);
       setText('');
-    } catch (error) { setProblem(apiError(error).message); }
+    } catch (error) { sent.current = false; setProblem(apiError(error).message); }
     setBusy(false);
   };
   const name = (item: crewDays.CrewDayThreadItem) => (item.from === 'you' ? 'You' : item.from === 'pantopus' ? 'Pantopus' : other);
   return (
     <div className="space-y-3">
-      {items.length > shown.length && <button type="button" className="text-sm font-semibold text-app-link" onClick={() => setAll(true)}>Show earlier ({items.length - shown.length})</button>}
+      {items.length > shown.length && <button type="button" className="-ml-2 min-h-11 rounded-lg px-2 text-sm font-semibold text-app-link hover:underline" onClick={() => setAll(true)}>Show earlier ({items.length - shown.length})</button>}
       {items.length === 0 && <p className="text-sm leading-5 text-app-text-secondary">Nothing here yet. Ask anything about the visit.</p>}
       <ol className="space-y-3" aria-label="Conversation">
         {shown.map((item) => {

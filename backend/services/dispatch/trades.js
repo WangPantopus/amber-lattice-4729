@@ -169,6 +169,10 @@ const namesRegulatedWork = (...texts) => texts.some((text) => {
   return REGULATED_WORDS.some((pattern) => pattern.test(words)) || REGULATED_TRADES.some((trade) => trade.words.test(words));
 });
 
+// A named trade cannot establish authority for other work in the same request.
+// Preserve these matches even alongside a trade with a known licence key.
+const needsOtherLicenseReview = (words) => REGULATED_PATTERNS.some(([key, pattern]) => !key && pattern.test(words));
+
 /**
  * The regulated trades these words name (empty when they name none, or only regulated work of no one trade, like
  * "needs a permit"). A request is never re-filed under a kind of work its own words don't support.
@@ -258,7 +262,7 @@ function businessDoes(categoryKey, texts) {
 }
 
 module.exports = {
-  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, regulatedWorkNamed,
+  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, needsOtherLicenseReview, regulatedTradesNamed, regulatedWorkNamed,
   tradesToLicense,
   businessDoes,
 };

@@ -157,7 +157,7 @@ async function claim(booking, user) {
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({ household_user_id: user.id,
     link_version: booking.link_version + 1, updated_at: new Date().toISOString() })
     .eq('id', booking.id).is('household_user_id', null).select('*').maybeSingle();
-  if (error?.code === '23505') throw new CrewDayError(409, 'ALREADY_BOOKED', 'Your account already has a home on this Crew Day.');
+  if (error?.code === '23505') throw new CrewDayError(409, 'ALREADY_BOOKED', 'Your account already has a question open on this Crew Day.');
   if (error || !data) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save this visit to your account. Please try again.");
   return data;
 }
