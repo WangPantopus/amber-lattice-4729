@@ -392,6 +392,8 @@ data class CrewDayDetailDto(
     @Json(name = "tax_included") val taxIncluded: Boolean = false,
     /** The crew said that this work isn't taxed; null from a server that doesn't ask. */
     @Json(name = "not_taxed") val notTaxed: Boolean? = null,
+    /** The crew's manager, for the people on the route only. The homes in [routes] don't repeat it. */
+    @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
     /** What is said about the tax, or that it still has to be. */
     @Json(name = "tax_text") val taxText: String? = null,
     val included: List<String> = emptyList(),

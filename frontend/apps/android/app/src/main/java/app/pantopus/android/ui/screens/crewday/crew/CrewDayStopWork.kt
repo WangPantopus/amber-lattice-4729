@@ -460,7 +460,10 @@ private fun DamageSheet(
 
 /** On a home whose work stopped: why, who was told, whether anyone may go on, and what was done. */
 @Composable
-internal fun StoppedWork(home: CrewDayHomeDto) {
+internal fun StoppedWork(
+    home: CrewDayHomeDto,
+    manager: CrewDayPhoneDto? = home.managerPhone,
+) {
     val stop = home.stop ?: return
     val waits = stop.urgent && !stop.cleared
     CrewDayStateCard(
@@ -479,7 +482,7 @@ internal fun StoppedWork(home: CrewDayHomeDto) {
                 Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
             }
             stop.holdText?.let { CrewDayQuiet(it) }
-            CallManager(home.managerPhone)
+            CallManager(manager)
         }
     }
     stop.report?.let { report ->
