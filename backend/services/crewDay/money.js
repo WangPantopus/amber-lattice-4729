@@ -80,7 +80,7 @@ async function paymentsOf(rows) {
 async function summary(day, rows) {
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
   const payments = await paymentsOf(rows);
-  const out = { homes: homes.length, fee_pct: null, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
+  const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0 };
   for (const b of homes) {
     const paid = payments.get(String(b.id)) || [];
@@ -89,6 +89,8 @@ async function summary(day, rows) {
     // eslint-disable-next-line no-await-in-loop -- at most eight homes
     const share = taken ? { fee_cents: sum((payment) => payment.amount_total - payment.amount_to_payee), net_cents: sum((payment) => payment.amount_to_payee), fee_pct: Number(paid[0].fee_pct) }
       : await shareOf(day, b.price_cents, b.tax_cents); // eslint-disable-line no-await-in-loop
+    // The first home's. When another home pays another rate, `fee_mixed` says that one percent isn't true for all.
+    if (out.fee_pct !== null && out.fee_pct !== share.fee_pct) out.fee_mixed = true;
     out.fee_pct ??= share.fee_pct;
     out.customer_total_cents += b.price_cents;
     out.fee_cents += share.fee_cents;
@@ -124,6 +126,9 @@ async function agreedBasis(day, booking) {
   if (error) throw store.unavailable('agreed_basis', error);
   return data?.fee_basis || basisFor(day, booking);
 }
+
+/** What the crew keeps of another total for this home, at the rate it was agreed at. */
+const keeps = async (day, booking, totalCents, taxCents) => (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking))).net_cents;
 
 /** An invoice for `booking`'s price and lines: a home's first agreement (rules.basePart), or one extra of it. */
 async function makeInvoice(day, booking) {
@@ -623,6 +628,11 @@ async function onRefundRecorded(payment) {
 async function confirm(booking, day, who) {
   if (booking.status === 'paid') return booking;
   if (booking.status !== 'done') throw new CrewDayError(409, 'NOT_DONE', "The crew hasn't reported your work done yet.");
+  if (rules.lateReport(booking)) {
+    const fine = await require('./cases').acceptLate(booking);
+    await store.addEvent({ day, booking: fine, actorUserId: who.userId, actorRole: 'household', kind: 'household_confirmed', visibleTo: 'both' });
+    return charge(fine, { reason: 'confirmed' });
+  }
   if (booking.problem_status === 'open') {
     throw new CrewDayError(409, 'PROBLEM_OPEN', 'Pantopus support has your report, and the charge waits until it is sorted.');
   }
@@ -752,5 +762,5 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, invoicesOf, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };

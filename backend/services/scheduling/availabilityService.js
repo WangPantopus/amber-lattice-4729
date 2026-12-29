@@ -358,9 +358,10 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
       const taken = groupSeatCounts.get(s) || 0;
       if (taken >= Math.max(1, eventType.seat_cap || 1)) continue;
     }
-    // A business's class already booked at another start holds its person's time: no second one begins during it, or
-    // closer to it than the class's own time before and after (booking_guard_class_time compares both with theirs).
-    if (groupTimes && groupTimes.some((t) => t.startAt !== s && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
+    // Only seats in the same class share time. A service may have changed
+    // length since an earlier seat was booked, including on a personal page.
+    if (groupTimes && groupTimes.some((t) => (t.startAt !== s || t.endAt !== e)
+      && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
     // would only 409 DAILY_CAP_REACHED (assertBookingLimits + booking_daily_cap_trg).
@@ -544,7 +545,7 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
 async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, excludeBookingId, groupEventTypeId = null }) {
   const busy = {};
   const groupSeatCounts = new Map();
-  const groupTimes = ownerType === 'business' && groupEventTypeId ? [] : null;
+  const groupTimes = groupEventTypeId ? [] : null;
   for (const id of memberIds) busy[id] = [];
   if (!memberIds.length) return { busy, groupSeatCounts, groupTimes };
 
@@ -579,7 +580,12 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     if (groupEventTypeId && b.event_type_id === groupEventTypeId && b.enforce_exclusive === false) {
       const startMs = Date.parse(b.start_at);
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
-      if (groupTimes) groupTimes.push({ startAt: startMs, start: startMs - (b.buffer_before_min || 0) * MIN_MS, end: Date.parse(b.end_at) + (b.buffer_after_min || 0) * MIN_MS });
+      const endMs = Date.parse(b.end_at);
+      groupTimes.push({
+        startAt: startMs, endAt: endMs,
+        start: startMs - (b.buffer_before_min || 0) * MIN_MS,
+        end: endMs + (b.buffer_after_min || 0) * MIN_MS,
+      });
       continue;
     }
     for (const id of b.host_user_id === businessHostId ? memberIds : [b.host_user_id]) {

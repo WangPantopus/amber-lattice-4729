@@ -3,7 +3,8 @@ import Link from 'next/link';
 import type { crewDays } from '@pantopus/api';
 import { fetchPublicJson, readFailed } from '@/lib/publicShare';
 import Invitation from '@/components/crew-day/Invitation';
-import { secondaryButton } from '@/components/crew-day/parts';
+import PublicFrame from '@/components/crew-day/PublicFrame';
+import { primaryButton, secondaryButton } from '@/components/crew-day/parts';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,12 +32,18 @@ export default async function CrewDayPage(props: Props) {
   if (day) return <Invitation day={day} />;
   const failed = readFailed(status);
   return (
-    <main className="grid min-h-screen place-items-center bg-app px-4">
-      <div className="w-full max-w-sm space-y-4 text-center">
+    <PublicFrame signInTo="/app/crew-days">
+      <div className="mx-auto w-full max-w-sm space-y-4 px-4 py-16 text-center">
         <h1 className="text-xl font-bold text-app-text">{failed ? "We couldn't open this invitation" : "This Crew Day isn't available"}</h1>
         <p className="text-sm leading-5 text-app-text-secondary">{failed ? 'Something went wrong on our side. Try again in a moment.' : 'The link may be mistyped, or the crew may not have opened the day yet. Ask whoever shared it.'}</p>
-        {failed ? <a href="" className={secondaryButton}>Try again</a> : <Link href="/" className={secondaryButton}>Go to Pantopus</Link>}
+        {failed ? <a href="" className={primaryButton}>Try again</a> : (
+          <>
+            <Link href="/crew-day" className={primaryButton}>How Crew Days work</Link>
+            <Link href="/app/crew-days" className={secondaryButton}>Open my visit</Link>
+            <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Booked without an account? Your visit opens from the emails we sent you.</p>
+          </>
+        )}
       </div>
-    </main>
+    </PublicFrame>
   );
 }

@@ -15,6 +15,7 @@ const reads = require('./reads');
 const photos = require('./photos');
 const problems = require('./problems');
 const bookings = require('./bookings');
+const cases = require('./cases');
 
 const { CrewDayError } = rules;
 const TABS = ['waiting', 'problems', 'open', 'requests', 'done'];
@@ -35,11 +36,14 @@ function visit(b, day, person) {
     state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
     visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: b.charge_due_at,
     charge_due_text: b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note,
-    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.KINDS[b.problem_kind] || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
+    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
       due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
     can_refund: ['done', 'payment_failed', 'paid'].includes(b.status) && b.price_cents > b.refunded_cents,
   };
 }
+
+/** Everything both sides said and offered about a report, for whoever at Pantopus decides it. */
+const caseFor = async (b, day) => (b.problem_kind ? cases.view(b, day, 'operator', await store.eventsFor(day.id, 'operator', { bookingId: b.id, limit: 300 })) : null);
 
 async function read(query, where) {
   const { data, error } = await query;
@@ -65,7 +69,7 @@ async function list(tab) {
     waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
     problems: async () => {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
-      return troubled.map((b) => visit(b, dayOf.get(String(b.crew_day_id)), people.get(String(b.household_user_id))));
+      return Promise.all(troubled.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return { ...visit(b, day, people.get(String(b.household_user_id))), case: await caseFor(b, day) }; }));
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
@@ -106,7 +110,7 @@ async function detail(dayId, operatorId) {
   if (!recent.length) await store.addEvent({ day, actorUserId: operatorId, actorRole: 'operator', kind: 'operator_viewed', visibleTo: 'operator' });
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const [facts, people, totals] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows)]);
-  const visits = await Promise.all(rows.map(async (b) => ({ ...visit(b, day, people.get(String(b.household_user_id))), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
+  const visits = await Promise.all(rows.map(async (b) => ({ ...visit(b, day, people.get(String(b.household_user_id))), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths), case: await caseFor(b, day) })));
   return { day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits };
 }
 
