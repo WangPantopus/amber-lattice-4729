@@ -128,16 +128,23 @@ const isClaimed = (kind, row) => Boolean(row?.claimed_by_user_id || row?.[KINDS[
 // An order's claim tokens are of a second kind, made after its email was proven. The first kind went out in emails.
 const CLAIM_VERSION = (kind) => (kind === 'order' ? 2 : 1);
 
-/** A token that saves this purchase to whoever signs in with it: { claim_token, claim_expires_at }; {} once it is claimed. */
-function claimTokenFor({ kind, row, days = CLAIM_DAYS }) {
+/**
+ * A token that saves this purchase to whoever signs in with it: { claim_token, claim_expires_at }; {} once it is claimed.
+ * An order's comes from the `proof` of its email, and ends when that does: at the same time, or when its checks are revoked.
+ */
+function claimTokenFor({ kind, row, days = CLAIM_DAYS, proof = null }) {
   const hash = row?.[KINDS[kind].hash];
   if (!hash || isClaimed(kind, row)) return {};
-  const exp = Math.floor((Date.now() + days * DAY_MS) / 1000);
-  const body = Buffer.from(JSON.stringify([CLAIM_VERSION(kind), kind, row.id, hash.slice(0, 32), exp])).toString('base64url');
+  const grant = kind === 'order' ? require('./guestProof').grantOf(row, proof) : null;
+  if (kind === 'order' && !grant) return {};
+  const exp = grant ? grant.exp : Math.floor((Date.now() + days * DAY_MS) / 1000);
+  const body = Buffer.from(JSON.stringify([CLAIM_VERSION(kind), kind, row.id, hash.slice(0, 32), exp, ...(grant ? [grant.epoch] : [])])).toString('base64url');
   return { claim_token: `${body}.${sign(keys()[0], `pantopus:guest-claim:v1:${body}`)}`, claim_expires_at: new Date(exp * 1000).toISOString() };
 }
 
-/** What a claim token names: { kind, id, ref }. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
+const proveAgain = () => fail(403, 'PROVE_EMAIL', "Open your order from the link in your email and confirm it's you. You can save it from there.");
+
+/** What a claim token names: { kind, id, ref, epoch? }. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
 function readClaim(token) {
   const invalid = () => fail(404, 'CLAIM_INVALID', "This link isn't valid.");
   const [body, signature, extra] = String(token || '').slice(0, 600).split('.');
@@ -148,14 +155,15 @@ function readClaim(token) {
   } catch (_) {
     throw invalid();
   }
-  const [version, kind, id, ref, exp] = Array.isArray(parts) ? parts : [];
+  const [version, kind, id, ref, exp, epoch] = Array.isArray(parts) ? parts : [];
   if (![1, 2].includes(version) || !KINDS[kind] || !UUID.test(String(id)) || !(Number(exp) > 0)) throw invalid();
   if (version !== CLAIM_VERSION(kind)) {
     if (kind !== 'order') throw invalid();
-    throw fail(403, 'PROVE_EMAIL', "Open your order from the link in your email and confirm it's you. You can save it from there.");
+    throw proveAgain();
   }
+  if (kind === 'order' && (!Number.isInteger(epoch) || exp * 1000 <= Date.now())) throw proveAgain();
   if (exp * 1000 <= Date.now()) throw fail(410, 'CLAIM_EXPIRED', 'This link has expired. Open the one in your newest receipt email.');
-  return { kind, id, ref };
+  return { kind, id, ref, epoch };
 }
 
 /** "Save to Pantopus" in the receipt email; null when the purchase isn't a guest's to save, or is an order (saved from its own page). */
@@ -323,10 +331,12 @@ function claimRefusal(code) {
 
 /** The purchase a claim token names, with its payment: { kind, row, payment }. Throws the refusal when there is none. */
 async function claimed(token) {
-  const { kind, id, ref } = readClaim(token);
+  const { kind, id, ref, epoch } = readClaim(token);
   const { data: row, error } = await supabaseAdmin.from(KINDS[kind].table).select('*').eq('id', id).maybeSingle();
   if (error) throw fail(503, 'UNAVAILABLE', "We couldn't open this purchase. Please try again.");
   if (!row?.[KINDS[kind].hash] || !same(row[KINDS[kind].hash].slice(0, 32), ref)) throw claimRefusal('INVALID');
+  // Its email was checked again since (a revoke): only a newer proof saves it.
+  if (kind === 'order' && epoch !== require('./guestProof').epochOf(row)) throw proveAgain();
   return { kind, row, payment: await paymentOf(row) };
 }
 
@@ -498,7 +508,7 @@ async function openReceipt(token, proof = null) {
   const { kind, row, payment } = found;
   if (kind === 'order' && !require('./guestProof').proven(row, proof)) throw require('./guestProof').needed();
   if (!isPaid(payment)) throw fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
-  return { kind, id: row.id, claimed: isClaimed(kind, row), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
+  return { kind, id: row.id, claimed: isClaimed(kind, row), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row, proof }) };
 }
 
 /** The paid screen by its token alone: never what an account adds to it (a review, a filed receipt). */

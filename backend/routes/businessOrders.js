@@ -418,7 +418,7 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
     }
     res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: false,
       // Saving an order to an account asks for a charged card: one a gift card paid in full is not offered it.
-      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order }) : {}) });
+      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order, proof: proofOf(req) }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
   }
