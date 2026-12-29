@@ -66,16 +66,16 @@ async function redemptionForDelivery({ delivery, campaign }, userId) {
 }
 
 /**
- * Check only elapsed reservations. A submitted, scheduled pickup can still be awaiting capture or settlement.
+ * A submitted pickup belongs to the order, even while its original checkout timer is still running.
  * Use the linked order and its holding intent together. Don't promise a release time while the result is unknown.
  * This is a read for Mail, preview and the counter. The reservation RPC must arbitrate concurrent writes.
  */
 async function withOrderHold(row) {
-  if (row?.status !== 'reserved' || held(row) || !row.reserved_payment_intent_id) return row;
+  if (row?.status !== 'reserved' || row.awaitingOrderPayment || !row.reserved_payment_intent_id) return row;
   const { data: order, error } = await supabaseAdmin.from('BusinessOrder')
     .select('status, payment:payment_id!inner(payment_status, dispute_id)')
     .eq('coupon_redemption_id', row.id).eq('payment.stripe_payment_intent_id', row.reserved_payment_intent_id)
-    .eq('payment_mode', 'prepaid').not('scheduled_for_at', 'is', null).maybeSingle();
+    .eq('payment_mode', 'prepaid').maybeSingle();
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
   if (!order) return row;
   const status = order.payment.payment_status;
@@ -83,7 +83,7 @@ async function withOrderHold(row) {
   // Only an unstarted card or a confirmed release can make the elapsed hold usable.
   if (!order.payment.dispute_id) {
     if (['canceled', 'refunded_full', 'authorization_failed'].includes(status)) return row;
-    if (order.status === 'pending_payment' && ['none', 'setup_pending', 'ready_to_authorize'].includes(status)) return row;
+    if (order.status === 'pending_payment' && !held(row) && ['none', 'setup_pending', 'ready_to_authorize'].includes(status)) return row;
   }
   return { ...row, awaitingOrderPayment: true, reserved_until: null };
 }
