@@ -22,6 +22,7 @@ const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
 const hearAgain = require('../services/crewDay/hearAgain');
+const season = require('../services/crewDay/season');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
 const statement = require('../services/crewDay/statement');
@@ -89,9 +90,10 @@ const seen = async (booking) => (review.waits(booking) ? review.start(booking.id
 // A guest who lost the link. The answer never says whether that address has a visit.
 router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
 // "Stop these emails": from the page the email leads to, and from a mail app's own button. Looking at a link stops nothing.
-router.get('/hear-again/stop', privateLimiter, answer('hear_again_read', (req) => hearAgain.stopView(req.headers['x-crew-day-token'])));
-router.post('/hear-again/stop', stopLimiter, answer('hear_again_stop', (req) => hearAgain.stop(req.body?.token || req.headers['x-crew-day-token'])));
-router.post('/hear-again/stop/:token', stopLimiter, answer('hear_again_stop', (req) => hearAgain.stop(req.params.token)));
+const wayOut = (token) => (season.owns(token) ? season : hearAgain);
+router.get('/hear-again/stop', privateLimiter, answer('hear_again_read', (req) => wayOut(req.headers['x-crew-day-token']).stopView(req.headers['x-crew-day-token'])));
+router.post('/hear-again/stop', stopLimiter, answer('hear_again_stop', (req) => { const token = req.body?.token || req.headers['x-crew-day-token']; return wayOut(token).stop(token); }));
+router.post('/hear-again/stop/:token', stopLimiter, answer('hear_again_stop', (req) => wayOut(req.params.token).stop(req.params.token)));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
@@ -153,7 +155,8 @@ router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) 
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
 router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
-router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
+router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, body); }));
+router.patch('/visits/:id', visit('remind', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, { on: Boolean(body.remind_next_season) }); }));
 
 // Into the home's shared record, only when asked: who reads it first, then the save.
 router.get('/visits/:id/home-save', answer('visit_home_preview', (req) => homeSave.preview(req.params.id, req.who)));

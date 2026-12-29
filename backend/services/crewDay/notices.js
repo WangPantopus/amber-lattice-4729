@@ -499,6 +499,23 @@ async function dayPrepared(day) {
 async function dayCancelledForCrew(day) {
   await crew(day, { type: visit('day_cancelled'), title: `Pantopus called off ${day.title}`, body: `${day.cancel_reason} Nobody was charged.`, mail: true });
 }
+/** The reminder a home asked for (./season.js). Answers whether it went out. `day`: the crew's next one near that home, or null. */
+async function season(booking, { crew: by, day, stopToken }) {
+  const work = rules.SERVICES[booking.day.service] && booking.day.service !== 'other' ? rules.SERVICES[booking.day.service].label.toLowerCase() : 'the same work';
+  const title = `Time for ${work} again?`;
+  const name = by?.name || 'Your crew';
+  const guest = !booking.household_user_id;
+  const [body, button, link] = day ? [`${name} is back near you on ${rules.formatDay(day.service_date, { long: true })}. Check your price. Nothing is booked for you.`, 'Check my price', `/crew-day/${day.share_code}`]
+    : [`${name} has no Crew Day near you right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
+  const letter = { subject: title, lead: body, fact: `${rules.SERVICES[booking.day.service]?.label || 'Crew Day'}, last done ${rules.formatDay(booking.service_date, { long: true })}`, button, link, why: 'You asked us to remind you.',
+    stop: { label: 'Stop reminders', path: `/crew-day/visit/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
+  if (guest) return Boolean(await queueEmail(() => stopMail.send(booking.contact_email, letter)));
+  const told = await notify([booking.household_user_id], { type: 'crew_day_season', title, body, link, metadata: { booking_id: booking.id }, key: `crew-day-season:${booking.id}` });
+  // One of the two is enough: a notice that couldn't be made doesn't keep the email back.
+  const mailed = await queueEmail(async () => { let sent = false; for (const to of await addressesOf([booking.household_user_id])) sent = await stopMail.send(to, letter) || sent; return sent; }); // eslint-disable-line no-await-in-loop
+  return told.length > 0 || Boolean(mailed);
+}
+
 /** To a past customer who asked to hear when this crew is back (./hearAgain.js), an account or a guest. */
 async function invite(day, visit, stopToken) {
   const link = `/crew-day/${day.share_code}`;
@@ -644,4 +661,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
