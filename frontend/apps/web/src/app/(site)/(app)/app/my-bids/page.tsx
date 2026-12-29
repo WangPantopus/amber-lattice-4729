@@ -192,7 +192,10 @@ export default function MyBidsPage() {
       loadBids();
     } catch (err: unknown) {
       if (!session.isCurrent()) return;
-      loadBids();
+      // A changed assignment is safe to refresh. An unconfirmed receipt
+      // must not silently replace the card the helper just acted on.
+      const code = (err as { data?: { code?: string } } | null)?.data?.code;
+      if (code === 'ASSIGNMENT_CHANGED' || code === 'COMPLETION_CHANGED') loadBids();
       toast.error(err instanceof Error ? err.message : 'Reopen the task to check whether completion was saved.');
     }
   };
