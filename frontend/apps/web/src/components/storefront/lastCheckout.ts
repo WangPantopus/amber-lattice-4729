@@ -59,7 +59,7 @@ export async function asItIs(orderId: string, token: string | null): Promise<Kno
   try {
     if (!token) return (await asMyself(() => storefrontOrders.getOrder(orderId))).order;
     const proof = keptPurchase(`order:${orderId}`)?.proof;
-    return (await asMyself(() => (proof ? storefrontOrders.openGuestOrder(token, proof) : storefrontOrders.getGuestOutline(orderId, token)))).order as Known;
+    return (await asMyself<{ order: unknown }>(() => (proof ? storefrontOrders.openGuestOrder(token, proof) : storefrontOrders.getGuestOutline(orderId, token)))).order as Known;
   } catch {
     return null;
   }
