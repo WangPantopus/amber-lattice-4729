@@ -191,6 +191,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var reportByText: String?
     @Kept var reportLate: Bool
     @KeptPart var startedText: String?
+    @KeptPart var existingDamage: CrewDayDamageDTO?
+    /// "About 20 minutes short for the homes left today". It blocks nothing.
+    @KeptPart var timeText: String?
 
     /// What can be done here. A late report is the one thing left to do, however quietly the server lists it.
     var steps: [CrewDayActionDTO] {
@@ -222,6 +225,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case reportByText = "report_by_text"
         case reportLate = "report_late"
         case startedText = "started_text"
+        case existingDamage = "existing_damage"
+        case timeText = "time_text"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"
