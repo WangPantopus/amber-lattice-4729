@@ -342,6 +342,9 @@ object DeepLinkRouter {
         /** Offers for discussion between two people about an item. */
         data class ListingTalk(val id: String, val talkId: String) : Destination
 
+        /** An item whose buyer's card is held, for its two people alone: they can still cancel it while the Marketplace is hidden. */
+        data class ListingHandover(val id: String, val offerId: String) : Destination
+
         /** "Find it for me". */
         data object FindItem : Destination
 
@@ -910,6 +913,22 @@ object DeepLinkRouter {
         }
     }
 
+    /**
+     * While the server has the Marketplace closed, a notice about a card that is held for an item goes out as a payment's,
+     * to the wallet. It opens what it is about, in the notifications list as from its push.
+     */
+    fun heldItemPath(
+        type: String?,
+        link: String?,
+        metadata: Any?,
+    ): String? {
+        val fields = metadata as? Map<*, *> ?: return null
+        if (type != "payment" || link != "/app/wallet") return null
+        val listing = (fields["listingId"] as? String)?.takeIf(MAIL_UUID::matches) ?: return null
+        val offer = (fields["offerId"] as? String)?.takeIf(MAIL_UUID::matches) ?: return null
+        return "/listings/$listing/handover/$offer"
+    }
+
     /** True when [destination] is a Plans page. Those open only while the `plans` flag is on. */
     fun isPlansDestination(destination: Destination): Boolean =
         destination is Destination.Plan || destination is Destination.PlanRequests || destination is Destination.PlanGuests ||
@@ -1041,13 +1060,14 @@ object DeepLinkRouter {
     /** The task or the listing a sheet is for, by its id alone. */
     private fun about(queryPart: String): String? = Paths.queryParam(queryPart, "about")?.takeIf { MAIL_UUID.matches(it) }
 
-    /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`. */
+    /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`, `/handover/:offer`. */
     private fun aboutListing(
         id: String,
         segments: List<String>,
     ): Destination {
         val rest = segments.drop(2).filter { it.isNotBlank() }
         val which = rest.getOrNull(1)
+        if (rest.size == 2 && rest.first() == "handover" && which != null) return Destination.ListingHandover(id, which)
         if (!LaunchFeatures.marketplace || rest.size > 2) return Destination.Listing(id)
         return when (rest.firstOrNull()) {
             "offers" -> Destination.ListingOffers(id, which)

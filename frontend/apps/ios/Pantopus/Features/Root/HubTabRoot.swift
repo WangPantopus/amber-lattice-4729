@@ -5614,6 +5614,9 @@ extension HubRoute {
         // Launch cuts #2 + #4: the professional (service-provider) profile.
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
+        // A card that is held keeps its page, for its two people alone.
+        case .listingPart(_, .handover(.some)):
+            true
         // Launch cut #3 (Marketplace).
         case .myListings, .selling, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart,
              .homeSearch:
