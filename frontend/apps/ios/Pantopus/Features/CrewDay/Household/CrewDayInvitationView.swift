@@ -104,11 +104,7 @@ struct CrewDayInvitationView: View {
                     CrewDayChip(text: "Save \(CrewDayMoney.text(save))", tone: "good")
                 }
             }
-            CrewDayWords(
-                text: price.label + (offer.taxIncluded ? ", including tax" : "")
-                    + (offer.priceOptions.count > 1 ? ". Other homes get their own price." : "."),
-                isQuiet: true
-            )
+            CrewDayWords(text: price.label + (offer.taxIncluded ? ", including tax." : "."), isQuiet: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -155,7 +151,7 @@ struct CrewDayInvitationView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             }
-            FittingColumns(minimum: 130, spacing: Spacing.s2) {
+            CrewDayBeside(alignment: .center) {
                 if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
                     CrewDayIconButton(title: "Ask the crew", icon: .messageCircle) { model.open(.ask) }
                         .accessibilityIdentifier("crewDay.invitation.ask")

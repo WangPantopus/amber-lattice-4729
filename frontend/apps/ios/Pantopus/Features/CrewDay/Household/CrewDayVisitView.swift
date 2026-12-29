@@ -333,7 +333,7 @@ struct CrewDayVisitView: View {
     private func keeping(_ visit: CrewDayVisitDTO) -> some View {
         let shares = visit.day.canShare && visit.day.card == nil
         return VStack(spacing: Spacing.s2) {
-            FittingColumns(minimum: 150, spacing: Spacing.s2) {
+            CrewDayBeside(alignment: .center) {
                 if visit.calendar != nil {
                     CrewDayIconButton(title: "Calendar", icon: .calendarPlus) { model.open(.calendar) }
                         .accessibilityLabel("Add to calendar")

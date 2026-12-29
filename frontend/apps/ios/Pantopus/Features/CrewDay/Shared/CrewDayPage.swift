@@ -113,8 +113,7 @@ struct CrewDayDock<Content: View>: View {
         VStack(spacing: Spacing.s2, content: content)
             .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s2)
+            .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity)
             .background(Theme.Color.appSurface)
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
