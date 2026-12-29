@@ -37,12 +37,13 @@ export const sureToStart = async (home: crewDays.CrewDayHome) => home.status ===
 
 /** What to do at one home: its own agreed scope, or the day's list, and whatever was added to it since. */
 export function DoHere({ home, included }: { home: crewDays.CrewDayHome; included: string[] }) {
-  const added = home.extra_last?.status === 'approved' ? home.extra_last.description : null;
+  // Every extra they took and still want; an older server tells only the latest.
+  const added = home.extras ? home.extras.filter((one) => one.state !== 'released') : home.extra_last?.status === 'approved' ? [{ id: home.extra_last.id, label: home.extra_last.description }] : [];
   return (
     <div className="space-y-2">
       {home.details && <p className="text-sm font-semibold leading-5 text-app-text">{home.details}</p>}
       {home.scope ? <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.scope}</p> : <Checks items={included} />}
-      {added && <p className="text-sm leading-5 text-app-text"><strong className="font-semibold">Added today:</strong> {added}</p>}
+      {added.length > 0 && <div><p className="mb-1.5 text-sm font-semibold leading-5 text-app-text">Added since</p><Checks items={added.map((one) => one.label)} /></div>}
     </div>
   );
 }
@@ -228,7 +229,9 @@ export default function HomePanel({ homeId, first = null, known = null, onChange
       {(home.note || home.request_photos.length > 0) && <Card title="What they told you"><div className="space-y-3">{home.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.note}</p>}<Photos photos={home.request_photos} label="Photo from the household" /></div></Card>}
       {eased.length > 0 && <Card title={visiting ? 'If something\'s off' : 'What you can do'}><div className="space-y-2.5">{eased.map(button)}</div></Card>}
       {!['ended', 'waitlist'].includes(home.state.group) && (home.included.length > 0 || home.scope) && <Card title={visiting ? 'Do here' : 'What it includes'}><DoHere home={home} included={home.included} /></Card>}
-      {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) }, ...(home.net_cents !== null && home.price_cents > home.net_cents ? [{ label: 'Pantopus fee, card processing included', value: `−${dollars(home.price_cents - home.net_cents)}` }] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+      {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) },
+        ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
+        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.net_cents !== null && (home.pays_now_cents ?? home.price_cents) > home.net_cents ? [{ label: 'Pantopus fee, card processing included', value: `−${dollars((home.pays_now_cents ?? home.price_cents) - home.net_cents)}` }] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><Photos photos={home.photos} label="Photo of the finished work" /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { setHome((await crewDays.messageHome(home.id, words2)).home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
