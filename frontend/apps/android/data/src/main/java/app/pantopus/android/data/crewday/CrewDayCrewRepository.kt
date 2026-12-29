@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
@@ -147,9 +148,13 @@ open class CrewDayCrewRepository
 
         open suspend fun proposeExtra(
             homeId: String,
-            description: String,
-            amountCents: Int,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.proposeExtra(homeId, CrewDayExtraBody(description, amountCents)) }
+            body: CrewDayExtraBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.proposeExtra(homeId, body) }
+
+        open suspend fun noteExtra(
+            homeId: String,
+            body: CrewDayExtraNoteBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.noteExtra(homeId, body) }
 
         open suspend fun withdrawExtra(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.withdrawExtra(homeId) }
 
@@ -181,7 +186,10 @@ open class CrewDayCrewRepository
         open suspend fun uploadWorkPhoto(
             homeId: String,
             jpeg: ByteArray,
-        ): NetworkResult<String> = crewDayCall { api.uploadWorkPhoto(homeId, crewDayPhotoPart(jpeg)).path }
+            /** `done`, or `extra` for something found on the way. */
+            purpose: String = "done",
+        ): NetworkResult<String> =
+            crewDayCall { api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg)).path }
 
         private suspend inline fun stepOf(crossinline call: suspend () -> CrewDayStepResponse): NetworkResult<CrewDayStep> =
             crewDayCall {

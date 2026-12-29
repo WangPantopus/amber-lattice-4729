@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
@@ -371,6 +372,13 @@ interface CrewDayCrewApi {
         @Body body: CrewDayExtraBody,
     ): CrewDayHomeResponse
 
+    /** What someone without the right to price found. Route backend/routes/crewDays.js, `extra-note` */
+    @POST("api/crew-days/homes/{id}/extra-note")
+    suspend fun noteExtra(
+        @Path("id") homeId: String,
+        @Body body: CrewDayExtraNoteBody,
+    ): CrewDayHomeResponse
+
     /** Route backend/routes/crewDays.js:165 */
     @DELETE("api/crew-days/homes/{id}/extra")
     suspend fun withdrawExtra(
@@ -411,11 +419,12 @@ interface CrewDayCrewApi {
         @Body body: CrewDayDoneBody,
     ): CrewDayHomeResponse
 
-    /** One photo of the finished work. Route backend/routes/crewDays.js:171 */
+    /** One photo, `purpose` `done` or `extra`. Route backend/routes/crewDays.js:171 */
     @Multipart
     @POST("api/crew-days/homes/{id}/uploads")
     suspend fun uploadWorkPhoto(
         @Path("id") homeId: String,
+        @Part("purpose") purpose: RequestBody,
         @Part photo: MultipartBody.Part,
     ): CrewDayUploadResponse
 }
