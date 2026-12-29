@@ -116,7 +116,7 @@ $$;
  that whoever comes second sees the first. What only words can tell (a licence, care, what a message says) the server has asked right before; the key of the task stands for it here.
  Locks: the switch, the person, their settings, the instruction, the mandate, the permission, the attempt, and then the task and the offer, as every step for a task takes them.
 */
-CREATE FUNCTION public.reserve_task_hold(p_watch_id uuid, p_bid_id uuid, p_bid_updated_at timestamptz, p_total_cents integer, p_key text, p_said jsonb, p_idle uuid[] DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION public.reserve_task_hold(p_watch_id uuid, p_bid_id uuid, p_bid_updated_at timestamptz, p_total_cents integer, p_key text, p_said jsonb, p_idle uuid[] DEFAULT NULL, p_home_policy jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE lacking text[]; s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; a public."AgentAttempt"; g public."Gig"; b public."GigBid"; q public."GigPaymentAcceptance"; c public."PaymentMethod";
  paused timestamptz; at timestamptz; per jsonb; clock jsonb; spent jsonb; hours tstzrange; begun jsonb; most integer; month_most integer; person uuid; rule uuid; snapshot jsonb; helper_free boolean;
@@ -167,10 +167,6 @@ BEGIN
  IF lower(btrim(coalesce(b.message, ''), E' \t\n\r')) !~ '^(happy to help[!.]?)?$'
     OR (b.starts_at IS NULL AND btrim(coalesce(b.proposed_time, '')) <> '')
     OR public.helper_wrote_since(g, b.user_id, b.created_at) THEN RETURN jsonb_build_object('ok', false, 'code', 'HELPER_WROTE'); END IF;
- -- Both, also for work that needs no visit: a verified home and a verified identity. What the helper lacks is never said to the poster.
- lacking := public.hiring_lacks(person);
- IF cardinality(lacking) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', CASE WHEN 'home' = ANY(lacking) AND g.task_format::text IS DISTINCT FROM 'remote' THEN 'HOME_LOST' ELSE 'NOT_VERIFIED' END); END IF;
- IF cardinality(public.hiring_lacks(b.user_id)) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'not_verified'); END IF;
  -- The helper. Why it isn't sure is never said to the poster.
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = person AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = person)) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'block'); END IF;
  IF public.helper_cannot_be_paid(b.user_id) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'payouts'); END IF;
@@ -197,6 +193,12 @@ BEGIN
  SELECT * INTO c FROM public."PaymentMethod" WHERE id = (per->'card'->>'id')::uuid AND user_id = person;
  IF c.id IS NULL OR c.stripe_payment_method_id IS DISTINCT FROM per->'card'->>'stripe_id' OR c.card_brand IS DISTINCT FROM per->'card'->>'brand' OR c.card_last4 IS DISTINCT FROM per->'card'->>'last4' OR c.card_funding IS DISTINCT FROM 'credit' THEN RETURN jsonb_build_object('ok', false, 'code', 'CARD_CHANGED'); END IF;
 
+ PERFORM public.lock_hiring_people(person, b.user_id);
+ -- Both, also for work that needs no visit: a verified home and a verified identity. What the helper lacks is never said to the poster.
+ lacking := public.hiring_lacks(person, p_home_policy);
+ IF 'adult' = ANY(lacking) THEN RETURN jsonb_build_object('ok', false, 'code', 'TASK_CHANGED'); END IF;
+ IF cardinality(lacking) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', CASE WHEN 'home' = ANY(lacking) AND g.task_format::text IS DISTINCT FROM 'remote' THEN 'HOME_LOST' ELSE 'NOT_VERIFIED' END); END IF;
+ IF cardinality(public.hiring_lacks(b.user_id, p_home_policy)) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'not_verified'); END IF;
  -- The waits for all these locks took their time: what ends by itself is asked once more.
  at := clock_timestamp();
  IF least(w.expires_at, (per->>'until')::timestamptz) <= at THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
@@ -212,7 +214,7 @@ BEGIN
   'total_cents', p_total_cents, 'most_cents', most, 'policy', coalesce(g.cancellation_policy, 'standard'), 'remote', g.task_format::text IS NOT DISTINCT FROM 'remote', 'hours', jsonb_build_object('start', lower(hours), 'end', upper(hours)), 'read_key', per->>'read_key', 'scope_version', g.scope_version,
   'task', jsonb_build_object('title', g.title, 'description', g.description, 'category', g.category, 'requirements', g.requirements, 'estimated_duration', g.estimated_duration, 'home_id', g.origin_home_id),
   'offer', jsonb_build_object('amount', b.bid_amount, 'message', b.message, 'scope', b.scope, 'scope_version', b.scope_version, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'read_at', b.read_at, 'sent_by_rule', b.sent_by_rule),
-  'verified', jsonb_build_object('poster', jsonb_build_object('home', NOT 'home' = ANY(lacking), 'identity', (SELECT identity_verified_at FROM public."User" WHERE id = person)), 'helper', jsonb_build_object('home', NOT 'home' = ANY(public.hiring_lacks(b.user_id)), 'identity', (SELECT identity_verified_at FROM public."User" WHERE id = b.user_id))),
+  'verified', jsonb_build_object('poster', jsonb_build_object('home', NOT 'home' = ANY(lacking), 'identity', (SELECT identity_verified_at FROM public."User" WHERE id = person)), 'helper', jsonb_build_object('home', NOT 'home' = ANY(public.hiring_lacks(b.user_id, p_home_policy)), 'identity', (SELECT identity_verified_at FROM public."User" WHERE id = b.user_id))),
   'card', (per->'card') || jsonb_build_object('customer_id', c.stripe_customer_id));
  INSERT INTO public."AgentAttempt" (watch_id, user_id, attempt_seq, idempotency_key, summary, occurrence_start_at, occurrence_end_at, local_timezone, spend_category, terms_snapshot, terms_digest, silence_default, decision_deadline_at, provider_kind, provider_ref,
    offer_model, provider_state, dispatch_state, dispatch_idempotency_key, liability_mode, liability_cents, mandate_id, reservation_state, reserved_cents, reserved_at, events)
@@ -246,9 +248,9 @@ END $$;
  What the bank said, written once. Held, and everything still as it was: booked in this same step, so that a hold and a booking are never apart, with the notices of both, and the instruction ends with it. In any
  other case nobody is booked, nobody hears of a booking, and the hold is let go (release_task_hold). `p_why`: what only the server can ask, found right before this.
 */
-CREATE FUNCTION public.settle_task_hold(p_attempt_id uuid, p_said text, p_payment_id uuid DEFAULT NULL, p_ref text DEFAULT NULL, p_why text DEFAULT NULL, p_before uuid[] DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION public.settle_task_hold(p_attempt_id uuid, p_said text, p_payment_id uuid DEFAULT NULL, p_ref text DEFAULT NULL, p_why text DEFAULT NULL, p_before uuid[] DEFAULT NULL, p_home_policy jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; a public."AgentAttempt"; g public."Gig"; b public."GigBid"; p public."Payment"; paused timestamptz; at timestamptz; held timestamptz; why text; done jsonb; free timestamptz; address timestamptz;
+DECLARE s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; a public."AgentAttempt"; g public."Gig"; b public."GigBid"; p public."Payment"; paused timestamptz; at timestamptz; held timestamptz; lacking text[]; why text; done jsonb; free timestamptz; address timestamptz;
 BEGIN
  IF p_said NOT IN ('held', 'nothing') OR (p_said = 'held') <> (p_payment_id IS NOT NULL) OR (p_said = 'nothing' AND nullif(btrim(p_ref), '') IS NULL) THEN RAISE EXCEPTION 'settle_task_hold: %', p_said USING ERRCODE = '22023'; END IF;
  SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id;
@@ -284,6 +286,9 @@ BEGIN
  IF p.id IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM a.id::text OR p.payer_id IS DISTINCT FROM a.user_id OR p.gig_id IS DISTINCT FROM (a.terms_snapshot->>'gig_id')::uuid OR p.amount_total <> a.reserved_cents OR p.payment_status::text NOT IN ('authorized', 'canceled') THEN
   RAISE EXCEPTION 'settle_task_hold: not the payment of this booking' USING ERRCODE = '22023';
  END IF;
+ PERFORM public.lock_hiring_people(a.user_id, b.user_id);
+ at := clock_timestamp();
+ lacking := public.hiring_lacks(a.user_id, p_home_policy);
  held := coalesce(p.held_at, at);
  why := CASE WHEN p.payment_status::text <> 'authorized' THEN 'stopped'
   -- What either of them said while the bank was asked comes first: they know why, and nobody else hears of it.
@@ -294,13 +299,14 @@ BEGIN
   WHEN w.status <> 'active' OR m.id IS NULL OR m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL THEN 'TAKEN_BACK'
   WHEN r.id IS NULL OR NOT r.enabled OR r.revision IS DISTINCT FROM (w.permission->>'rule_revision')::integer OR NOT coalesce(public.task_permission_fits(w.permission, a.user_id, g), false) THEN 'TASK_CHANGED'
   WHEN p_why IN ('HOME_LOST', 'NOT_VERIFIED') THEN p_why
-  WHEN 'home' = ANY(public.hiring_lacks(a.user_id)) AND g.task_format::text IS DISTINCT FROM 'remote' THEN 'HOME_LOST' WHEN cardinality(public.hiring_lacks(a.user_id)) > 0 THEN 'NOT_VERIFIED'
+  WHEN 'adult' = ANY(lacking) THEN 'TASK_CHANGED'
+  WHEN 'home' = ANY(lacking) AND g.task_format::text IS DISTINCT FROM 'remote' THEN 'HOME_LOST' WHEN cardinality(lacking) > 0 THEN 'NOT_VERIFIED'
   WHEN round(b.bid_amount * 100) <> a.reserved_cents OR b.starts_at IS DISTINCT FROM (a.terms_snapshot->'offer'->>'starts_at')::timestamptz OR b.ends_at IS DISTINCT FROM (a.terms_snapshot->'offer'->>'ends_at')::timestamptz OR b.scope IS DISTINCT FROM nullif(a.terms_snapshot->'offer'->'scope', 'null'::jsonb) OR b.read_key IS DISTINCT FROM w.permission->>'read_key' THEN 'OFFER_CHANGED'
   WHEN EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = a.user_id AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = a.user_id)) THEN 'NOT_SURE'
   WHEN lower(btrim(coalesce(b.message, ''), E' \t\n\r')) !~ '^(happy to help[!.]?)?$'
     OR (b.starts_at IS NULL AND btrim(coalesce(b.proposed_time, '')) <> '')
     OR public.helper_wrote_since(g, b.user_id, b.created_at) THEN 'HELPER_WROTE'
-  WHEN cardinality(public.hiring_lacks(b.user_id)) > 0 OR public.helper_cannot_be_paid(b.user_id) OR NOT public.helper_is_free(b.user_id, g.id, tstzrange(a.occurrence_start_at, a.occurrence_end_at, '[)')) OR public.helper_rests_until(b.user_id, at) IS NOT NULL THEN 'NOT_SURE'
+  WHEN cardinality(public.hiring_lacks(b.user_id, p_home_policy)) > 0 OR public.helper_cannot_be_paid(b.user_id) OR NOT public.helper_is_free(b.user_id, g.id, tstzrange(a.occurrence_start_at, a.occurrence_end_at, '[)')) OR public.helper_rests_until(b.user_id, at) IS NOT NULL THEN 'NOT_SURE'
   WHEN p_why IS NOT NULL THEN p_why
   -- (The offer may have run out while the bank was asked: whoever sent it was told that somebody is paying for it.)
   WHEN a.occurrence_start_at < held + interval '2 hours' THEN 'TOO_SOON'
@@ -559,11 +565,11 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.clock_words(timestamptz, text), public.near_words(timestamptz, timestamptz, text), public.task_address_from(timestamptz, timestamptz, text), public.task_free_until(text, timestamptz, timestamptz, timestamptz), public.gig_bid_is_whole(public."Gig", public."GigBid"),
- public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_cannot_be_paid(uuid), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
- public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.hand_over_task_hold(), public.release_task_hold(uuid), public.forget_address_from(),
+ public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_cannot_be_paid(uuid), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[], jsonb), public.close_task_checkout(uuid),
+ public.settle_task_hold(uuid, text, uuid, text, text, uuid[], jsonb), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.hand_over_task_hold(), public.release_task_hold(uuid), public.forget_address_from(),
  public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.follow_item_hold(), public.end_permission_of_chosen_task(), public.materialize_paid_gig_acceptance(uuid), public.read_gig_acceptance_delivery(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.clock_words(timestamptz, text), public.near_words(timestamptz, timestamptz, text), public.task_address_from(timestamptz, timestamptz, text), public.task_free_until(text, timestamptz, timestamptz, timestamptz), public.gig_bid_is_whole(public."Gig", public."GigBid"),
- public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_cannot_be_paid(uuid), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
- public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.release_task_hold(uuid),
+ public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_cannot_be_paid(uuid), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[], jsonb), public.close_task_checkout(uuid),
+ public.settle_task_hold(uuid, text, uuid, text, text, uuid[], jsonb), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.release_task_hold(uuid),
  public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.read_gig_acceptance_delivery(uuid, uuid) TO service_role;
 COMMIT;
