@@ -59,9 +59,10 @@ const PANTOPUS_CEILING_PCT = Object.freeze({ plan_bill: 5, pay_link: 5 });
 // Removing a coupon is permission to abandon this unpaid checkout only. In particular it must
 // never use the ordinary cancellation path's permission to release an authorized card.
 async function checkUnpaidBooking(payment, expected) {
-  const { bookingId, payerId, paymentIntentId, redemptionId } = expected || {};
+  const { bookingId, payerId, paymentIntentId, redemptionId, reservedUntil } = expected || {};
   const meta = payment.metadata;
   if (!bookingId || !payerId || !paymentIntentId || !redemptionId || !payment.payee_id || !payment.stripe_customer_id
+      || typeof reservedUntil !== 'string' || !Number.isFinite(Date.parse(reservedUntil))
       || payment.payment_type !== 'booking_payment' || payment.booking_id !== bookingId || payment.gig_id || payment.is_guest
       || payment.sold_type !== 'booking' || payment.sold_id !== bookingId || payment.payer_id !== payerId
       || payment.stripe_payment_intent_id !== paymentIntentId || meta?.kind !== 'booking' || meta.booking_id !== bookingId
@@ -76,9 +77,11 @@ async function checkUnpaidBooking(payment, expected) {
   const [booking, hold] = await Promise.all([
     supabaseAdmin.from('Booking').select('policy_snapshot').eq('id', bookingId).eq('payment_id', payment.id)
       .eq('status', 'pending').eq('invitee_user_id', payerId).eq('owner_type', 'business')
-      .eq('owner_id', payment.payee_id).is('package_credit_id', null).maybeSingle(),
+      .eq('owner_id', payment.payee_id).eq('owner_user_id', payment.payee_id).is('package_credit_id', null).maybeSingle(),
     supabaseAdmin.from('OfferRedemption').select('id').eq('id', redemptionId).eq('booking_id', bookingId)
-      .eq('merchant_id', payment.payee_id).eq('status', 'reserved').eq('reserved_payment_intent_id', paymentIntentId).maybeSingle(),
+      .eq('merchant_id', payment.payee_id).eq('status', 'reserved').eq('reserved_payment_intent_id', paymentIntentId)
+      // Match the original Postgres timestamp without losing microseconds to a JS Date conversion.
+      .eq('reserved_until', reservedUntil).maybeSingle(),
   ]);
   const policy = booking.data?.policy_snapshot;
   if (booking.error || hold.error || !hold.data || policy?.requires_approval !== false
@@ -1673,7 +1676,7 @@ class StripeService {
    * Cancel a PaymentIntent authorization (release the hold).
    * Used when a gig is cancelled before capture.
    * @param {{ askStripe?: boolean, expectedUnpaidBooking?: {
-   *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string
+   *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string, reservedUntil: string
    * } }} [options]  An unpaid booking always requires provider confirmation, even after a local cancellation.
    */
   async cancelAuthorization(paymentId, options = {}) {
