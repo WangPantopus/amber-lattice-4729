@@ -148,6 +148,16 @@ const ASK_DRAFT = '/api/dispatch/draft';
 const WATCH_NEXT = '/api/dispatch/goods/wants/{{response.dispatch.id}}/watch';
 const ASK_NEXT = '/api/dispatch/{{response.dispatch.id}}/route';
 
+// A card for an existing draft sends the last request directly.
+const WATCH = new RegExp(`^/api/dispatch/goods/wants/(${UUID})/watch$`);
+const ROUTE = new RegExp(`^/api/dispatch/(${UUID})/route$`);
+
+function unconfirmed(watch: boolean): ActionOutcome {
+  return { kind: 'failed', message: watch
+    ? "We couldn't confirm the heads-up. Check your watches before trying again."
+    : "We couldn't confirm whether your request was sent. Check its status before trying again." };
+}
+
 function dispatchConfirmed(reply: unknown, id: string, request: AIActionCardRequest, watch: boolean): boolean {
   if (!isPlainObject(reply) || !isPlainObject(reply.dispatch)) return false;
   const result = reply.dispatch;
@@ -174,9 +184,11 @@ function dispatchConfirmed(reply: unknown, id: string, request: AIActionCardRequ
     && requested.every(businessId => typeof businessId === 'string' && invited.includes(businessId));
 }
 
-type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome; code?: string };
+type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome };
 
 async function send(request: AIActionCardRequest): Promise<Sent> {
+  const watchId = WATCH.exec(request.path)?.[1];
+  const target = watchId ?? ROUTE.exec(request.path)?.[1];
   const headers: Record<string, string> = {};
   for (const value of Object.values(request.headers || {})) headers[SESSION_SCOPE_HEADER] = value;
   try {
@@ -186,13 +198,19 @@ async function send(request: AIActionCardRequest): Promise<Sent> {
       request.body ?? {},
       { headers, suppressDevErrorOverlay: true },
     );
+    if (target && !dispatchConfirmed(json, target, request, !!watchId)) {
+      return { ok: false, outcome: unconfirmed(!!watchId) };
+    }
     return { ok: true, json: json ?? {} };
   } catch (err) {
     const failure = err as { statusCode?: number; code?: string; message?: string; data?: { code?: string; error?: string } } | null;
     const code = failure?.code || failure?.data?.code || failure?.data?.error;
-    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' }, code };
+    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' } };
+    if (target && code !== 'WATCH_LIMIT' && code !== 'INVALID_STATE' && code !== 'USE_CREW_DAYS') {
+      return { ok: false, outcome: unconfirmed(!!watchId) };
+    }
     const message = failure?.message && !/^[A-Z][A-Z0-9_]*$/.test(failure.message) ? failure.message : "That didn't work. Try again.";
-    return { ok: false, outcome: { kind: 'failed', message, code }, code };
+    return { ok: false, outcome: { kind: 'failed', message, code } };
   }
 }
 
@@ -207,6 +225,7 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
   if ((watching && then?.path !== WATCH_NEXT)
     || (asking && !then && action.done?.label !== 'Ready')
     || (asking && then && then.path !== ASK_NEXT)
+    || (then && (WATCH.test(action.request.path) || ROUTE.test(action.request.path)))
     || (then?.path.startsWith('/api/dispatch/') && !watching && !asking)) return { kind: 'not_allowed' };
   const first = await send(action.request);
   if (!first.ok) return first.outcome;
@@ -222,17 +241,9 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
   } else if (then && (watching || asking)) {
     const id = valueAt(first.json, 'dispatch.id');
     const filled = fillRequest(then, first.json);
-    const unconfirmed: ActionOutcome = { kind: 'failed', message: watching
-      ? "We couldn't confirm the heads-up. Check your watches before trying again."
-      : "We couldn't confirm whether your request was sent. Check its status before trying again." };
-    if (typeof id !== 'string' || !filled || !allowsRequest(filled)) return unconfirmed;
+    if (typeof id !== 'string' || !filled || !allowsRequest(filled)) return unconfirmed(watching);
     const sent = await send(filled);
-    if (!sent.ok) {
-      if (sent.outcome.kind === 'session_changed' || sent.code === 'WATCH_LIMIT'
-        || sent.code === 'INVALID_STATE' || sent.code === 'USE_CREW_DAYS') return sent.outcome;
-      return unconfirmed;
-    }
-    if (!dispatchConfirmed(sent.json, id, filled, watching)) return unconfirmed;
+    if (!sent.ok) return sent.outcome;
     second = sent.json;
   } else if (then) {
     const filled = fillRequest(then, first.json);
