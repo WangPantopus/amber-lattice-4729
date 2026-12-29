@@ -89,4 +89,4 @@ function view(booking, day, reader, date = new Date()) {
   };
 }
 
-module.exports = { returning, worksRoute, pricedByCrew, shared, readable, view };
+module.exports = { PLANNER_HOURS, EVENING_HOUR, returning, worksRoute, pricedByCrew, shared, readable, view };

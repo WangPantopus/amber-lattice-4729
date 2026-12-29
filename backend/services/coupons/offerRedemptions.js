@@ -485,7 +485,7 @@ const first = (data) => (Array.isArray(data) ? data[0] : data) || {};
 
 /**
  * Holds the coupon for a checkout's PaymentIntent (ten minutes). The same intent asking again keeps its hold.
- * Answers { ok, error?, reserved_until }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
+ * Answers { ok, error?, reserved_until, reservation_version? }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
  * 'not_valid', or 'unavailable' (the database couldn't be asked).
  */
 async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes = HOLD_MINUTES }) {
@@ -513,7 +513,13 @@ async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes
   if (Object.keys(links).length) {
     await supabaseAdmin.from('OfferRedemption').update(links).eq('id', redemptionId).eq('reserved_payment_intent_id', paymentIntentId);
   }
-  return { ok: true, reserved_until: row.redemption?.reserved_until || null };
+  // Bind cleanup to the reservation returned under the lock. Reading again here
+  // could give a delayed checkout the version of a newer payment.
+  return {
+    ok: true,
+    reserved_until: row.redemption?.reserved_until || null,
+    reservation_version: row.redemption ? deliveries.reservationVersion(row.redemption) : null,
+  };
 }
 
 /** Lets a checkout's hold go (only that checkout's: another intent's hold is untouched). Never throws. */
@@ -698,10 +704,15 @@ async function recoverOrderCoupon({ orderId, paymentId, redemptionId }) {
  * checkout's unfinished payment is let go at Stripe and the coupon is theirs to use again. A payment already being
  * taken is not undone here. Answers { released, redemption }.
  */
-async function releaseForResident({ deliveryId, user }) {
+async function releaseForResident({ deliveryId, user, expectedReservationVersion }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id, { allowExpired: true });
   let redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw COUPON_GONE();
+  // Compare before touching any booking or payment. Older checkout cleanup calls
+  // have no version. A stale tap must never be retried against the next checkout.
+  if (expectedReservationVersion !== undefined && expectedReservationVersion !== deliveries.reservationVersion(redemption)) {
+    throw fail(409, 'COUPON_HOLD_CHANGED', 'This checkout changed. Check your coupon again.');
+  }
   if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption, user) };
   const intentId = redemption.reserved_payment_intent_id;
   const { data: payment, error } = intentId
