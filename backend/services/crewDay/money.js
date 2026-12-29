@@ -55,7 +55,7 @@ async function patch(bookingId, fields, guard = (q) => q) {
 
 /** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
 async function basisFor(day, booking) {
-  const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: booking.contact_email } } : { id: booking.household_user_id };
+  const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: await require('./links').firstAddress(booking) } } : { id: booking.household_user_id };
   return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
 }
 
@@ -360,7 +360,7 @@ async function placeHold(row, day, { quiet = false, first = false } = {}) {
 async function keepHold(day, booking, { invoice, payment }, before, fields = {}) {
   const right = invoice.total_cents === rules.basePart(booking).price_cents;
   const held = right && await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
-    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => q.in('status', rules.ON_ROUTE).eq('price_cents', booking.price_cents));
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at) : q.in('status', rules.ON_ROUTE)).eq('price_cents', booking.price_cents));
   if (!held) {
     // Cancelled, moved or priced anew while the card was being asked: this hold is nobody's.
     await closeInvoice(invoice.id);
@@ -370,6 +370,45 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
   if (before && before !== invoice.id) await closeInvoice(before);
   await store.addEvent({ day, booking: held, actorRole: 'system', kind: 'hold_placed', data: { amount_cents: invoice.total_cents }, visibleTo: 'both' });
   return held;
+}
+
+/**
+ * Moves a reserved visit to another date under terms its household agreed to (./askDate.js): { booking } or { failure }.
+ * When the new date is near enough to be held now, its hold is placed first: refused, nothing has changed. The old hold is let go
+ * only once the visit has moved, and kept when it covers the new date too. With extra work held apart, all holds go after the
+ * move and the whole is held as one; a card refused then is asked for as before any visit.
+ *
+ * `booking` is as it was read. Whatever is written to the visit while the bank is asked wins (the ask taken back, a no, a stop):
+ * then nothing moves, and the new hold is let go.
+ */
+async function moveVisit(booking, day, fields) {
+  const next = { ...booking, ...fields };
+  const apart = rules.extraHolds(booking).length > 0;
+  const keeps = !apart && covers(next, day);
+  const soon = rules.hoursUntil(next.service_date, next.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
+  if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) return { failure: 'busy' };
+  if (keeps || apart || !soon) {
+    const moved = await patch(booking.id, fields, (q) => unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at)));
+    if (!moved) return { failure: 'busy' };
+    if (!keeps && moved.hold_state) await letGo(moved);
+    const now = keeps ? moved : await readBooking(moved.id);
+    return { booking: apart && soon ? (await placeHold(now, day).catch(() => null)) || now : now };
+  }
+  const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 }, (q) => unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at)));
+  if (!claimed) return { failure: 'busy' };
+  let asked;
+  try {
+    asked = await authorize(day, { ...claimed, ...fields });
+  } catch (err) {
+    await patch(booking.id, { hold_claimed_at: null });
+    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check the card just now, so nothing changed. Please try again in a few minutes.");
+  }
+  if (asked.failure) {
+    await patch(booking.id, { hold_claimed_at: null });
+    return { failure: asked.failure };
+  }
+  const held = await keepHold(day, claimed, asked, booking.invoice_id, fields);
+  return held?.invoice_id === asked.invoice.id ? { booking: held } : { failure: 'busy' };
 }
 
 /**
@@ -666,8 +705,11 @@ async function waitForYes(day, booking, held) {
     const now = await readBooking(booking.id);
     if (!['done', 'payment_failed'].includes(now?.status)) return now;
     const pay = again.payOf(now);
+    // Extra work charged from its own hold since then was taken, not let go.
+    const was = pay?.held_cents ?? held;
+    const gone = was === null ? null : was - (again.apart(now) - again.apart(booking));
     const waiting = await patch(now.id, { status: 'payment_failed', charge_failure: pay?.why || (again.neverHeld(booking) ? again.WHY.changed : again.WHY.ended), charge_claimed_at: null, invoice_id: null, hold_state: null, hold_expires_at: null,
-      proposal: again.withPay(now, { held_cents: pay?.held_cents ?? held, asked_at: nowIso(), approved: null, reminded_at: null, support_at: null }) }, (q) => q.eq('updated_at', now.updated_at));
+      proposal: again.withPay(now, { held_cents: gone, asked_at: nowIso(), approved: null, reminded_at: null, support_at: null }) }, (q) => q.eq('updated_at', now.updated_at));
     if (waiting) {
       await store.addEvent({ day, booking: waiting, actorRole: 'system', kind: 'payment_waits', data: { why: waiting.charge_failure, due_cents: rules.dueCents(waiting) }, visibleTo: 'operator' });
       await notices.paymentWaits(day, waiting, await holdsGone(waiting.id).catch(() => false)).catch(() => {});
@@ -929,5 +971,5 @@ async function runCharges({ now = new Date() } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };

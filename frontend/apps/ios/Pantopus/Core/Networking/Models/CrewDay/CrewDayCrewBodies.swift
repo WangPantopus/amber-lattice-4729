@@ -72,6 +72,8 @@ struct CrewDayFormBody: Encodable {
         var priceOptions: [CrewDayPriceInput]?
         var addOns: [CrewDayPriceInput]?
         var assignedUserIds: [String]?
+        /// The backup date; `.some(nil)` takes it away.
+        var rainDate: CrewDayDatesBody.Day??
 
         private enum CodingKeys: String, CodingKey, CaseIterable {
             case service, city, state, center, capacity, commitment, discoverable, busy, included, excluded
@@ -92,6 +94,7 @@ struct CrewDayFormBody: Encodable {
             case priceOptions = "price_options"
             case addOns = "add_ons"
             case assignedUserIds = "assigned_user_ids"
+            case rainDate = "rain_date"
         }
 
         /// Only what an open day may still change (`editable_fields`).
@@ -127,6 +130,7 @@ struct CrewDayFormBody: Encodable {
             drop(.prepNote) { $0.prepNote = nil }
             drop(.priceOptions) { $0.priceOptions = nil }
             drop(.addOns) { $0.addOns = nil }
+            drop(.rainDate) { $0.rainDate = nil }
             return kept
         }
     }

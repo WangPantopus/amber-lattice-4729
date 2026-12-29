@@ -8,16 +8,19 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, parseDollars } from '@/components/money/money';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import { AskEnded } from '../Asks';
 import { CaseHistory, CaseReport, OfferBody } from '../Case';
 import { ExtraEnded, TimeLeft } from '../Extra';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
 import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
+import { NamedDays } from '../AnotherDay';
+import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
 import DatesForm from './DatesForm';
 import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
 
 type Home = crewDays.CrewDayHomePage;
-export type Step = 'quote' | 'decline' | 'release' | 'extra' | 'extra_note' | 'new_time' | 'on_the_way' | 'cant_get_in' | 'done' | 'finish' | 'lower_price' | 'explain' | 'returned' | 'appeal' | 'stop' | 'stop_report' | 'damage' | null;
+export type Step = 'agree_date' | 'date_no' | 'ask_photo' | 'quote' | 'decline' | 'release' | 'extra' | 'extra_note' | 'new_time' | 'on_the_way' | 'cant_get_in' | 'done' | 'finish' | 'lower_price' | 'explain' | 'returned' | 'appeal' | 'stop' | 'stop_report' | 'damage' | null;
 
 export const mapsPlaceOf = (address: NonNullable<crewDays.CrewDayHome['address']>) => ({ words: [address.line, address.city, address.state, address.zip].filter(Boolean).join(', ') });
 
@@ -99,6 +102,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   // What was typed or photographed for a step stays until it is sent: a stray tap beside the sheet loses nothing.
   const drafts = useRef(new Map<string, { text: string; cents: number | null; minutes: number | null; photos: PickedPhoto[]; when: typeof when }>());
   const typed = useRef<StopTyped>({});
+  const agreeing = useRef<AgreeTyped>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const load = useCallback(() => { crewDays.readHome(homeId).then((r) => setHome(r.home)).catch((error) => setProblem(apiError(error).message)); }, [homeId]);
   useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(first === 'cant_get_in' ? OUTSIDE : ''); load(); }, [load, first]);
@@ -106,6 +110,10 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   const shownId = home?.id;
   useEffect(() => { if (shownId && !first && window.matchMedia('(min-width: 1024px)').matches) heading.current?.focus({ preventScroll: true }); }, [shownId, first]);
   useEffect(() => { const timer = setInterval(() => { if (document.visibilityState === 'visible' && !step && !busy) load(); }, 20_000); return () => clearInterval(timer); }, [load, step, busy]);
+
+  // The home took its question about another day back, or it ended: its sheet goes, and what was said about it stands on the page.
+  const askIsOver = (step === 'agree_date' || step === 'date_no') && Boolean(home) && !home?.asks?.some((ask) => ask.kind === 'date' && ask.state === 'open');
+  useEffect(() => { if (askIsOver) setStep(null); }, [askIsOver]);
 
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
     if (busy) return;
@@ -122,7 +130,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
       then?.();
     } catch (error) {
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
-      if (apiError(error).code === 'CHANGED') load();
+      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) load();
     }
     setBusy('');
   };
@@ -150,6 +158,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
     setStep(next);
   };
   const doing: Record<string, () => void> = {
+    ask_photo: () => open('ask_photo'), ask_address: () => void run('ask_address', () => crewDays.askHome(home.id, { kind: 'address' }), 'Asked. They decide.'),
     quote: () => open('quote'), decline: () => open('decline'), release: () => open('release'), extra: () => open('extra'), extra_note: () => open('extra_note'), new_time: () => open('new_time'), on_the_way: () => open('on_the_way'), cant_get_in: () => open('cant_get_in'), done: () => open('done'),
     start: () => void sureToStart(home).then((yes) => { if (yes) void run('start', () => crewDays.startWork(home.id)); }),
     here: () => void run('here', () => crewDays.weAreHere(home.id), 'They know you are outside.'),
@@ -172,6 +181,8 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   const visiting = actions.some((a) => STEPS.includes(a.key));
   const button = (a: crewDays.CrewDayAction) => <button key={a.key} type="button" disabled={Boolean(busy) || (a.key === 'done' && Boolean(home.extra || home.extra_waiting))} onClick={doing[a.key]} className={a.style === 'primary' ? crewButton : a.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === a.key}>{a.label}</Busy></button>;
   const can = home.problem?.can;
+  // A home that has reserved asks for another day; its visit stays until both said yes.
+  const dateAsk = home.asks?.find((ask) => ask.kind === 'date' && ['open', 'offered'].includes(ask.state)) ?? null;
   // What a lower price starts from: what they pay after anything that already went back, where the server says it.
   const paysNow = typeof home.pays_now_cents === 'number';
   const most = home.pays_now_cents ?? home.price_cents ?? 0;
@@ -181,7 +192,7 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
   const words = (label: string, hint: string | undefined, placeholder = '') => <Field label={label} hint={hint}>{(p) => <TextArea {...p} maxLength={500} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />}</Field>;
   /** `missing`: what has to be there first, said when it is pressed without it. */
   const submit = (label: string, key: string, call: () => Promise<{ home: Home }>, missing: string | false = false, done?: string) => <><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => { if (missing) setProblem(missing); else void run(key, call, done); }}><Busy on={busy === key}>{label}</Busy></button></>;
-  const titles: Record<NonNullable<Step>, string> = { quote: `Quote ${home.label}`, decline: `Can't take ${home.label}?`, release: `Release ${home.label}?`, extra: 'Propose extra work', new_time: 'Offer another time', on_the_way: 'On our way', cant_get_in: "Can't get in", done: 'Report the work done', extra_note: 'Something extra?', finish: 'Offer to finish it', lower_price: 'Offer a lower price', explain: 'Explain with photos', returned: 'You came back and finished', appeal: 'Ask for a second look', stop: "What's the problem?", stop_report: 'What was done', damage: 'Damage that was already here' };
+  const titles: Record<NonNullable<Step>, string> = { agree_date: 'Agree to another day', date_no: 'Keep the visit as it is?', ask_photo: 'Ask for one more photo', quote: `Quote ${home.label}`, decline: `Can't take ${home.label}?`, release: `Release ${home.label}?`, extra: 'Propose extra work', new_time: 'Offer another time', on_the_way: 'On our way', cant_get_in: "Can't get in", done: 'Report the work done', extra_note: 'Something extra?', finish: 'Offer to finish it', lower_price: 'Offer a lower price', explain: 'Explain with photos', returned: 'You came back and finished', appeal: 'Ask for a second look', stop: "What's the problem?", stop_report: 'What was done', damage: 'Damage that was already here' };
 
   return (
     <><div key="home" className="space-y-4">
@@ -227,6 +238,21 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
           {home.problem.history && home.problem.history.length > 0 && <Card title="What happened"><CaseHistory history={home.problem.history} /></Card>}
         </>
       )}
+      {dateAsk && (dateAsk.state === 'open' ? (
+        <Card title={dateAsk.title}><div className="space-y-3">
+          <NamedDays ask={dateAsk} />
+          {dateAsk.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{dateAsk.note}”</p>}
+          <p className="text-sm leading-5 text-app-text-strong">{dateAsk.text}</p>
+          {dateAsk.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{dateAsk.ends_text}</p>}
+          {dateAsk.actions.length > 0 && <div className="space-y-2.5">{dateAsk.actions.map((action) => <button key={action.key} type="button" className={action.style === 'primary' ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => open(action.key === 'agree_date' ? 'agree_date' : 'date_no')}>{action.label}</button>)}</div>}
+        </div></Card>
+      ) : <StateCard tone="info" title={dateAsk.title} body={dateAsk.text} deadline={dateAsk.ends_text} />)}
+      {(home.asks ?? []).filter((ask) => ask.state === 'open' && ask.by === 'crew').map((ask) => (
+        <StateCard key={ask.id} tone="info" title={ask.title} body={[ask.note ? `“${ask.note}”` : null, ask.text].filter(Boolean).join(' ')} deadline={ask.ends_text}>
+          {ask.actions.map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={() => void run(`ask_${action.key}`, () => crewDays.endAsk(home.id, ask.id), 'Taken back.')}><Busy on={busy === `ask_${action.key}`}>{action.label}</Busy></button>)}
+        </StateCard>
+      ))}
+      <AskEnded asks={home.asks} />
       {(home.note || home.request_photos.length > 0) && <Card title="What they told you"><div className="space-y-3">{home.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{home.note}</p>}<Photos photos={home.request_photos} label="Photo from the household" /></div></Card>}
       {eased.length > 0 && <Card title={visiting ? 'If something\'s off' : 'What you can do'}><div className="space-y-2.5">{eased.map(button)}</div></Card>}
       {!['ended', 'waitlist'].includes(home.state.group) && (home.included.length > 0 || home.scope) && <Card title={visiting ? 'Do here' : 'What it includes'}><DoHere home={home} included={home.included} /></Card>}
@@ -242,6 +268,9 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
         {step === 'new_time' ? <DatesForm min={1} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
           <div className="space-y-4 pb-4">
             {step === 'quote' && <><Field label="Total, tax included">{(p) => <DollarInput {...p} autoFocus cents={cents} parse={parseDollars} onCents={setCents} />}</Field>{words('What it includes', 'They approve exactly this price and scope. It stands even if you change it later in a message.')}{submit(cents ? `Send quote for ${dollars(cents)}` : 'Send quote', 'quote', () => crewDays.quoteHome(home.id, cents ?? 0, text.trim()), !cents ? 'Enter the total.' : !text.trim() && 'Say what the price includes.', 'Private quote sent.')}</>}
+            {step === 'agree_date' && dateAsk && <AgreeToDay ask={dateAsk} typed={agreeing.current} onEdit={() => setProblem('')} busy={busy === 'agree_date'} problem={problem} onAgree={(to) => void run('agree_date', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, ...to }))} />}
+            {step === 'date_no' && dateAsk && <><p className="text-sm leading-5 text-app-text-strong">They hear that you can&apos;t come another day. The visit stays as it is, and they can still cancel free.</p>{words('A short note (optional)', undefined, "We're only on your street that day.")}{submit('Tell them', 'date_no', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, no: true, ...(text.trim() ? { note: text.trim() } : {}) }), false, 'They know. The visit stays.')}</>}
+            {step === 'ask_photo' && <>{words('What should it show?', 'They read this. Never ask anyone to climb.', 'Could you send the front gutter? From the ground is fine.')}{submit('Ask for a photo', 'ask_photo', () => crewDays.askHome(home.id, { kind: 'photo', note: text.trim() }), !text.trim() && 'Say what the photo should show.', 'Asked. You can still send a quote without it.')}</>}
             {step === 'decline' && <>{words('A short note (optional)', undefined, "We don't do three-story homes.")}{submit('Tell them', 'decline', () => crewDays.declineHome(home.id, text.trim()))}</>}
             {step === 'release' && <><p className="text-sm leading-5 text-app-text-strong">They pay nothing, and the spot opens for the next home. Other prices stay the same.</p>{words('A short note (optional)', undefined)}{submit('Release at no charge', 'release', () => crewDays.releaseHome(home.id, text.trim()))}</>}
             {(step === 'extra' || step === 'extra_note') && <>

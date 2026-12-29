@@ -86,6 +86,8 @@ async function runDeadlines({ now = new Date() } = {}) {
     return true;
   });
   await step('quotes_expired', await read(homes().eq('status', 'price_offered').lte('quote_expires_at', at), 'expired_quotes'), endFor('quote_expired', (q) => q.eq('status', 'price_offered').lte('quote_expires_at', at)));
+  // Another day that a home asked for: nobody answered in time, and the visit stands.
+  await step('date_asks_ended', (await read(homes().eq('status', 'booked').in('proposal->date_ask->>state', ['open', 'offered']), 'date_asks')).filter((b) => Date.parse(b.proposal.date_ask.due_at) <= now.getTime()), (b, day) => require('./askDate').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
     (b, day) => endFor('no_new_date', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
   await step('cards_not_fixed', await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards'),
@@ -146,6 +148,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   result.crews_reminded = waited.reminded;
   result.households_asked = waited.asked_household;
   Object.assign(result, await require('./offers').run());
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
