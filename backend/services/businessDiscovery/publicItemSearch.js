@@ -67,6 +67,8 @@ async function viewerExclusions(userId) {
  * @param {boolean} [args.inStockOnly=false]    leave out what is sold out
  * @param {number} [args.page=1]
  * @param {number} [args.pageSize=20]
+ * @param {string[]|null} [args.itemIds]  only these items, every one of them that matches
+ * @param {number} [args.most=200]  how many of the best are kept in all
  * @param {boolean} [args.withShops=false]  when the first page has little that can still be had, also name a few shops near
  *   the point that may carry it (nearbyShops.js): `shops`, or `shops_unread: true` when they couldn't be read
  * @param {Set<string>|Promise<Set<string>>|null} [args.exclude]  business ids to leave out (viewerExclusions), or a
@@ -80,7 +82,7 @@ async function viewerExclusions(userId) {
  */
 async function searchItems({
   lat, lon, text, radiusMiles = DEFAULT_RADIUS_MILES, kinds = null, orderableOnly = false, inStockOnly = false,
-  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, exclude = null,
+  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, itemIds = null, most = MAX_RESULTS, exclude = null,
 }) {
   const [{ data: nearby, error: nearbyError }, left] = await Promise.all([
     supabaseAdmin.rpc('find_businesses_nearby', {
@@ -105,7 +107,7 @@ async function searchItems({
   const ordering = await storefrontItems.orderingOn(ids);
   // Only what can be ordered: only the businesses that take orders are asked, and only for their orderable items.
   // What is sold out is left out by the database too, so it never uses up the rows one read may answer.
-  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly, inStockOnly });
+  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly, inStockOnly, itemIds });
   const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id));
   const distance = (item) => parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0;
   const ranked = matches
@@ -115,7 +117,7 @@ async function searchItems({
       || Number(canOrder(b) && inStock(b)) - Number(canOrder(a) && inStock(a))
       || distance(a) - distance(b)
       || String(a.id).localeCompare(String(b.id)))
-    .slice(0, MAX_RESULTS);
+    .slice(0, most);
 
   // What is sold out is listed, and says so, but it is no answer to somebody who wants one.
   const few = ranked.filter(inStock).length < nearbyShops.FEW;

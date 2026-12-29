@@ -5,7 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
-import { Busy, Card, Checks, Rows, StateCard, Term, aboveFoot, dollars, primaryButton, quietButton, totalLabel } from './parts';
+import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, quietButton, totalLabel } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 
@@ -35,7 +35,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
   /** Refused, it reads the visit again: a new price is reviewed and ticked anew. Answered by nobody, the visit itself says what happened. */
   const reserve = async (setupId: string) => {
     try {
-      return await crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, setup_intent_id: setupId }, who);
+      return await crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, ...(quote.permission_text ? { may_arrange: true } : {}), setup_intent_id: setupId }, who);
     } catch (error) {
       const { status, message } = apiError(error);
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
@@ -48,7 +48,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
   };
 
   return (
-    <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:max-w-5xl lg:pb-8 ${aboveFoot}`}>
+    <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:max-w-5xl lg:pb-8 ${who ? '' : besideRound} ${aboveFoot}`}>
       <button type="button" className={`${quietButton} -ml-3`} onClick={() => onClose()}><ArrowLeft className="h-4 w-4" aria-hidden />Your price</button>
       <h1 ref={title} tabIndex={-1} className="mb-5 mt-1 text-2xl font-bold tracking-tight text-app-text outline-none">Review and reserve</h1>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10">
@@ -71,16 +71,17 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
         <div className="contents lg:block"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
           <Card title="When your card is used">
             <div className="space-y-2.5">
-              <p className="text-sm leading-5 text-app-text-strong">{quote.pay_text}</p>
-              {quote.if_short_text && <Term name="If it falls short">{quote.if_short_text}</Term>}
+              {quote.card_steps?.length ? <Steps steps={quote.card_steps} /> : <p className="text-sm leading-5 text-app-text-strong">{quote.pay_text}</p>}
+              {!quote.card_steps?.length && quote.if_short_text && <Term name="If it falls short">{quote.if_short_text}</Term>}
             </div>
           </Card>
+          {quote.who_sees && quote.who_sees.length > 0 && <WhoSees lines={quote.who_sees} />}
           {unknown ? (
             <StateCard tone="warn" title="We didn't hear back" body="Your reservation may have gone through. Check before you try again: you can't be reserved twice, and nothing was charged.">
               <button type="button" className={primaryButton} disabled={unknown === 'asking'} onClick={() => void readAgain()}><Busy on={unknown === 'asking'}>Check my reservation</Busy></button>
             </StateCard>
           ) : (
-            <CardForm page bookingId={id} who={who} consent={quote.consent_text} consentTo={quote.no} note={quote.pay_text} button={`Reserve for ${dollars(quote.total_cents)}`} send={reserve} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm page bookingId={id} who={who} consent={quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={quote.pay_text} button={`Reserve for ${dollars(quote.total_cents)}`} send={reserve} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>

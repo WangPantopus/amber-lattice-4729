@@ -47,30 +47,14 @@ function readToken(token, userId) {
   return body.r;
 }
 
-/**
- * A shop watch, back only while its person has fewer than ten: another may have taken its place. Counted again once it is
- * there, as when a watch is started (marketplace/savedSearchService.js), for the one that starts at the same moment.
- */
-async function putWatchBack(row, userId, watches, attempt = 1) {
-  if (await watches.watchesAreFull(userId)) return false;
-  const { data, error } = await supabaseAdmin.from('SavedSearch').upsert(row, { onConflict: 'id', ignoreDuplicates: true }).select('id');
-  if (error && !['23503', '23505'].includes(error.code)) throw new Error(`Failed to put SavedSearch back: ${error.message}`);
-  if (error?.code === '23503') return false;
-  // It is there already, or the same words are watched for again.
-  if (!data?.length || !await watches.overWatchLimit(userId)) return true;
-  const { error: kept } = await supabaseAdmin.from('SavedSearch').delete().eq('id', row.id).eq('user_id', userId);
-  if (kept) throw new Error(`Failed to keep ten watches: ${kept.message}`);
-  return attempt < watches.MOST_TRIES && await watches.placeAfterAll(userId) ? putWatchBack(row, userId, watches, attempt + 1) : false;
-}
-
 /** Puts the rows back. A thing deleted in the meantime (23503) stays gone; nothing else is lost quietly. */
 async function putBack(rows, userId) {
   let back = 0;
   for (const { table, row } of rows) {
     if (!(table in TABLES) || String(row.user_id) !== String(userId)) continue;
-    const watch = table === 'SavedSearch' && row.filters?.shops === true ? require('../marketplace/savedSearchService') : null;
-    if (watch) {
-      if (await putWatchBack(row, userId, watch)) back += 1;
+    // A shop watch comes back only while there is a place for it: ten are the most.
+    if (table === 'SavedSearch' && row.filters?.shops === true) {
+      if (await require('../marketplace/watchPlaces').putBack(row)) back += 1;
       continue;
     }
     let error;

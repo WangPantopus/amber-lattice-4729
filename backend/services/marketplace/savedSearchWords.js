@@ -44,6 +44,8 @@ function searchWords({ label, query, filters }) {
 const WATCH_DAYS = 30;
 /** When a shop watch ends, as a Date; null for any other saved search. */
 const watchEnds = (search) => (search?.filters?.shops ? new Date(Date.parse(search.created_at) + WATCH_DAYS * 24 * 60 * 60 * 1000) : null);
-const watchIsOver = (search, now = Date.now()) => { const ends = watchEnds(search); return ends !== null && ends.getTime() <= now; };
+const hasEnded = (search, now = Date.now()) => { const ends = watchEnds(search); return ends !== null && ends.getTime() <= now; };
+/** A shop watch that tells nothing: it has ended, or it never got its place (`filters.held`, watchPlaces.js). */
+const watchIsOver = (search, now = Date.now()) => hasEnded(search, now) || Boolean(search?.filters?.shops && search.filters.held);
 
-module.exports = { CATEGORY_LABELS: CATEGORY, WATCH_DAYS, searchWords, watchEnds, watchIsOver };
+module.exports = { CATEGORY_LABELS: CATEGORY, WATCH_DAYS, searchWords, watchEnds, hasEnded, watchIsOver };

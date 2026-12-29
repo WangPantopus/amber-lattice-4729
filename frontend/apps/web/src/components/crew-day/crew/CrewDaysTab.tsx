@@ -2,20 +2,22 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
+import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
-import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, secondaryButton } from '../parts';
+import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
 
 const dayHref = (businessId: string, dayId: string) => `/app/businesses/${businessId}/crew-days/d/${dayId}`;
 
 function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDayCard }) {
   return (
-    <Link href={dayHref(businessId, day.id)} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
+    <Link href={dayHref(businessId, day.id)} className="block p-4 first:rounded-t-2xl last:rounded-b-2xl hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-business">
       <span className="flex items-start gap-3">
-        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span><Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
+        {day.status === 'draft' ? <Pencil className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden /> : <Truck className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden />}
+        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span>{day.service_date === dayFromNow(0) && <Chip tone="info">Today</Chip>}<Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
           <span className="block text-sm leading-5 text-app-text-secondary">{day.title}, {day.window_text}</span>
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
@@ -27,6 +29,35 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
 
 const months = (list: string[]) => list.map((m) => (m === 'any' ? 'Any time' : new Date(`${m}-15T12:00:00`).toLocaleString('en-US', { month: 'long' }))).join(', ');
 
+const OFFER_TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'warn', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
+
+/** A street that wants this crew's work: how wide the interest is, in the server's words, and this crew's own offer. */
+function StreetCard({ businessId, request, ready, onPass }: { businessId: string; request: crewDays.CrewDayStreet; ready: boolean; onPass: () => void }) {
+  const mine = request.my_offer;
+  const live = mine && (mine.status === 'pending' || mine.status === 'chosen');
+  const setUp = `/app/businesses/${businessId}/crew-days/new?request=${request.id}`;
+  return (
+    <Card>
+      <p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p>
+      <p className="text-sm leading-5 text-app-text-secondary">{[request.homes_text && !request.detail.includes(request.homes_text) ? request.homes_text : null, request.months_text ?? months(request.months), request.fit_text].filter(Boolean).join('. ')}. {request.detail}</p>
+      {request.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.note}”</p>}
+      {request.asked_again && <p className="mt-2 text-sm font-medium leading-5 text-app-text">A home asks if you&apos;re still free. Send an offer again if you are.</p>}
+      {mine && (
+        <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-app-border p-3 hover:bg-app-hover">
+          <span className="min-w-0 flex-1"><Chip tone={OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{mine.text}</span></span>
+          <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
+        {ready && request.can_offer && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
+        {ready && !live && <Link href={setUp} className={`${request.can_offer ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
+        {ready && request.can_offer && !live && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">Homes compare offers first. A day you set up opens straight away.</p>}
+        {!live && <button type="button" className={`${request.can_offer ? quietButton : secondaryButton} !w-auto`} onClick={onPass}>{request.any_crew ? 'Not for us' : <>Can&apos;t make it</>}</button>}
+      </div>
+    </Card>
+  );
+}
+
 /** Orders → Crew Days: what needs the crew first, then its days. */
 export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
@@ -37,8 +68,18 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
   useEffect(load, [load]);
   if (!list) return problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card> : <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading Crew Days…</p>;
-  const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</section>;
-  const empty = !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
+  const rows = (days: crewDays.CrewDayCard[]) => <div className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</div>;
+  // Today, and what an earlier day still has open, stand apart from what is only coming.
+  const now = dayFromNow(0);
+  const today = list.active.filter((day) => day.service_date === now);
+  const before = list.active.filter((day) => day.service_date < now);
+  const later = list.active.filter((day) => day.service_date > now);
+  const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{rows(days)}</section>;
+  // Homes that chose this crew wait for its answer, so they come before everything else.
+  const chosen = list.requests.filter((request) => request.my_offer?.status === 'chosen');
+  const looking = list.requests.filter((request) => request.my_offer?.status !== 'chosen');
+  const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} onPass={() => { setNote(''); setDeclining(request); }} />;
+  const empty = !chosen.length && !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
   const decline = async () => {
     if (!declining) return;
     setBusy(true);
@@ -56,6 +97,13 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
           </div>
         )}
       </div>
+      {list.can_edit && (
+        <div className="-mx-3 !mt-2 flex flex-wrap">
+          <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
+          {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
+          <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
+        </div>
+      )}
       {!list.readiness.ready && list.can_edit && (
         <StateCard tone="warn" title="Before you open a Crew Day" body="Homes reserve with a card, so your page and payouts have to be ready first.">
           <div className="flex flex-wrap gap-2">{list.readiness.missing.includes('publish_page') && <Link href={businessTabHref(businessId, 'profile')} className={`${secondaryButton} !w-auto`}>Publish your page</Link>}
@@ -63,17 +111,11 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </StateCard>
       )}
       {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={list.paid_routes.text} />}
-      {group('Needs you', list.needs_you)}
-      {group('Coming up', list.active)}
-      {list.requests.length > 0 && (
-        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>
-          {list.requests.map((request) => (
-            <Card key={request.id}><p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p><p className="text-sm leading-5 text-app-text-secondary">{months(request.months)}. {request.detail}</p>
-              {request.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.note}”</p>}
-              <div className="mt-3 flex flex-wrap gap-2">{list.readiness.ready && <Link href={`/app/businesses/${businessId}/crew-days/new?request=${request.id}`} className={`${crewButton} !w-auto`}>Set up a day</Link>}<button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setNote(''); setDeclining(request); }}>{request.any_crew ? 'Not for us' : <>Can&apos;t make it</>}</button></div></Card>
-          ))}
-        </section>
-      )}
+      {(list.needs_you.length > 0 || chosen.length > 0) && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Needs you</h3>{chosen.map(street)}{list.needs_you.length > 0 && rows([...list.needs_you].sort((a, b) => Number(b.service_date === now) - Number(a.service_date === now)))}</section>}
+      {group('Today', today)}
+      {group('Still open from before', before)}
+      {group('Coming up', later)}
+      {looking.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>{looking.map(street)}</section>}
       {list.requests_note && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{list.requests_note}</p>}
       {group('Drafts', list.drafts)}
       {group('Past', list.past)}

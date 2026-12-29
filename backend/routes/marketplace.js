@@ -13,6 +13,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const priceIntelligenceService = require('../services/marketplace/priceIntelligenceService');
 const reputationService = require('../services/marketplace/reputationService');
 const savedSearchService = require('../services/marketplace/savedSearchService');
+const { isWatch, isHeld } = require('../services/marketplace/watchPlaces');
 const { LISTING_CATEGORIES, LISTING_LAYERS } = require('../constants/marketplace');
 
 /**
@@ -237,7 +238,7 @@ router.get('/saved-searches', verifyToken, async (req, res) => {
     const { searches: all } = await savedSearchService.getSavedSearches(req.user.id);
     // Shop watches come only when asked for (`shops=1`): an app that doesn't know them would take one for its own search.
     const wanted = req.query.shops === '1';
-    const searches = all.filter((search) => savedSearchService.isWatch(search) === wanted);
+    const searches = all.filter((search) => isWatch(search) === wanted && !(wanted && isHeld(search)));
     res.json({ searches });
   } catch (err) {
     logger.error('Get saved searches error', { error: err.message });

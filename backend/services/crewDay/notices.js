@@ -67,10 +67,12 @@ async function addressesOf(userIds) {
   return (users.data || []).filter((u) => u.email && !off.has(String(u.id))).map((u) => u.email);
 }
 
+const GUEST_FOOTER = 'You got this because you asked about a Crew Day on Pantopus. This link is private to you: anyone with it can see and change your visit.';
 async function email(to, { subject, lead, facts = [], rows = [], button, link, footer, settings = false }) {
   const sent = await emailService.sendCrewDayEmail({ toEmail: to, subject, lead, facts, rows, button, link: rules.webUrl(link), footer,
     settingsLink: settings ? rules.webUrl('/app/profile/settings') : null });
   if (!sent?.success) logger.warn('crewDay.email_not_sent', { error: sent?.error });
+  return Boolean(sent?.success);
 }
 
 /** Tells one household. `mail` false: an account hears in the app alone (a guest always gets the email, its only way to hear). */
@@ -80,7 +82,7 @@ async function household(day, booking, { type, title, body, button = 'Open your 
   if (!booking.household_user_id) {
     if (!booking.contact_email) return;
     queueEmail(() => email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
-      footer: 'You got this because you asked about a Crew Day on Pantopus. This link is private to you: anyone with it can see and change your visit.' }));
+      footer: GUEST_FOOTER }));
     return;
   }
   const told = await notify([booking.household_user_id], { type, title, body, link, push, key, metadata: { crew_day_id: day.id, booking_id: booking.id } });
@@ -193,8 +195,33 @@ async function cantGetIn(day, booking, note) {
 async function extraProposed(day, booking) {
   await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${booking.extra.description}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
 }
-async function extraReminder(day, booking) {
-  await household(day, booking, { type: visit('extra'), title: 'The crew is waiting for your answer', body: `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`, button: 'Approve or decline', key: `crew-day-extra-reminder:${booking.extra.id}` });
+/**
+ * The one reminder about extra work. `leaving` is asked in the moment it goes: false when the proposal is no longer open.
+ * Answers what became of it: 'arrived', 'closed' or 'failed'. An account's notice carries a key, so a second try never tells
+ * it twice; its email only goes with the first.
+ */
+async function extraReminder(day, booking, leaving) {
+  const title = 'The crew is waiting for your answer';
+  const body = `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
+  const link = guests.pagePath(booking);
+  const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Approve or decline', link };
+  if (!booking.household_user_id) {
+    if (!booking.contact_email) return 'closed';
+    return await queueEmail(async () => {
+      if (!await leaving()) return 'closed';
+      return await email(booking.contact_email, { ...letter, footer: GUEST_FOOTER }) ? 'arrived' : 'failed';
+    }) || 'failed';
+  }
+  if (!await leaving()) return 'closed';
+  try {
+    const made = await notificationService.createNotification({ userId: booking.household_user_id, type: visit('extra'), title, body, icon: '🧰', link, context: 'personal', orThrow: true,
+      metadata: { crew_day_id: day.id, booking_id: booking.id }, idempotencyKey: `crew-day-extra-reminder:${booking.extra.id}:${booking.household_user_id}` });
+    if (made) queueEmail(async () => { for (const to of await addressesOf([booking.household_user_id])) await email(to, { ...letter, settings: true, footer: 'You got this about your Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
+    return 'arrived';
+  } catch (err) {
+    logger.warn('crewDay.reminder_not_sent', { bookingId: booking.id, error: err.message });
+    return 'failed';
+  }
 }
 /** A proposal ended without the household's answer: taken back, out of time, or no longer fitting the route. */
 async function extraEnded(day, booking) {
