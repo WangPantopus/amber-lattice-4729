@@ -11,6 +11,7 @@
  */
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { rpc } = require('./db');
 const {
@@ -25,7 +26,10 @@ async function taskInquirySnapshot({ gigId, scopeVersion, businessUserId }, cust
   const eligibility = require('../gigEligibility');
   const { clinicalDirectoryOnly } = require('../../utils/clinicalDirectory');
   const [task, profile, actor] = await Promise.all([
-    supabaseAdmin.from('Gig').select(`id, updated_at, title, ${eligibility.LICENCE_COLUMNS}, beneficiary_user_id, source_flow, undo_expires_at, deadline, scheduled_start, schedule_end_at, time_window_end`)
+    supabaseAdmin.from('Gig').select([
+      'id, updated_at, title', eligibility.LICENCE_COLUMNS, 'beneficiary_user_id, source_flow, undo_expires_at',
+      'deadline, scheduled_start, schedule_end_at, time_window_start, time_window_end, event_details',
+    ].join(', '))
       .eq('id', gigId).eq('scope_version', scopeVersion).eq('status', 'open')
       .eq('user_id', customerId).eq('created_by', customerId)
       .is('accepted_by', null).is('cancelled_at', null).maybeSingle(),
@@ -39,7 +43,8 @@ async function taskInquirySnapshot({ gigId, scopeVersion, businessUserId }, cust
     || (gig.beneficiary_user_id && gig.beneficiary_user_id !== customerId)) return null;
   const released = gig.undo_expires_at == null ? gig.source_flow === 'classic'
     : Date.parse(gig.undo_expires_at) <= Date.now();
-  const ends = [gig.deadline, gig.scheduled_start, gig.schedule_end_at, gig.time_window_end];
+  const ends = [gig.deadline, gig.scheduled_start, gig.schedule_end_at, gig.time_window_end ?? gig.time_window_start,
+    gig.event_details?.shiftStart, gig.event_details?.shiftEnd];
   const words = [gig.title, gig.description, gig.scope_description, gig.category];
   if (!released || ends.some(at => at != null && !(Date.parse(at) > Date.now()))
     || clinicalDirectoryOnly(...words) || words.some(word => clinicalDirectoryOnly(word))) return null;
@@ -60,7 +65,7 @@ async function recordTaskInquiry({ request, snapshot, customerId, roomId, messag
     || !members.some(m => m.user_id === customerId && m.user?.account_type === 'individual')
     || !members.some(m => m.user_id === businessUserId && m.user?.account_type === 'business')) return;
   const latest = await taskInquirySnapshot(request, customerId);
-  if (!latest || !require('node:util').isDeepStrictEqual(latest, snapshot)) return;
+  if (!latest || !isDeepStrictEqual(latest, snapshot)) return;
 
   // The audit primary key arbitrates concurrent sends from multiple devices.
   const key = ['task-inquiry-v1', customerId, businessUserId, gigId, scopeVersion].join(':');
@@ -68,7 +73,7 @@ async function recordTaskInquiry({ request, snapshot, customerId, roomId, messag
   const { error } = await supabaseAdmin.from('BusinessAuditLog').insert({
     id, actor_user_id: customerId, business_user_id: businessUserId, action: 'quote.request_sent',
     target_type: 'ChatMessage', target_id: message.id, created_at: message.created_at,
-    metadata: { gig_id: gigId, scope_version: scopeVersion, room_id: roomId },
+    metadata: { gig_id: gigId, scope_version: scopeVersion, gig_updated_at: snapshot.updated_at, room_id: roomId },
   });
   if (error && error.code !== '23505') throw error;
 }
@@ -203,5 +208,7 @@ function _resetForTests() {
   countable.clear();
 }
 
-module.exports = { viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, sameVisit, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests,
-  taskInquirySnapshot, recordTaskInquiry };
+module.exports = {
+  viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, sameVisit,
+  trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests, taskInquirySnapshot, recordTaskInquiry,
+};
