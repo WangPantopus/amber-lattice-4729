@@ -306,8 +306,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     decline_extra: () => visit.extra && void run('decline_extra', () => crewDays.answerExtra(id, { id: visit.extra!.id, approve: false, total_cents: visit.extra!.total_cents }, who)),
     ask_another_day: () => document.getElementById('crew-day-thread')?.scrollIntoView({ behavior: 'smooth' }),
   };
-  // Joining on the day itself. Once the crew is on its way or at work, the visit is like any other.
-  const walk = visit.walk_up && !(visit.walk_up.state === 'joined' && state.key !== 'ready') ? visit.walk_up : null;
+  // Joining on the day itself. Once the crew is on its way or at work, or the visit went to another date, it is like any other.
+  const walk = visit.walk_up && !(visit.walk_up.state === 'joined' && (state.key !== 'ready' || !visit.walk_up.title)) ? visit.walk_up : null;
   const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && canReserve(visit) ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
   const over = walk?.state === 'closed' || (!walk && visit.status === 'price_offered' && state.key === 'price_ready' && visit.paid_routes?.open !== false && !canReserve(visit));
   const actions = [...hold, ...visit.actions.filter((action) => doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : action))];
@@ -384,7 +384,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 {/* The same stars and form as on the receipt. Whether this visit can be reviewed, and by whom, is the server's to say; a private link can't. Below the line about privacy: a review is public. */}
                 {!who && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
               </Card>
-            ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!held && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={() => { setBank(null); open('card'); }} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={() => open('card')}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving isn't open right now" body={visit.paid_routes.text} />}
