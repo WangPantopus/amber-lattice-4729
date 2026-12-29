@@ -1,5 +1,5 @@
 -- Pantopus says yes to a job for a helper only when the poster and helper each have a verified home and identity (the founder, December 29, 2026; docs/product/deal-agent/21-hiring-hold-contract.md, section 3.1): the same question
--- as for a booking by itself (hiring_lacks, 20261229400700). Nothing else in send_bid_by_rule changes (20261229400730).
+-- as for a booking by itself (hiring_lacks, 20261229400700). Reuse the hiring calendar (20261229400720) for both a posted price and negotiated terms.
 --
 -- Backwards compatible: yes. The server before this one reads "not eligible" and goes on to the next job.
 BEGIN;
@@ -56,6 +56,17 @@ BEGIN
  IF cardinality(public.hiring_lacks(g.user_id, p_bid->'home_policy')) IS DISTINCT FROM 0
   OR cardinality(public.hiring_lacks(r.user_id, p_bid->'home_policy')) IS DISTINCT FROM 0 THEN
   RETURN jsonb_build_object('error', 'NOT_ELIGIBLE');
+ END IF;
+
+ -- A host reservation may have committed while waiting. Check the same
+ -- separation on both sides as deal_hold_bid_hours, even for negotiated hours.
+ IF starts <= clock_timestamp() + interval '2 hours' OR b.expires_at IS NULL OR b.expires_at <= clock_timestamp()
+  OR (t.id IS NOT NULL AND t.expires_at <= clock_timestamp()) THEN
+  RETURN jsonb_build_object('error', 'OVER');
+ END IF;
+ IF NOT public.helper_is_free(r.user_id, g.id,
+    tstzrange(starts - make_interval(mins => buffer), ends + make_interval(mins => buffer), '[)')) THEN
+  RETURN jsonb_build_object('error', 'HOURS_TAKEN');
  END IF;
 
  BEGIN
