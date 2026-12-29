@@ -560,15 +560,16 @@ class BusinessProfileViewModel
         /**
          * Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone.
          * True once it is known which of them the shop has: what isn't on the page then isn't sold now. False when that
-         * couldn't be read, or the page was read anew meanwhile: the answer is dropped, and nothing is known. Ask again.
+         * couldn't be read or asked, or the page was read anew meanwhile (the answer is dropped): nothing is known then.
          */
         suspend fun findFurther(ids: List<String>): Boolean {
             val now = page
             val shown = now?.publicResponse ?: return false
             val missing = ids.filter { id -> shown.catalog.none { it.id.equals(id, ignoreCase = true) } }
-            val username = now.detail.business.username
-            if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return true
-            val answer = businessPages.publicCatalogItems(username, missing)
+            val hasWholeMenu = shown.catalog.size < CATALOG_PAGE && shown.commerce?.catalogUnread != true
+            if (missing.isEmpty() || hasWholeMenu) return true
+            val username = now.detail.business.username?.takeIf { it.isNotEmpty() }
+            val answer = username?.let { businessPages.publicCatalogItems(it, missing) }
             if (answer !is NetworkResult.Success || page !== now) return false
             val more = answer.data.items
             if (more.isNotEmpty()) {

@@ -121,6 +121,8 @@ internal fun StorefrontMenu(
     modifier: Modifier = Modifier,
     /** The one a link or Saved asked for. */
     markedId: String? = null,
+    /** Said before anything else, such as that the item they came for couldn't be read. */
+    note: (@Composable () -> Unit)? = null,
 ) {
     val palette = commercePalette
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -142,6 +144,7 @@ internal fun StorefrontMenu(
                 .testTag("storefront.menu"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        note?.invoke()
         if (storefront.isUnread) StorefrontUnread(storefront, actions?.onReload)
         if (storefront.items.isEmpty()) return@Column
         storefront.closedText?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("storefront.closed")) }
