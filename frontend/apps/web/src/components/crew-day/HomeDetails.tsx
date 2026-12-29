@@ -8,9 +8,11 @@ import { apiError } from '@/components/money/money';
 import { Card, Choice, Field, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, secondaryButton, totalLabel } from './parts';
 
 export interface HomeDraft { homeId: string | null; typed: string; unit: string; address: crewDays.CrewDayAddress | null; optionId: string; addOnIds: string[]; note: string;
+  /** The crew may see the address while it works out a private price. */
+  share: boolean;
   /** The home the visit already has, left as it is. */
   kept?: boolean }
-export const emptyDraft: HomeDraft = { homeId: null, typed: '', unit: '', address: null, optionId: '', addOnIds: [], note: '' };
+export const emptyDraft: HomeDraft = { homeId: null, typed: '', unit: '', address: null, optionId: '', addOnIds: [], note: '', share: false };
 export interface OwnHome { id: string; line: string }
 
 const PICK = 'Pick your address from the list so we can check the street.';
@@ -18,7 +20,7 @@ const PICK = 'Pick your address from the list so we can check the street.';
 /** What a request sends of these details. */
 export const detailsOf = (draft: HomeDraft) => ({
   ...(draft.kept ? {} : draft.homeId ? { home_id: draft.homeId } : { address: draft.address ? { ...draft.address, ...(draft.unit.trim() ? { unit: draft.unit.trim() } : {}) } : undefined }),
-  option_id: draft.optionId, add_on_ids: draft.addOnIds, ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+  option_id: draft.optionId, add_on_ids: draft.addOnIds, ...(draft.note.trim() ? { note: draft.note.trim() } : {}), ...(draft.share ? { share_address: true } : {}),
 });
 
 /** The price as it stands for the home on the screen: each thing asked for, and the total. */
@@ -41,9 +43,9 @@ export function PriceCard({ answer }: { answer: crewDays.CrewDayQuoteAnswer }) {
  * is known, before anyone gives a name. `onReady` says what is still missing (null: it can be sent), what it costs (null:
  * the crew prices it) and the server's whole answer. `showPrice` false: whoever asked draws the price.
  */
-export default function HomeDetails({ code, options, addOns, homes = [], draft, onDraft, onReady, disabled, showPrice = true }: {
+export default function HomeDetails({ code, options, addOns, homes = [], draft, onDraft, onReady, disabled, showPrice = true, pressed = false }: {
   code: string; options: crewDays.CrewDayOption[]; addOns: crewDays.CrewDayOption[]; homes?: OwnHome[]; draft: HomeDraft; onDraft: (draft: HomeDraft) => void;
-  onReady: (missing: string | null, totalCents: number | null, answer: crewDays.CrewDayQuoteAnswer | null) => void; disabled?: boolean; showPrice?: boolean;
+  onReady: (missing: string | null, totalCents: number | null, answer: crewDays.CrewDayQuoteAnswer | null) => void; disabled?: boolean; showPrice?: boolean; /** Somebody tried to go on: what is missing is said at its place. */ pressed?: boolean;
 }) {
   const [answer, setAnswer] = useState<crewDays.CrewDayQuoteAnswer | null>(null);
   const [problem, setProblem] = useState('');
@@ -78,7 +80,9 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only when what it depends on changes
   }, [code, homeId, latitude, longitude, line, optionId, extras, unpicked, again]);
 
-  const set = (change: Partial<HomeDraft>) => onDraft({ ...draft, ...change });
+  const looks = (option: string, addOnIds: string[]) => [...options.filter((o) => o.id === option), ...addOns.filter((o) => addOnIds.includes(o.id))].some((o) => o.needs_look);
+  // Sharing is only ever for a price the crew works out itself: with a listed one it is off again.
+  const set = (change: Partial<HomeDraft>) => { const next = { ...draft, ...change }; onDraft(looks(next.optionId, next.addOnIds) ? next : { ...next, share: false }); };
   const picked = options.find((o) => o.id === optionId);
   return (
     <div className="space-y-5">
@@ -91,8 +95,8 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
       )}
       {draft.homeId === null && (
         <div className="space-y-3">
-          <div onBlur={() => setLeft(true)} onFocus={() => setLeft(false)}>
-            <Field label="Your address" hint="Only the crew and Pantopus see it." error={unpicked && left ? PICK : null}>
+          <div onBlur={() => setLeft(true)} onFocus={() => setLeft(false)} data-missing={pressed && !draft.address ? 'true' : undefined}>
+            <Field label="Your address" hint="For your price and your visit. Neighbors never see it." error={(unpicked && left) || (pressed && !draft.address) ? PICK : null}>
               {(p) => <AddressAutocomplete id={p.id} value={draft.typed} streetOnly quietUntilTyped hintText={null} inputClassName={inputClass} placeholder="House number and street"
                 onChange={(typed) => set({ typed, address: null, kept: false })}
                 onSelectNormalized={(n) => set({ kept: false, typed: n.address, address: { line: n.address, city: n.city, state: n.state, zip: n.zipcode, latitude: n.latitude ?? undefined, longitude: n.longitude ?? undefined } })} />}
@@ -109,8 +113,9 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
       )}
       {answer && !answer.in_area && <StateCard tone="warn" title="Outside this route" body={answer.message} />}
       {problem && <div className="space-y-2"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={() => setAgain((n) => n + 1)}>Check the price again</button></div>}
-      <fieldset className="space-y-2" disabled={disabled}>
+      <fieldset className="space-y-2" disabled={disabled} data-missing={pressed && !optionId ? 'true' : undefined}>
         <legend className="mb-1.5 text-sm font-semibold text-app-text">What fits your home?</legend>
+        {pressed && !optionId && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what fits your home.</p>}
         {options.map((o) => <Choice key={o.id} name="crew-day-option" checked={optionId === o.id} onChange={() => set({ optionId: o.id })} title={o.label}
           detail={o.needs_look ? 'The crew sends you a private price' : null} aside={o.price_cents === null ? 'Quote' : dollars(o.price_cents)} />)}
       </fieldset>
@@ -121,6 +126,7 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
             onChange={() => set({ addOnIds: draft.addOnIds.includes(o.id) ? draft.addOnIds.filter((id) => id !== o.id) : [...draft.addOnIds, o.id] })} />)}
         </fieldset>
       )}
+      {looks(optionId, draft.addOnIds) && <Choice type="checkbox" checked={draft.share} disabled={disabled} onChange={() => set({ share: !draft.share })} title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. Otherwise they see it only once your visit is near." />}
       <Field label="Note for the crew (optional)" hint="Save gate codes for after you book.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={draft.note} disabled={disabled} onChange={(e) => set({ note: e.target.value })} />}</Field>
       {showPrice && answer?.in_area && picked && <PriceCard answer={answer} />}
     </div>

@@ -16,7 +16,7 @@ import Review from './Review';
 import ShareSheet from './ShareSheet';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Term, TextArea, When, aboveFoot, besidePlus, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, totalLabel } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Term, TextArea, When, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | null;
@@ -39,6 +39,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   const [note, setNote] = useState('');
   const [choice, setChoice] = useState('');
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [pressed, setPressed] = useState(false);
   const { id } = visit;
   const { day, state } = visit;
   const crewName = day.crew?.name ?? 'the crew';
@@ -96,8 +97,9 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   };
   const open = (next: Sheet) => {
     setProblem('');
-    if (next === 'details') setDraft({ ...emptyDraft, typed: visit.address?.line ?? '', address: visit.address, kept: Boolean(visit.address), optionId: visit.request?.option_id ?? '', addOnIds: visit.request?.add_on_ids ?? [], note: visit.request?.note ?? '' });
+    if (next === 'details') setDraft({ ...emptyDraft, typed: visit.address?.line ?? '', address: visit.address, kept: Boolean(visit.address), optionId: visit.request?.option_id ?? '', addOnIds: visit.request?.add_on_ids ?? [], note: visit.request?.note ?? '', share: Boolean(visit.address_shared) });
     if (next === 'access') setNote(visit.access.note ?? '');
+    setPressed(false);
     if (next === 'report') { setNote(''); setPhotos([]); setChoice(visit.problem?.status === 'open' ? visit.problem.kind : ''); }
     if (next === 'reserve') window.history.pushState(window.history.state, '', `${window.location.pathname}#reserve`);
     if (next === 'dates') setChoice(visit.proposal?.dates[0]?.date ?? '');
@@ -158,18 +160,18 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   const scope = quote?.scope || agreement?.scope;
 
   return (
-    <div className={`mx-auto max-w-5xl px-4 ${settled || !reviewing ? 'py-5 lg:py-8' : `pt-5 lg:py-8 ${aboveFoot}`}`}>
+    <div className={`mx-auto max-w-5xl px-4 ${who ? '' : besideRound} ${settled || !reviewing ? 'py-5 lg:py-8' : `pt-5 lg:py-8 ${aboveFoot}`}`}>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start lg:gap-10">
         <div className={column}>
           <div className="order-1 space-y-5">
             <div>
               <p className="text-sm font-semibold leading-5 text-app-text-secondary">{day.street_label}, {day.city}</p>
-              <h1 className="mt-0.5 text-2xl font-bold leading-tight tracking-tight text-app-text">{reviewing ? 'Finished work' : day.title}</h1>
+              <h1 className="mt-0.5 text-2xl font-bold leading-tight tracking-tight text-app-text">{reviewing ? 'Finished work' : day.service_label}</h1>
               <div className="mt-1.5">{visit.visit.off ? <p className="text-sm font-medium text-app-text-secondary"><s>{visit.visit.text}</s></p> : <When>{visit.visit.text}</When>}</div>
             </div>
             {settled ? (
               <Card>
-                <p className="flex items-center gap-2 text-xl font-bold leading-7 text-app-text">{visit.status === 'paid' ? <CircleCheck className="h-6 w-6 flex-none text-app-success" aria-hidden /> : <RotateCcw className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />}{state.title}</p>
+                <h2 className="flex items-center gap-2 text-xl font-bold leading-7 text-app-text">{visit.status === 'paid' ? <CircleCheck className="h-6 w-6 flex-none text-app-success" aria-hidden /> : <RotateCcw className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />}{state.title}</h2>
                 <p className="mt-1 text-sm leading-5 text-app-text-strong">{day.service_label} by {crewName}. {state.body}</p>
                 <div className="mt-3"><Rows rows={[...rows, ...(total !== null ? [{ label: totalLabel(tax), value: dollars(total), strong: true }] : []), ...(agreement ? [{ label: 'Paid with', value: agreement.card_text }] : []), ...(visit.refunded_cents > 0 ? [{ label: 'Refunded', value: dollars(visit.refunded_cents) }] : [])]} /></div>
                 {actions.some((action) => action.key === 'receipt') && <div className="mt-4">{button({ ...actions.find((action) => action.key === 'receipt')!, style: 'secondary' })}</div>}
@@ -178,15 +180,22 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
             ) : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving is paused" body={visit.paid_routes.text} />}
             {!sheet && !reviewing && <Problem>{problem}</Problem>}
+            {visit.extra && agreement && (
+              <Card title="What changes"><Rows rows={[{ label: 'Agreed total', value: dollars(agreement.total_cents) }, { label: visit.extra.description, value: `+${dollars(visit.extra.amount_cents)}` }, { label: 'New total', value: dollars(visit.extra.total_cents), strong: true }]} /></Card>
+            )}
             {!reviewing && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
             {!reviewing && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
           {visit.problem && <Card title="Your report" className="order-2"><p className="text-sm font-semibold text-app-text">{visit.problem.kind_label}</p><p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-app-text-strong">{visit.problem.note}</p><div className="mt-3"><Photos photos={visit.problem.photos} label="Photo from your report" /></div>{visit.problem.outcome_text && <p className="mt-3 rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">{visit.problem.outcome_text}</p>}</Card>}
-          {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
+          {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">Reported {whenIn(work.done_at, day.timezone)}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
           {!settled && !(work && total !== null) && (
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}</div></Card>
+          )}
+          {visit.can_share_address && (
+            <div className="order-2"><Choice type="checkbox" checked={Boolean(visit.address_shared)} disabled={Boolean(busy)} onChange={() => void run('share_address', () => crewDays.shareAddress(id, !visit.address_shared, who), visit.address_shared ? 'Your address is closed to the crew.' : 'The crew can see your address for this price.')}
+              title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. You can turn it off any time." /></div>
           )}
           {visit.request && ['price_pending', 'waitlisted'].includes(visit.status) && (
             <Card title="Photos for your price" className="order-2">
@@ -229,7 +238,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
                 : <div className="flex gap-2"><Link className={secondaryButton} href={authPageHref('/register', '/app/crew-days')} onClick={() => keepClaim(who)}>Create an account</Link><Link className={secondaryButton} href={authPageHref('/login', '/app/crew-days')} onClick={() => keepClaim(who)}>Sign in</Link></div>}
             </Card>
           )}
-          {quietLast && !settled && quiet.length > 0 && <div className="order-11 flex flex-wrap justify-center gap-x-4">{quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
+          {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
           {reviewing && <div className={`order-12 ${footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && <Problem>{problem}</Problem>}{buttons(main)}</div>}
         </div>
       </div>
@@ -263,12 +272,12 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
         )}
       </BottomSheet>
       <BottomSheet open={sheet === 'report'} onClose={() => setSheet(null)} title={visit.problem?.status === 'open' ? 'Add to your report' : "What's wrong?"} subhead={visit.status === 'paid' ? 'Pantopus support takes it from here.' : 'The charge waits while Pantopus support looks into it. Only your home is paused.'} tall>
-        <form className="space-y-4 pb-4" onSubmit={(e) => { e.preventDefault(); void run('report', () => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)); }}>
-          {visit.problem?.status !== 'open' && <div className="space-y-2" role="radiogroup" aria-label="What went wrong">{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
-          <Field label="What happened?" hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+        <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)); }}>
+          {visit.problem?.status !== 'open' && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined}>{pressed && !choice && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
+          <Field label="What happened?" error={pressed && !note.trim() ? 'Say what happened, so it can be put right.' : null} hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'problem', who)} />
           <Problem>{problem}</Problem>
-          <button type="submit" className={primaryButton} disabled={Boolean(busy) || !note.trim() || !choice}><Busy on={busy === 'report'}>{visit.problem?.status === 'open' ? 'Add to my report' : visit.status === 'paid' ? 'Send my report' : 'Report and pause the charge'}</Busy></button>
+          <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'report'}>{visit.problem?.status === 'open' ? 'Add to my report' : visit.status === 'paid' ? 'Send my report' : 'Report and pause the charge'}</Busy></button>
         </form>
       </BottomSheet>
       <BottomSheet open={sheet === 'leave' || (sheet === 'drop' && Boolean(visit.proposal))} onClose={() => setSheet(null)} title={agreement ? 'Cancel your visit?' : 'Close your request?'}>

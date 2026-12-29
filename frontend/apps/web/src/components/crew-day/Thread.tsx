@@ -45,7 +45,7 @@ export default function Thread({ items, side, other, canWrite, onSend, startOpen
       <ol className="space-y-3" aria-label="Conversation">
         {shown.map((item) => {
           const mine = item.from === 'you';
-          if (item.kind === 'update') return <li key={item.id} className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">{item.text}<span className="sr-only">, {when(item.at)}</span></li>;
+          if (item.kind === 'update') return <li key={item.id} className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">{item.text} <span className="whitespace-nowrap text-xs">{when(item.at)}</span></li>;
           if (item.kind === 'quote' && item.quote) {
             return (
               <li key={item.id} className="rounded-2xl border border-app-border bg-app-surface p-3">

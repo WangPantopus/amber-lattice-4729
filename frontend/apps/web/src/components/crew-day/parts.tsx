@@ -71,18 +71,18 @@ export function CrewLine({ crew, href }: { crew: crewDays.CrewDayCrew; href?: st
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={src} alt="" className="h-11 w-11 flex-none rounded-xl object-cover" />
         : <span aria-hidden className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-app-business-bg text-lg font-bold text-app-business">{crew.name.slice(0, 1).toUpperCase()}</span>}
-      <span className="min-w-0 flex-1">
+      <span className="min-w-[min(10rem,70%)] flex-1">
         <span className="flex items-center gap-1.5 text-[0.9375rem] font-semibold leading-5 text-app-text"><span className="min-w-0 break-words">{crew.name}</span>
           {crew.verified && <BadgeCheck className="h-4 w-4 flex-none text-app-info" aria-hidden />}</span>
         <span className="flex flex-wrap items-center gap-x-3 text-[0.8125rem] leading-5 text-app-text-secondary">
-          {crew.verified && <span className="inline-flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Business documents checked</span>}
-          {crew.rating ? <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5" aria-hidden />{crew.rating.average.toFixed(1)} from {crew.rating.count} {crew.rating.count === 1 ? 'review' : 'reviews'}</span>
+          {crew.verified && <span className="inline-flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 flex-none" aria-hidden />Business documents checked</span>}
+          {crew.rating ? <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 flex-none" aria-hidden />{crew.rating.average.toFixed(1)} from {crew.rating.count} {crew.rating.count === 1 ? 'review' : 'reviews'}</span>
             : !crew.verified && <span>No reviews yet</span>}
         </span>
       </span>
     </>
   );
-  const box = 'flex w-full items-center gap-3 text-left';
+  const box = 'flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left';
   return href ? <a href={href} className={`${box} rounded-xl hover:opacity-80`}>{inside}<span className="flex-none text-sm font-semibold text-app-link">Profile</span></a> : <div className={box}>{inside}</div>;
 }
 
@@ -96,6 +96,15 @@ export const footBar = 'sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4
 
 /** In the app the round plus stands over the bar's right end: its buttons stop short of it. */
 export const besidePlus = 'pr-24 lg:pr-0';
+
+/** On a signed-in page the round chat and plus buttons stand at the window's right edge until it is wide enough for both. */
+export const besideRound = 'lg:pr-24 min-[1360px]:pr-4';
+
+/** After a press that couldn't go on: to the first field that says what is missing. */
+export const toFirstMissing = (form: HTMLElement | null) => requestAnimationFrame(() => form?.querySelector<HTMLElement>('[aria-invalid="true"], [data-missing="true"] input')?.focus());
+
+/** "Mon, Dec 28 at 11:33 PM", where the visit is. */
+export const whenIn = (iso: string, timeZone: string) => { const at = new Date(iso); return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' })} at ${at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })}`; };
 
 /** One fact with its own small picture. */
 export function Fact({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {

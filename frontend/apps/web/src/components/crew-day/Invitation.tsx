@@ -13,7 +13,7 @@ import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from '.
 import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
-import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Progress, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Progress, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 import { dropDraft, keepDraft, readDraft } from './visitExtras';
 
 type Step = 'offer' | 'price' | 'contact' | 'ask' | 'code';
@@ -37,6 +37,9 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [sharing, setSharing] = useState(false);
+  // Somebody pressed on while something was missing: each field then says so.
+  const [pressed, setPressed] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const attempt = useRef<{ key: string; id: string } | null>(null);
   const { code } = day;
@@ -50,7 +53,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     // The page was read again (a phone drops a tab while someone reads their email): back to the code, with nothing lost.
     const kept = readDraft(code);
     if (kept) {
-      setDraft(kept.draft);
+      setDraft({ ...emptyDraft, ...kept.draft });
       setPerson(kept.person);
       setMessage(kept.message);
       if (kept.sent && window.location.hash === HASH.code) { setSent(kept.sent); setStep('code'); }
@@ -67,6 +70,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const homes = (homesReply?.homes ?? []).flatMap((home) => (home.address ? [{ id: home.id, line: home.address }] : []));
   const go = (next: Step) => {
     setProblem('');
+    setPressed(false);
     setStep(next);
     window.history.pushState(window.history.state, '', `${window.location.pathname}${HASH[next]}`);
     window.scrollTo({ top: 0 });
@@ -79,7 +83,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const send = async () => {
     if (busy) return;
     const missing = (step === 'price' || step === 'contact' ? ready.missing : message.trim() ? null : 'Write your question.') ?? (personOk ? null : 'Enter your name and an email address.');
-    if (missing) { setProblem(missing); return; }
+    if (missing) { setProblem(missing); setPressed(true); toFirstMissing(form.current); return; }
     setBusy(true);
     setProblem('');
     const what = step === 'ask' ? { message: message.trim() } : detailsOf(draft);
@@ -106,18 +110,19 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const crewName = day.crew?.name ?? 'the crew';
   const mine = day.viewer?.role === 'household' && day.viewer.booking_id ? `/app/crew-days/bookings/${day.viewer.booking_id}` : null;
   const crewSide = day.viewer?.role === 'crew' && day.crew ? `/app/businesses/${day.crew.business_user_id}/crew-days/d/${day.id}` : null;
-  const personOk = signedIn || (person.name.trim() && /^\S+@\S+\.\S{2,}$/.test(person.email.trim()));
+  const emailOk = /^\S+@\S+\.\S{2,}$/.test(person.email.trim());
+  const personOk = signedIn || (person.name.trim() && emailOk);
   /** From the price: someone signed in is known already, anyone else says how to reach them first. */
   const next = () => {
-    if (ready.missing) { setProblem(ready.missing); return; }
+    if (ready.missing) { setProblem(ready.missing); setPressed(true); toFirstMissing(form.current); return; }
     if (signedIn) { void send(); return; }
     keepDraft(code, { draft, person, message, sent: null });
     go('contact');
   };
   const contact = !signedIn && (
     <div className="space-y-4">
-      <Field label="Your name">{(p) => <TextInput {...p} autoComplete="name" maxLength={80} value={person.name} disabled={busy} onChange={(e) => setPerson({ ...person, name: e.target.value })} />}</Field>
-      <Field label="Email" hint="Your price, visit updates and receipt go here. No account needed.">{(p) => <TextInput {...p} type="email" inputMode="email" autoComplete="email" maxLength={320} value={person.email} disabled={busy} onChange={(e) => setPerson({ ...person, email: e.target.value })} />}</Field>
+      <Field label="Your name" error={pressed && !person.name.trim() ? 'Enter your name.' : null}>{(p) => <TextInput {...p} autoComplete="name" maxLength={80} value={person.name} disabled={busy} onChange={(e) => setPerson({ ...person, name: e.target.value })} />}</Field>
+      <Field label="Email" hint="Your price, visit updates and receipt go here. No account needed." error={pressed && !emailOk ? 'Enter an email address, like name@example.com.' : null}>{(p) => <TextInput {...p} type="email" inputMode="email" autoComplete="email" maxLength={320} value={person.email} disabled={busy} onChange={(e) => setPerson({ ...person, email: e.target.value })} />}</Field>
     </div>
   );
 
@@ -133,8 +138,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
       {crewSide ? <Link href={crewSide} className={primaryButton}>Open your Crew Day</Link>
         : mine ? <Link href={mine} className={primaryButton}>Open my visit</Link>
           : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}</button> : <Link href={signedIn ? '/app/crew-days' : '/crew-day'} className={calledOff ? primaryButton : secondaryButton}>{signedIn ? 'Your Crew Days' : 'How Crew Days work'}</Link>}
-      {canPrice && !crewSide && !mine && <p className="text-center text-sm leading-6 text-app-text-secondary">{signedIn ? '' : 'No account needed. '}No card needed to check.{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}</p>}
-      <div className="flex flex-wrap gap-2.5">
+      {canPrice && !crewSide && !mine && <p className="text-center text-sm leading-6 text-app-text-secondary">{signedIn ? '' : 'No account needed. '}No card needed to {isOpen ? 'check' : 'join'}.{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}</p>}
+      <div className="flex flex-wrap gap-2.5 empty:hidden">
         {!crewSide && !mine && !calledOff && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(9rem,100%)] flex-1`} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask the crew</button>}
         {canPrice && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(7rem,100%)] flex-1`} onClick={() => setSharing(true)}><Share2 className="h-4 w-4" aria-hidden />Share</button>}
       </div>
@@ -170,14 +175,14 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               {paused && <StateCard tone="neutral" title="Reserving is paused" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>
-            <Card title="What's included" className="order-4">
+            {!calledOff && <Card title="What's included" className="order-4">
               <Checks items={day.included} />
               <div className="mt-3 space-y-2">
                 {day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}
                 {day.prep_note && <Term name="Before the visit">{day.prep_note}</Term>}
                 {day.outside_only && <p className="text-sm leading-5 text-app-text-secondary">Outside only. You don&apos;t need to be home.</p>}
               </div>
-            </Card>
+            </Card>}
           </div>
           <div className={column}>
             <div className="order-2">{actions}</div>
@@ -190,20 +195,20 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <div className="space-y-2.5">
                 <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>
                 <Term name="Canceling">Free until the crew starts. If a neighbor cancels, your price stays the same.</Term>
-                <Term name="Paying">Your card is held 24 to 48 hours before the visit, or right away if you book later. It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
+                <Term name="Paying">Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day. It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
               </div>
             </Card>}
-            <p className="order-6"><Link href="/crew-day" className="inline-flex min-h-11 items-center text-sm font-semibold text-app-text-secondary hover:text-app-text hover:underline">What&apos;s a Crew Day?</Link></p>
+            {!calledOff && <p className="order-6"><Link href="/crew-day" className="inline-flex min-h-11 items-center text-sm font-semibold text-app-text-secondary hover:text-app-text hover:underline">What&apos;s a Crew Day?</Link></p>}
           </div>
         </div>
       ) : (
-        <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 ${aboveFoot} ${step === 'price' || step === 'contact' ? 'lg:max-w-5xl' : ''}`}>
+        <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:pb-8 ${aboveFoot} ${step === 'price' || step === 'contact' ? 'lg:max-w-5xl' : ''}`}>
           <button type="button" className={`${quietButton} -ml-3`} disabled={busy} onClick={() => window.history.back()}><ArrowLeft className="h-4 w-4" aria-hidden />{backs[step]}</button>
           <h1 ref={title} tabIndex={-1} className="mt-1 text-2xl font-bold tracking-tight outline-none">{heads[step]}</h1>
-          <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{day.title}, {day.date_text}</p>
+          <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{day.service_label} on {day.street_label}, {day.date_text}</p>
           {step === 'price' && (
-            <form className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10" onSubmit={(e) => { e.preventDefault(); next(); }}>
-              <HomeDetails code={code} options={day.price_options} addOns={day.add_ons} homes={homes} draft={draft} onDraft={(changed) => { setDraft(changed); setProblem(''); }} onReady={onReady} disabled={busy} showPrice={false} />
+            <form ref={form} noValidate className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10" onSubmit={(e) => { e.preventDefault(); next(); }}>
+              <HomeDetails code={code} options={day.price_options} addOns={day.add_ons} homes={homes} draft={draft} onDraft={(changed) => { setDraft(changed); setProblem(''); }} onReady={onReady} disabled={busy} showPrice={false} pressed={pressed} />
               <div className="contents lg:block"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
                 {ready.answer && <PriceCard answer={ready.answer} />}
                 <div className={`${footBar} space-y-2`}>
@@ -218,13 +223,13 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             </form>
           )}
           {step === 'contact' && (
-            <form className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+            <form ref={form} noValidate className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10" onSubmit={(e) => { e.preventDefault(); void send(); }}>
               {contact}
               <div className="contents lg:block lg:space-y-4">
                 <Card title="Who sees your address">
                   <ul className="space-y-2.5">
-                    <Fact icon={MapPin}>Only {crewName} and Pantopus, to price your home and to come to it.</Fact>
-                    <Fact icon={KeyRound}>Gate codes wait until after you book. Only the people on the route see them.</Fact>
+                    <Fact icon={MapPin}>{draft.share ? <>{crewName} while they work out your price, because you share it, and again shortly before your visit.</> : <>{crewName}, only once your visit is booked and near. Pantopus uses it to check the street.</>}</Fact>
+                    <Fact icon={KeyRound}>Gate codes wait until after you book. Only the people working the route see them.</Fact>
                     <Fact icon={EyeOff}>Neighbors never see your address, your price or that you booked.</Fact>
                   </ul>
                 </Card>
@@ -237,7 +242,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             </form>
           )}
           {step === 'ask' && (
-            <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+            <form ref={form} noValidate className="space-y-5" onSubmit={(e) => { e.preventDefault(); void send(); }}>
               <Field label="Your question">{(p) => <TextArea {...p} autoFocus rows={4} maxLength={1000} value={message} disabled={busy} placeholder="Do I need to be home for the visit?" onChange={(e) => setMessage(e.target.value)} />}</Field>
               {contact}
               <Problem>{problem}</Problem>
