@@ -80,6 +80,7 @@ fun CrewDayReportScreen(
         tag = "crewDay.report.page",
         toast = toast,
         crew = true,
+        saysOffline = state.loaded is CrewDayReportPage.Kept,
     ) { page ->
         when (page) {
             is CrewDayReportPage.Arrived -> Arrived(page.report, onRoute)

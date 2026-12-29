@@ -1,24 +1,25 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayActionDto
@@ -30,7 +31,6 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
-import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -42,16 +42,15 @@ import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.loaded
-import app.pantopus.android.ui.screens.crewday.openCrewDayDirections
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
-import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
-import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 fun CrewDayHomeScreen(
     onBack: () -> Unit,
     /** The step it was opened for, by a notice or an older link. */
@@ -74,11 +73,19 @@ fun CrewDayHomeScreen(
             onReport(viewModel.businessId, home.id)
         }
     }
+    val thread = remember { BringIntoViewRequester() }
+    var talking by rememberSaveable { mutableStateOf(step == CrewDayHomeViewModel.MESSAGE) }
     val opened = state.loaded
     LaunchedEffect(opened?.id) {
         if (reporting && opened != null) {
             reporting = false
-            if (opened.actions.any { it.key == CrewDayHomeViewModel.DONE }) report(opened)
+            if (opened.has(CrewDayHomeViewModel.DONE)) report(opened)
+        }
+        if (talking && opened != null) {
+            talking = false
+            // Once the page has its height.
+            withFrameNanos { }
+            thread.bringIntoView()
         }
     }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
@@ -106,7 +113,8 @@ fun CrewDayHomeScreen(
         CrewDayColumn(stands = home.state.key) {
             HomeHead(home)
             if (sheet == null) CrewDayProblem(problem)
-            HomeSteps(home, busy) { key ->
+            HowToGetIn(home)
+            HomeSteps(home, busy, viewModel::onTheWay) { key ->
                 when (key) {
                     "start" -> viewModel.startWork()
                     CrewDayHomeViewModel.DONE -> report(home)
@@ -114,16 +122,19 @@ fun CrewDayHomeScreen(
                     else -> open(key)
                 }
             }
+            if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
             HomeFacts(home)
             val writing by viewModel.writing.collectAsStateWithLifecycle()
-            CrewDayCard(title = "Messages with ${home.label}") {
+            CrewDayCard(title = "Messages with ${home.label}", modifier = Modifier.bringIntoViewRequester(thread)) {
                 CrewDayThread(home.thread, "the household", crewSide = true, writing, onSend = viewModel::send.takeIf { home.canMessage })
             }
         }
     }
     val home = state.loaded
     val shown = sheet
-    if (home != null && shown != null) CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }) }
+    if (home != null && shown != null) {
+        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
+    }
 }
 
 @Composable
@@ -141,80 +152,52 @@ private fun HomeHead(home: CrewDayHomeDto) {
         )
         CrewDayChip(home.state.label, home.state.tone)
         home.state.line?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-        WhereAndHow(home)
     }
 }
-
-/** The way there and how to get in, which open to the people on the route the evening before. */
-@Composable
-internal fun WhereAndHow(home: CrewDayHomeDto) {
-    val context = LocalContext.current
-    val access = home.accessNote
-    val address = home.address
-    if (address != null) {
-        CrewDayButton(
-            "Directions",
-            { context.openCrewDayDirections(address) },
-            Modifier.testTag("crewDay.directions"),
-            CrewDayButtonStyle.Secondary,
-            PantopusIcon.Navigation,
-        )
-    } else if (home.state.group in ON_ROUTE_GROUPS && home.priceCents != null) {
-        CrewDayIconLine(
-            PantopusIcon.MapPin,
-            "The address opens to the people on the route at 5 PM the evening before.",
-            style = PantopusTextStyle.small,
-            color = PantopusColors.appTextSecondary,
-        )
-    }
-    if (!access.isNullOrBlank()) {
-        CrewDayIconLine(
-            PantopusIcon.Lock,
-            access,
-            style = PantopusTextStyle.small,
-            color = PantopusColors.appText,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.lg))
-                    .background(PantopusColors.infoBg)
-                    .padding(Spacing.s3)
-                    .testTag("crewDay.accessNote"),
-        )
-    } else if (home.hasAccessNote) {
-        CrewDayIconLine(
-            PantopusIcon.Lock,
-            "Access instructions added. They open with the address.",
-            style = PantopusTextStyle.small,
-            color = PantopusColors.appTextSecondary,
-        )
-    }
-}
-
-private val ON_ROUTE_GROUPS = setOf("reserved", "ready", "waiting")
 
 /** The steps this build knows; a new one from the server is left out. */
 internal val CREW_SHEETS = setOf("quote", "decline", "release", "extra", "new_time", "on_the_way", "cant_get_in")
+private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
 private val CREW_STEPS = CREW_SHEETS + setOf("start", "withdraw_extra", "done")
 
-/** The steps of the day itself: while there is one, it stands alone and the rest wait behind "More". */
-internal val DAY_STEPS = setOf("on_the_way", "start", "done")
-
+/**
+ * What can be done now. On the day it is one step at a time, large, with the way there beside it; what is only for when
+ * something goes otherwise stands apart, so it is never the first thing under a thumb.
+ */
 @Composable
 private fun HomeSteps(
     home: CrewDayHomeDto,
     busy: String?,
+    onArriving: (Int) -> Unit,
     onStep: (String) -> Unit,
 ) {
     val known = home.actions.filter { it.key in CREW_STEPS }
-    var more by rememberSaveable { mutableStateOf(false) }
-    if (known.isEmpty()) return
-    val visiting = known.any { it.key in DAY_STEPS }
-    val shown = if (visiting && !more) known.filter { it.style == "primary" } else known
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        shown.forEach { StepButton(it, busy, onStep) }
-        if (shown.size < known.size) {
-            CrewDayButton("More", { more = true }, Modifier.testTag("crewDay.more"), CrewDayButtonStyle.Quiet, PantopusIcon.MoreHorizontal)
+    val now = known.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }
+    if (now == null) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            known.filter { it.key != BLOCKED }.forEach { StepButton(it, busy, onStep = onStep) }
+            StopTools(home) { onStep(BLOCKED) }
+        }
+        return
+    }
+    var minutes by rememberSaveable(home.id) { mutableIntStateOf(USUAL_ARRIVAL) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        if (now.key == "on_the_way") ArrivalPicker(minutes) { minutes = it }
+        StepButton(now, busy, Modifier.heightIn(min = 56.dp)) { if (it == "on_the_way") onArriving(minutes) else onStep(it) }
+        StopTools(home) { onStep(BLOCKED) }
+    }
+    val others = known.filter { it.key != now.key && it.key != BLOCKED }
+    if (others.isEmpty()) return
+    CrewDayCard(title = "If something's off", modifier = Modifier.testTag("crewDay.off")) {
+        others.forEach { StepButton(it, busy, onStep = onStep) }
+        // Someone who forgot to tap Start still sends what they did.
+        if (home.has("start")) {
+            CrewDayButton(
+                "Already done here? Report it",
+                { onStep(CrewDayHomeViewModel.DONE) },
+                Modifier.testTag("crewDay.stop.report"),
+                CrewDayButtonStyle.Quiet,
+            )
         }
     }
 }
@@ -223,11 +206,12 @@ private fun HomeSteps(
 private fun StepButton(
     step: CrewDayActionDto,
     busy: String?,
+    modifier: Modifier = Modifier,
     onStep: (String) -> Unit,
 ) = CrewDayButton(
     step.label,
     { onStep(step.key) },
-    Modifier.testTag("crewDay.step.${step.key}"),
+    modifier.testTag("crewDay.step.${step.key}"),
     style = crewDayButtonStyle(step.style),
     busy = busy == step.key,
     enabled = busy == null || busy == step.key,
@@ -241,7 +225,8 @@ private fun HomeFacts(home: CrewDayHomeDto) {
             CrewDayPhotos(home.requestPhotos, "Photo from the household")
         }
     }
-    home.priceCents?.let { price ->
+    // Without the right to see money there is no net, and then the price isn't shown either.
+    home.priceCents?.takeIf { home.netCents != null || home.state.group == "ended" }?.let { price ->
         CrewDayCard(title = "Price") {
             CrewDayRows(
                 listOfNotNull(
