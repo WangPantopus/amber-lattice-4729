@@ -365,6 +365,8 @@ BEGIN
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_NOT_FOUND'); END IF;
   -- Asked again now that the order is locked: someone taken off the team a moment ago records nothing.
   IF NOT business_has_permission(o.business_user_id, 'orders.manage', p_actor) THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_ALLOWED'); END IF;
+  -- An order from before the codes keeps its one tap, which already says it was paid: nothing is recorded beside it.
+  IF NOT o.pickup_code_required THEN RETURN jsonb_build_object('ok', false, 'error', 'NO_CODE', 'current_status', o.status); END IF;
   IF o.payment_mode <> 'pay_at_pickup' THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_AT_PICKUP', 'current_status', o.status); END IF;
   IF (o.counter_paid_at IS NOT NULL) = p_paid THEN RETURN jsonb_build_object('ok', true, 'changed', false, 'order', to_jsonb(o)); END IF;
   IF o.status NOT IN ('accepted', 'preparing', 'ready') THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_ALREADY_CLOSED', 'current_status', o.status); END IF;
@@ -373,8 +375,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'changed', true, 'order', to_jsonb(o));
 END $function$;
 
--- A new code for an open order: the one before stops working at once. A lock stays, unless Pantopus support lifts it (p_unlock).
-CREATE OR REPLACE FUNCTION public.replace_pickup_code(p_order_id uuid, p_unlock boolean DEFAULT false)
+-- A new code for an open order: the one before stops working at once. The tries so far and a lock stay.
+CREATE OR REPLACE FUNCTION public.replace_pickup_code(p_order_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_temp'
@@ -387,9 +389,7 @@ BEGIN
   IF NOT o.pickup_code_required THEN RETURN jsonb_build_object('ok', false, 'error', 'NO_CODE', 'current_status', o.status); END IF;
   IF o.status NOT IN ('placed', 'accepted', 'preparing', 'ready') THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_ALREADY_CLOSED', 'current_status', o.status); END IF;
   IF o.pickup_code_version >= 1000 THEN RETURN jsonb_build_object('ok', false, 'error', 'TOO_MANY', 'current_status', o.status); END IF;
-  UPDATE "BusinessOrder" SET pickup_code_version = o.pickup_code_version + 1,
-    pickup_code_tries = CASE WHEN p_unlock THEN 0 ELSE o.pickup_code_tries END,
-    pickup_code_locked_until = CASE WHEN p_unlock THEN NULL ELSE o.pickup_code_locked_until END, updated_at = clock_timestamp()
+  UPDATE "BusinessOrder" SET pickup_code_version = o.pickup_code_version + 1, updated_at = clock_timestamp()
    WHERE id = o.id RETURNING * INTO o;
   RETURN jsonb_build_object('ok', true, 'order', to_jsonb(o));
 END $function$;
@@ -402,7 +402,7 @@ REVOKE ALL ON FUNCTION public.hand_over_business_order(uuid, boolean, integer, u
 GRANT EXECUTE ON FUNCTION public.hand_over_business_order(uuid, boolean, integer, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.record_counter_payment(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.record_counter_payment(uuid, uuid, boolean) TO service_role;
-REVOKE ALL ON FUNCTION public.replace_pickup_code(uuid, boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.replace_pickup_code(uuid, boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.replace_pickup_code(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.replace_pickup_code(uuid) TO service_role;
 
 COMMIT;

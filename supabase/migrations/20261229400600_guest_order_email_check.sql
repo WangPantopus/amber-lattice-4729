@@ -14,7 +14,7 @@ ALTER TABLE public."BusinessOrder" ADD COLUMN IF NOT EXISTS guest_proof jsonb;
 COMMENT ON COLUMN public."BusinessOrder".guest_proof IS
   'An order without an account: the check that whoever opens it reads its email. Hash of the six digits, tries and sends; never the digits.';
 
--- p_action: 'issue' (new digits, p_code_hash), 'unsent' (their email couldn't go out), 'check' (p_code_hash of what was typed), 'revoke', and
+-- p_action: 'issue' (new digits, p_code_hash, for the address p_email they are about to go to: refused when the order's is another by now), 'unsent' (their email couldn't go out), 'check' (p_code_hash of what was typed), 'revoke', and
 -- 'correct' (p_email takes a mistyped address's place, and every check made with the old one ends with it, in one change).
 -- Ten minutes, five tries, a minute between sends and six sends in a day.
 CREATE OR REPLACE FUNCTION public.guest_order_proof(p_order_id uuid, p_token_hash text, p_action text, p_code_hash text DEFAULT NULL, p_email text DEFAULT NULL)
@@ -28,7 +28,7 @@ DECLARE
 BEGIN
   IF p_action IS NULL OR p_action NOT IN ('issue', 'unsent', 'check', 'revoke', 'correct') THEN RAISE EXCEPTION 'guest_order_proof: % is not an action', p_action; END IF;
   IF p_action IN ('issue', 'check') AND nullif(p_code_hash, '') IS NULL THEN RAISE EXCEPTION 'guest_order_proof: % needs p_code_hash', p_action; END IF;
-  IF (p_action = 'correct') <> (nullif(p_email, '') IS NOT NULL) THEN RAISE EXCEPTION 'guest_order_proof: p_email goes with correct, and only with it'; END IF;
+  IF (p_action IN ('issue', 'correct')) <> (nullif(p_email, '') IS NOT NULL) THEN RAISE EXCEPTION 'guest_order_proof: p_email goes with issue and correct, and only with them'; END IF;
   SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
   -- Read after the lock, so a try that waited for another is timed when it counts.
   v_now := clock_timestamp();
@@ -40,6 +40,8 @@ BEGIN
     FROM jsonb_array_elements_text(coalesce(g->'sends', '[]'::jsonb)) AS s(v) WHERE s.v::timestamptz > v_now - interval '24 hours';
 
   IF p_action = 'issue' THEN
+    -- The address was put right since it was read: these digits would open the order to whoever reads the old one.
+    IF p_email IS DISTINCT FROM o.guest_email THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
     IF v_last > v_now - interval '60 seconds' THEN
       RETURN jsonb_build_object('error', 'TOO_SOON', 'retry_at', to_jsonb(v_last + interval '60 seconds')); END IF;
     IF jsonb_array_length(v_sends) >= 6 THEN
@@ -62,7 +64,7 @@ BEGIN
   ELSE
     g := (g - 'code_hash' - 'code_at' - 'proven_at') || jsonb_build_object('tries', 0, 'epoch', coalesce((g->>'epoch')::integer, 0) + 1);
   END IF;
-  UPDATE "BusinessOrder" SET guest_proof = g, guest_email = coalesce(p_email, guest_email) WHERE id = o.id;
+  UPDATE "BusinessOrder" SET guest_proof = g, guest_email = CASE WHEN p_action = 'correct' THEN p_email ELSE guest_email END WHERE id = o.id;
   RETURN jsonb_build_object('ok', true, 'epoch', coalesce((g->>'epoch')::integer, 0));
 END $function$;
 COMMENT ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) IS
