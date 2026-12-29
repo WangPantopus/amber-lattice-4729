@@ -120,6 +120,9 @@ data class CrewDayHomeDto(
     val address: CrewDayAddressDto? = null,
     @Json(name = "access_note") val accessNote: String? = null,
     @Json(name = "has_access_note") val hasAccessNote: Boolean = false,
+    /** When they open for this reader ("Opens Wed, Jan 13 at 5 PM"); null once open, or when they won't. */
+    @Json(name = "address_opens_text") val addressOpensText: String? = null,
+    @Json(name = "access_opens_text") val accessOpensText: String? = null,
     val problem: CrewDayHomeProblemDto? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
@@ -225,6 +228,8 @@ data class CrewDayDetailDto(
     val crew: CrewDayCrewDto? = null,
     @Json(name = "share_url") val shareUrl: String = "",
     @Json(name = "can_edit") val canEdit: Boolean = false,
+    /** Whether this person works the route: named on it, or an editor while nobody is. */
+    @Json(name = "on_route") val onRoute: Boolean = true,
     @Json(name = "editable_fields") val editableFields: List<String> = emptyList(),
     @Json(name = "assigned_user_ids") val assignedUserIds: List<String>? = null,
     val money: CrewDayMoneyDto? = null,
