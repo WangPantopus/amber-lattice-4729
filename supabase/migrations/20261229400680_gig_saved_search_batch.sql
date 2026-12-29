@@ -25,15 +25,18 @@ CREATE FUNCTION public.guard_gig_saved_search() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public, pg_temp SET lock_timeout = '5s'
 AS $$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
+  IF TG_WHEN = 'AFTER' THEN
+    -- The BEFORE trigger still holds the account lock. Count the inserted
+    -- rows only after their own CHECK constraints have had a chance to run.
+    IF (SELECT count(*) FROM public."GigSavedSearch" WHERE user_id = NEW.user_id) > 20 THEN
+      RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'TASK_SEARCH_LIMIT';
+    END IF;
+  ELSIF TG_OP = 'INSERT' THEN
     PERFORM 1 FROM public."User" WHERE id = NEW.user_id FOR NO KEY UPDATE;
     IF EXISTS (SELECT 1 FROM public."GigSavedSearch" s WHERE s.user_id = NEW.user_id
                AND public.gig_saved_search_key(s) = public.gig_saved_search_key(NEW)) THEN
       -- Same outcome as the existing unique index for a concurrent legacy POST.
       RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'TASK_SEARCH_EXISTS';
-    END IF;
-    IF (SELECT count(*) FROM public."GigSavedSearch" WHERE user_id = NEW.user_id) >= 20 THEN
-      RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'TASK_SEARCH_LIMIT';
     END IF;
   ELSE
     -- UPDATE OF coordinates identifies the legacy duplicate POST. PATCH for a
@@ -56,6 +59,9 @@ $$;
 REVOKE ALL ON FUNCTION public.guard_gig_saved_search() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER guard_gig_saved_search
 BEFORE INSERT OR UPDATE OF user_id, latitude, longitude ON public."GigSavedSearch"
+FOR EACH ROW EXECUTE FUNCTION public.guard_gig_saved_search();
+CREATE TRIGGER limit_gig_saved_search
+AFTER INSERT ON public."GigSavedSearch"
 FOR EACH ROW EXECUTE FUNCTION public.guard_gig_saved_search();
 
 -- A single null category means Any task. Otherwise the API passes up to eight
