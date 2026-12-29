@@ -104,8 +104,8 @@ class CrewDayBoardViewModel
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(
             home: CrewDayHomeDto,
-            included: List<String>,
-        ) = reports.begin(home, businessId, home.agreedWork(included))
+            day: CrewDayDetailDto,
+        ) = reports.begin(home, businessId, home.agreedWork(day.included, day.addOns))
 
         /** A step at one home, then the day as it is after it. */
         private fun atHome(
