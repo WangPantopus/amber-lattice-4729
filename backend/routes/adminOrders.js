@@ -4,7 +4,7 @@
  * Pantopus support, when a customer can't get their pickup code by themselves. Mounted at /api/admin/orders; User.role 'admin' only.
  *
  *   POST /:orderId/pickup-recovery  { action, reason, email? }
- *     new_code      a new pickup code, and the 15 minutes after five wrong tries end. The customer reads it on their order.
+ *     new_code      a new pickup code. The customer reads it on their order. The 15 minutes after five wrong tries go on.
  *     guest_email   the address of an order placed without an account was mistyped: `email` takes its place, and every check made
  *                   with the old one ends. The customer then confirms the new address with six digits, as anyone would.
  *
@@ -45,7 +45,7 @@ router.post('/:orderId/pickup-recovery', async (req, res) => {
       logger.error('adminOrders.not_recorded', { orderId: order.id, error: error.message });
       return refuse(res, 503, 'UNAVAILABLE', "This couldn't be written down, so nothing was changed. Please try again.");
     }
-    if (action === 'new_code') await orders.newPickupCode(order, { unlock: true });
+    if (action === 'new_code') await orders.newPickupCode(order);
     else {
       // The address and every check made with the old one change together (guest_order_proof).
       await guestProof.correct(order, email);
