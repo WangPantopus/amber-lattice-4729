@@ -328,6 +328,7 @@ struct OrderBookShopView: View {
         } else if WideLayout.isBigScreen, hasNothing, !model.showsFewFound {
             nothing
         } else {
+            itemsRetry
             if !model.shownItems.isEmpty {
                 heading("Items")
                 resultGrid { ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) } }

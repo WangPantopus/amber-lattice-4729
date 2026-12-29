@@ -59,6 +59,8 @@ data class OrderBookShopState(
     val hasMoreItems: Boolean = false,
     /** Fewer than three things near there can still be had, and the words ask for a thing. */
     val few: Boolean = false,
+    /** What businesses sell couldn't be read, which isn't the same as none. */
+    val itemsFailed: Boolean = false,
     val showsAllItems: Boolean = false,
     val addingItems: Boolean = false,
     /** The businesses on Pantopus. */
@@ -127,8 +129,8 @@ data class OrderBookShopState(
     /** Not a row of any kind. */
     val showsNothing: Boolean get() = !showsAny && places.isEmpty()
 
-    /** What is here isn't known: the businesses couldn't be read or, with nothing else to show, the nearby places. */
-    val unread: Boolean get() = failed || (placesFailed && showsNothing && !noneFit)
+    /** What is here isn't known: the businesses couldn't be read or, with nothing else to show, the items or the nearby places. */
+    val unread: Boolean get() = failed || ((placesFailed || itemsFailed) && showsNothing && !noneFit)
 }
 
 /** Why "Use my location" found nowhere, as the page says it. */
@@ -439,6 +441,8 @@ class OrderBookShopViewModel
             val same = answered == ask
             val businesses = found.businesses
             val sold = (found.items as? NetworkResult.Success)?.data
+            // The server's no ("type at least 2 letters") is none; anything else is unread.
+            val itemsFailed = (found.items as? NetworkResult.Failure)?.let { it.error.code !in NO_ITEMS } == true
             val rest = { state: OrderBookShopState -> state.copy(loading = false, refreshing = false, refreshFailed = false) }
             when {
                 businesses is NetworkResult.Success -> {
@@ -453,6 +457,7 @@ class OrderBookShopViewModel
                             items = sold?.items.orEmpty(),
                             hasMoreItems = sold?.hasMore == true,
                             few = sold?.few == true && sold.namesBusiness != true,
+                            itemsFailed = itemsFailed,
                             showsAllItems = same && it.showsAllItems,
                             businesses = businesses.data.results,
                             hasMoreBusinesses = businesses.data.pagination.hasMore,
@@ -472,6 +477,7 @@ class OrderBookShopViewModel
                             items = sold?.items.orEmpty(),
                             hasMoreItems = false,
                             few = false,
+                            itemsFailed = itemsFailed,
                             showsAllItems = false,
                             businesses = emptyList(),
                             hasMoreBusinesses = false,
@@ -612,5 +618,6 @@ class OrderBookShopViewModel
             const val ASKED_FIX_MS = 8_000L
             const val NEAREST_FIRST = "distance"
             const val NO_PLACE = 400
+            val NO_ITEMS = setOf(400, 404)
         }
     }
