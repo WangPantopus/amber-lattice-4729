@@ -88,17 +88,14 @@ async function set(booking, day, body = {}) {
 
 // ── Stopping from an email ─────────────────────────────────────
 
-const stopText = (booking) => `pantopus:crew-day-hear:v1:${booking.id}`;
-const TOKEN = /^([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
 /** It only ever stops: it opens no visit and says nothing about one. */
-const stopToken = (booking) => `${String(booking.id).replace(/-/g, '')}${guests.sign(stopText(booking))[0]}`;
+const stopToken = (booking) => guests.tokenOf('hear', booking);
 
 /** What a token of such an email belongs to: { booking, day, name }. Anything else is no link of ours, and nothing more is said. */
 async function byToken(given) {
-  const token = String(given || '');
   const gone = () => new CrewDayError(404, 'NOT_FOUND', 'You can turn these emails off on the page of your visit, or write to us.', { title: 'This link doesn\'t work' });
-  const id = TOKEN.test(token) ? guests.idIn(token) : null;
-  if (!id || !guests.sign(stopText({ id })).some((mine) => guests.same(token.slice(32), mine))) throw gone();
+  const id = guests.idFor('hear', given);
+  if (!id) throw gone();
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').select(ON_THE_VISIT).eq('id', id).maybeSingle();
   if (error) throw store.unavailable(KIND, error);
   const day = booking && await store.getDay(booking.crew_day_id);
@@ -224,4 +221,4 @@ async function invite(dayId, userId, body = {}) {
   return tell.length ? { invited: tell.length, text: `${homesText(tell.length)} invited` } : nobody;
 }
 
-module.exports = { view, set, stop, stopView, stopToken, count, list, invite };
+module.exports = { personOf, view, set, stop, stopView, stopToken, count, list, invite };
