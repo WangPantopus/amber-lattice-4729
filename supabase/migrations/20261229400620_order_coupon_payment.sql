@@ -37,11 +37,13 @@ DECLARE
   v_deadline timestamptz;
   v_bound boolean;
   v_order record;
-  v_now timestamptz := clock_timestamp();
-  v_until timestamptz := clock_timestamp() + make_interval(mins => LEAST(GREATEST(coalesce(p_hold_minutes, 10), 1), 60));
+  v_now timestamptz;
+  v_until timestamptz;
 BEGIN
   SELECT * INTO r FROM public."OfferRedemption" WHERE id = p_redemption_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('success', false, 'error', 'REDEMPTION_NOT_FOUND'); END IF;
+  v_now := clock_timestamp();
+  v_until := v_now + make_interval(mins => LEAST(GREATEST(coalesce(p_hold_minutes, 10), 1), 60));
   -- A home has one coupon per campaign, so whoever clipped it and every verified member of that home may use it.
   IF r.user_id IS DISTINCT FROM p_user_id AND NOT (r.home_id IS NOT NULL AND EXISTS (
       SELECT FROM public."HomeOccupancy" ho WHERE ho.home_id = r.home_id AND ho.user_id = p_user_id
@@ -69,6 +71,14 @@ BEGIN
   WHERE p.stripe_payment_intent_id = p_payment_intent_id
     AND (p.sold_type = 'catalog_order' OR p.metadata->>'type' = 'catalog_order');
   IF FOUND THEN
+    -- A concurrent accept can finish charging after the caller checks the
+    -- authorization but before this lock. Never decline that paid order or
+    -- create a new claim on its behalf.
+    IF v_order.status = 'placed' AND v_order.dispute_id IS NULL
+       AND v_order.payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred')
+       AND r.status = 'reserved' AND r.reserved_payment_intent_id = p_payment_intent_id THEN
+      RETURN jsonb_build_object('success', true, 'changed', false, 'redemption', to_jsonb(r));
+    END IF;
     IF v_order.id IS NULL OR v_order.dispute_id IS NOT NULL
        OR v_order.status NOT IN ('pending_payment', 'placed')
        OR coalesce(v_order.payment_status::text, '') NOT IN ('authorize_pending', 'authorized', 'capture_pending')
@@ -144,12 +154,13 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_tem
 DECLARE
   r public."OfferRedemption";
   v_offer_expires timestamptz;
-  v_now timestamptz := clock_timestamp();
+  v_now timestamptz;
   v_in_store boolean := p_verified_by_user_id IS NOT NULL;
 BEGIN
   SELECT * INTO r FROM public."OfferRedemption" WHERE id = p_redemption_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('success', false, 'error', 'REDEMPTION_NOT_FOUND'); END IF;
 
+  v_now := clock_timestamp();
   IF v_in_store AND p_payment_id IS NOT NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'NOT_RESERVED');
   END IF;
