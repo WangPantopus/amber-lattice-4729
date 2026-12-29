@@ -151,6 +151,7 @@ fun OrderBookShopScreen(
     LaunchedEffect(Unit) { orders.again.collect(routes.onOpenBag) }
     LaunchedEffect(Unit) { orders.notices.collect { toast.show(it) } }
     LifecycleResumeEffect(Unit) {
+        viewModel.takeDraft()
         viewModel.resumed()
         orders.refresh()
         rewards.refresh()

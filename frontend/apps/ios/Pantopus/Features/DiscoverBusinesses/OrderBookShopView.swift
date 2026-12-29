@@ -61,14 +61,11 @@ struct OrderBookShopView: View {
         .navigationBarTitleDisplayMode(.inline)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task {
-            if let words = ShopDraft.take() {
-                model.hold(words)
-                fieldFocused = true
-            }
             async let shortcuts: Void = model.loadShortcuts()
             async let first: Void = model.search()
             _ = await (shortcuts, first)
         }
+        .modifier(TakesShopDraft(model: model) { fieldFocused = true })
         .onChange(of: model.intent) { _, _ in Task { await model.search() } }
         .onChange(of: model.query) { _, words in
             model.scheduleSearch()

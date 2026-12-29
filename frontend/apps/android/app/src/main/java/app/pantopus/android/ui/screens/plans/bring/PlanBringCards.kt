@@ -38,7 +38,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.plans.PlanBringDto
 import app.pantopus.android.data.api.models.plans.PlanBringItemDto
-import app.pantopus.android.ui.screens.discoverbusinesses.ShopDraft
+import app.pantopus.android.ui.screens.discoverbusinesses.findNearby
 import app.pantopus.android.ui.screens.plans.components.PlanAvatar
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
 import app.pantopus.android.ui.screens.plans.components.PlanTextArea
@@ -257,7 +257,7 @@ private fun BringRow(
 /** "Find it nearby": "Order, book & shop" with the thing's name waiting in its box, and nothing of the plan. */
 @Composable
 private fun FindNearby(item: PlanBringItemDto) {
-    val open = ShopDraft.opener() ?: return
+    val open = findNearby() ?: return
     Text(
         text = "Find it nearby",
         style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),

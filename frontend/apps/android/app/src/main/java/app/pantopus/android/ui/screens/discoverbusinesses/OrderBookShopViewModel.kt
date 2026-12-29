@@ -262,6 +262,7 @@ class OrderBookShopViewModel
         private val things: SearchItemsRepository,
         private val map: BusinessMapFeature,
         private val areas: ShopAreas,
+        private val draft: ShopDraft,
     ) : ViewModel() {
         private val _state = MutableStateFlow(OrderBookShopState())
         val state: StateFlow<OrderBookShopState> = _state.asStateFlow()
@@ -293,7 +294,6 @@ class OrderBookShopViewModel
         private var itemsPage = 1
 
         init {
-            ShopDraft.take()?.let { draft -> _state.update { it.copy(text = draft, isDraft = true) } }
             read()
             // The map's switch can answer after the page opened: the places follow it.
             viewModelScope.launch { map.on.drop(1).collect { readPlaces(again = true) } }
@@ -310,6 +310,14 @@ class OrderBookShopViewModel
         fun clearText() {
             _state.update { it.copy(text = "", isDraft = false) }
             read()
+        }
+
+        /** The page came up for words left for it: they stand in the box unsearched, and what an earlier search found goes. */
+        fun takeDraft() {
+            val words = draft.take() ?: return
+            val before = _state.value.ask()
+            _state.update { it.copy(text = words, isDraft = true) }
+            if (_state.value.ask() != before) read()
         }
 
         /** The keyboard's Search key. */
