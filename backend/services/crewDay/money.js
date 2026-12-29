@@ -125,6 +125,9 @@ async function agreedBasis(day, booking) {
   return data?.fee_basis || basisFor(day, booking);
 }
 
+/** What the crew keeps of another total for this home, at the rate it was agreed at. */
+const keeps = async (day, booking, totalCents, taxCents) => (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking))).net_cents;
+
 /** An invoice for `booking`'s price and lines: a home's first agreement (rules.basePart), or one extra of it. */
 async function makeInvoice(day, booking) {
   const id = crypto.randomUUID();
@@ -752,5 +755,5 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
   return result;
 }
 
-module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, invoicesOf, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
