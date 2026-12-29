@@ -75,8 +75,8 @@ struct FewFoundSection: View {
             .padding(.top, apart ? Spacing.s2 : 0)
             .modifier(OrderBookShopLine())
             line
-            // Wide enough for the three ways side by side.
-            LevelCardGrid(minimum: 320, phoneSpacing: apart ? Spacing.s3 : 0) {
+            // Wide enough for the three ways side by side, and two across on the open Duo held upright.
+            LevelCardGrid(minimum: 304, phoneSpacing: apart ? Spacing.s3 : 0) {
                 ForEach(model.shops) { shop in
                     VStack(alignment: .leading, spacing: 0) {
                         row(shop)
@@ -102,6 +102,7 @@ struct FewFoundSection: View {
             .accessibilityElement(children: .combine)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.s2) { ways(shop) }
+                HStack(spacing: Spacing.s1) { ways(shop) }
                 VStack(alignment: .leading, spacing: Spacing.s2) { ways(shop) }
             }
         }
