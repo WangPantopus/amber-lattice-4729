@@ -92,14 +92,15 @@ function paymentState(order, payment, gift = null) {
   if (status === 'refunded_full') return giftBack < giftPaid && !RELEASED.includes(order.status) ? 'partially_refunded' : 'refunded';
   if (status === 'refunded_partial' || (CAPTURED.has(status) && ((payment.refunded_amount || 0) > 0 || giftBack > 0))) return 'partially_refunded';
   if (CAPTURED.has(status)) return 'paid';
-  if (RELEASED.includes(order.status)) return 'released';
+  // It ended, and the card's side hasn't been confirmed yet: said as it is, never as done.
+  if (RELEASED.includes(order.status)) return ['authorized', 'capture_pending', 'authorize_pending'].includes(status) ? 'releasing' : 'released';
   if (status === 'authorized' || status === 'capture_pending' || order.status === 'placed') return 'authorized';
   return 'unpaid';
 }
 
 const PAYMENT_WORDS = {
   unpaid: 'Not paid yet', authorized: 'Card authorized', paid: 'Paid', partially_refunded: 'Partly refunded', refunded: 'Refunded',
-  released: 'Card hold released', due_at_pickup: 'Pay at pickup', collected_at_pickup: 'Paid at pickup', not_collected: 'Not paid',
+  released: 'Card hold released', releasing: 'Card hold being released', due_at_pickup: 'Pay at pickup', collected_at_pickup: 'Paid at pickup', not_collected: 'Not paid',
 };
 
 const NO_CARD_WORDS = { authorized: 'Nothing charged yet', released: 'Not charged' };
