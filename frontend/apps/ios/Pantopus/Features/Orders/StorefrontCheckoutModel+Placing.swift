@@ -12,9 +12,18 @@ extension StorefrontCheckoutModel {
     /// What a yes is for: what a card and a gift card pay, and where and when it is picked up.
     private var asked: String? {
         guard let preview else { return nil }
-        let money = [preview.amountDueCents ?? preview.totalCents, preview.totalCents, preview.giftCard?.appliedCents ?? 0]
-        return (money.map(String.init) + [bag?.locationId ?? "", bag?.pickup?.startAt ?? "", bag?.pickup?.endAt ?? ""])
-            .joined(separator: "|")
+        let card = preview.amountDueCents ?? preview.totalCents
+        let gift = preview.giftCard?.applied == true ? preview.giftCard?.appliedText : nil
+        let pickup = bag?.pickup
+        let parts: [String] = [
+            "\(card)",
+            "\(preview.totalCents)",
+            gift ?? "",
+            bag?.locationId ?? "",
+            pickup?.startAt ?? "",
+            pickup?.endAt ?? ""
+        ]
+        return parts.joined(separator: "|")
     }
 
     /// The coupon they counted on doesn't come off: the total without it needs a yes first, for just what is on screen.
