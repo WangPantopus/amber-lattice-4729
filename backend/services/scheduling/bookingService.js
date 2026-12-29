@@ -73,7 +73,13 @@ function eventTypeFor(booking, eventType) {
   if (!eventType) return eventType;
   const minutes = Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / MIN_MS);
   if (!Number.isFinite(minutes) || minutes <= 0) return eventType;
-  return { ...eventType, default_duration: minutes, durations: [minutes] };
+  // A move retains the buffers written on the booking. Respect any larger
+  // current minimum too, even when the appointment length was retired.
+  return {
+    ...eventType, default_duration: minutes, durations: [minutes],
+    buffer_before_min: Math.max(booking.buffer_before_min || 0, eventType.buffer_before_min || 0),
+    buffer_after_min: Math.max(booking.buffer_after_min || 0, eventType.buffer_after_min || 0),
+  };
 }
 
 /**
