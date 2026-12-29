@@ -11,6 +11,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
+const again = require('./again');
 const store = require('./store');
 const words = require('./words');
 const access = require('./access');
@@ -219,6 +220,8 @@ async function householdPage(booking, given = null) {
   const near = dayOf.nearVisit(booking, day);
   const reserved = isCommitted(booking) || booking.status === 'refunded' || rules.doneFree(booking);
   const live = rules.LIVE.includes(booking.status);
+  // What was let go is only said once the payment company says so.
+  if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email },
     day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open'].includes(day.status) && taking,
@@ -240,12 +243,15 @@ async function householdPage(booking, given = null) {
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
       consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
-    proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
+    // Picking a date is also the yes to hold the card again for it.
+    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} again before the new date.` } : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
     work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
     stop: stops.householdView(booking, day), existing_damage: await stops.damageView(booking),
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
+    // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
+    pay: payView(booking),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
     receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season,
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
@@ -253,6 +259,14 @@ async function householdPage(booking, given = null) {
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
     created_at: booking.created_at,
   };
+}
+
+function payView(booking) {
+  const open = booking.problem_status === 'open';
+  const returned = open && booking.proposal?.case?.return?.status === 'reported';
+  if (open && !returned && !rules.lateReport(booking)) return null;
+  const pay = again.words(booking);
+  return pay && { ...pay, with: returned ? 'answer' : again.waits(booking) ? 'pay' : 'looks_good' };
 }
 
 /** A visit in a list: Your Crew Days and Today. */

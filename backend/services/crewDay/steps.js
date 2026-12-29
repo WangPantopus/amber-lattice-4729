@@ -9,6 +9,7 @@
 const { DateTime } = require('luxon');
 
 const rules = require('./rules');
+const again = require('./again');
 const access = require('./access');
 const words = require('./words');
 
@@ -93,7 +94,8 @@ function visit(booking, day) {
   out.push(free ? step('paid', 'Nothing to pay', null, 'done')
     : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
       : settled ? step('paid', 'Paid, with a private receipt', booking.paid_at && at(booking.paid_at), 'done')
-        : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
+        : failed && again.waits(booking) ? step('paid', 'Your payment waits', 'Approve it, and it\'s done.', 'now')
+          : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
   return out;
 }
 
