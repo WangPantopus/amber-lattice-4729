@@ -125,6 +125,11 @@ const stopState = (b, crewName, state) => state('stopped', 'warn', b.started_at 
 const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
 /** A reported problem, for its household: whose move it is now. */
 function problemState(b, day, state, paused) {
+  const said = problemWords(b, day, state, paused);
+  if (!said.deadline_at || !rules.caseOverdue(b)) return said;
+  return { ...said, deadline_at: null, deadline_line: null, body: `${said.body} ${/^We'll/.test(said.deadline_line) ? rules.OVERDUE.ours : rules.OVERDUE.theirs}` };
+}
+function problemWords(b, day, state, paused) {
   const onItsWay = require('./giveBack').text(b, 'household');
   if (onItsWay) return state('refunding', 'info', 'Your money is on its way back', onItsWay, null);
   const { offer, return: visit } = b.proposal?.case || {};
