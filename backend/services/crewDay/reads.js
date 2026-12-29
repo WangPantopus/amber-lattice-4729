@@ -350,8 +350,18 @@ async function forBusiness(businessUserId, userId = null) {
 
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 
-/** A price written into the words of a scope, for someone who may not see it. */
-const withoutAmounts = (text) => (text ? text.replace(/(\s+(for|at|of|is))?\s*\$\s?\d[\d,]*(\.\d{1,2})?/gi, '').replace(/\s{2,}/g, ' ').trim() || null : text);
+// Where an extra a home took stands, in words for its crew.
+const EXTRA_STATES = { held: 'Approved, card hold placed', saved: 'Approved, not charged yet', attention: 'Approved, the card needs attention', charged: 'Charged', released: 'Not charged' };
+/** The extra work a home approved, in the order it did: every one, also those paid or on a visit that ended. No amounts without the right to see money. */
+function extrasOf(booking, seesMoney) {
+  const holds = new Map(rules.extraHolds(booking).map((hold) => [hold.id, hold]));
+  const whole = SETTLED.includes(booking.status) ? 'charged' : rules.ENDED.includes(booking.status) || rules.doneFree(booking) ? 'released' : null;
+  return (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => {
+    const hold = holds.get(item.id);
+    const state = hold?.paid ? 'charged' : whole || (hold || booking.hold_state === 'placed' ? 'held' : booking.hold_state === 'failed' ? 'attention' : 'saved');
+    return { id: item.id || null, label: (seesMoney ? item.label : rules.withoutAmounts(item.label)) || 'Extra work', state, state_text: EXTRA_STATES[state], amount_cents: seesMoney ? item.price_cents ?? null : null };
+  });
+}
 
 async function crewHome(booking, index, day, reader, { withPhotos = false, alone = false } = {}) {
   const { seesMoney } = reader;
@@ -362,7 +372,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
   return {
     id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit }),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
-    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, scope: seesMoney ? booking.quote_scope : withoutAmounts(booking.quote_scope), sees_money: seesMoney,
+    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
     stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     ...access.view(booking, day, reader), gate_ready: Boolean(booking.gate_ready_at),

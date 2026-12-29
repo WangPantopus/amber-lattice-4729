@@ -156,6 +156,9 @@ const extraExpiresAt = (extra) => extra.expires_at || DateTime.fromISO(extra.sen
 const extraOpen = (b, now = Date.now()) => b.extra?.status === 'open' && ON_ROUTE.includes(b.status) && Date.parse(extraExpiresAt(b.extra)) > now;
 
 /** Approved extras with a hold of their own: [{ id, label, amount_cents, tax_cents, invoice_id, expires_at, paid, … }]. */
+/** A price written into the words of a scope or of extra work, for someone who may not see it. */
+const withoutAmounts = (text) => (text ? text.replace(/(\s+(for|at|of|is))?\s*\$\s?\d[\d,]*(\.\d{1,2})?/gi, '').replace(/\s{2,}/g, ' ').trim() || null : text);
+
 const extraHolds = (b) => b.extra?.holds || [];
 
 /** The part of a home's agreement its first hold is for: all of it but the extras held apart. */
@@ -325,6 +328,7 @@ module.exports = {
   extraExpiresAt,
   extraOpen,
   extraHolds,
+  withoutAmounts,
   basePart,
   dueCents,
   todayIn,
