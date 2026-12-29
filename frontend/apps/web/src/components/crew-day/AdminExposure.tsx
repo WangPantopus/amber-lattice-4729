@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { day, dayOf, isKept, nextReview, today, useKept } from './adminWords';
+import { day, dayOf, isKept, nextReview, today, tomorrow, useKept } from './adminWords';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, TextInput, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Now = crewDays.AdminCrewDayExposure;
@@ -108,7 +108,7 @@ function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap:
   useEffect(() => { if (focus) form.current?.querySelector('textarea')?.focus(); }, [focus]);
   const send = async () => {
     if (busy) return;
-    if (said.next_review && said.next_review < today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
+    if (said.next_review && said.next_review <= today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
     setBusy(true);
     setProblem(null);
     try {
@@ -127,8 +127,8 @@ function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap:
   return (
     <form ref={form} noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {Object.entries(now.review_fields).map(([key, question]) => (
-        <Field key={key} label={question} hint={key === 'next_review' ? undefined : 'Up to 2,000 characters.'} error={key === 'next_review' && problem?.field === key ? 'Pick today or a later date.' : wrong(key)}>{(p) => (key === 'next_review'
-          ? <TextInput {...p} type="date" min={today()} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />
+        <Field key={key} label={question} hint={key === 'next_review' ? undefined : 'Up to 2,000 characters.'} error={key === 'next_review' && problem?.field === key ? 'Pick a day after today.' : wrong(key)}>{(p) => (key === 'next_review'
+          ? <TextInput {...p} type="date" min={tomorrow()} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />
           : <TextArea {...p} rows={3} maxLength={2000} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />)}</Field>
       ))}
       <p className="text-sm leading-5 text-app-text-secondary">Written down with it: {formatCents(now.outstanding_cents)} at risk, {formatCents(now.loss_cents)} lost, {formatCents(now.funding.cents)} set aside. Leave out names and addresses.</p>
