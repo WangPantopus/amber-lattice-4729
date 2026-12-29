@@ -538,8 +538,6 @@ private fun RedeemedCard(offer: LocalOfferDto) {
     }
 }
 
-/** The in-store code: a bright QR inside a slowly turning border, the code a cashier can type, and what to do. */
-@OptIn(ExperimentalFoundationApi::class)
 /**
  * Why the coupon can't be used now, and the way to have it back. With no end time an order that was sent has it: that is called
  * off from the order, never from here.
@@ -580,6 +578,8 @@ private fun HeldByCheckout(
     }
 }
 
+/** The in-store code: a bright QR inside a slowly turning border, the code a cashier can type, and what to do. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QrPanel(
     qr: OfferQrDto,
