@@ -72,7 +72,7 @@ async function checkTime({ value, businessUserId, settings, location, prepMinute
   const refuse = async (code, message, suggest) => {
     const times = suggest ? await nearest({ businessUserId, settings, location, startMs, prepMinutes }) : [];
     return { warning: { code,
-      message: `${message} The link is for pickup as soon as the order is ready.${times.length ? ' Try one of available_times.' : ''}`,
+      message: `${message} If a checkout link is available, it asks for pickup as soon as the order is ready.${times.length ? ' Try one of available_times.' : ''}`,
       ...(times.length ? { available_times: times } : {}) } };
   };
   if (settingsOf.pausedUntil(settings)) return refuse('SCHEDULED_TIME_UNAVAILABLE', 'No pickup time can be chosen while this business has paused orders.', false);
