@@ -273,14 +273,17 @@ export interface CrewDayHome {
   /** What the household pays after what already went back; null for somebody who sees no amounts. */ pays_now_cents?: number | null;
   stop?: CrewDayStop | null; existing_damage?: { note: string; photos: CrewDayPhoto[] } | null; skipped?: boolean; here_at?: string | null; /** That the day is getting short, in words. */ time_text?: string | null;
   can_edit?: boolean; started_at?: string | null; started_text?: string | null; /** Until when the report is due, in words; and that it is late. */ report_by_at?: string | null; report_by_text?: string | null; report_late?: boolean;
-  sees_money?: boolean; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
+  sees_money?: boolean; /** Null for whoever sees no amounts, and without a price. */ fee?: CrewDayFee | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
   problem: ({ status: string; kind_label: string; note: string | null } & CrewDayCase) | null;
 }
 export interface CrewDayHomePage extends CrewDayHome {
   day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
   thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
 }
+/** What of one home's total isn't the crew's, and why it is that much. */
+export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; fee_cents: number; /** The part that is the card's own fee, when the crew bears it. */ card_fee_cents: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
 export interface CrewDayMoney {
+  /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
   in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
 }

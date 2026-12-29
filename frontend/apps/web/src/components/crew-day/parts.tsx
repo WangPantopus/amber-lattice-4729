@@ -137,12 +137,12 @@ export function Picks<T>({ legend, hint, name, options, value, onPick, crew = fa
   );
 }
 
-export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean }[] }) {
+export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean; /** Words of some length beside a short amount. */ wide?: boolean }[] }) {
   return (
     <dl className="divide-y divide-app-border-subtle">
       {rows.map((row, i) => (
         <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm leading-5">
-          <dt className={`max-w-[45%] flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
+          <dt className={`${row.wide ? 'max-w-[72%]' : 'max-w-[45%]'} flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
           <dd className={`min-w-0 break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
         </div>
       ))}
