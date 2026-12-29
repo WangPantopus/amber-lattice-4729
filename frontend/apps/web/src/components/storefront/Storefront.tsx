@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, useBag, useShownLines, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
+import ShopNotice from './ShopNotice';
 import { idsInPrefill, linesFromPrefill, pickupFromLink } from './prefill';
 
 const BagSheet = dynamic(() => import('./BagSheet'), { ssr: false });
@@ -18,7 +19,7 @@ const BagSheet = dynamic(() => import('./BagSheet'), { ssr: false });
 // "+ Add" on the page, in a block or in the menu, works through this. Where the server says nothing about ordering (an
 // older one), or the business hasn't turned it on, there is no storefront and the page is as it was.
 
-interface StorefrontValue {
+export interface StorefrontValue {
   businessId: string;
   businessName: string;
   username: string;
@@ -37,6 +38,8 @@ interface StorefrontValue {
   /** What is sold, and whether it can be ordered, read again (never counted as a visit). */
   refresh: () => Promise<void>;
 }
+
+const READ_PAGE = 'read the page again';
 
 const StorefrontContext = createContext<StorefrontValue | null>(null);
 export const useStorefront = () => useContext(StorefrontContext);
@@ -100,7 +103,9 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     return more.length ? [...onPage, ...more] : onPage;
   }, [onPage, further]);
   const locations = fresh?.locations ?? seenLocations;
-  const open = commerce?.ordering_enabled === true;
+  // What can be ordered couldn't be read: the web's server may keep such a page for a minute, so it is asked for again here.
+  const unread = commerce?.catalog_unread === true;
+  const open = commerce?.ordering_enabled === true && !unread;
 
   const bag = useBag(businessId);
   const places = useMemo(() => pickupPlaces(locations), [locations]);
@@ -114,23 +119,31 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       .catch(() => { /* The bag says they aren't on the menu; opening the page again asks again. */ });
     return () => { here = false; };
   }, [unseen, open, username]);
-  const [choosing, setChoosing] = useState<PublicCatalogItem | null>(null);
+  const [picked, setChoosing] = useState<PublicCatalogItem | null>(null);
+  // As it is by now: it can sell out while its sheet is open, or have sold out since the page was drawn.
+  const choosing = picked && (catalog.find((item) => item.id === picked.id) ?? picked);
   const [bagOpen, setBagOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const page = await api.businesses.getPublicBusinessPage(username, { countView: false });
+    // What can be ordered couldn't be read this time: what is on screen stays, and the server checks every order anyway.
+    if ((page.commerce as StorefrontCommerce | undefined)?.catalog_unread) throw new Error('The menu couldn’t be read.');
     const first = page.catalog ?? [];
+    // Drawn without its items, which are here now. Where nobody orders, only the page itself can show them.
+    const wasEmpty = seen?.catalog_unread === true && !seenCatalog.length && first.length > 0;
+    if (wasEmpty && !page.commerce?.ordering_enabled) throw new Error(READ_PAGE);
     const there = new Set(first.map((item) => item.id));
     // What was opened with "Show more" stays: the page answers its first items only.
     const opened = (page.catalog_total ?? 0) > first.length ? seenCatalog.slice(first.length).filter((item) => !there.has(item.id)) : [];
     setFresh({ commerce: page.commerce ?? null, catalog: [...first, ...opened], locations: page.locations ?? [] });
-  }, [username, seenCatalog]);
+    if (wasEmpty) onOrderLink();
+  }, [username, seen, seenCatalog, onOrderLink]);
 
   // A signed-out visitor's page was drawn by the web's server and may be a minute old, and a tab left open goes stale:
   // what is sold out is asked for again when the page opens and when it is looked at again.
   const lastRead = useRef(0);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open && !unread) return undefined;
     const again = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastRead.current < 30_000) return;
       lastRead.current = Date.now();
@@ -139,7 +152,19 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     again();
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
-  }, [open, refresh]);
+  }, [open, unread, refresh]);
+
+  const [trying, setTrying] = useState(false);
+  const tryAgain = async () => {
+    setTrying(true);
+    lastRead.current = Date.now();
+    await refresh().catch((error: unknown) => {
+      // Only on a tap: the web's server may give the same page for a minute, and a page must not reload itself in a circle.
+      if (error instanceof Error && error.message === READ_PAGE) window.location.reload();
+      else toast.error('It still didn’t load. Please try again in a minute.');
+    });
+    setTrying(false);
+  };
 
   // Pantopus suggested ordering here: a bag started on this visit says so, and the thing it suggested goes on to the bag.
   // (`at`: the place it was suggested at, for a bag that begins with it. An empty bag keeps nothing.)
@@ -240,17 +265,50 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     setBagOpen(true);
   }, [business.name, businessId, catalog, catalogTotal, onOrderLink, places, username]);
 
+  // A link to one item (?item=) that isn't on this page: from further down a long catalog it opens as any other; off the menu
+  // for good, or for now, the page says so instead of nothing. (Pantopus's own suggestions and a handed-over bag say theirs below.)
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    // Taken off the menu while its sheet was open, or since the page was drawn.
+    if (!picked || !fresh || catalog.some((item) => item.id === picked.id)) return;
+    setChoosing(null);
+    setGone(true);
+  }, [picked, fresh, catalog]);
+  const itemLinkRead = useRef(false);
+  useEffect(() => {
+    if (itemLinkRead.current || unread) return;
+    itemLinkRead.current = true;
+    const asked = new URLSearchParams(window.location.search);
+    const itemId = asked.get('item');
+    if (!itemId || asked.get('prefill') || asked.get('source') === 'assistant' || catalog.some((item) => item.id === itemId)) return;
+    const orders = asked.get('order') === '1';
+    api.businesses.getPublicCatalogItems(username, 0, [itemId]).then(({ items }) => {
+      if (!items[0]) { setGone(true); return; }
+      setFurther((now) => [...now, ...items]);
+      if (orders && items[0].is_orderable) setChoosing(items[0]);
+    }).catch(() => { /* Not known to be gone; the page is there. */ });
+  }, [catalog, unread, username]);
+
+  // A link asked to order where nobody can right now.
+  const [wantedToOrder, setWantedToOrder] = useState(false);
   // A link that asks to order, once the menu is here. A coupon waits in the bag until something is in it.
   const linkRead = useRef(false);
   useEffect(() => {
-    if (linkRead.current || !commerce) return;
+    // A link waits until it is known what can be ordered.
+    if (linkRead.current || !commerce || unread) return;
     linkRead.current = true;
-    // The business's own account can't order here: a link's bag, coupon and pickup time are left alone.
-    if (isTeam) return;
+    // The business's own account can't order here: a link's bag, coupon and pickup time are left alone. A link to one item
+    // shows its team what a customer gets.
+    if (isTeam) {
+      const asked = new URLSearchParams(window.location.search);
+      const own = asked.get('order') === '1' && open ? catalog.find((item) => item.id === asked.get('item')) : null;
+      if (own?.is_orderable) setChoosing(own);
+      return;
+    }
     const link = takeStorefrontLink();
     if (!link) return;
     if (!open) {
-      if (link.order || link.offer) toast.info(`${business.name} isn’t taking orders on Pantopus right now.`);
+      if (link.order || link.offer) setWantedToOrder(true);
       return;
     }
     if (link.suggested) {
@@ -274,22 +332,37 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     }
     if (link.offer) setCoupon(businessId, link.offer);
     if (link.bag && (handed.length || !link.prefill)) { setBagOpen(true); return; }
-    onOrderLink();
+    if (catalog.length) onOrderLink();
     const item = link.itemId ? catalog.find((candidate) => candidate.id === link.itemId) : null;
-    if (item && item.is_orderable && item.in_stock !== false) setChoosing(item);
-  }, [business.name, businessId, catalog, commerce, getSource, isTeam, onOrderLink, open, openSuggested]);
+    if (item?.is_orderable) setChoosing(item);
+  }, [business.name, businessId, catalog, commerce, getSource, isTeam, onOrderLink, open, openSuggested, unread]);
 
-  const value = useMemo<StorefrontValue | null>(() => (open && commerce && !isTeam ? {
+  const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
     businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
     openItem: setChoosing, openBag: () => setBagOpen(true), refresh,
-  } : null), [open, commerce, isTeam, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
+  } : null), [open, commerce, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
+
+  const value = isTeam ? null : shop;
+  // Said here for a page drawn while it still took orders.
+  const stopped = !open && !unread && (wantedToOrder || (seen?.ordering_enabled === true && fresh !== null));
 
   return (
     <StorefrontContext.Provider value={value}>
+      {unread && (
+        <ShopNotice testId="menu-unread" action={{ label: trying ? 'Trying…' : 'Try again', onClick: () => { if (!trying) void tryAgain(); } }}>
+          {seenCatalog.length ? `We couldn’t check what ${business.name} has in stock, so nothing can be ordered at the moment.` : `We couldn’t load what ${business.name} sells.`}
+        </ShopNotice>
+      )}
+      {stopped && <ShopNotice testId="orders-stopped">{business.name} isn’t taking orders on Pantopus right now.</ShopNotice>}
+      {gone && (
+        <ShopNotice testId="item-gone" onClose={() => setGone(false)}>
+          That item isn’t for sale right now. {catalog.length ? `Here’s what ${business.name} has now.` : `${business.name} has nothing else for sale here at the moment.`}
+        </ShopNotice>
+      )}
       {children}
       {value && <BagBar hidden={bagOpen} />}
-      {value && choosing && (
-        <OptionsSheet key={choosing.id} item={choosing} onClose={() => setChoosing(null)}
+      {shop && choosing && (
+        <OptionsSheet key={choosing.id} item={choosing} store={shop} preview={isTeam} onClose={() => setChoosing(null)}
           onAdd={(quantity, optionIds, note) => { put(choosing, quantity, optionIds, note); setChoosing(null); }} />
       )}
       {value && bagOpen && <BagSheet onClose={() => setBagOpen(false)} />}

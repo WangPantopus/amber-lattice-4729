@@ -217,6 +217,7 @@ async function send(requestId, userId, body = {}) {
   if (!fits(wanted, request.timezone, latest)) throw refuse('TOO_LITTLE_TIME', `Pick ${rules.formatDay(earliest(request, commitment, latest))} or later. That covers the offer, your calendar check and the time homes need to book.`,
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
   const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
+  days.mustSayTax(form, 'offer');
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
   const row = Object.fromEntries(['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'tax_rate_bp', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note'].map((key) => [key, form[key]]));
   // An offer whose time passed is no longer live, whatever the clock's last run says.
@@ -225,7 +226,7 @@ async function send(requestId, userId, body = {}) {
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
     price_options: await days.withUsualPrices(businessUserId, form.price_options), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
-  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
   await tellHomes(request, offer, 'sent').catch((err) => logger.warn('crewDay.offer_not_told', { offerId: offer.id, error: err.message }));
   return forItsCrew(offer, request);
 }
@@ -396,11 +397,19 @@ async function confirm(offerId, userId, body = {}) {
   return day.id;
 }
 
-/** The day an offer becomes: a draft tied to the request first, then opened like any other. */
+/** Whether its crew said that this offer's work isn't taxed. One sent before that was asked says nothing, and nobody says it for the crew. */
+async function saidNotTaxed(offer) {
+  if (offer.tax_rate_bp > 0) return false;
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', offer.request_id).eq('kind', 'offer_sent').eq('data->>offer_id', offer.id).limit(1);
+  if (error) throw store.unavailable('offer_tax', error);
+  return data[0]?.data?.not_taxed === true;
+}
+
+/** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
 async function openFrom(offer, request, userId, { discoverable = false } = {}) {
   const start = startsAt(offer, request.timezone);
   const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
-    capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp,
+    capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp, not_taxed: await saidNotTaxed(offer),
     decide_by: offer.commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, price_options: offer.price_options, add_ons: offer.add_ons, included: offer.included, excluded: offer.excluded,
     outside_only: offer.outside_only, prep_note: offer.prep_note, rain_date: offer.rain_date, show_count: offer.commitment === 'conditional', discoverable: discoverable === true });
   const { data: tied, error } = await supabaseAdmin.from('CrewDay').update({ fulfilled_by: draft.id, updated_at: nowIso() }).eq('id', request.id).eq('status', 'requested').is('fulfilled_by', null).select('id').maybeSingle();
@@ -409,7 +418,7 @@ async function openFrom(offer, request, userId, { discoverable = false } = {}) {
     throw error ? store.unavailable('offer_tie', error) : refuse('REQUEST_CLOSED', 'This street already has its day, or took its request back.');
   }
   try {
-    return await days.openDay(draft.id, userId);
+    return await days.openDay(draft.id, userId, {}, { asSent: true });
   } catch (err) {
     await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);
     await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');

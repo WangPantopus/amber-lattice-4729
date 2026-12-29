@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDown, ArrowLeft, ArrowUp, Ban, ChevronRight, Clock, CloudRain, Lock, MapPin, MessageSquare, Navigation, OctagonX, Pencil, QrCode, Repeat, Users } from 'lucide-react';
@@ -10,11 +10,12 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import OfferPreview from './OfferPreview';
 import ShareCard from './ShareCard';
+import TaxSaid, { rateOf, taxOpen, type Tax } from './TaxSaid';
 
 type Day = crewDays.CrewDayDetail;
 type Tool = { key: string; icon: typeof Users; title: string; line: string; act: () => void };
@@ -112,17 +113,24 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents;
   // The server counts a stopped home among the homes and leaves its money out.
   const counted = money.homes - (money.stopped_homes ?? 0);
-  // Every home paid: nothing about the amount is a projection any more.
-  const settled = money.collected_cents > 0 && money.collected_cents + money.refunded_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
+  // A percent is named only where it explains the amount beside it: not over homes at different rates, and not for the crew's
+  // own customers, whose rate has the card processing on top. No sum is ever worked out from it.
+  const beforeTax = (money.customer_total_cents * 10000) / (10000 + day.tax_rate_bp);
+  const onePercent = money.fee_pct !== null && !money.fee_mixed && Math.abs(money.fee_cents - (beforeTax * money.fee_pct) / 100) <= counted + 1;
+  const rates = money.rates ?? [];
+  // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
+  // here, it could stand in for a home that still has to pay.
+  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
   return (
     <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
       <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
       <p className="mt-1.5 text-sm text-white/85">{counted} {counted === 1 ? 'home' : 'homes'} at agreed prices{day.confirmed ? '' : ', if the day goes ahead'}</p>
       <dl className="mt-4 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">
-        {([['Homes pay', money.customer_total_cents], [money.fee_pct === null ? 'Pantopus fee' : `Pantopus fee (${money.fee_pct}% before tax)`, -money.fee_cents]] as const).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}
+        {([['Homes pay', money.customer_total_cents], [rates.length ? 'Pantopus fee and card fees' : onePercent ? `Pantopus fee, ${money.fee_pct}% before tax, card processing included` : 'Pantopus fee, card processing included', -money.fee_cents]] as const).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}
       </dl>
+      {rates.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-white/25 pl-3 text-[0.8125rem] leading-5 text-white/85">{rates.map((rate) => <li key={`${rate.basis}-${rate.fee_pct}`} className="flex justify-between gap-3 tabular-nums"><span>{rates.length > 1 && `${rate.homes} ${rate.homes === 1 ? 'home' : 'homes'}. `}{rate.text}</span>{rates.length > 1 && <span className="flex-none">{dollars(-rate.fee_cents)}</span>}</li>)}</ul>}
       {money.stopped_homes ? <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.stopped_homes} stopped {money.stopped_homes === 1 ? 'home isn\'t' : 'homes aren\'t'} counted until {money.stopped_homes === 1 ? 'it has' : 'they have'} a price.</p> : null}
-      {day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts. You report and pay it.</p>}
+      {day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts. You report and pay it.{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
       {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Refunded', money.refunded_cents]] as const)
         .filter(([label, cents]) => cents > 0 || label === 'Collected from homes').map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}</dl> : <p className="mt-3 border-t border-white/20 pt-3 text-sm text-white/85">Nothing is collected until the work is done and reviewed.</p>}
     </section>
@@ -135,7 +143,7 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
   if (!homes.length) return null;
   return (
     <Card title="By home">
-      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span></>, value: dollars(home.price_cents ?? 0) }))} />
+      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
       <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link>
     </Card>
   );
@@ -158,6 +166,9 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   // A home opens beside the list on a wide window, and over it on a phone.
   const wide = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => true);
   const [picked, setPicked] = useState<string[]>([]);
+  const [tax, setTax] = useState<Tax>({ rate: '', none: false });
+  const [taxPressed, setTaxPressed] = useState(false);
+  const taxBox = useRef<HTMLDivElement>(null);
   const load = useCallback(() => crewDays.readDay(dayId).then((d) => { setDay(d); setProblem(''); }).catch((error) => setProblem(apiError(error).message)), [dayId]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
@@ -173,6 +184,16 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       if (said) toast.success(said(answer.result ?? {}));
     } catch (error) { setProblem(apiError(error).message); }
     setBusy('');
+  };
+  // Without a rate or the crew's own word nobody can book yet: a day from an older app, or one Pantopus prepared.
+  const askTax = day?.can.open === true && day.tax_rate_bp === 0 && !day.not_taxed;
+  const openIt = () => {
+    if (!day) return;
+    if (askTax && (taxOpen(tax) || rateOf(tax.rate) === null)) { setTaxPressed(true); setTimeout(() => toFirstMissing(taxBox.current), 0); return; }
+    void run('open', async () => {
+      if (askTax && !tax.none) setDay((await crewDays.editDay(day.id, { tax_rate_bp: rateOf(tax.rate) ?? 0 })).crew_day);
+      return crewDays.openDay(day.id, askTax && tax.none ? { not_taxed: true } : {});
+    }, () => 'Your Crew Day is open. Share the link.');
   };
   const open = (next: Sheet) => { setProblem(''); setText(next === 'message' ? "We'll be on your street that day. We'll send an arrival time before we come." : ''); setSheet(next); };
   const openTeam = () => {
@@ -216,7 +237,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     <>
           {day.money && day.money.homes > 0 && <MoneyCard money={day.money} day={day} />}
           {day.money && <ByHome day={day} businessId={businessId} />}
-          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
+          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
           {tools.length > 0 && (
             <Card title={onDay ? 'Run the day' : 'What you can do'}><Tools tools={tools} busy={busy} /></Card>
           )}
@@ -237,7 +258,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {!calm && <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>}
           {!sheet && <Problem>{problem}</Problem>}
           {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={day.paid_routes.text} />}
-          {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('open', () => crewDays.openDay(day.id), () => 'Your Crew Day is open. Share the link.')}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
+          {askTax && <div ref={taxBox}><Card title="Before homes can book"><TaxSaid tax={tax} onTax={setTax} asked={taxPressed} /></Card></div>}
+          {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={openIt}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
           {can.confirm_early && <button type="button" className={crewButton} onClick={() => open('confirm')}>Confirm with {day.committed} {day.committed === 1 ? 'home' : 'homes'}</button>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
           {nextStop && !(wide && homeId === nextStop.id) && <NextStop key={`${nextStop.id}${nextStop.status}`} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
