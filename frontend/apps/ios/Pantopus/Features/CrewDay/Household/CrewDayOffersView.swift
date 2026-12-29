@@ -36,6 +36,7 @@ struct CrewDayOffersView: View {
 
     @ViewBuilder
     private func sections(_ request: CrewDayRequestDTO) -> some View {
+        let closed = model.phase.value?.paidRoutes?.closedText
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let day = request.offer {
                 CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
@@ -55,7 +56,7 @@ struct CrewDayOffersView: View {
                         + "If it says yes, the day opens and each home checks its own price."
                 )
             }
-            if let closed = model.phase.value?.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
+            if let closed { CrewDayQuietLine(icon: .info, text: closed) }
             CrewDayProblemNote(text: model.problem)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,7 +65,7 @@ struct CrewDayOffersView: View {
             CrewDayPanel { CrewDayWords(text: "No offers right now. We tell you when a crew sends one.") }.crewDaySection(.leading, 1)
         }
         ForEach(Array(request.offers.enumerated()), id: \.element.id) { index, offer in
-            CrewDayOfferCard(offer: offer, model: model) { open(.business(username: $0)) }
+            CrewDayOfferCard(offer: offer, model: model, isClosed: closed != nil) { open(.business(username: $0)) }
                 // Two across where there is room: the first beside the second, then below.
                 .crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, 2 + index)
         }
@@ -74,6 +75,8 @@ struct CrewDayOffersView: View {
 private struct CrewDayOfferCard: View {
     let offer: CrewDayProposalDTO
     let model: CrewDayRequestModel
+    /// New paid bookings are closed: no crew can be asked now, and the page says so.
+    let isClosed: Bool
     let onCrew: @MainActor (String) -> Void
 
     private var isEnded: Bool {
@@ -127,7 +130,7 @@ private struct CrewDayOfferCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        if offer.can?.choose == true {
+        if offer.can?.choose == true, !isClosed {
             PrimaryButton(title: "Ask \(name) to confirm", isLoading: model.busy == offer.id, isEnabled: model.busy == nil) {
                 await model.run(offer.id, CrewDayEndpoints.offer(offer.id, "choose"), done: "Asked. Nothing is booked yet.")
             }

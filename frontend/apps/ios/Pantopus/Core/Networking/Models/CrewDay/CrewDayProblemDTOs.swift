@@ -95,6 +95,11 @@ struct CrewDayProblemDTO: Decodable, Hashable {
     /// Where the money stands, in one line.
     @KeptPart var moneyText: String?
 
+    /// No words and no photos: one press, or a report that came late.
+    var saysNothing: Bool {
+        (note ?? "").isEmpty && photos.isEmpty
+    }
+
     /// Opened by one press, with nothing said yet.
     var needsWords: Bool {
         status == "open" && (note ?? "").isEmpty

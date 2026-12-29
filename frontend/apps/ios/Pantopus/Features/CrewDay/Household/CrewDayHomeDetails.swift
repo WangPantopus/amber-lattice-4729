@@ -163,7 +163,8 @@ final class CrewDayHomeDetailsModel {
         var body = CrewDayDetailsBody(optionId: optionId, addOnIds: addOnIds)
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { body.note = words }
-        if isPricedByCrew, sharesAddress { body.shareAddress = true }
+        // Said either way: left out, the server keeps what was chosen before.
+        if isPricedByCrew { body.shareAddress = sharesAddress }
         if isKept { return body }
         if let homeId {
             body.homeId = homeId

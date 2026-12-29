@@ -6,7 +6,8 @@
 //  signal: the photos and the note are written down first and sent from there, once, when there is a connection, when the
 //  app is opened again, or on the worker's tap. Until the server answers, nobody was told and the household's time to look
 //  hasn't started; every screen says so. It lies in files no backup holds, under the account that made it, and goes when it
-//  was sent, when the worker removes it, on signing out, and when someone else signs in here.
+//  was sent, when the worker removes it, on signing out, when the session was ended for safety, and when someone else signs in
+//  here. A session that only ran out leaves it for the same person.
 //
 
 import Foundation
@@ -57,6 +58,8 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     }
 
     static let closedPlace = "A stop on your old route"
+    /// The home moved or closed, and its name on the day isn't known here.
+    static let namelessPlace = "A home on your route"
 
     var id: String {
         homeId
@@ -65,10 +68,21 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     /// The words the household reads: what was done, then the worker's own. The server takes 500 letters, and the
     /// worker's own come first where both don't fit.
     var summary: String {
-        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !done.isEmpty else { return String(words.prefix(500)) }
+        // The server leaves out the same signs; what it keeps is compared with these words.
+        let plain = String(String.UnicodeScalarView(note.unicodeScalars.filter { $0.value > 31 || [9, 10].contains($0.value) }))
+        let words = plain.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !done.isEmpty else { return Self.fitting(words) }
         let both = "Done: \(done.joined(separator: ". ")).\(words.isEmpty ? "" : " \(words)")"
-        return both.count <= 500 || words.isEmpty ? String(both.prefix(500)) : String(words.prefix(500))
+        return both.utf16.count <= 500 || words.isEmpty ? Self.fitting(both) : Self.fitting(words)
+    }
+
+    /// As the server counts them: an emoji is two letters or more there.
+    private static func fitting(_ words: String) -> String {
+        var words = words
+        while words.utf16.count > 500 {
+            words.removeLast()
+        }
+        return words.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -85,11 +99,15 @@ final class CrewDayReports {
     private(set) var sending: String?
     /// Sent since the app was opened: the page of the stop says so, and closes.
     private(set) var sent: Set<String> = []
-    /// A stop somebody else on the team had already reported: theirs is what the household sees.
-    private(set) var reportedByOthers: Set<String> = []
+    /// A stop that was reported before this one arrived: the first report is what the household sees.
+    private(set) var reportedBefore: Set<String> = []
 
-    /// Whose form is open now.
-    @ObservationIgnored private var changing: Set<String> = []
+    /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
+    @ObservationIgnored private var closed: [String: String] = [:]
+    /// Made before the phone's first unlock, for a call: nothing could be read yet.
+    @ObservationIgnored private var isLocked: Bool
+    /// The stops whose form is open now, with their day.
+    @ObservationIgnored private var changing: [String: String] = [:]
     /// The report read in its sheet: its place on the page stays while it goes, so the sheet can say that it went.
     var reading: String?
     @ObservationIgnored private var hold = UIBackgroundTaskIdentifier.invalid
@@ -99,6 +117,7 @@ final class CrewDayReports {
     private static let month: TimeInterval = 30 * 24 * 60 * 60
 
     init() {
+        isLocked = CrewDayReportFiles.isLocked
         all = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
         routes = CrewDayReportFiles.routes()
         opening = NotificationCenter.default.addObserver(
@@ -108,6 +127,15 @@ final class CrewDayReports {
         }
         watch()
         settle()
+    }
+
+    /// Reads what was closed at the start, once it opens, so nothing new is written over it.
+    private func readWhatWasLocked() {
+        guard isLocked, !CrewDayReportFiles.isLocked else { return }
+        isLocked = false
+        let kept = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
+        all += kept.filter { one in !all.contains { $0.homeId == one.homeId && $0.account == one.account } }
+        routes += CrewDayReportFiles.routes().filter { one in !routes.contains { $0.dayId == one.dayId } }
     }
 
     private var account: String? {
@@ -137,13 +165,22 @@ final class CrewDayReports {
 
     @discardableResult
     private func replace(_ report: CrewDayReport) -> Bool {
+        guard mayKeep(for: report.account) else { return false }
+        var report = report
+        if let place = closed[report.homeId], !report.place.hasSuffix(place) { report.place = place }
         all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
         all.append(report)
         return CrewDayReportFiles.write(report)
     }
 
+    /// A form can still be open, in another window too, when its worker signs out: nothing is written down again after that.
+    private func mayKeep(for owner: String) -> Bool {
+        account.map { $0 == owner } ?? !leavesNothing
+    }
+
     /// The stop's report, or a new one for it; nil while nobody is signed in.
     func started(homeId: String, dayId: String, place: String) -> CrewDayReport? {
+        readWhatWasLocked()
         guard let account else { return nil }
         if var kept = report(of: homeId) {
             kept.place = place
@@ -158,6 +195,7 @@ final class CrewDayReports {
 
     /// Writes one picture down; its name here, or nil where the phone couldn't.
     func add(_ jpeg: Data, to report: CrewDayReport) -> CrewDayReport.Photo? {
+        guard mayKeep(for: report.account) else { return nil }
         let photo = CrewDayReport.Photo(id: UUID().uuidString.lowercased(), addedAt: Date())
         return CrewDayReportFiles.write(jpeg, as: photo.id, of: report) ? photo : nil
     }
@@ -182,7 +220,7 @@ final class CrewDayReports {
         report.stage = .waiting
         report.said = nil
         sent.remove(report.homeId)
-        reportedByOthers.remove(report.homeId)
+        reportedBefore.remove(report.homeId)
         guard keep(report) else { return false }
         CrewDayReportReminder.set(for: mine)
         tries = 0
@@ -198,6 +236,7 @@ final class CrewDayReports {
     /// Sends what waits, one after another. A second call while one is out does nothing: a report goes once. One that
     /// doesn't get through keeps none of the others back.
     func sendWaiting() {
+        readWhatWasLocked()
         guard sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
         again?.cancel()
         holdBackground()
@@ -216,7 +255,7 @@ final class CrewDayReports {
     }
 
     private func nextToSend(_ failed: Set<String>) -> CrewDayReport? {
-        mine.first { $0.stage == .waiting && !changing.contains($0.homeId) && !failed.contains($0.homeId) }
+        mine.first { $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId) }
     }
 
     /// A little time to finish when the app is left; the system ends an app that keeps it too long.
@@ -234,12 +273,12 @@ final class CrewDayReports {
     }
 
     /// Its form is open: nothing of it goes while its worker changes it.
-    func startChanging(_ homeId: String) {
-        changing.insert(homeId)
+    func startChanging(_ homeId: String, dayId: String) {
+        changing[homeId] = dayId
     }
 
     func stopChanging(_ homeId: String) {
-        changing.remove(homeId)
+        changing[homeId] = nil
         CrewDayReportReminder.set(for: mine)
         sendWaiting()
     }
@@ -267,7 +306,11 @@ final class CrewDayReports {
                 capturedAt: report.takenAt
             ))
             // The server answers the same to a report sent twice; one made by somebody else stays as they wrote it.
-            if let said = answer.home.summary, said != report.summary { reportedByOthers.insert(report.homeId) }
+            // An earlier one of this worker's stays too, when only its answer was lost.
+            let theirs = Set(answer.home.photos.map(\.path)), ours = Set(report.photos.compactMap(\.path))
+            if answer.home.summary.map({ $0 != report.summary }) ?? false || (!theirs.isEmpty && theirs != ours) {
+                reportedBefore.insert(report.homeId)
+            }
             sent.insert(report.homeId)
             remove(report)
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
@@ -280,19 +323,23 @@ final class CrewDayReports {
 
     /// The report as it is now, while it is still to go: not taken back, not being changed, its worker still signed in.
     private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
-        guard !changing.contains(report.homeId), let now = self.report(of: report.homeId), now.stage == .waiting else { return nil }
+        guard changing[report.homeId] == nil, let now = self.report(of: report.homeId), now.stage == .waiting else { return nil }
         return now
     }
 
     private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
         switch error as? APIError {
         case .forbidden, .notFound:
-            stop(&report, .offRoute, nil)
+            return stop(&report, .offRoute, nil)
         case let .clientError(status, _) where ![408, 429].contains(status):
-            stop(&report, .needsYou, CrewDayErrors.message(error))
+            // The home picked another date, or closed: its address closed with it.
+            if CrewDayErrors.code(error) == "NOT_ON_ROUTE", closed[report.homeId] == nil, !report.place.hasPrefix("Stop ") {
+                closed[report.homeId] = CrewDayReport.namelessPlace
+            }
+            return stop(&report, .needsYou, CrewDayErrors.message(error))
         default:
             // No signal, a busy server, a session being renewed: it stays, and is tried again.
-            false
+            return false
         }
     }
 
@@ -336,11 +383,20 @@ final class CrewDayReports {
     private func settle() {
         switch AuthManager.shared.state {
         case let .signedIn(user): stay { $0 == user.id }
-        case .signedOut: if AuthManager.shared.didSignOutDeliberately { stay { _ in false } }
-        // A session that ran out keeps the work for the same person.
+        case .signedOut: if leavesNothing { stay { _ in false } }
         case .unknown, .resumable: break
         }
         sendWaiting()
+    }
+
+    /// Only a session that ran out keeps the work, for the same person. Signing out, deleting the account and every end for
+    /// safety's sake take it with them: somebody else may hold this device.
+    private var leavesNothing: Bool {
+        if AuthManager.shared.didSignOutDeliberately { return true }
+        switch AuthManager.shared.sessionEndReason {
+        case .tokenReuse, .deviceMismatch, .deviceRevoked, .sessionRevoked, .accountDeletionUnconfirmed: return true
+        case .sessionExpiredInactive, .expired, .dpopRequired, .dpopInvalid, .dpopReplay, .resumeGrantInvalid, nil: return false
+        }
     }
 
     /// Whose reports stay on this device. The app asks this of everything saved as it starts, signs in and signs out.
@@ -350,6 +406,7 @@ final class CrewDayReports {
     }
 
     private func stay(_ stays: (String) -> Bool) {
+        readWhatWasLocked()
         keepRoutes(routes.filter { stays($0.account) })
         let gone = all.filter { !stays($0.account) }
         guard !gone.isEmpty else { return }
@@ -377,21 +434,50 @@ extension CrewDayReports {
     /// What was just read of a day, for later without signal. A day that isn't today's, or isn't theirs any more, leaves none.
     func keepRoute(of day: CrewDayDetailDTO) {
         guard let account else { return }
-        if day.onRoute == false { closeAddresses { $0.dayId == day.id } }
+        // An owner or editor who isn't named on the route still reads what the server opens to them.
+        if day.onRoute == false, !day.canEdit {
+            closeAddresses(ofDay: day.id)
+        } else {
+            let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
+            follow(homes)
+            closeAddresses(ofDay: day.id, except: Set(homes.map(\.id)), as: CrewDayReport.namelessPlace)
+        }
         keepRoutes(routes.filter { $0.dayId != day.id } + [CrewDayKeptRoute(day, account: account)].compactMap { $0 })
     }
 
     /// The server doesn't open this day to them any more.
     func forgetRoute(of dayId: String) {
-        closeAddresses { $0.dayId == dayId }
+        closeAddresses(ofDay: dayId)
         keepRoutes(routes.filter { $0.dayId != dayId })
     }
 
-    /// The route went to somebody else: what is kept here loses its address, whether it was ever sent or not.
-    func closeAddresses(where isClosed: (CrewDayReport) -> Bool) {
-        for var report in mine where isClosed(report) && report.place != CrewDayReport.closedPlace {
-            report.place = CrewDayReport.closedPlace
+    /// The route, or one stop, isn't theirs any more: what is kept here loses its address, whether it was ever sent or not,
+    /// and so does a form that is still open.
+    func closeAddresses(
+        ofDay day: String? = nil,
+        ofHome home: String? = nil,
+        except shown: Set<String> = [],
+        as place: String = CrewDayReport.closedPlace
+    ) {
+        func isMeant(_ homeId: String, _ dayId: String) -> Bool {
+            (day ?? dayId) == dayId && (home ?? homeId) == homeId && !shown.contains(homeId)
+        }
+        for (homeId, dayId) in changing where isMeant(homeId, dayId) {
+            closed[homeId] = place
+        }
+        for report in mine where isMeant(report.homeId, report.dayId) && ![place, CrewDayReport.closedPlace].contains(report.place) {
+            closed[report.homeId] = place
             replace(report)
+        }
+    }
+
+    /// What was just read of these homes: one without an address has none here either, only its name on the day.
+    func follow(_ homes: [CrewDayHomeDTO]) {
+        let open = Set(homes.filter { $0.address != nil }.map(\.id))
+        open.forEach { closed[$0] = nil }
+        for home in homes where !open.contains(home.id) {
+            closed[home.id] = home.label
+            if let report = report(of: home.id), !report.place.hasSuffix(home.label) { replace(report) }
         }
     }
 

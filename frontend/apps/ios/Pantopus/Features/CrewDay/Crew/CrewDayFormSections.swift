@@ -85,16 +85,17 @@ struct CrewDayFormSections: View {
         if model.list?.templates != nil, model.editing == nil { usual }
     }
 
+    private var usualWords: String {
+        if let said = model.usualSaid { return said }
+        if model.usual == nil { return "Keep these prices and terms, and your next day of this kind starts from them." }
+        let others = "Days and offers you already made keep their own."
+        return model.given == nil ? others : "This form started from your saved terms. \(others)"
+    }
+
     /// The crew's usual terms for this kind of work: saved, replaced or removed only on a press.
     private var usual: some View {
         FormFieldGroup("Next time") {
-            CrewDayWords(
-                text: model.usualSaid ?? (model.usual == nil
-                    ? "Keep these prices and terms, and your next day of this kind starts from them."
-                    : (model.given == nil ? "" : "This form started from your saved terms. ")
-                    + "Days and offers you already made keep their own."),
-                isQuiet: true
-            )
+            CrewDayWords(text: usualWords, isQuiet: true)
             CrewDayIconButton(
                 title: model.usual == nil ? "Save as my usual" : "Save these instead",
                 icon: .bookmark,

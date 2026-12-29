@@ -141,22 +141,28 @@ struct CrewDayHomeView: View {
     /// What the household reported, the crew's answer and what happened so far.
     @ViewBuilder
     private func theCase(_ problem: CrewDayProblemDTO, _ page: CrewDayHomePageDTO) -> some View {
-        CrewDayPanel(title: "What they reported", identifier: "crewDay.case.report") {
-            Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-            if let note = problem.note, !note.isEmpty {
-                CrewDayWords(text: note)
-            } else {
-                CrewDayWords(text: "They paused the payment and haven't said yet what's wrong.", isQuiet: true)
+        let isOpen = problem.status == "open"
+        // Without a word from the household it was one press, or a report that came late: what happened stands below.
+        let note = problem.note ?? ""
+        let saysSomething = !note.isEmpty || !page.problemPhotos.isEmpty
+        let title = saysSomething ? "What they reported" : isOpen ? "This payment waits" : "How it ended"
+        let steps = CrewDayCaseStep.offered(problem.can, isReported: page.summary != nil)
+        if isOpen || saysSomething || !steps.isEmpty {
+            CrewDayPanel(title: title, identifier: "crewDay.case.report") {
+                if saysSomething {
+                    Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                }
+                if !note.isEmpty { CrewDayWords(text: note) }
+                CrewDayPhotoGrid(photos: page.problemPhotos, label: "Photo from the report")
+                if let outcome = problem.outcomeText, !outcome.isEmpty { CrewDayWords(text: outcome) }
+                ForEach(steps, id: \.self) { step in
+                    CrewDayIconButton(title: step.title, icon: step.icon) { model.open(step) }
+                        .accessibilityIdentifier("crewDay.case.\(step.rawValue)")
+                }
+                if isOpen { CrewDayWords(text: "Only this home's payment waits. Pantopus support sees both sides.", isQuiet: true) }
             }
-            CrewDayPhotoGrid(photos: page.problemPhotos, label: "Photo from the report")
-            if let outcome = problem.outcomeText, !outcome.isEmpty { CrewDayWords(text: outcome) }
-            ForEach(CrewDayCaseStep.offered(problem.can), id: \.self) { step in
-                CrewDayIconButton(title: step.title, icon: step.icon) { model.open(step) }
-                    .accessibilityIdentifier("crewDay.case.\(step.rawValue)")
-            }
-            CrewDayWords(text: "Only this home's payment waits. Pantopus support sees both sides.", isQuiet: true)
+            .crewDaySection(.leading, 4)
         }
-        .crewDaySection(.leading, 4)
         if let offer = problem.offer, offer.status != "replaced" {
             CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: false, isPaid: false).crewDaySection(.leading, 4)
         }

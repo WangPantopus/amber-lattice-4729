@@ -62,6 +62,7 @@ final class CrewDayHomeModel {
             guard busy == nil else { return }
             let before = page?.home.state
             phase = .loaded(answer.home)
+            CrewDayReports.shared.follow([answer.home.home])
             // The household answered: the route beside this page reads again too.
             if let before, before != answer.home.home.state {
                 NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
@@ -70,7 +71,7 @@ final class CrewDayHomeModel {
             return
         } catch {
             switch error as? APIError {
-            case .forbidden, .notFound: CrewDayReports.shared.closeAddresses { [homeId] in $0.homeId == homeId }
+            case .forbidden, .notFound: CrewDayReports.shared.closeAddresses(ofHome: homeId)
             default: break
             }
             phase = .after(error, showing: phase)
@@ -118,6 +119,7 @@ final class CrewDayHomeModel {
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
             phase = .loaded(answer.home)
+            CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
             if let done { toast = ToastMessage(text: done, kind: .success) }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
@@ -135,6 +137,7 @@ final class CrewDayHomeModel {
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.message(home: homeId, text: text))
             phase = .loaded(answer.home)
+            CrewDayReports.shared.follow([answer.home.home])
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return nil
         } catch {

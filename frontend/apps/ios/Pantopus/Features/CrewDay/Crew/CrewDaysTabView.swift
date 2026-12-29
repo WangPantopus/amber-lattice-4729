@@ -117,7 +117,10 @@ struct CrewDaysTabView: View {
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
         // What the crew has comes first, then homes looking for one, then making another day.
         if !list.requests.isEmpty {
-            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.trailing, 5)
+            // An offer needs checked documents; a server that doesn't say so decides by itself.
+            let isChecked = list.readiness.documentsVerified != false
+            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake, isChecked: isChecked) } }
+                .crewDaySection(.trailing, 5)
         } else if let note = list.requestsNote, !note.isEmpty {
             CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
@@ -176,7 +179,7 @@ struct CrewDaysTabView: View {
         }
     }
 
-    private func street(_ street: CrewDayListDTO.Street, canMake: Bool) -> some View {
+    private func street(_ street: CrewDayListDTO.Street, canMake: Bool, isChecked: Bool) -> some View {
         CrewDayPanel(identifier: "crewDay.street") {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(street.serviceLabel) on \(street.streetLabel), \(street.city)")
@@ -187,11 +190,14 @@ struct CrewDaysTabView: View {
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
-            if canMake, street.canOffer {
+            if canMake, street.canOffer, isChecked {
                 PrimaryButton(title: street.myOffer == nil ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
                     .accessibilityIdentifier("crewDay.street.offer")
                 GhostButton(title: "Open a day right away") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             } else if canMake, street.myOffer == nil {
+                if street.canOffer {
+                    CrewDayQuietLine(icon: .info, text: "You can send an offer once Pantopus has checked your documents.")
+                }
                 PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             }
             // While an offer waits it is taken back or answered on its own card.

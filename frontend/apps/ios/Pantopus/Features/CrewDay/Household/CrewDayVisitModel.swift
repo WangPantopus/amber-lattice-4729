@@ -70,6 +70,9 @@ final class CrewDayVisitModel {
         phase = .loaded(visit)
     }
 
+    /// The last step was refused for what was left out: an older server wants a report's words with it.
+    @ObservationIgnored private var wantsWordsFirst = false
+
     func open(_ next: Sheet) {
         problem = nil
         card.problem = nil
@@ -88,6 +91,7 @@ final class CrewDayVisitModel {
         guard busy == nil else { return false }
         busy = key
         problem = nil
+        wantsWordsFirst = false
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
@@ -96,6 +100,7 @@ final class CrewDayVisitModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
+            if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
             extraNeedsCard = code == "EXTRA_CARD_FAILED"
             if Self.changed.contains(code) {
@@ -114,8 +119,9 @@ final class CrewDayVisitModel {
     /// One press pauses the charge; what is wrong is asked after. A server that wants the words first still gets them first.
     func pauseAndReport() async {
         guard visit?.status == "done", visit?.problem?.status != "open" else { return open(.report) }
-        await run("report", CrewDayEndpoints.pause(visit: id))
-        open(.report)
+        let isPaused = await run("report", CrewDayEndpoints.pause(visit: id))
+        // Not paused: the page says why, and nothing claims that the charge waits.
+        if isPaused || wantsWordsFirst { open(.report) }
     }
 
     /// The household's answer to what the crew offers: `accept`, `decline` or `help`.

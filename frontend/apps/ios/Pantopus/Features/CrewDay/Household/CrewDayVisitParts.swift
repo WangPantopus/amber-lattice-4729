@@ -122,11 +122,13 @@ struct CrewDayReportPanel: View {
     let problem: CrewDayProblemDTO
 
     var body: some View {
-        CrewDayPanel(title: "Your report", identifier: "crewDay.report") {
-            // One press pauses the charge; until they say more, nothing is put into their mouth.
-            if problem.needsWords, problem.photos.isEmpty {
+        // One press pauses the charge, and a late report opens a case by itself: where the household said nothing, nothing
+        // is put into its mouth, while it is open or after.
+        let saidNothing = problem.saysNothing
+        CrewDayPanel(title: saidNothing && problem.status != "open" ? "How it ended" : "Your report", identifier: "crewDay.report") {
+            if saidNothing, problem.status == "open" {
                 CrewDayWords(text: "You paused the charge. Say what's wrong, so the crew can put it right.")
-            } else {
+            } else if !saidNothing {
                 Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
                 if let note = problem.note { CrewDayWords(text: note) }
             }

@@ -159,6 +159,8 @@ struct CrewDayVisitView: View {
             CrewDayExtraLast(last: last).crewDaySection(.leading, 2)
         }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 2) }
+        // Work that was finished and costs nothing in the end: what the crew sent stays.
+        if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         asked(visit)
         if !visit.steps.isEmpty {
@@ -250,8 +252,11 @@ struct CrewDayVisitView: View {
             CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: true, isPaid: isPaid).crewDaySection(.leading, order)
         }
         if problem.can != nil { CrewDayCaseAnswer(problem: problem, model: model).crewDaySection(.leading, order) }
-        // Paying is still open only where the case is about a late report: the household reported nothing.
-        if problem.status != "open" || !visit.actions.contains(where: { $0.key == "looks_good" }) {
+        // Without a word from the household only a charge that still waits is its doing: not a report that came late, where
+        // paying is still open, and not a case that went on since or was opened again after the payment.
+        let isWaiting = visit.status == "done" && !visit.actions.contains { $0.key == "looks_good" }
+        let isPaused = isWaiting && problem.history.count < 2
+        if problem.status != "open" || !problem.saysNothing || isPaused {
             CrewDayReportPanel(problem: problem).crewDaySection(.leading, order)
         }
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, order)

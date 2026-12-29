@@ -45,6 +45,14 @@ enum CrewDayReportFiles {
         }
     }
 
+    /// Something lies here that can't be read: the phone wasn't unlocked since it started.
+    static var isLocked: Bool {
+        let inside = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return inside.map { $0.lastPathComponent == routesFile ? $0 : $0.appendingPathComponent(words) }.contains { file in
+            FileManager.default.fileExists(atPath: file.path) && (try? Data(contentsOf: file)) == nil
+        }
+    }
+
     // MARK: Today's stops
 
     static func routes() -> [CrewDayKeptRoute] {

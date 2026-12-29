@@ -142,9 +142,9 @@ struct CrewDayKeptReportSheet: View {
             } else if reports.sent.contains(homeId) {
                 CrewDayStateCard(
                     tone: "good",
-                    title: reports.reportedByOthers.contains(homeId) ? "Already reported" : "Sent and received",
-                    words: reports.reportedByOthers.contains(homeId)
-                        ? "Someone on your team had reported this stop. The household sees their report."
+                    title: reports.reportedBefore.contains(homeId) ? "Already reported" : "Sent and received",
+                    words: reports.reportedBefore.contains(homeId)
+                        ? "This stop was already reported. The household sees the first report."
                         : "The household can see it now."
                 )
                 .accessibilityIdentifier("crewDay.report.sent")

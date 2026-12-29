@@ -68,6 +68,7 @@ private struct CrewDayReserveSheet: View {
             CrewDayBeforeReserve(
                 permission: permission,
                 whoSees: quote.whoSees,
+                problem: model.card.problem,
                 mayArrange: $mayArrange,
                 onClose: model.close
             ) { isReviewing = true }
@@ -344,7 +345,8 @@ private struct CrewDayReportSheet: View {
             title: adds ? "Add to your report" : "What's wrong?",
             line: visit.status == "paid" ? "Pantopus support takes it from here."
                 : isPaused ? "The charge is paused. Tell us what's wrong, so the crew and support can put it right."
-                : "The charge waits while Pantopus support looks into it. Only your home is paused.",
+                : adds ? "The charge waits while Pantopus support looks into it. Only your home is paused."
+                : "Once you send this, the charge waits while Pantopus support looks into it. Only your home is paused.",
             holdsWork: !words.isEmpty || !tray.photos.isEmpty,
             isBusy: model.busy != nil,
             detents: [.large],

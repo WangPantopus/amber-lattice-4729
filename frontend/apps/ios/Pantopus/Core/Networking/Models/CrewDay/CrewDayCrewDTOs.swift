@@ -46,6 +46,11 @@ struct CrewDayListDTO: Decodable, Hashable {
         @Kept var ready: Bool
         /// `publish_page`, `set_up_payouts`.
         @Kept var missing: [String]
+        @KeptPart var documentsVerified: Bool?
+        private enum CodingKeys: String, CodingKey {
+            case ready, missing
+            case documentsVerified = "documents_verified"
+        }
     }
 
     struct Street: Decodable, Hashable, Identifiable {
@@ -157,6 +162,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
 
     @Kept var id: String
     @Kept var label: String
+    @Kept var status: String
     let state: State
     @KeptList var actions: [CrewDayActionDTO]
     @KeptPart var details: String?
@@ -197,7 +203,6 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    /// When it opens for this reader, in the server's words.
     var opensText: String? {
         addressOpensText ?? accessOpensText
     }
@@ -208,7 +213,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, state, actions, details, note, scope, unread, address, problem, extra
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"

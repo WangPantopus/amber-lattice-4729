@@ -102,7 +102,7 @@ struct CrewDayFinishSheet: View {
         .environment(\.mainButtonKind, .business)
         // Written down as it is made: closing the app, or losing it, loses nothing.
         .onChange(of: tray.paths) { _, paths in take(paths) }
-        .onAppear { reports.startChanging(homeId) }
+        .onAppear { reports.startChanging(homeId, dayId: work.dayId) }
         .onDisappear { settle() }
     }
 

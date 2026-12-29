@@ -32,11 +32,13 @@ enum CrewDayCaseStep: String, Hashable, CaseIterable {
         }
     }
 
-    static func offered(_ can: CrewDayProblemDTO.Can?) -> [CrewDayCaseStep] {
+    /// `isReported`: the work was reported done. Before that another time is offered, not a visit to finish it.
+    static func offered(_ can: CrewDayProblemDTO.Can?, isReported: Bool) -> [CrewDayCaseStep] {
         guard let can else { return [] }
         return allCases.filter { step in
             switch step {
-            case .finish, .explain: can.propose
+            case .finish: can.propose && isReported
+            case .explain: can.propose
             case .lowerPrice: can.lowerPrice
             case .returned: can.finishDone
             case .appeal: can.appeal
@@ -142,14 +144,19 @@ struct CrewDayCaseSheet: View {
         CrewDayQuietLine(icon: .info, text: "No extra pay. They get new photos and time to look again.")
     }
 
+    /// Not said once it is paid: some of it may have gone back already, and only the server knows how much.
+    private var agreed: Int? {
+        page.home.status == "paid" ? nil : page.home.priceCents
+    }
+
     @ViewBuilder private var price: some View {
         CrewDayDollarBox(
             label: "What they'd pay in all, tax included",
             cents: $cents,
-            hint: page.home.priceCents.map { "Agreed: \(CrewDayMoney.text($0)). From that down to $0." },
+            hint: agreed.map { "Agreed: \(CrewDayMoney.text($0)). From that down to $0." },
             identifier: "crewDay.case.total"
         )
-        if let cents, let agreed = page.home.priceCents, cents <= agreed {
+        if let cents, let agreed, cents <= agreed {
             CrewDayPanel {
                 CrewDayRows(rows: [
                     .init(label: "Agreed total", value: CrewDayMoney.text(agreed)),

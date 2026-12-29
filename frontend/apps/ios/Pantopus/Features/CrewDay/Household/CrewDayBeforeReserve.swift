@@ -11,6 +11,8 @@ import SwiftUI
 struct CrewDayBeforeReserve: View {
     let permission: String
     let whoSees: [CrewDayLineOfWordsDTO]
+    /// Why the page after this one came back here: the price changed meanwhile.
+    let problem: String?
     @Binding var mayArrange: Bool
     let onClose: @MainActor () -> Void
     let onContinue: @MainActor () -> Void
@@ -32,7 +34,7 @@ struct CrewDayBeforeReserve: View {
             .id(Self.tick)
             if !whoSees.isEmpty { CrewDayWhoSees(lines: whoSees) }
         } dock: {
-            CrewDayProblemNote(text: pressed && !mayArrange ? "Tick the box above first." : nil)
+            CrewDayProblemNote(text: pressed && !mayArrange ? "Tick the box above first." : problem)
             Next(missing: mayArrange ? nil : Self.tick) {
                 pressed = true
                 if mayArrange { onContinue() }
