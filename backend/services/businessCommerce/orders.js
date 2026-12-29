@@ -1665,23 +1665,45 @@ async function sweepExpired({ limit = 50 } = {}) {
   return ended;
 }
 
+/** An ended order whose card hold was let go, or whose money all went back, while its coupon is still held or used by it. */
+function couponStillOut({ payment, coupon, payment_id: paymentId }) {
+  if (payment?.payment_status === 'canceled') return coupon?.status === 'reserved' && coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id;
+  if (payment?.payment_status !== 'refunded_full' || !coupon) return false;
+  return coupon.status === 'reserved' ? coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id
+    : coupon.status === 'redeemed' && coupon.payment_id === paymentId;
+}
+
 /**
  * Card orders that ended in the last day whose payment is still neither let go nor returned (a Stripe call that
- * failed, a capture that crossed the end): settled now. Answers how many were looked at.
+ * failed, a capture that crossed the end): settled now. One whose card is settled but whose coupon isn't back yet gets
+ * its coupon seen to again, with no card asked. Answers how many cards were looked at and coupons came back.
  */
 async function sweepUnsettled({ limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id(payment_status)')
+  const { data, error } = await supabaseAdmin.from('BusinessOrder')
+    .select('*, payment:payment_id(payment_status, stripe_payment_intent_id), coupon:coupon_redemption_id(status, reserved_payment_intent_id, payment_id)')
     .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('payment_id', 'is', null)
     .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(200);
   if (error) throw new Error(error.message);
   const open = (data || []).filter((o) => o.payment && !['canceled', 'refunded_full'].includes(o.payment.payment_status)).slice(0, limit);
-  for (const { payment: _payment, ...order } of open) await payments.settleClosed(order);
+  for (const { payment: _payment, coupon: _coupon, ...order } of open) await payments.settleClosed(order);
+  // Its card is settled, but the coupon it took is still out (that step failed): the coupon alone is seen to again.
+  let coupons = 0;
+  for (const order of (data || []).filter(couponStillOut).slice(0, limit)) {
+    try {
+      const back = await require('../coupons/offerRedemptions').recoverOrderCoupon({
+        orderId: order.id, paymentId: order.payment_id, redemptionId: order.coupon_redemption_id,
+      });
+      if (back) coupons += 1;
+    } catch (err) {
+      logger.warn('businessOrders.coupon_sweep_failed', { orderId: order.id, error: err.message });
+    }
+  }
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
   await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
-  return open.length;
+  return open.length + coupons;
 }
 
 /**
