@@ -26,24 +26,15 @@ const dayOf = (at: string) => new Date(at).toLocaleDateString('en-US', { weekday
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
 const nextReview = (iso: string | null) => (!iso ? 'No date set' : iso < today() ? `Was due ${day(iso)}` : day(iso));
 
-/** What each charge counts beyond itself. */
-const extraOf = (now: Now) => now.extra_cents ?? (now.counted?.[0] ? now.counted[0].risk_cents - now.counted[0].cents : 0);
 /** The largest charge that still fits, or null when none does. The server refuses whatever is larger. */
-const largest = (now: Now) => { const left = (now.room_cents ?? 0) - extraOf(now); return now.state === 'open' && left > 0 ? left : null; };
+const largest = (now: Now) => { const left = (now.room_cents ?? 0) - (now.extra_cents ?? 0); return now.state === 'open' && left > 0 ? left : null; };
 const isFullUp = (now: Now) => Boolean(now.limits?.max_outstanding_cents) && now.outstanding_cents >= (now.limits?.max_outstanding_cents ?? 0);
 
-type Next = 'none' | 'write' | 'founder' | 'date';
-/** Whose move it is after a stop. A review counts for what had happened when it was written: a dispute or a loss after it needs another. */
-function nextOf({ stops = [], review, review_waits_for_founder: waits, limits, loss_cents: loss }: Now): Next {
-  if (!stops.length) return 'none';
-  if (!review) return 'write';
-  const newDispute = stops.some((stop) => stop.disputes?.some((id) => !(review.disputes ?? []).includes(id)));
-  const newLoss = stops.some((stop) => stop.key === 'loss') && loss - (review.loss_cents ?? 0) >= (limits?.max_loss_cents ?? 0);
-  if (newDispute || newLoss) return 'write';
-  return waits ? 'founder' : 'date';
-}
+type Next = 'none' | 'write' | 'founder';
+/** Whose move it is after a stop. A dispute or a loss after the review needs another one: the server says whether the newest covers it. */
+const nextOf = ({ stops = [], review_covers_stops: covered }: Now): Next => (!stops.length ? 'none' : covered ? 'founder' : 'write');
 const NEXT: Record<Exclude<Next, 'none'>, string> = {
-  write: 'Ask the founder what they decide, then write the review.', founder: 'The review is written. It waits for the founder, who opens it again on the server.', date: "The review is written, and the founder's date hasn't come yet.",
+  write: 'Ask the founder what they decide, then write the review.', founder: 'The review is written. It waits for the founder, who opens it again on the server.',
 };
 
 /** What the last check of the money set aside is worth today, in a sentence. */
@@ -105,7 +96,7 @@ export default function Exposure() {
 /** One charge, why it counts and until when. One whose bank hasn't answered stands out: nobody knows whether it holds anything. */
 function Counted({ one, lost = false }: { one: crewDays.AdminCrewDayCounted; /** The sum is what was lost on it, not the charge. */ lost?: boolean }) {
   const inside = (
-    <><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-app-text">{KIND[one.kind] ?? 'Charge'}{lost ? '' : `, ${formatCents(one.cents)}`}</span>{one.waits_for_bank && <Chip tone="warn">{one.claimed_at ? `Asked ${moment(one.claimed_at)}` : 'Asked'}</Chip>}</span>
+    <><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-app-text">{KIND[one.kind] ?? 'Charge'}{lost ? '' : `, ${formatCents(one.cents)}`}</span>{one.disputed && <Chip tone="warn">In dispute</Chip>}{one.waits_for_bank && <Chip tone="warn">{one.claimed_at ? `Asked ${moment(one.claimed_at)}` : 'Asked'}</Chip>}</span>
       <span className="block break-words text-sm leading-5 text-app-text-secondary">{one.why}{one.until ? `, until ${dayOf(one.until)}` : ''}</span></span>
     <span className="flex-none text-right text-sm font-semibold tabular-nums text-app-text"><span className="sr-only">{lost ? 'Lost ' : 'Counts as '}</span>{formatCents(one.risk_cents)}</span></>
   );
@@ -169,8 +160,9 @@ export function ExposurePage() {
   if (!now) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}{problem ? <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => void load()}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Reading what is at risk…</p>}</div>;
   if (!isFull(now)) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}<Exposure /></div>;
   const { limits, funding, review } = now;
-  const counted = [...now.counted.filter((one) => one.waits_for_bank), ...now.counted.filter((one) => !one.waits_for_bank)];
-  const more = extraOf(now);
+  const { counted } = now;
+  const total = now.counted_total ?? counted.length;
+  const more = now.extra_cents ?? 0;
   const next = nextOf(now);
   const room = largest(now);
   // A review counts from where it stood: after it, the loss may pass the limit once more.
@@ -179,11 +171,11 @@ export function ExposurePage() {
   const list = (
     <div className="space-y-5 lg:col-start-1 lg:row-start-2"><Card title="At risk now">
             <p className="text-2xl font-bold tabular-nums tracking-tight text-app-text">{formatCents(now.outstanding_cents)}<span className="text-base font-medium text-app-text-secondary">{outOf(limits?.max_outstanding_cents)}</span></p>
-            <p className="mt-1 text-sm leading-5 text-app-text-strong">{room !== null ? (more ? `Room for one more charge of up to ${formatCents(room)}.` : `${formatCents(room)} left, less what is added to each charge.`) : now.state === 'open' || isFullUp(now) ? 'No room for another charge.' : 'Nothing new is taken, for the reason above.'}</p>
+            <p className="mt-1 text-sm leading-5 text-app-text-strong">{room !== null ? `Room for one more charge of up to ${formatCents(room)}.` : now.state === 'open' || isFullUp(now) ? 'No room for another charge.' : 'Nothing new is taken, for the reason above.'}</p>
             {counted.length === 0 ? <p className="mt-3 text-sm text-app-text-secondary">Nothing counts right now.</p> : <>
               <ul className="mt-3 divide-y divide-app-border-subtle">{(all ? counted : counted.slice(0, FEW)).map((one) => <Counted key={one.key} one={one} />)}</ul>
               {!all && counted.length > FEW && <button type="button" className={`${quietButton} -ml-3 mt-1`} onClick={() => setAll(true)}>Show all {counted.length}</button>}
-              {counted.length >= 200 && <p className="mt-2 text-sm leading-5 text-app-text-secondary">These are the 200 largest. The sum above has all of them.</p>}</>}
+              {total > counted.length && <p className="mt-2 text-sm leading-5 text-app-text-secondary">{counted.length} of {total} are listed. The sum above has all of them.</p>}</>}
           </Card>
           <Card title="Lost so far">
             <p className="text-2xl font-bold tabular-nums tracking-tight text-app-text">{formatCents(now.loss_cents)}<span className="text-base font-medium text-app-text-secondary">{outOf(limits?.max_loss_cents)}</span></p>
@@ -195,7 +187,6 @@ export function ExposurePage() {
     <div id="crew-day-review" tabIndex={-1} className="scroll-mt-20 outline-none"><Card title="Review">
             <div className="space-y-4">
               {next === 'founder' && <StateCard tone="info" title="Waits for the founder" body="A review is written. New reservations stay paused until the founder sets the date they open again, on the server." />}
-              {next === 'date' && <StateCard tone="info" title="The founder's date hasn't come yet" body="A review is written, and new reservations open again on that date." />}
               {next === 'write' && <p className="text-sm font-medium leading-5 text-app-text">{review ? 'Something new happened after this review. Ask the founder, then write another.' : NEXT.write} Everything new opens again only after that and the founder&apos;s own date on the server.</p>}
               {review ? (
                 <div className="space-y-3 text-sm leading-5"><dl className="space-y-3">{Object.entries(now.review_fields).map(([key, question]) => <div key={key}><dt className="font-semibold text-app-text">{question}</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{key === 'next_review' ? nextReview(review.next_review) : String((review as unknown as Record<string, unknown>)[key] ?? '')}</dd></div>)}</dl>
