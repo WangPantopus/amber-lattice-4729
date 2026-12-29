@@ -344,4 +344,4 @@ async function run() {
   return result;
 }
 
-module.exports = { spareMinutes, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+module.exports = { open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
