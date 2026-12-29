@@ -72,6 +72,7 @@ struct CrewDayStopPlace: Hashable, Identifiable {
     /// As it is shown while choosing. An address only on a page that shows it.
     let name: String
     let isStarted: Bool
+    let reasons: [CrewDayStopReason]
     private let details: String?
 
     /// What tells it from the others where no address may be shown.
@@ -90,10 +91,14 @@ struct CrewDayStopPlace: Hashable, Identifiable {
         label = home.label
         name = home.shownName
         isStarted = home.isStarted
+        reasons = CrewDayStopReason.allCases.filter { $0.isEarly || home.isStarted }
         details = home.details
     }
 
-    init(_ work: CrewDayWork) {
+    @MainActor
+    init?(_ work: CrewDayWork, on date: String) {
+        reasons = work.reasons(on: date)
+        guard !reasons.isEmpty else { return nil }
         homeId = work.homeId
         dayId = work.dayId
         label = work.label ?? work.place

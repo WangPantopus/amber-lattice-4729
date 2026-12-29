@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  Today's stops as far as a report needs them, kept on this phone for whoever works them: the app may be closed and opened
-//  again where there is no signal, and finished work can still be written down then. No address, no name and no price is in
-//  here; it lies beside the reports, goes with the account, and counts for its own day only.
+//  again where there is no signal, and finished work can still be written down then, or work stopped. No address, no name and
+//  no price is in here; it lies beside the reports, goes with the account, and counts for its own day only. One read the
+//  evening before waits for its day.
 //
 
 import SwiftUI
@@ -25,6 +26,49 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var mayStop: Bool?
     /// False for a home that was skipped: it can be stopped, and there is nothing to report.
     var mayReport: Bool?
+    /// The same for a route read before its day: from midnight there on. Nil once it was read on the day, whose steps decide.
+    var onDay: OnDay?
+
+    struct OnDay: Codable, Hashable {
+        let from: Date
+        let until: Date
+        let report: Bool
+        /// By key: before the work has begun, and once it has.
+        let early: [String]
+        let started: [String]
+
+        init?(_ said: CrewDayOnDayDTO?) {
+            guard let said, let from = StorefrontTime.date(said.from), let until = StorefrontTime.date(said.until),
+                  Date() < from else { return nil }
+            self.from = from
+            self.until = until
+            report = said.report
+            early = said.stop.filter(\.beforeStart).map(\.key)
+            started = said.stop.map(\.key)
+        }
+
+        var isNow: Bool {
+            (from..<max(from, until)).contains(Date())
+        }
+    }
+
+    /// The reasons Stop may be pressed for now where no page can be read; none where it may not.
+    @MainActor
+    func reasons(on date: String) -> [CrewDayStopReason] {
+        if let onDay {
+            let keys = isStarted == true ? onDay.started : onDay.early
+            return onDay.isNow ? CrewDayStopReason.allCases.filter { keys.contains($0.rawValue) } : []
+        }
+        guard mayStop == true, CrewDayKeptRoute.dates.contains(date) else { return [] }
+        return CrewDayStopReason.allCases.filter { $0.isEarly || isStarted == true }
+    }
+
+    /// Also a little after its day: a report finished late in the evening may still be written after midnight.
+    @MainActor
+    func canReport(on date: String) -> Bool {
+        if let onDay { return onDay.report && onDay.from <= Date() }
+        return mayReport != false && CrewDayKeptRoute.dates.contains(date)
+    }
 
     var id: String {
         homeId
@@ -44,19 +88,30 @@ struct CrewDayKeptRoute: Codable, Hashable {
         [0, -1].map { CrewDayClock.day(CrewDayClock.fromToday($0)) }
     }
 
-    /// The stops that can still be worked on; nil once there are none, or the route went to somebody else.
-    @MainActor init?(_ day: CrewDayDetailDTO, account: String) {
-        guard day.onRoute != false else { return nil }
-        // Today's first: yesterday's counts only while something of it is still to report.
-        let left = Self.dates.compactMap { date in day.routes.first { $0.date == date } }.map { route in
-            (date: route.date, stops: route.stops.enumerated().filter { _, home in
-                Self.canReport(home) || home.offers("stop")
-            })
+    /// The stops that can still be worked on, date by date: today's, yesterday's while something of it is still to report, and
+    /// those to come that the server lets a phone act on once their day is there. None once the route went to somebody else.
+    @MainActor
+    static func all(of day: CrewDayDetailDTO, account: String) -> [CrewDayKeptRoute] {
+        guard day.onRoute != false else { return [] }
+        let kept = day.routes.compactMap { CrewDayKeptRoute(day, $0, account: account) }
+        let today = dates[0]
+        return kept.contains { $0.date == today } ? kept.filter { $0.date >= today } : kept
+    }
+
+    /// Too old to be of any use: neither today's nor yesterday's, nor one to come.
+    @MainActor var isOver: Bool {
+        date < (Self.dates.last ?? date)
+    }
+
+    @MainActor
+    private init?(_ day: CrewDayDetailDTO, _ route: CrewDayDetailDTO.Route, account: String) {
+        let open = route.stops.enumerated().filter { _, home in
+            Self.canReport(home) || home.offers("stop") || home.onDay != nil
         }
-        guard let (date, open) = left.first(where: { !$0.stops.isEmpty }) else { return nil }
+        guard !open.isEmpty else { return nil }
         self.account = account
         dayId = day.id
-        self.date = date
+        date = route.date
         manager = day.managerPhone
         stops = open.map { index, home in
             CrewDayWork(
@@ -68,7 +123,8 @@ struct CrewDayKeptRoute: Codable, Hashable {
                 label: home.label,
                 isStarted: home.isStarted,
                 mayStop: home.offers("stop"),
-                mayReport: Self.canReport(home)
+                mayReport: Self.canReport(home),
+                onDay: CrewDayWork.OnDay(home.onDay)
             )
         }
     }

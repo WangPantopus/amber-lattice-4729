@@ -71,7 +71,7 @@ final class CrewDayReports {
         let kept = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
         all += kept.filter { one in !all.contains { $0.homeId == one.homeId && $0.account == one.account } }
         stops.readAgain()
-        routes += CrewDayReportFiles.routes().filter { one in !routes.contains { $0.dayId == one.dayId } }
+        routes += CrewDayReportFiles.routes().filter { one in !routes.contains { $0.dayId == one.dayId && $0.date == one.date } }
     }
 
     private var account: String? {
@@ -381,9 +381,10 @@ extension CrewDayReports {
     func heard(manager phone: CrewDayPhoneDTO?, dayId: String) {
         guard let account else { return }
         managers["\(account) \(dayId)"] = phone
-        guard phone == nil, let at = routes.firstIndex(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil })
-        else { return }
-        routes[at].manager = nil
+        guard phone == nil, routes.contains(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil }) else { return }
+        for at in routes.indices where routes[at].account == account && routes[at].dayId == dayId {
+            routes[at].manager = nil
+        }
         CrewDayReportFiles.write(routes)
     }
 
@@ -407,23 +408,20 @@ extension CrewDayReports {
     /// report still waits here is among them: damage is often found last, and its stop goes before the report.
     func placesToStop(dayId: String? = nil) -> [CrewDayStopPlace] {
         guard let account else { return [] }
-        let dates = CrewDayKeptRoute.dates
-        let places = routes.filter { $0.account == account && dates.contains($0.date) && $0.dayId == dayId ?? $0.dayId }
-            .flatMap(\.stops)
-            .filter { $0.mayStop == true && !isBehind($0.homeId) }
-            .map(CrewDayStopPlace.init)
+        let places = routes.filter { $0.account == account && $0.dayId == dayId ?? $0.dayId }.flatMap { route in
+            route.stops.filter { !isBehind($0.homeId) }.compactMap { CrewDayStopPlace($0, on: route.date) }
+        }
         return places.filter(\.isStarted) + places.filter { !$0.isStarted }
     }
 
     /// The signed-in worker's stops of today that still need a report.
     var workToday: [CrewDayWork] {
         guard let account else { return [] }
-        let dates = CrewDayKeptRoute.dates
-        let stops = routes.filter { $0.account == account && dates.contains($0.date) }.flatMap(\.stops)
+        let stops = routes.filter { $0.account == account }.flatMap { route in route.stops.filter { $0.canReport(on: route.date) } }
         // One that is only started still has to be finished.
         return stops.filter { stop in
             let stage = report(of: stop.homeId)?.stage
-            return (stage == nil || stage == .draft) && stop.mayReport != false && !isBehind(stop.homeId)
+            return (stage == nil || stage == .draft) && !isBehind(stop.homeId)
         }
     }
 
@@ -440,7 +438,7 @@ extension CrewDayReports {
         }
         stops.wasRead(dayId: day.id)
         managers["\(account) \(day.id)"] = day.managerPhone
-        keepRoutes(routes.filter { $0.dayId != day.id } + [CrewDayKeptRoute(day, account: account)].compactMap { $0 })
+        keepRoutes(routes.filter { $0.dayId != day.id } + CrewDayKeptRoute.all(of: day, account: account))
     }
 
     /// The server doesn't open this day to them any more.
@@ -481,8 +479,7 @@ extension CrewDayReports {
     }
 
     private func keepRoutes(_ next: [CrewDayKeptRoute]) {
-        let dates = CrewDayKeptRoute.dates
-        let next = next.filter { dates.contains($0.date) }.sorted { $0.dayId < $1.dayId }
+        let next = next.filter { !$0.isOver }.sorted { ($0.dayId, $0.date) < ($1.dayId, $1.date) }
         guard next != routes else { return }
         routes = next
         CrewDayReportFiles.write(next)
