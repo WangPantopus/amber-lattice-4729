@@ -215,6 +215,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const openOrder = useCallback((orderId: string) => {
     const itsOwn = finishBag(businessId, orderId);
     rereadRewards();
+    setPaying(null);
     // The bag is another one by now: it stays open, and says what became of the last.
     if (!itsOwn) { setMessage({ tone: 'note', text: wentThrough(signedIn === false) }); return; }
     router.push(orderPage(orderId, signedIn === false));
@@ -341,12 +342,19 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
       purchase = { ...purchase, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
-      // Unless another request took its place meanwhile (the bag open twice).
-      if (keptPurchase(bagScope)?.requestId === purchase.requestId) keepPurchase(bagScope, purchase);
+      if (!superseded()) keepPurchase(bagScope, purchase);
       return answer;
+    };
+    // Another request took its place meanwhile (the bag was closed, and ordered from again): this answer begins nothing.
+    const superseded = () => { const now = keptPurchase(bagScope); return now !== null && now.requestId !== purchase.requestId; };
+    const givenUp = async (order: Known, token: string | null) => {
+      if (!superseded()) return false;
+      if (became(order) === 'open') await callOff(order.id, token);
+      return true;
     };
     try {
       let made = await send();
+      if (await givenUp(made.order, made.guest_receipt_token)) return;
       // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own, unless
       // that one still has their card.
       if (cameToNothing(made.order)) {
@@ -360,6 +368,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         purchase = { requestId: requestId(), what, email, name, contents };
         firstTry = true;
         made = await send();
+        if (await givenUp(made.order, made.guest_receipt_token)) return;
       }
       if (cameToNothing(made.order)) {
         whyNotAfter(made.order);

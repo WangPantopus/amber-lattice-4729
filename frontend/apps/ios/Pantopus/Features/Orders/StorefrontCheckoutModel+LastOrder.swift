@@ -54,10 +54,15 @@ extension StorefrontCheckoutModel {
         } catch {}
     }
 
+    /// That order is no longer on file here. Another one that was begun meanwhile stays.
+    func offFile(_ orderId: String) {
+        bags.drop(order: orderId, businessId: businessId, account: owner)
+    }
+
     /// The order as the server has it now; nil while nobody knows. Off file once it is over for certain, and only then.
     func asItIs(_ orderId: String) async -> StorefrontOrderDTO? {
         let answer: StorefrontOrderResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.order(id: orderId), api: api)
-        if answer?.order.became == .over { bags.setAttempt(nil, businessId: businessId) }
+        if answer?.order.became == .over { offFile(orderId) }
         return answer?.order
     }
 
@@ -66,7 +71,7 @@ extension StorefrontCheckoutModel {
     func callOff(_ orderId: String) async -> StorefrontOrderDTO? {
         let answer: StorefrontOrderResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
         guard let order = answer?.order else { return await asItIs(orderId) }
-        if order.became == .over { bags.setAttempt(nil, businessId: businessId) }
+        if order.became == .over { offFile(orderId) }
         return order
     }
 
@@ -74,7 +79,7 @@ extension StorefrontCheckoutModel {
     func whyNot(after order: StorefrontOrderDTO) -> String? {
         let charged = order.became == .charged
         if order.became == .over || (charged && toldOf == order.id) {
-            bags.setAttempt(nil, businessId: businessId)
+            offFile(order.id)
             return nil
         }
         if charged { toldOf = order.id }
@@ -86,19 +91,20 @@ extension StorefrontCheckoutModel {
 
     /// The request was refused. On its first try nothing was made of it. A request that was sent before stays on file: that answer
     /// may be the one that was lost, and a refusal can come before the server looks for it.
-    func wasRefused(firstTry: Bool) async {
-        if let begun = bag?.attempt?.orderId {
+    func wasRefused(_ requestId: String, firstTry: Bool) async {
+        if let attempt = bag?.attempt, attempt.requestId == requestId, let begun = attempt.orderId {
             _ = await asItIs(begun)
         } else if firstTry {
-            bags.setAttempt(nil, businessId: businessId)
+            bags.drop(request: requestId, businessId: businessId, account: owner)
         }
     }
 
     /// An order was made with another bag under this request: what became of that one comes first.
-    func reused(_ orderId: String?) async {
+    func reused(_ orderId: String?, sentAs requestId: String) async {
         let again = "Your bag changed while the last order was starting. Place your order again."
         // Without a word on which one, nobody knows: it stays on file, and the line under the bag says so (`unknownOrder`).
         guard let made = orderId ?? bag?.attempt?.orderId else { return }
+        bags.made(made, by: requestId, businessId: businessId, account: owner)
         let now = await asItIs(made)
         // Nobody authorized a card for it: it is given up for the new one.
         let order = now?.became == .open ? await callOff(made) : now
@@ -107,7 +113,7 @@ extension StorefrontCheckoutModel {
             // Still on file, the line under the bag says that nobody knows (`unknownOrder`). Gone, it stands in nobody's way.
             notice = bag?.attempt == nil ? again : nil
         case .in:
-            bags.setAttempt(nil, businessId: businessId)
+            offFile(made)
             notice = Self.wentThrough
         default:
             notice = order.flatMap { whyNot(after: $0) } ?? again
