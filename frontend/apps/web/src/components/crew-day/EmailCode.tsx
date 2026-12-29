@@ -42,7 +42,7 @@ export default function EmailCode({ sent, onDone, onBack }: { sent: SentCode; on
   };
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void check(code); }}>
-      <p className="text-sm leading-5 text-app-text-strong">We emailed a six-digit code to <strong className="break-words text-app-text">{sent.email}</strong>. It shows the crew who to answer, and opens your private page.</p>
+      <p className="text-sm leading-5 text-app-text-strong">We emailed a six-digit code to <strong className="break-words text-app-text">{sent.email}</strong>. It confirms your email and opens your private page. Nothing is reserved yet.</p>
       <Field label="Code from your email">
         {(p) => <TextInput {...p} autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} placeholder="000000"
           className="text-center text-2xl font-bold tracking-[0.35em] tabular-nums" onChange={(e) => { const next = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(next); if (next.length === 6) void check(next); }} />}
