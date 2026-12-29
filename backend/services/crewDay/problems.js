@@ -72,11 +72,16 @@ async function report(bookingId, who, body = {}) {
 }
 
 /** Closes the case with what was decided. Without one open (a household that called support) the outcome is kept the same way. */
+// One decision at a time: a visit that changed since it was read (the payer just accepted an offer) is looked at again.
+const asRead = (booking) => (q) => q.eq('updated_at', booking.updated_at);
+// An accepted lower price is on its way to the card for at most this long.
+const ACCEPTING_MS = 15 * 60 * 1000;
+
 async function settle(booking, day, operatorId, resolution, note, fields = {}) {
   const now = booking.proposal?.case || {};
   const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } };
   const updated = await bookings.transition(booking, [booking.status], { proposal, problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(), ...fields },
-  ['done', 'payment_failed'].includes(booking.status) ? money.unclaimed('charge_claimed_at') : undefined);
+  (q) => asRead(booking)(['done', 'payment_failed'].includes(booking.status) ? money.unclaimed('charge_claimed_at')(q) : q));
   await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'problem_resolved', data: { resolution, ...(note ? { note } : {}) }, visibleTo: 'both' });
   return updated;
 }
@@ -115,6 +120,10 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     return booking;
   }
   if (!open && body.action !== 'refund') throw new CrewDayError(409, 'NO_OPEN_PROBLEM', 'This visit has no open problem.');
+  const accepting = booking.proposal?.case?.offer;
+  if (open && accepting?.kind === 'lower_price' && accepting.status === 'accepted' && Date.parse(accepting.answered_at) > Date.now() - ACCEPTING_MS) {
+    throw new CrewDayError(409, 'CHANGED', 'The household just accepted the crew\'s offer. Refresh to see how it settled.');
+  }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
     const settled = await settle(booking, day, operatorId, body.action === 'release' ? 'released' : 'resolved', note,
@@ -129,7 +138,16 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   const amount = body.amount_cents == null ? left : Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount <= 0 || amount > left) throw invalid(`Give back from $0.01 to ${rules.formatReceipt(left)}.`, 'amount_cents');
   if (booking.status === 'paid') {
-    await refundPaid(booking, amount, operatorId);
+    // The crew's open offer closes first, so nobody accepts it while this money goes back.
+    const offer = booking.proposal?.case?.offer;
+    const withOffer = (from, status) => ({ proposal: { ...from.proposal, case: { ...from.proposal.case, offer: { ...offer, status } } } });
+    const taken = offer?.status === 'open' ? await bookings.transition(booking, ['paid'], withOffer(booking, 'replaced'), asRead(booking)) : booking;
+    try {
+      await refundPaid(taken, amount, operatorId);
+    } catch (err) {
+      if (taken !== booking) await bookings.transition(taken, ['paid'], withOffer(taken, 'open'), asRead(taken)).catch(() => {});
+      throw err;
+    }
     const now = await bookings.loadBooking(booking.id);
     const settled = await settle(now, day, operatorId, amount === left ? 'refunded' : 'partial_refund', note);
     if (settled.status === 'paid') await money.resumePayout(settled);
