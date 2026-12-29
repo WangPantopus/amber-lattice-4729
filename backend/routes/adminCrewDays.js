@@ -14,12 +14,15 @@ const changes = require('../services/crewDay/changes');
 const problems = require('../services/crewDay/problems');
 const requests = require('../services/crewDay/requests');
 const store = require('../services/crewDay/store');
+const paidRoutes = require('../services/crewDay/paidRoutes');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
 
 router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'))));
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
+// Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
+router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
 router.post('/requests/:id', answer('admin_request', async (req) => {
   await requests.answer(req.params.id, req.user.id, req.body || {});
   return { answered: true };

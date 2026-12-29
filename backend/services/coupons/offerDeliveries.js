@@ -209,18 +209,22 @@ async function offerView(loaded, redemption = null, viewer = null) {
   };
 }
 
+// A scheduled order can still be waiting on its payment after the original checkout timer.
+function held(row) {
+  return row.status === 'reserved' && (row.awaitingOrderPayment === true || Date.parse(row.reserved_until) > Date.now());
+}
+
 /**
  * A coupon's state for someone in its household. What the order came to is for whoever used it alone (online, whoever
  * paid: `paid_by`, offerRedemptions.redemptionForDelivery): the rest of the home sees that it was used, and what it took off.
  */
 function redemptionView(row, viewer = null) {
-  // A hold that ran out is no hold: the coupon is the resident's to use again.
-  const held = row.status === 'reserved' && Date.parse(row.reserved_until) > Date.now();
+  const inCheckout = held(row);
   const usedBy = row.payment_id ? row.paid_by : row.user_id;
   return {
     id: row.id,
-    status: row.status === 'reserved' && !held ? 'clipped' : row.status === 'pending' ? 'clipped' : row.status,
-    reserved_until: held ? row.reserved_until : null,
+    status: row.status === 'reserved' && !inCheckout ? 'clipped' : row.status === 'pending' ? 'clipped' : row.status,
+    reserved_until: inCheckout && !row.awaitingOrderPayment ? row.reserved_until : null,
     redeemed_at: row.redeemed_at || null,
     discount_applied_cents: row.discount_applied_cents ?? null,
     order_total_cents: viewer?.id && viewer.id === usedBy ? row.order_total_cents ?? null : null,
@@ -234,6 +238,6 @@ async function campaignsOn(userOrId) {
 }
 
 module.exports = {
-  FLAG, EARN_FLAG, LIVE_CAMPAIGN, UUID, fail, loadDelivery, readableDelivery, isExpired, offerView, redemptionView, termsOf, creativeOf,
+  FLAG, EARN_FLAG, LIVE_CAMPAIGN, UUID, fail, loadDelivery, readableDelivery, isExpired, held, offerView, redemptionView, termsOf, creativeOf,
   redemptionModeOf, businessCard, campaignsOn,
 };

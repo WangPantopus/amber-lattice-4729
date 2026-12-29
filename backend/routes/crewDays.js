@@ -22,7 +22,9 @@ const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
+const cases = require('../services/crewDay/cases');
 const changes = require('../services/crewDay/changes');
+const extras = require('../services/crewDay/extras');
 const requests = require('../services/crewDay/requests');
 
 const router = express.Router();
@@ -101,12 +103,14 @@ router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, 
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
 router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
-router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => bookings.answerExtra(id, who, body)));
+router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => extras.answer(id, who, body)));
 router.post('/visits/:id/looks-good', visit('looks_good', async (id, who) => {
   const { booking, day } = await own(id, who);
   return money.confirm(booking, day, who);
 }));
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
+router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
+router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
 router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
 
@@ -165,13 +169,17 @@ router.post('/homes/:id/messages', verifyToken, home('message', async (id, userI
 router.post('/homes/:id/quote', verifyToken, home('quote', (id, userId, body) => bookings.sendQuote(id, userId, body)));
 router.post('/homes/:id/decline', verifyToken, home('decline', (id, userId, body) => bookings.declineHome(id, userId, body)));
 router.post('/homes/:id/release', verifyToken, home('release', (id, userId, body) => bookings.release(id, userId, body)));
-router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => bookings.proposeExtra(id, userId, body)));
-router.delete('/homes/:id/extra', verifyToken, home('extra_withdraw', (id, userId) => bookings.withdrawExtra(id, userId)));
+router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => extras.propose(id, userId, body)));
+router.post('/homes/:id/extra-note', verifyToken, home('extra_note', (id, userId, body) => extras.tell(id, userId, body)));
+router.delete('/homes/:id/extra', verifyToken, home('extra_withdraw', (id, userId) => extras.withdraw(id, userId)));
 router.post('/homes/:id/propose-dates', verifyToken, home('propose_dates', (id, userId, body) => changes.proposeForHome(id, userId, body)));
 router.post('/homes/:id/on-the-way', verifyToken, home('on_the_way', (id, userId, body) => dayOf.onTheWay(id, userId, body)));
 router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf.startWork(id, userId)));
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
 router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => dayOf.markDone(id, userId, body)));
-router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: 'done', buffer: req.file?.buffer }), 201));
+router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
+router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
+router.post('/homes/:id/problem-appeal', verifyToken, home('problem_appeal', (id, userId, body) => cases.appealByCrew(id, userId, body)));
+router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: ['extra', 'answer'].includes(req.body?.purpose) ? req.body.purpose : 'done', buffer: req.file?.buffer }), 201));
 
 module.exports = router;
