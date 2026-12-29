@@ -6,6 +6,7 @@
 //  already there, which open large.
 //
 
+import ImageIO
 import PhotosUI
 import SwiftUI
 
@@ -19,6 +20,8 @@ final class CrewDayPhotoTray {
         var preview: UIImage?
         /// One sent earlier.
         var url: String?
+        /// When it was taken: now for the camera, else what the picture says of itself; nil where it says nothing.
+        var takenAt: Date?
     }
 
     /// The phone couldn't write a picture down.
@@ -59,7 +62,7 @@ final class CrewDayPhotoTray {
 
     /// Each picture small enough to send, up, and in the tray. Answers whether any went up.
     @discardableResult
-    func add(_ count: Int, _ read: (Int) async -> Data?) async -> Bool {
+    func add(_ count: Int, isJustTaken: Bool = false, _ read: (Int) async -> Data?) async -> Bool {
         guard !isSending, count > 0 else { return false }
         isSending = true
         problem = nil
@@ -70,7 +73,7 @@ final class CrewDayPhotoTray {
                 problem = "That picture couldn't be read."
                 continue
             }
-            let photo = Photo(preview: preview)
+            let photo = Photo(preview: preview, takenAt: isJustTaken ? Date() : Self.takenAt(data))
             photos.append(photo)
             do {
                 let path = try await store(jpeg)
@@ -82,6 +85,21 @@ final class CrewDayPhotoTray {
             }
         }
         return added
+    }
+
+    private static func takenAt(_ data: Data) -> Date? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let all = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let exif = all[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        if let offset = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String {
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
+            return formatter.date(from: taken + offset)
+        }
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return formatter.date(from: taken)
     }
 
     func remove(_ photo: Photo) {
@@ -146,7 +164,7 @@ struct CrewDayPhotoPicker: View {
         }
         .fullScreenCover(isPresented: $takesPhoto) {
             SystemCameraPicker(isPresented: $takesPhoto) { image in
-                Task { if await tray.add(1, { _ in image.jpegData(compressionQuality: 0.9) }) { onChange?() } }
+                Task { if await tray.add(1, isJustTaken: true, { _ in image.jpegData(compressionQuality: 0.9) }) { onChange?() } }
             }
             .ignoresSafeArea()
             .sheetLeavesScreenColumn()

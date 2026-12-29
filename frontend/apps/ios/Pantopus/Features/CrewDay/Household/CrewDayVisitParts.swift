@@ -55,6 +55,7 @@ struct CrewDayWorkPanel: View {
         CrewDayPanel(title: "What \(crew) sent", identifier: "crewDay.work") {
             CrewDayPhotoGrid(photos: work.photos, label: "Photo of the finished work", leads: true)
             if let summary = work.summary { CrewDayWords(text: summary) }
+            if let received = work.receivedText { CrewDayQuietLine(icon: .clock, text: received) }
         }
     }
 }
@@ -122,8 +123,13 @@ struct CrewDayReportPanel: View {
 
     var body: some View {
         CrewDayPanel(title: "Your report", identifier: "crewDay.report") {
-            Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-            if let note = problem.note { CrewDayWords(text: note) }
+            // One press pauses the charge; until they say more, nothing is put into their mouth.
+            if problem.needsWords, problem.photos.isEmpty {
+                CrewDayWords(text: "You paused the charge. Say what's wrong, so the crew can put it right.")
+            } else {
+                Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                if let note = problem.note { CrewDayWords(text: note) }
+            }
             CrewDayPhotoGrid(photos: problem.photos, label: "Photo from your report")
             if let outcome = problem.outcomeText, !outcome.isEmpty {
                 CrewDayWords(text: outcome)

@@ -181,8 +181,13 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/done`: photos and a summary. Route `backend/routes/crewDays.js:170`.
-    static func done(home id: String, photoPaths: [String], summary: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/done", body: Done(photoPaths: photoPaths, summary: summary))
+    /// `capturedAt` is when the photos were taken, by the phone's own clock; it decides nothing.
+    static func done(home id: String, photoPaths: [String], summary: String, capturedAt: Date?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/done", body: Done(
+            photoPaths: photoPaths,
+            summary: summary,
+            capturedAt: capturedAt?.formatted(.iso8601)
+        ))
     }
 
     private struct Quote: Encodable {
@@ -198,10 +203,12 @@ enum CrewDayCrewEndpoints {
     private struct Done: Encodable {
         let photoPaths: [String]
         let summary: String
+        let capturedAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case summary
             case photoPaths = "photo_paths"
+            case capturedAt = "captured_at"
         }
     }
 }

@@ -111,7 +111,7 @@ struct CrewDayCaseAnswer: View {
 
     var body: some View {
         let can = problem.can
-        if can?.answer == true || can?.help == true || can?.appeal == true {
+        if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true {
             VStack(spacing: Spacing.s3) {
                 if can?.answer == true, let offer = problem.offer {
                     PrimaryButton(title: yes(offer), isLoading: model.busy == "case_accept", isEnabled: model.busy == nil) {
@@ -124,6 +124,13 @@ struct CrewDayCaseAnswer: View {
                         isEnabled: model.busy == nil
                     ) { await model.answer(offer, "decline") }
                         .accessibilityIdentifier("crewDay.case.decline")
+                }
+                if can?.withdraw == true {
+                    CrewDayQuietButton(title: "It was a mistake. Unpause.", isBusy: model.busy == "case_withdraw") {
+                        Task { await model.takeBackReport() }
+                    }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.case.withdraw")
                 }
                 if can?.help == true {
                     CrewDayIconButton(title: "Ask Pantopus to help", icon: .lifeBuoy, isBusy: model.busy == "case_help") {

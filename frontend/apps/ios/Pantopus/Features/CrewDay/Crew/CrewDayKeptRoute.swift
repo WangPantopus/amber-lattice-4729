@@ -30,17 +30,24 @@ struct CrewDayKeptRoute: Codable, Hashable {
     let date: String
     let stops: [CrewDayWork]
 
-    /// The stops of today that can still be worked on; nil once there are none, or the route went to somebody else.
-    init?(_ day: CrewDayDetailDTO, account: String) {
-        let today = CrewDayClock.day(Date())
-        guard day.onRoute != false, let route = day.routes.first(where: { $0.date == today }) else { return nil }
-        let open = route.stops.enumerated().filter { _, home in
-            home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+    /// Today, and yesterday: a report finished late in the evening may still be written after midnight.
+    @MainActor static var dates: [String] {
+        [0, -1].map { CrewDayClock.day(CrewDayClock.fromToday($0)) }
+    }
+
+    /// The stops that can still be worked on; nil once there are none, or the route went to somebody else.
+    @MainActor init?(_ day: CrewDayDetailDTO, account: String) {
+        guard day.onRoute != false else { return nil }
+        // Today's first: yesterday's counts only while something of it is still to report.
+        let left = Self.dates.compactMap { date in day.routes.first { $0.date == date } }.map { route in
+            (date: route.date, stops: route.stops.enumerated().filter { _, home in
+                home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+            })
         }
-        guard !open.isEmpty else { return nil }
+        guard let (date, open) = left.first(where: { !$0.stops.isEmpty }) else { return nil }
         self.account = account
         dayId = day.id
-        date = today
+        self.date = date
         stops = open.map { index, home in
             CrewDayWork(
                 homeId: home.id,

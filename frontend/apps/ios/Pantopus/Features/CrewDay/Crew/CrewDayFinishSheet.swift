@@ -189,7 +189,10 @@ struct CrewDayFinishSheet: View {
             for gone in report.photos where !names.contains(gone.id) {
                 reports.forget(gone.id, of: report)
             }
-            report.photos = names.map { name in report.photos.first { $0.id == name } ?? .init(id: name, addedAt: Date()) }
+            report.photos = names.map { name in
+                report.photos.first { $0.id == name }
+                    ?? .init(id: name, addedAt: Date(), takenAt: tray.photos.first { $0.path == name }?.takenAt)
+            }
         }
     }
 

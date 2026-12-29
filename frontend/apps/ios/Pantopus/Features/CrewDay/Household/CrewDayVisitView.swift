@@ -160,19 +160,30 @@ struct CrewDayVisitView: View {
         }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
-        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
-            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
+        asked(visit)
+        if !visit.steps.isEmpty {
+            CrewDayPanel(title: "Step by step", identifier: "crewDay.steps") { CrewDayStepList(steps: visit.steps) }
+                .crewDaySection(.leading, 4)
         }
-        if visit.canShareAddress { sharing(visit).crewDaySection(.leading, 4) }
-        if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 4) }
         if visit.quote != nil || visit.agreement != nil { price(visit).crewDaySection(.trailing, 5) }
         included(visit).crewDaySection(.leading, 6)
         if let crew = day.crew {
             CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 7)
         }
         messages(visit).crewDaySection(.trailing, 8)
+        if visit.agreement != nil, !visit.whoSees.isEmpty { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(.trailing, 8) }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
+    }
+
+    /// While the price is worked out, or waits for a yes.
+    @ViewBuilder
+    private func asked(_ visit: CrewDayVisitDTO) -> some View {
+        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
+            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
+        }
+        if visit.canShareAddress { sharing(visit).crewDaySection(.leading, 4) }
+        if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 4) }
     }
 
     @ViewBuilder
@@ -236,7 +247,10 @@ struct CrewDayVisitView: View {
             CrewDayCaseOffer(problem: problem, offer: offer, isHousehold: true, isPaid: isPaid).crewDaySection(.leading, order)
         }
         if problem.can != nil { CrewDayCaseAnswer(problem: problem, model: model).crewDaySection(.leading, order) }
-        CrewDayReportPanel(problem: problem).crewDaySection(.leading, order)
+        // Paying is still open only where the case is about a late report: the household reported nothing.
+        if problem.status != "open" || !visit.actions.contains(where: { $0.key == "looks_good" }) {
+            CrewDayReportPanel(problem: problem).crewDaySection(.leading, order)
+        }
         CrewDayCaseHistory(problem: problem).crewDaySection(.leading, order)
     }
 
@@ -285,9 +299,11 @@ struct CrewDayVisitView: View {
         }
         .id(Self.thread)
     }
+}
 
-    // MARK: What the household can do
+// MARK: - What the household can do
 
+extension CrewDayVisitView {
     /// Once reserved, leaving and "Something's wrong" wait quietly at the end of the page, never among the main steps.
     private static func foot(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
         guard visit.agreement != nil else { return [] }
@@ -309,7 +325,9 @@ struct CrewDayVisitView: View {
     /// The actions that stand among the page's steps: the others are at its foot, or in a section of their own.
     private func offered(_ visit: CrewDayVisitDTO) -> [CrewDayActionDTO] {
         let elsewhere = (docked + Self.foot(visit)).map(\.key) + (Stage(visit) == .receipt ? ["receipt", "report"] : [])
-        return visit.actions.filter { !elsewhere.contains($0.key) }
+        let shown = visit.actions.filter { !elsewhere.contains($0.key) }
+        // What leads stands first, wherever the server lists it.
+        return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
     }
 
     /// With nothing to do or say the section goes, its gap with it.

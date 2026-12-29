@@ -157,6 +157,11 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/problem", body: [String: String]())
     }
 
+    /// `POST /visits/:id/problem-withdraw`: it was a mistake, and the time to look goes on.
+    static func takeBackProblem(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem-withdraw", body: [String: String]())
+    }
+
     /// `POST /visits/:id/problem-answer`: yes or no to the crew's offer, for exactly the total it saw, or a hand from support.
     static func answerOffer(visit id: String, offer: CrewDayProblemDTO.Offer?, answer: String) -> Endpoint {
         let total = answer == "accept" && offer?.kind == "lower_price" ? offer?.totalCents : nil

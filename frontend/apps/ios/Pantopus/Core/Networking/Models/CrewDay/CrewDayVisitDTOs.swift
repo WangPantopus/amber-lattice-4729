@@ -47,6 +47,11 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @Kept var cancelText: String
         @KeptPart var payText: String?
         @KeptPart var ifShortText: String?
+        /// When the card is used, before anything is.
+        @KeptList var cardSteps: [CrewDayStepDTO]
+        @KeptList var whoSees: [CrewDayLineOfWordsDTO]
+        /// The words beside "may I arrange this work"; nil from a server that doesn't ask.
+        @KeptPart var permissionText: String?
 
         private enum CodingKeys: String, CodingKey {
             case no, items, scope
@@ -56,6 +61,9 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
             case cancelText = "cancel_text"
             case payText = "pay_text"
             case ifShortText = "if_short_text"
+            case cardSteps = "card_steps"
+            case whoSees = "who_sees"
+            case permissionText = "permission_text"
         }
     }
 
@@ -100,6 +108,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     struct Work: Decodable, Hashable {
         @KeptPart var summary: String?
         @KeptList var photos: [CrewDayPhotoDTO]
+        @KeptPart var receivedText: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case summary, photos
+            case receivedText = "received_text"
+        }
     }
 
     struct ProblemKind: Decodable, Hashable, Identifiable {
@@ -159,10 +173,14 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
+    /// Once reserved: what happened and what comes.
+    @KeptList var steps: [CrewDayStepDTO]
+    @KeptList var whoSees: [CrewDayLineOfWordsDTO]
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts
+        case thread, calendar, receipts, steps
+        case whoSees = "who_sees"
         case extraLast = "extra_last"
         case paidRoutes = "paid_routes"
         case addressShared = "address_shared"
@@ -330,9 +348,12 @@ struct CrewDayReserveBody: Encodable {
     let totalCents: Int
     let consent: Bool
     let setupIntentId: String
+    /// The household says it may arrange this work; left out where the server didn't ask.
+    let mayArrange: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case consent
+        case mayArrange = "may_arrange"
         case quoteNo = "quote_no"
         case totalCents = "total_cents"
         case setupIntentId = "setup_intent_id"

@@ -192,6 +192,7 @@ struct CrewDayHomeView: View {
                 .accessibilityAddTraits(.isHeader)
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
             if let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
+            CrewDayDue(home: home)
             if home.address == nil, let opens = home.opensText {
                 CrewDayQuietLine(icon: .mapPin, text: opens)
             } else if home.address == nil, ["reserved", "ready", "waiting"].contains(home.state.group), home.priceCents != nil {
@@ -225,7 +226,7 @@ struct CrewDayHomeView: View {
     private func known(_ home: CrewDayHomeDTO) -> [CrewDayActionDTO] {
         // A finished report has its own card, with its own buttons.
         let isFinished = [.waiting, .needsYou].contains(reports.report(of: home.id)?.stage)
-        return home.actions.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }
+        return home.steps.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }
     }
 
     /// Every step of a visit but the next one.
@@ -270,14 +271,17 @@ struct CrewDayHomeView: View {
     }
 
     private static let icons: [String: PantopusIcon] = [
-        "cant_get_in": .lock, "extra": .pencil, "extra_note": .pencil, "new_time": .calendar, "on_the_way": .clock, "start": .hammer
+        "cant_get_in": .lock, "extra": .pencil, "extra_note": .pencil, "new_time": .calendar, "on_the_way": .clock, "start": .hammer,
+        "done": .check
     ]
 
     /// What to do when the next step can't be done, each in the server's words.
     private func ifOff(_ home: CrewDayHomeDTO) -> some View {
         CrewDayPanel(title: "If something's off", identifier: "crewDay.home.off") {
             // Without signal nobody can tap Start, and it is easily forgotten: finished work can be reported all the same.
-            if home.actions.contains(where: { $0.key == "start" }), reports.report(of: home.id) == nil {
+            // A server that takes a report without a Start offers it by itself.
+            if home.actions.contains(where: { $0.key == "start" }), !home.actions.contains(where: { $0.key == "done" }),
+               reports.report(of: home.id) == nil {
                 CrewDayIconButton(title: "We already did this one", icon: .check) { model.sheet = .finish }
                     .accessibilityIdentifier("crewDay.home.alreadyDone")
             }

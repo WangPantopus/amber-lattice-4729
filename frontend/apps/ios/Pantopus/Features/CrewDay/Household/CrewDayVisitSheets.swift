@@ -58,47 +58,82 @@ private struct CrewDayReserveSheet: View {
     @State private var agrees = false
     /// Reserve was pressed before the tick: what is missing is said, never hidden behind a button that can't be pressed.
     @State private var pressed = false
+    @State private var mayArrange = false
+    /// The page before this one is done, or the server doesn't ask for it.
+    @State private var isReviewing = false
     private static let consent = "crewDay.consent"
 
     var body: some View {
-        CrewDaySheet(title: "Review and reserve", isBusy: model.card.isWorking, detents: [.large], onClose: model.close) {
-            CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
-            if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
-            CrewDayChecks(items: visit.day.included)
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                if !visit.day.excluded.isEmpty {
-                    CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".")
-                }
-                if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
-                CrewDayLabelled(label: "Canceling:", text: quote.cancelText)
-                if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
-                if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
+        if let permission = quote.permissionText, !permission.isEmpty, !isReviewing {
+            CrewDayBeforeReserve(
+                permission: permission,
+                whoSees: quote.whoSees,
+                mayArrange: $mayArrange,
+                onClose: model.close
+            ) { isReviewing = true }
+        } else {
+            review
+        }
+    }
+
+    private var review: some View {
+        CrewDaySheet(
+            title: "Review and reserve",
+            closes: isReviewing ? "Back" : "Cancel",
+            isBusy: model.card.isWorking,
+            detents: [.large],
+            onClose: stepBack
+        ) { terms } dock: { payment }
+    }
+
+    private func stepBack() {
+        if isReviewing { isReviewing = false } else { model.close() }
+    }
+
+    @ViewBuilder private var terms: some View {
+        CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
+        if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
+        CrewDayChecks(items: visit.day.included)
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if !visit.day.excluded.isEmpty {
+                CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".")
             }
-            CrewDayQuietLine(icon: .creditCard, text: "You add your card in the next step. It's saved for this visit only.")
-            CrewDayChoice(
-                title: quote.consentText,
-                isBox: true,
-                isSentence: true,
-                isMissing: pressed && !agrees,
-                isOn: agrees
-            ) { agrees.toggle() }
-                .disabled(model.card.isWorking)
-                .id(Self.consent)
-                .accessibilityIdentifier(Self.consent)
-        } dock: {
-            CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
-            if let paying = quote.payText, !paying.isEmpty {
-                Text(paying)
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
+            if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
+            CrewDayLabelled(label: "Canceling:", text: quote.cancelText)
+            if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
+            if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
+        }
+        if !quote.cardSteps.isEmpty {
+            CrewDayPanel(title: "When your card is used", identifier: "crewDay.cardSteps") {
+                CrewDayStepList(steps: quote.cardSteps, saysState: false)
             }
-            CrewDayReserveButton(total: quote.totalCents, isWorking: model.card.isWorking, consent: agrees ? nil : Self.consent) {
-                pressed = true
-                if agrees { await model.reserve(quote) }
-            }
+        }
+        CrewDayQuietLine(icon: .creditCard, text: "You add your card in the next step. It's saved for this visit only.")
+        CrewDayChoice(
+            title: quote.consentText,
+            isBox: true,
+            isSentence: true,
+            isMissing: pressed && !agrees,
+            isOn: agrees
+        ) { agrees.toggle() }
+            .disabled(model.card.isWorking)
+            .id(Self.consent)
+            .accessibilityIdentifier(Self.consent)
+    }
+
+    @ViewBuilder private var payment: some View {
+        CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
+        if let paying = quote.payText, !paying.isEmpty {
+            Text(paying)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+        CrewDayReserveButton(total: quote.totalCents, isWorking: model.card.isWorking, consent: agrees ? nil : Self.consent) {
+            pressed = true
+            if agrees { await model.reserve(quote, mayArrange: isReviewing ? mayArrange : nil) }
         }
     }
 

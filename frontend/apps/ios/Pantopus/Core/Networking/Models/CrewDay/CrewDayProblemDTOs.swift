@@ -71,9 +71,11 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         @Kept var propose: Bool
         @Kept var lowerPrice: Bool
         @Kept var finishDone: Bool
+        /// Nobody has added a word yet: a report made by mistake can be taken back.
+        @Kept var withdraw: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case answer, help, appeal, propose
+            case answer, help, appeal, propose, withdraw
             case lowerPrice = "lower_price"
             case finishDone = "finish_done"
         }

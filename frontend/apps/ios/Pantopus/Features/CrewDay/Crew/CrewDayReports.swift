@@ -21,6 +21,8 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
         /// Where the server keeps it, once it went up.
         var path: String?
         let addedAt: Date
+        /// When it was taken; nil where that isn't known, and then nobody is told a time.
+        var takenAt: Date?
     }
 
     enum Stage: String, Codable {
@@ -48,6 +50,11 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     /// When the worker finished it, by this device's clock: only to say so here. The server's clock starts everything else.
     var finishedAt: Date?
     var changedAt = Date()
+
+    /// When the last picture was taken, only where every one of them says so.
+    var takenAt: Date? {
+        photos.allSatisfy { $0.takenAt != nil } ? photos.compactMap(\.takenAt).max() : nil
+    }
 
     static let closedPlace = "A stop on your old route"
 
@@ -253,9 +260,12 @@ final class CrewDayReports {
                 report = now
             }
             guard stillWaiting(report) != nil else { return true }
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.done(home: report.homeId, photoPaths: report.photos.compactMap(\.path), summary: report.summary)
-            )
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.done(
+                home: report.homeId,
+                photoPaths: report.photos.compactMap(\.path),
+                summary: report.summary,
+                capturedAt: report.takenAt
+            ))
             // The server answers the same to a report sent twice; one made by somebody else stays as they wrote it.
             if let said = answer.home.summary, said != report.summary { reportedByOthers.insert(report.homeId) }
             sent.insert(report.homeId)
@@ -355,8 +365,8 @@ extension CrewDayReports {
     /// The signed-in worker's stops of today that still need a report.
     var workToday: [CrewDayWork] {
         guard let account else { return [] }
-        let today = CrewDayClock.day(Date())
-        let stops = routes.filter { $0.account == account && $0.date == today }.flatMap(\.stops)
+        let dates = CrewDayKeptRoute.dates
+        let stops = routes.filter { $0.account == account && dates.contains($0.date) }.flatMap(\.stops)
         // One that is only started still has to be finished.
         return stops.filter { stop in
             let stage = report(of: stop.homeId)?.stage
@@ -386,8 +396,8 @@ extension CrewDayReports {
     }
 
     private func keepRoutes(_ next: [CrewDayKeptRoute]) {
-        let today = CrewDayClock.day(Date())
-        let next = next.filter { $0.date == today }.sorted { $0.dayId < $1.dayId }
+        let dates = CrewDayKeptRoute.dates
+        let next = next.filter { dates.contains($0.date) }.sorted { $0.dayId < $1.dayId }
         guard next != routes else { return }
         routes = next
         CrewDayReportFiles.write(next)

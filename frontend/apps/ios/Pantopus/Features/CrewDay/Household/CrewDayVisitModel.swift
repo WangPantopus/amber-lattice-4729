@@ -123,6 +123,11 @@ final class CrewDayVisitModel {
         await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer))
     }
 
+    /// The report was a mistake: the charge goes on, with the time to look it had left.
+    func takeBackReport() async {
+        await run("case_withdraw", CrewDayEndpoints.takeBackProblem(visit: id), done: "Taken back. Your time to look goes on.")
+    }
+
     /// Approves the extra with another card, for the extra alone: the first hold stays as it is.
     func approveExtraWithAnotherCard() async {
         guard let extra = visit?.extra, busy == nil else { return }
@@ -156,14 +161,15 @@ final class CrewDayVisitModel {
     }
 
     /// Accepts the quote on the page, for the total it shows, with a card saved for it.
-    func reserve(_ quote: CrewDayVisitDTO.Quote) async {
+    func reserve(_ quote: CrewDayVisitDTO.Quote, mayArrange: Bool?) async {
         let visitId = id
         let booking = await card.run(visitId: visitId) { setupId in
             try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
                 quoteNo: quote.no,
                 totalCents: quote.totalCents,
                 consent: true,
-                setupIntentId: setupId
+                setupIntentId: setupId,
+                mayArrange: mayArrange
             )))
         }
         if let booking {

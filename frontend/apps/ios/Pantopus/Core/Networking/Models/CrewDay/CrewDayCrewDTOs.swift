@@ -171,6 +171,21 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var extraWaiting: CrewDayExtraDTO?
     @KeptPart var extraLast: CrewDayExtraLastDTO?
     @KeptPart var extraNote: CrewDayExtraNoteDTO?
+    /// By when the report is due, or that it is late; nil where there is no limit to name.
+    @KeptPart var reportByText: String?
+    @Kept var reportLate: Bool
+    @KeptPart var startedText: String?
+
+    /// What can be done here. A late report is the one thing left to do, however quietly the server lists it.
+    var steps: [CrewDayActionDTO] {
+        guard reportLate else { return actions }
+        return actions.map { action in
+            guard action.key == "done" else { return action }
+            var main = action
+            main.style = "primary"
+            return main
+        }
+    }
 
     /// When it opens for this reader, in the server's words.
     var opensText: String? {
@@ -189,6 +204,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case extraWaiting = "extra_waiting"
         case extraLast = "extra_last"
         case extraNote = "extra_note"
+        case reportByText = "report_by_text"
+        case reportLate = "report_late"
+        case startedText = "started_text"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"

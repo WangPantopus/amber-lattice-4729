@@ -19,7 +19,7 @@ struct CrewDayNextStop: View {
 
     /// One large step that changes as the visit goes: on our way, start, report.
     private var next: CrewDayActionDTO? {
-        home.actions.first { $0.style == "primary" && ["on_the_way", "start", "done"].contains($0.key) }
+        home.steps.first { $0.style == "primary" && ["on_the_way", "start", "done"].contains($0.key) }
     }
 
     var body: some View {
@@ -39,6 +39,7 @@ struct CrewDayNextStop: View {
                     .accessibilityAddTraits(.isHeader)
                 if let details = home.details { CrewDayWords(text: details, isQuiet: true) }
             }
+            CrewDayDue(home: home)
             if let note = home.accessNote, !note.isEmpty { CrewDayAccessNote(text: note) }
             if let note = home.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if next?.key == "on_the_way" { CrewDayArrivalPicker(minutes: $minutes) }
@@ -73,6 +74,22 @@ struct CrewDayNextStop: View {
         case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
         case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
         default: onOpen(.report)
+        }
+    }
+}
+
+/// When the work was started and by when its report is due, once the server names either.
+struct CrewDayDue: View {
+    let home: CrewDayHomeDTO
+
+    var body: some View {
+        if let started = home.startedText { CrewDayQuietLine(icon: .hammer, text: started) }
+        if let due = home.reportByText {
+            if home.reportLate {
+                CrewDayQuietLine(icon: .alertCircle, text: due)
+            } else {
+                CrewDayQuietLine(icon: .clock, text: due)
+            }
         }
     }
 }
