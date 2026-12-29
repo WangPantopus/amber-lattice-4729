@@ -7,7 +7,7 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import HomeFit, { fitText } from './HomeFit';
+import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
@@ -155,7 +155,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
               {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
-              <Offers offers={offers} waiting={Boolean(checking)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
+              <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}
                 onAskAgain={(offer) => void run(`again${offer.id}`, () => crewDays.askOfferAgain(offer.id), 'Asked. A fresh offer would show here.')} />
@@ -172,6 +172,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
             </div></Card>
           )}
           {page.role === 'joined' && request.homes_text && <Card title="Nearby"><p className="text-sm leading-5 text-app-text-strong">{request.homes_text} near {request.street_label} are interested. You never see which, and they never see yours.</p></Card>}
+          {page.role === 'starter' && request.fit && <Answers service={request.service} fit={request.fit} />}
           {page.role === 'starter' && asking && <button type="button" className={secondaryButton} onClick={() => { setFit(request.fit ?? {}); setMonths(request.months); setProblem(''); setSheet('details'); }}>Change my answers</button>}
           {(can.withdraw || can.leave) && <button type="button" className={`${quietButton} w-full`} onClick={() => { setProblem(''); setSheet('leave'); }}>{can.leave ? "I'm not interested any more" : 'Take back my request'}</button>}
         </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
-import { BadgeCheck, CalendarDays, Check, CircleAlert, CircleCheck, Clock, Info, Loader2, ShieldCheck, Star, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, CalendarDays, Check, CircleAlert, CircleCheck, Clock, Info, Loader2, Lock, ShieldCheck, Star, X, type LucideIcon } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { absoluteMediaUrl } from '@/lib/publicShare';
 
@@ -121,24 +121,7 @@ export function When({ children }: { children: ReactNode }) {
 }
 
 export function Checks({ items }: { items: string[] }) {
-  return <ul className="space-y-1.5">{items.map((item) => <li key={item} className="flex gap-2 text-sm leading-5 text-app-text-strong"><Check className="mt-0.5 h-4 w-4 flex-none text-app-success" aria-hidden />{item}</li>)}</ul>;
-}
-
-const DOTS: Record<crewDays.CrewDayStep['state'], [string, string]> = { done: ['border-app-success bg-app-success-solid', 'Done: '], now: ['border-primary-600 bg-app-surface', 'Now: '], next: ['border-app-border-strong bg-app-surface', 'Later: '] };
-
-/** What happened and what comes next, in order. */
-export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
-  return (
-    <ol>
-      {steps.map((step, i) => (
-        <li key={i} aria-current={step.state === 'now' ? 'step' : undefined} className="relative flex gap-3 pb-4 last:pb-0">
-          {i < steps.length - 1 && <span aria-hidden className={`absolute left-[0.6875rem] top-6 h-[calc(100%-1.5rem)] w-0.5 ${step.state === 'done' ? 'bg-app-success-solid' : 'bg-app-border'}`} />}
-          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${DOTS[step.state][0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
-          <span className="min-w-0"><span className="sr-only">{DOTS[step.state][1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span><span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span></span>
-        </li>
-      ))}
-    </ol>
-  );
+  return <ul className="space-y-1.5">{items.map((item, i) => <li key={`${item}${i}`} className="flex gap-2 text-sm leading-5 text-app-text-strong"><Check className="mt-0.5 h-4 w-4 flex-none text-app-success" aria-hidden />{item}</li>)}</ul>;
 }
 
 /** One of a few short answers, as buttons. */
@@ -154,12 +137,12 @@ export function Picks<T>({ legend, hint, name, options, value, onPick, crew = fa
   );
 }
 
-export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean }[] }) {
+export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean; /** Words of some length beside a short amount. */ wide?: boolean }[] }) {
   return (
     <dl className="divide-y divide-app-border-subtle">
       {rows.map((row, i) => (
         <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm leading-5">
-          <dt className={`max-w-[45%] flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
+          <dt className={`${row.wide ? 'max-w-[72%]' : 'max-w-[45%]'} flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
           <dd className={`min-w-0 break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
         </div>
       ))}
@@ -243,3 +226,24 @@ export function Photos({ photos, label, lead = false }: { photos: crewDays.CrewD
     </ul>
   );
 }
+
+const DOTS: Record<crewDays.CrewDayStep['state'], [string, string]> = { done: ['border-app-success bg-app-success-solid', 'Done: '], now: ['border-primary-600 bg-app-surface', 'Now: '], next: ['border-app-border-strong bg-app-surface', 'Later: '], failed: ['border-app-error bg-app-surface', 'Not done: '] };
+/** What happened and what comes next, in the server's words. */
+export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
+  return (
+    <ol>
+      {steps.map((step, i) => (
+        <li key={step.key ?? i} aria-current={step.state === 'now' ? 'step' : undefined} className="relative flex gap-3 pb-4 last:pb-0">
+          {i < steps.length - 1 && <span aria-hidden className={`absolute left-[0.6875rem] top-6 h-[calc(100%-1.5rem)] w-0.5 ${step.state === 'done' ? 'bg-app-success-solid' : 'bg-app-border'}`} />}
+          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${DOTS[step.state][0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
+          <span className="min-w-0"><span className="sr-only">{DOTS[step.state][1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Who reads the address and the rest, before it is asked for and while it is kept. */
+export const WhoSees = ({ lines, className = '', children }: { lines: crewDays.CrewDaySees[]; className?: string; children?: ReactNode }) => (
+  <Card title="Who sees your address" className={className}><ul className="space-y-2">{lines.map((line) => <li key={line.key} className="flex items-start gap-2 text-sm leading-5 text-app-text-strong"><Lock className="mt-0.5 h-4 w-4 flex-none text-app-text-secondary" aria-hidden />{line.text}</li>)}</ul>{children}</Card>
+);

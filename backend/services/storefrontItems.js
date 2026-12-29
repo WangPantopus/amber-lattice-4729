@@ -9,16 +9,17 @@
  * the words match, then what can be bought now, then distance. Nothing a business pays for changes it.
  *
  * An item can be ordered only while its business has ordering on (BusinessProfile.commerce_settings.ordering_enabled),
- * so `is_orderable` here is the item's own switch and the business's together. Stock is `in_stock` alone: how many are
- * left never leaves the server.
+ * so `is_orderable` here is the item's own switch and the business's together. Stock is `in_stock` alone, by the rule the
+ * shop's own page and the bag use (businessCommerce/storefront.js): how many are left never leaves the server.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { money, readByIds } = require('./businessMoney/shared');
+const { inStock } = require('./businessCommerce/storefront');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, sort_order';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const MAX_MATCHES_A_CHUNK = 400;
 
@@ -65,13 +66,13 @@ function textRank(item, text) {
 
 /**
  * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
- * Throws when the catalog can't be read.
+ * `itemIds`: only these items, all of them that match. Throws when the catalog can't be read.
  */
-async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false } = {}) {
+async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null } = {}) {
   if (!businessIds.length) return [];
-  return readByIds(businessIds, (ids) => {
+  return readByIds(itemIds || businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
-      .in('business_user_id', ids).eq('status', 'active')
+      .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active')
       .textSearch('search_tsv', lookFor(text), { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
@@ -135,13 +136,13 @@ function card(item, { ordering, bookable }) {
     price_text: priceText(item),
     image_url: item.image_url || null,
     is_orderable: item.is_orderable === true && ordering.has(String(item.business_user_id)),
-    in_stock: item.in_stock !== false,
+    in_stock: inStock(item),
     bookable: bookable.has(String(item.id)),
   };
 }
 
 const best = (text) => (a, b) => textRank(b, text) - textRank(a, text)
-  || Number(b.is_orderable === true && b.in_stock !== false) - Number(a.is_orderable === true && a.in_stock !== false)
+  || Number(b.is_orderable === true && inStock(b)) - Number(a.is_orderable === true && inStock(a))
   || (a.sort_order || 0) - (b.sort_order || 0);
 
 /**

@@ -101,6 +101,7 @@ enum SavedDrafts {
         UnfinishedInstructions.keepOnly(stays)
         UnfinishedItem.keepOnly(stays)
         KeptHandoverCodes.keepOnly(stays)
+        CrewDayReports.shared.keepOnly(accounts: stays)
     }
 }
 

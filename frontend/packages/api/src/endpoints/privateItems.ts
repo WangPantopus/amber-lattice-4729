@@ -112,7 +112,7 @@ export async function skipOwnerQuestion(id: string, key: string): Promise<{ key:
 /** Where an answer goes. Sent exactly as it is: the two kinds go to different services. */
 export interface Send { method: string; path: string; body?: Record<string, unknown> | null }
 export interface SellingControl extends OfferControl { send: Send }
-export interface SellingOffer extends Omit<InboxOffer, 'controls'> { audience: string; /** "A verified neighbor · about 2 mi", or a name. */ who_line: string | null; expires_at: string | null; controls: SellingControl[] }
+export interface SellingOffer extends Omit<InboxOffer, 'controls'> { audience: string; /** "Someone with a verified home · about 2 mi", or a name. */ who_line: string | null; expires_at: string | null; controls: SellingControl[] }
 export interface SellingItem {
   ref: ItemRef;
   audience: string;

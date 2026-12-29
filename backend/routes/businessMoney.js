@@ -577,7 +577,12 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
     if (!acting) return;
     const { getUserAccess } = require('../utils/businessPermissions');
     const access = await getUserAccess(businessId, req.user.id);
+    // A seat can be withdrawn between the membership check and this permissions read.
+    if (!access.hasAccess) {
+      return res.status(403).json({ error: "You're not on this business's team.", code: 'not_your_business' });
+    }
     const can = (perm) => access.permissions.includes(perm);
+    const canViewMoney = can('finance.view');
     const [payLinksOn, tipsOn, refundsOn, statementOn, ready, business, feeRule] = await Promise.all([
       isFeatureEnabled('business_pay_links', String(businessId)),
       isFeatureEnabled('business_invoice_tips', String(businessId)),
@@ -585,14 +590,14 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       isFeatureEnabled('business_statement', String(businessId)),
       shared.payoutAccountReady(businessId).then(Boolean),
       payLinks.publicBusiness(businessId),
-      // What its customers cost it, in words (money loop): the founding banner and the Money screen say this.
-      senderQuote.feeRule(businessId).catch((err) => {
+      // The rule includes this business's negotiated rate, even when the dashboard only shows the founding banner.
+      canViewMoney ? senderQuote.feeRule(businessId).catch((err) => {
         logger.warn('Money hub fee rule skipped', { businessId, error: err.message });
         return null;
-      }),
+      }) : null,
     ]);
     res.json({
-      can_view: can('finance.view'),
+      can_view: canViewMoney,
       can_manage: can('finance.manage'),
       can_see_customers: can('insights.view'),
       // Wave C: show "Quote" in a customer's chat.
@@ -600,7 +605,7 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       switches: { pay_links: payLinksOn, invoice_tips: tipsOn, invoice_refunds: refundsOn, statement: statementOn },
       payouts_ready: ready,
       verified_published: Boolean(business?.verified && business?.published),
-      counter_qr_url: payLinksOn && business?.username ? payLinks.counterUrl(business.username) : null,
+      counter_qr_url: canViewMoney && payLinksOn && business?.username ? payLinks.counterUrl(business.username) : null,
       fee_rule: feeRule,
     });
   } catch (err) {
@@ -704,8 +709,11 @@ router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_
     const { error } = await supabaseAdmin.from('BusinessProfile').update({ counter_qr_tips_on: req.body.tips_on }).eq('business_user_id', businessId);
     if (error) throw error;
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.counter_qr_tips', metadata: { tips_on: req.body.tips_on } });
-    // The same shape as GET, so the apps don't read it again.
-    res.json((await counterQrView(businessId)) || { tips_on: req.body.tips_on });
+    // The setting was saved. Only return the full GET response if this actor
+    // can also read Money. A failed permission refresh leaves just the receipt.
+    const mayRead = await hasPermission(businessId, req.user.id, 'finance.view', { throwOnError: true }).catch(() => false);
+    const view = mayRead ? await counterQrView(businessId) : null;
+    res.json(view || { tips_on: req.body.tips_on });
   } catch (err) {
     sendError(res, err, 'Failed to change the counter QR', 'Counter QR change error');
   }
