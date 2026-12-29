@@ -335,7 +335,7 @@ private fun Arrived(
         when {
             sent.another -> "Someone else on the route reported it first. Theirs is the one the household sees."
             sent.earlier -> "The household sees that one. What you changed after it wasn't sent. Message them if it matters."
-            else -> "The household can look at it now. ${home.state.line.orEmpty()}".trim()
+            else -> "Pantopus has your report. ${home.state.line.orEmpty()}".trim()
         },
     ) {
         CrewDayButton("Back to the route", onRoute, Modifier.testTag("crewDay.report.route"))
