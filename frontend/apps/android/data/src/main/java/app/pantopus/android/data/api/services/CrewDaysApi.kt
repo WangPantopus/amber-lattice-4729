@@ -33,6 +33,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
+import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
@@ -182,6 +183,13 @@ interface CrewDaysApi {
     suspend fun answerExtra(
         @Path("id") bookingId: String,
         @Body body: CrewDayExtraAnswerBody,
+    ): CrewDayVisitResponse
+
+    /** Lets the crew read the address while it works out a price, or stops that. Route backend/routes/crewDays.js, `share-address` */
+    @POST("api/crew-days/visits/{id}/share-address")
+    suspend fun shareAddress(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayShareAddressBody,
     ): CrewDayVisitResponse
 
     /** Answers the crew's offer, or asks Pantopus for help. Route backend/routes/crewDays.js, `problem-answer` */

@@ -447,6 +447,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
                 CrewDayRowText("Goes ahead", ahead).takeUnless { over },
                 CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
+                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeUnless { over },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),

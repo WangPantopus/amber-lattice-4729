@@ -72,6 +72,9 @@ fun CrewDayPreviewScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f)) {
                 CrewDayColumn(padded = false) {
+                    Box(modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s4)) {
+                        CrewDayCreateSteps(CrewDayEditorViewModel.LOOK)
+                    }
                     val offer = day.offer()
                     CrewDayOfferView(offer, onOpenBusiness = null) {
                         offer.bookByLine?.let {
@@ -101,6 +104,7 @@ fun CrewDayPreviewScreen(
             ) {
                 CrewDayProblem(problem)
                 CrewDayPaused(day.paidRoutes)
+                day.rainCheck?.text?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
                 if (problem == null) CrewDayQuiet("Nobody sees it until you open it.", Modifier.fillMaxWidth(), TextAlign.Center)
                 CrewDayButton(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",
@@ -168,5 +172,6 @@ private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
         priceOptions = options,
         crew = crew,
         card = card,
+        rainDate = rainDate,
     )
 }

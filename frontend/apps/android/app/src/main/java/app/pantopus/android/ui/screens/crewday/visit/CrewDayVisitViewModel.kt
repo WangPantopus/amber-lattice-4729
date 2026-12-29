@@ -124,6 +124,7 @@ class CrewDayVisitViewModel
                     optionId = now.request?.optionId,
                     addOnIds = now.request?.addOnIds.orEmpty(),
                     note = now.request?.note.orEmpty(),
+                    shares = now.addressShared,
                 ),
             )
         }
@@ -145,6 +146,11 @@ class CrewDayVisitViewModel
                 }
             }
         }
+
+        fun shareAddress(on: Boolean) =
+            step("share_address", if (on) "The crew can see your address." else "The crew can't see your address now.") {
+                repository.shareAddress(id, on)
+            }
 
         fun removePricePhoto(path: String) {
             val paths = visit?.request?.photos.orEmpty().map { it.path } - path
