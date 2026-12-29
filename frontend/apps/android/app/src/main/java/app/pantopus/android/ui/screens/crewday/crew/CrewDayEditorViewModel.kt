@@ -297,9 +297,15 @@ class CrewDayEditorViewModel
         fun typeStreet(text: String) = ui { it.copy(street = text) }
 
         /** A rate takes back the word that the work isn't taxed, and the word clears the rate: only one of them holds. */
-        fun typeTax(text: String) = ui { it.copy(tax = text, form = it.form.copy(notTaxed = it.form.notTaxed && text.isBlank())) }
+        fun typeTax(text: String) = sayTax { it.copy(tax = text, form = it.form.copy(notTaxed = it.form.notTaxed && text.isBlank())) }
 
-        fun sayNotTaxed(on: Boolean) = ui { it.copy(tax = if (on) "" else it.tax, form = it.form.copy(notTaxed = on)) }
+        fun sayNotTaxed(on: Boolean) = sayTax { it.copy(tax = if (on) "" else it.tax, form = it.form.copy(notTaxed = on)) }
+
+        /** What was asked is being answered: the sentence that asked for it goes. */
+        private fun sayTax(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
+            _problem.value = null
+            ui(edit)
+        }
 
         fun setHome(line: CrewDayPriceLine) = ui { it.copy(homes = it.homes.map { old -> if (old.key == line.key) line else old }) }
 
