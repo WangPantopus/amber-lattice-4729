@@ -450,7 +450,7 @@ async function crewList(businessUserId, userId) {
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
   const [requests, prices, templates] = canEdit ? await Promise.all([asks.waitingFor(businessUserId), days.usualPrices(businessUserId), days.templatesOf(businessUserId, userId)]) : [[], [], []];
   return {
-    can_edit: canEdit, paid_routes: await paidRoutes.view('crew'), readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified }, fee_pct: fee.fee_pct,
+    can_edit: canEdit, paid_routes: await paidRoutes.view('crew'), readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
     requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
