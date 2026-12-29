@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
@@ -23,12 +24,16 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
+import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
@@ -178,6 +183,33 @@ interface CrewDaysApi {
     suspend fun answerExtra(
         @Path("id") bookingId: String,
         @Body body: CrewDayExtraAnswerBody,
+    ): CrewDayVisitResponse
+
+    /** Lets the crew read the address while it works out a price, or stops that. Route backend/routes/crewDays.js, `share-address` */
+    @POST("api/crew-days/visits/{id}/share-address")
+    suspend fun shareAddress(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayShareAddressBody,
+    ): CrewDayVisitResponse
+
+    /** Answers the crew's offer, or asks Pantopus for help. Route backend/routes/crewDays.js, `problem-answer` */
+    @POST("api/crew-days/visits/{id}/problem-answer")
+    suspend fun settleProblem(
+        @Path("id") bookingId: String,
+        @Body body: CrewDaySettleBody,
+    ): CrewDayVisitResponse
+
+    /** Takes back a report opened by mistake. Route backend/routes/crewDays.js, `problem-withdraw` */
+    @POST("api/crew-days/visits/{id}/problem-withdraw")
+    suspend fun withdrawProblem(
+        @Path("id") bookingId: String,
+    ): CrewDayVisitResponse
+
+    /** Once support has decided. Route backend/routes/crewDays.js, `problem-appeal` */
+    @POST("api/crew-days/visits/{id}/problem-appeal")
+    suspend fun appealProblem(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayNoteBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:101 */
@@ -371,6 +403,34 @@ interface CrewDayCrewApi {
         @Body body: CrewDayExtraBody,
     ): CrewDayHomeResponse
 
+    /** How the crew would put a problem right. Route backend/routes/crewDays.js, `problem-answer` */
+    @POST("api/crew-days/homes/{id}/problem-answer")
+    suspend fun answerProblem(
+        @Path("id") homeId: String,
+        @Body body: CrewDayProblemAnswerBody,
+    ): CrewDayHomeResponse
+
+    /** The agreed return visit is finished. Route backend/routes/crewDays.js, `problem-done` */
+    @POST("api/crew-days/homes/{id}/problem-done")
+    suspend fun finishProblem(
+        @Path("id") homeId: String,
+        @Body body: CrewDayProblemDoneBody,
+    ): CrewDayHomeResponse
+
+    /** Route backend/routes/crewDays.js, `problem-appeal` */
+    @POST("api/crew-days/homes/{id}/problem-appeal")
+    suspend fun appealProblem(
+        @Path("id") homeId: String,
+        @Body body: CrewDayNoteBody,
+    ): CrewDayHomeResponse
+
+    /** What someone without the right to price found. Route backend/routes/crewDays.js, `extra-note` */
+    @POST("api/crew-days/homes/{id}/extra-note")
+    suspend fun noteExtra(
+        @Path("id") homeId: String,
+        @Body body: CrewDayExtraNoteBody,
+    ): CrewDayHomeResponse
+
     /** Route backend/routes/crewDays.js:165 */
     @DELETE("api/crew-days/homes/{id}/extra")
     suspend fun withdrawExtra(
@@ -411,11 +471,12 @@ interface CrewDayCrewApi {
         @Body body: CrewDayDoneBody,
     ): CrewDayHomeResponse
 
-    /** One photo of the finished work. Route backend/routes/crewDays.js:171 */
+    /** One photo, `purpose` `done`, `extra` or `answer`. Route backend/routes/crewDays.js:171 */
     @Multipart
     @POST("api/crew-days/homes/{id}/uploads")
     suspend fun uploadWorkPhoto(
         @Path("id") homeId: String,
+        @Part("purpose") purpose: RequestBody,
         @Part photo: MultipartBody.Part,
     ): CrewDayUploadResponse
 }

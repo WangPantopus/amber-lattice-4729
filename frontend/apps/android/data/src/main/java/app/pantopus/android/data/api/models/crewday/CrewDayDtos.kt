@@ -79,11 +79,29 @@ data class CrewDayCardDto(
     val progress: CrewDayProgressDto? = null,
 )
 
+/** Whether new paid visits can be taken now, and why not, in words for whoever reads it. Missing: as before, they can. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPaidRoutesDto(
+    val open: Boolean = true,
+    val text: String? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayViewerDto(
     /** `crew`, `household` or `none`. */
     val role: String = "none",
     @Json(name = "booking_id") val bookingId: String? = null,
+)
+
+/** The backup date a crew names when it opens a day. Nothing is held for it, and each home still chooses. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRainDateDto(
+    val date: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    val text: String? = null,
 )
 
 /** The offer, the same for everyone: an invitation, the day of a visit, and a day near the person's home. */
@@ -115,6 +133,8 @@ data class CrewDayOfferDto(
     val card: CrewDayCardDto? = null,
     val viewer: CrewDayViewerDto? = null,
     @Json(name = "can_share") val canShare: Boolean = false,
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
+    @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -154,6 +174,43 @@ data class CrewDayExtraDto(
     @Json(name = "total_cents") val totalCents: Int = 0,
     /** What approving does to the card, said under the button before the tap. */
     @Json(name = "hold_text") val holdText: String? = null,
+    /** How much longer the crew stays for it. */
+    val minutes: Int? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    /** What the card is asked for beside its first hold: the extra alone, tax inside. */
+    @Json(name = "additional_cents") val additionalCents: Int? = null,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    /** "Answer by 10:42 AM". */
+    @Json(name = "expires_text") val expiresText: String? = null,
+    /** The server's clock as it answered: what is left is counted from it, never from the phone's. */
+    @Json(name = "server_now") val serverNow: String? = null,
+)
+
+/** How the last extra ended, in the server's words. */
+@JsonClass(generateAdapter = true)
+data class CrewDayExtraLastDto(
+    val id: String = "",
+    /** `approved`, `declined`, `withdrawn` or `expired`. */
+    val status: String = "",
+    val description: String = "",
+    val text: String? = null,
+)
+
+/** What someone on the route found and can't price; only the crew reads it. */
+@JsonClass(generateAdapter = true)
+data class CrewDayExtraNoteDto(
+    val description: String = "",
+    val minutes: Int? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "by_name") val byName: String? = null,
+)
+
+/** One hold on the card: the visit's own, and each extra's. */
+@JsonClass(generateAdapter = true)
+data class CrewDayHoldDto(
+    val label: String = "",
+    @Json(name = "amount_cents") val amountCents: Int = 0,
+    @Json(name = "state_text") val stateText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -175,6 +232,22 @@ data class CrewDayLineDto(
     @Json(name = "price_cents") val priceCents: Int = 0,
 )
 
+/** One step of a visit, or of what happens to the card: `state` is `done`, `now`, `next` or `failed`. A new [key] is drawn too. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStepDto(
+    val key: String = "",
+    val title: String = "",
+    val text: String? = null,
+    val state: String = "next",
+)
+
+/** One line on who sees the address or the access instructions, and from when; [key] picks its picture. */
+@JsonClass(generateAdapter = true)
+data class CrewDayWhoSeesDto(
+    val key: String = "",
+    val text: String = "",
+)
+
 /** The quote waiting for a yes, or the agreement as it stands: what is paid, for what, and the words that go with it. */
 @JsonClass(generateAdapter = true)
 data class CrewDayTermsDto(
@@ -192,6 +265,12 @@ data class CrewDayTermsDto(
     @Json(name = "card_status") val cardStatus: String? = null,
     /** What another card does at this moment, as a whole sentence. */
     @Json(name = "card_change_text") val cardChangeText: String? = null,
+    val holds: List<CrewDayHoldDto> = emptyList(),
+    /** "When your card is used", step by step. */
+    @Json(name = "card_steps") val cardSteps: List<CrewDayStepDto>? = null,
+    @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
+    /** Beside the tick that this person may arrange the work. */
+    @Json(name = "permission_text") val permissionText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -241,8 +320,62 @@ data class CrewDayAccessDto(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayWorkDto(
+    @Json(name = "received_text") val receivedText: String? = null,
     val summary: String? = null,
     val photos: List<CrewDayPhotoDto> = emptyList(),
+)
+
+/** How the crew offers to put a problem right: come back (`finish`), take money off (`lower_price`) or `explain`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOfferToSettleDto(
+    val id: String = "",
+    val kind: String = "",
+    /** `open`, `accepted`, `declined` or `replaced`. */
+    val status: String = "",
+    /** What is paid in the end, for a lower price. Zero is a real answer: nothing. */
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "tax_cents") val taxCents: Int? = null,
+    /** What is taken off, or comes back if it was paid. */
+    @Json(name = "back_cents") val backCents: Int? = null,
+    @Json(name = "visit_text") val visitText: String? = null,
+    val note: String? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "answer_by_text") val answerByText: String? = null,
+    /** To the crew, with the right to see money. */
+    @Json(name = "you_keep_cents") val youKeepCents: Int? = null,
+) {
+    val isOpen: Boolean get() = status == "open"
+}
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReturnDto(
+    /** `booked` or `reported`. */
+    val status: String = "",
+    @Json(name = "visit_text") val visitText: String? = null,
+    val note: String? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayCaseLineDto(
+    @Json(name = "at_text") val atText: String = "",
+    val who: String = "",
+    val text: String = "",
+)
+
+/** What this reader may do about a problem now. */
+@JsonClass(generateAdapter = true)
+data class CrewDayCaseCanDto(
+    val answer: Boolean = false,
+    val help: Boolean = false,
+    val appeal: Boolean = false,
+    val propose: Boolean = false,
+    @Json(name = "lower_price") val lowerPrice: Boolean = false,
+    @Json(name = "finish_done") val finishDone: Boolean = false,
+    /** Opened by mistake, and nothing was said yet: it can be taken back. */
+    val withdraw: Boolean = false,
+    /** Coming back to put it right; null from an older server. */
+    val finish: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -254,8 +387,21 @@ data class CrewDayProblemDto(
     val photos: List<CrewDayPhotoDto> = emptyList(),
     /** How Pantopus support closed it; null while it is open. */
     @Json(name = "outcome_text") val outcomeText: String? = null,
+    /** The crew's answer, as it was sent; a new one replaces it. */
+    val offer: CrewDayOfferToSettleDto? = null,
+    /** The agreed return visit. */
+    @Json(name = "return") val comingBack: CrewDayReturnDto? = null,
+    val history: List<CrewDayCaseLineDto> = emptyList(),
+    val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
+    /** One line on where the money stands. */
+    @Json(name = "money_text") val moneyText: String? = null,
+    /** The agreement before anything was taken off. */
+    @Json(name = "original_total_cents") val originalTotalCents: Int? = null,
 ) {
     val isOpen: Boolean get() = status == "open"
+
+    /** Opened with one press: nothing was said yet about what is wrong. */
+    val isBare: Boolean get() = isOpen && note.isNullOrBlank()
 }
 
 @JsonClass(generateAdapter = true)
@@ -289,11 +435,17 @@ data class CrewDayVisitDto(
     val visit: CrewDayVisitTimeDto = CrewDayVisitTimeDto(),
     val address: CrewDayAddressDto? = null,
     val request: CrewDayAskedDto? = null,
+    /** While a price is worked out: whether the crew may read the address, and whether that can be chosen now. */
+    @Json(name = "address_shared") val addressShared: Boolean = false,
+    @Json(name = "can_share_address") val canShareAddress: Boolean = false,
     val quote: CrewDayTermsDto? = null,
     val agreement: CrewDayTermsDto? = null,
     val extra: CrewDayExtraDto? = null,
+    @Json(name = "extra_last") val extraLast: CrewDayExtraLastDto? = null,
     val proposal: CrewDayDatesDto? = null,
     val access: CrewDayAccessDto? = null,
+    val steps: List<CrewDayStepDto>? = null,
+    @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
     val work: CrewDayWorkDto? = null,
     val problem: CrewDayProblemDto? = null,
     @Json(name = "problem_kinds") val problemKinds: List<CrewDayKindDto> = emptyList(),
@@ -302,6 +454,7 @@ data class CrewDayVisitDto(
     val thread: List<CrewDayThreadItemDto> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
     val calendar: CrewDayCalendarDto? = null,
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 /** A visit in a list: Your Crew Days and Today. */
@@ -444,6 +597,12 @@ data class CrewDayDetailsBody(
     @Json(name = "option_id") val optionId: String? = null,
     @Json(name = "add_on_ids") val addOnIds: List<String>? = null,
     val note: String? = null,
+    @Json(name = "share_address") val shareAddress: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayShareAddressBody(
+    val on: Boolean,
 )
 
 @JsonClass(generateAdapter = true)
@@ -458,6 +617,7 @@ data class CrewDayCardBody(
     @Json(name = "quote_no") val quoteNo: Int? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     val consent: Boolean? = null,
+    @Json(name = "may_arrange") val mayArrange: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -483,13 +643,24 @@ data class CrewDayExtraAnswerBody(
     val id: String,
     val approve: Boolean,
     @Json(name = "total_cents") val totalCents: Int,
+    /** Another card, for the extra alone. */
+    @Json(name = "setup_intent_id") val setupIntentId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class CrewDayReportBody(
-    val kind: String,
-    val note: String,
-    @Json(name = "photo_paths") val photoPaths: List<String>,
+    /** Without a kind and a note the case only opens, which pauses the money; what is wrong can follow. */
+    val kind: String? = null,
+    val note: String? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String>? = null,
+)
+
+/** The household's answer to an offer; [answer] `accept`, `decline` or `help`. */
+@JsonClass(generateAdapter = true)
+data class CrewDaySettleBody(
+    val answer: String,
+    @Json(name = "offer_id") val offerId: String? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)
