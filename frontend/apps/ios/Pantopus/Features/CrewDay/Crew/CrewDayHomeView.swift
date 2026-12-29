@@ -70,6 +70,7 @@ struct CrewDayHomeView: View {
         case let .answer(step): CrewDayCaseSheet(step: step, page: page, model: model)
         case let .extra(prices): CrewDayExtraSheet(page: page, prices: prices, model: model)
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
+        case .damage: CrewDayDamageSheet(page: page, model: model)
         case .finish:
             CrewDayFinishSheet(
                 work: .init(homeId: page.id, dayId: page.day.id, place: page.home.shownName, asked: page.included),
@@ -107,7 +108,8 @@ struct CrewDayHomeView: View {
         }
         steps(home).crewDaySection(.leading, 1)
         extra(home)
-        if isVisit(home), !others(home).isEmpty { ifOff(home).crewDaySection(.leading, 2) }
+        if isVisit(home), !others(home).isEmpty || home.offers("stop") { ifOff(home).crewDaySection(.leading, 2) }
+        CrewDayDamageNoted(damage: home.existingDamage).crewDaySection(.leading, 3)
         if home.note?.isEmpty == false || !page.requestPhotos.isEmpty {
             CrewDayPanel(title: "What they told you") {
                 if let note = home.note, !note.isEmpty { CrewDayWords(text: note) }
@@ -199,6 +201,7 @@ struct CrewDayHomeView: View {
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
             if let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
             CrewDayDue(home: home)
+            if let short = home.timeText { CrewDayQuietLine(icon: .alertCircle, text: short) }
             if home.address == nil, let opens = home.opensText {
                 CrewDayQuietLine(icon: .mapPin, text: opens)
             } else if home.address == nil, ["reserved", "ready", "waiting"].contains(home.state.group), home.priceCents != nil {
@@ -226,7 +229,7 @@ struct CrewDayHomeView: View {
     // MARK: What can be done
 
     private func isVisit(_ home: CrewDayHomeDTO) -> Bool {
-        home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+        home.actions.contains { CrewDayPageModel.steps.contains($0.key) }
     }
 
     private func known(_ home: CrewDayHomeDTO) -> [CrewDayActionDTO] {
@@ -278,7 +281,7 @@ struct CrewDayHomeView: View {
 
     private static let icons: [String: PantopusIcon] = [
         "cant_get_in": .lock, "extra": .pencil, "extra_note": .pencil, "new_time": .calendar, "on_the_way": .clock, "start": .hammer,
-        "done": .check
+        "done": .check, "here": .mapPin, "skip": .skipForward
     ]
 
     /// What to do when the next step can't be done, each in the server's words.
@@ -300,6 +303,11 @@ struct CrewDayHomeView: View {
                 } else {
                     CrewDayActionButton(action: action, busy: model.busy, perform: perform)
                 }
+            }
+            // A server that takes a stop takes this too; it has no action of its own.
+            if home.offers("stop") {
+                CrewDayIconButton(title: "Damage that was already here", icon: .alertCircle) { model.open(.damage) }
+                    .accessibilityIdentifier("crewDay.step.damage")
             }
         }
     }

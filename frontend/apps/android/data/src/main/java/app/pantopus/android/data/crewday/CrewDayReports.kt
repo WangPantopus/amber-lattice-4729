@@ -157,7 +157,19 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
-            hold(CrewDayKeptStop(me, home.id, businessId, home.label, reason, title, note.trim(), System.currentTimeMillis()))
+            hold(
+                CrewDayKeptStop(
+                    me,
+                    home.id,
+                    businessId,
+                    home.label,
+                    reason,
+                    title,
+                    note.trim(),
+                    System.currentTimeMillis(),
+                    manager = home.managerPhone,
+                ),
+            )
             CrewDayReportWorker.lookAfter(context)
             sendStop(home.id)
         }
