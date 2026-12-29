@@ -15,6 +15,8 @@ enum CrewDayPhotoPlace: Hashable {
     case price(visitId: String)
     case report(visitId: String)
     case work(homeId: String)
+    /// What the crew found, beside extra work it proposes.
+    case extra(homeId: String)
 }
 
 extension MultipartUploader {
@@ -24,6 +26,7 @@ extension MultipartUploader {
         case let .price(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "request"])
         case let .report(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "problem"])
         case let .work(id): ("/api/crew-days/homes/\(id)/uploads", [:])
+        case let .extra(id): ("/api/crew-days/homes/\(id)/uploads", ["purpose": "extra"])
         }
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)

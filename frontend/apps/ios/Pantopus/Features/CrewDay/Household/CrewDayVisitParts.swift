@@ -31,7 +31,17 @@ enum CrewDayPriceRows {
             total: visit.quote?.totalCents ?? visit.agreement?.totalCents ?? 0,
             tax: visit.quote?.taxCents ?? visit.agreement?.taxCents ?? 0
         )
-        if let agreement = visit.agreement { rows.append(.init(label: agreement.cardText, value: agreement.cardStatus)) }
+        if let agreement = visit.agreement {
+            // The bank shows each part by itself. One line says so while they stand alike.
+            let isOneState = Set(agreement.holds.map(\.stateText)).count == 1
+            let amounts = agreement.holds.map { CrewDayMoney.text($0.amountCents) }.formatted(.list(type: .and))
+            let apart = agreement.holds.count > 1 && isOneState ? "Your bank shows \(amounts)" : nil
+            rows.append(.init(label: agreement.cardText, value: agreement.cardStatus, under: apart))
+            // An extra has a hold of its own beside the first, which it never touches.
+            if agreement.holds.count > 1, !isOneState {
+                rows += agreement.holds.map { .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), under: $0.stateText) }
+            }
+        }
         return rows
     }
 }

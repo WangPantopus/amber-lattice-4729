@@ -130,9 +130,15 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
     }
 
-    /// `POST /visits/:id/extra-answer`: for exactly the total it saw. Route `backend/routes/crewDays.js:100`.
-    static func answerExtra(visit id: String, extra: CrewDayExtraDTO, approve: Bool) -> Endpoint {
-        let answer = ExtraAnswer(id: extra.id, approve: approve, totalCents: extra.totalCents)
+    /// `POST /visits/:id/share-address`: whether the crew reads the house number while it works out a price.
+    static func shareAddress(visit id: String, isOn: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/share-address", body: ["on": isOn])
+    }
+
+    /// `POST /visits/:id/extra-answer`: for exactly the total it saw, with the visit's card or another one for the extra alone.
+    /// Route `backend/routes/crewDays.js:100`.
+    static func answerExtra(visit id: String, extra: CrewDayExtraDTO, approve: Bool, setupIntentId: String? = nil) -> Endpoint {
+        let answer = ExtraAnswer(id: extra.id, approve: approve, totalCents: extra.totalCents, setupIntentId: setupIntentId)
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
     }
 
@@ -160,10 +166,12 @@ enum CrewDayEndpoints {
         let id: String
         let approve: Bool
         let totalCents: Int
+        let setupIntentId: String?
 
         private enum CodingKeys: String, CodingKey {
             case id, approve
             case totalCents = "total_cents"
+            case setupIntentId = "setup_intent_id"
         }
     }
 

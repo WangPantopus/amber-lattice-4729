@@ -90,18 +90,21 @@ struct CrewDayVisitView: View {
 
     // MARK: Paying or reporting, together at the foot
 
-    /// Pay and "Something's wrong" stay in reach together while the work is looked at. At the accessibility text sizes they
-    /// stand in the page, which they would half cover.
+    /// Yes and no stay in reach together: Pay and "Something's wrong" while the work is looked at, and the two answers to
+    /// extra work. At the accessibility text sizes they stand in the page, which they would half cover.
     private var docked: [CrewDayActionDTO] {
-        guard let visit = model.visit, !typeSize.isAccessibilitySize, visit.actions.contains(where: { $0.key == "looks_good" }) else {
-            return []
+        guard let visit = model.visit, !typeSize.isAccessibilitySize else { return [] }
+        for pair in [["looks_good", "report"], ["approve_extra", "decline_extra"]]
+            where visit.actions.contains(where: { $0.key == pair[0] }) {
+            return visit.actions.filter { pair.contains($0.key) }
         }
-        return visit.actions.filter { ["looks_good", "report"].contains($0.key) }
+        return []
     }
 
     private func dock(_ actions: [CrewDayActionDTO]) -> some View {
         CrewDayDock {
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            anotherCard
             // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
             let layout = WideLayout.isBigScreen
                 ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
@@ -124,6 +127,16 @@ struct CrewDayVisitView: View {
         }
     }
 
+    @ViewBuilder private var anotherCard: some View {
+        if model.extraNeedsCard, let extra = model.visit?.extra {
+            GhostButton(
+                title: "Try another card for \(CrewDayMoney.text(extra.additionalCents ?? extra.amountCents))",
+                isLoading: model.card.isWorking
+            ) { await model.approveExtraWithAnotherCard() }
+                .accessibilityIdentifier("crewDay.extra.card")
+        }
+    }
+
     // MARK: The sections
 
     @ViewBuilder
@@ -140,8 +153,14 @@ struct CrewDayVisitView: View {
         let day = visit.day
         header(visit).id(Self.top).crewDaySection(.leading, 0)
         state(visit).crewDaySection(.leading, 1)
+        if let extra = visit.extra {
+            CrewDayExtraPanel(visit: visit, extra: extra, onEnd: model.load).crewDaySection(.leading, 2)
+        } else if let last = visit.extraLast, visit.agreement != nil {
+            CrewDayExtraLast(last: last).crewDaySection(.leading, 2)
+        }
         if let problem = visit.problem { CrewDayReportPanel(problem: problem).crewDaySection(.leading, 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
+        if visit.canShareAddress { sharing(visit).crewDaySection(.leading, 4) }
         if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 4) }
         if visit.quote != nil || visit.agreement != nil { price(visit).crewDaySection(.trailing, 5) }
         included(visit).crewDaySection(.leading, 6)
@@ -169,7 +188,17 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func receipt(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         CrewDayPaidPanel(visit: visit) {
-            ForEach(visit.actions.filter { $0.key == "receipt" }) { action in
+            // The first agreement's receipt and each extra's own.
+            let receipts = visit.receipts.filter { $0.path != nil && !$0.invoiceId.isEmpty }
+            if receipts.count > 1 {
+                ForEach(receipts, id: \.invoiceId) { receipt in
+                    CrewDayIconButton(title: "Receipt: \(receipt.label), \(CrewDayMoney.text(receipt.amountCents))", icon: .fileText) {
+                        open(.invoice(id: receipt.invoiceId))
+                    }
+                    .accessibilityIdentifier("crewDay.receipt")
+                }
+            }
+            ForEach(visit.actions.filter { $0.key == "receipt" && receipts.count <= 1 }) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
                     CrewDayIconButton(title: action.label, icon: .fileText, perform: perform)
                         .accessibilityIdentifier("crewDay.action.receipt")
@@ -275,7 +304,10 @@ struct CrewDayVisitView: View {
     /// What the household can do now, the most useful first. While the day still needs homes, sharing it comes first.
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s3) {
-            if model.sheet == nil, docked.isEmpty { CrewDayProblemNote(text: model.problem) }
+            if model.sheet == nil, docked.isEmpty {
+                CrewDayProblemNote(text: model.problem)
+                anotherCard
+            }
             if visit.day.card != nil, visit.day.canShare {
                 VStack(spacing: 6) {
                     CrewDayShareButton(offer: visit.day, isMain: true)
@@ -285,7 +317,6 @@ struct CrewDayVisitView: View {
             ForEach(offered(visit)) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
                     CrewDayActionButton(action: action, busy: model.busy, perform: perform)
-                    if action.key == "approve_extra", let hold = visit.extra?.holdText { note(hold) }
                 }
             }
         }
@@ -328,6 +359,22 @@ private extension CrewDayVisitView {
             if !visit.day.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".") }
             if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
         }
+    }
+
+    /// The house number is the household's to show while a price is worked out; it starts hidden.
+    func sharing(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayChoice(
+            title: "Share my address for this price",
+            detail: visit.addressShared
+                ? "The crew sees your house number until you reserve or close this request."
+                : "Off. The crew sees your street, not your house number.",
+            isBox: true,
+            isOn: visit.addressShared
+        ) {
+            Task { await model.run("share", CrewDayEndpoints.shareAddress(visit: visit.id, isOn: !visit.addressShared)) }
+        }
+        .disabled(model.busy != nil)
+        .accessibilityIdentifier("crewDay.shareAddress")
     }
 
     func pricePhotos(_ tray: CrewDayPhotoTray) -> some View {

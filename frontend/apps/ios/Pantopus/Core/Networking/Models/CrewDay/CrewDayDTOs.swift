@@ -298,19 +298,3 @@ struct CrewDayDatesDTO: Decodable, Hashable {
         case deadlineText = "deadline_text"
     }
 }
-
-struct CrewDayExtraDTO: Decodable, Hashable {
-    @Kept var id: String
-    @Kept var description: String
-    @Kept var amountCents: Int
-    @Kept var totalCents: Int
-    /// What approving it does to the card.
-    @KeptPart var holdText: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, description
-        case amountCents = "amount_cents"
-        case totalCents = "total_cents"
-        case holdText = "hold_text"
-    }
-}

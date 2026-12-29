@@ -68,14 +68,28 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @Kept var cardStatus: String
         /// What another card does the moment it is given, as a sentence.
         @KeptPart var cardChangeText: String?
+        /// The first agreement's hold, then each extra's own.
+        @KeptList var holds: [Hold]
 
         private enum CodingKeys: String, CodingKey {
-            case items, scope
+            case items, scope, holds
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case cardText = "card_text"
             case cardStatus = "card_status"
             case cardChangeText = "card_change_text"
+        }
+    }
+
+    struct Hold: Decodable, Hashable {
+        @Kept var label: String
+        @Kept var amountCents: Int
+        @Kept var stateText: String
+
+        private enum CodingKeys: String, CodingKey {
+            case label
+            case amountCents = "amount_cents"
+            case stateText = "state_text"
         }
     }
 
@@ -114,12 +128,16 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     }
 
     struct Receipt: Decodable, Hashable {
+        /// What it is for, where a visit has several.
+        @Kept var label: String
+        @Kept var amountCents: Int
         @Kept var invoiceId: String
         /// Nil while the receipt isn't in this account: its page wouldn't open here.
         @KeptPart var path: String?
 
         private enum CodingKeys: String, CodingKey {
-            case path
+            case path, label
+            case amountCents = "amount_cents"
             case invoiceId = "invoice_id"
         }
     }
@@ -141,12 +159,17 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var quote: Quote?
     @KeptPart var agreement: Agreement?
     @KeptPart var extra: CrewDayExtraDTO?
+    @KeptPart var extraLast: CrewDayExtraLastDTO?
+    /// Whether the crew reads the house number while it works out a price, and whether that is still the household's to choose.
+    @Kept var addressShared: Bool
+    @Kept var canShareAddress: Bool
     @KeptPart var proposal: CrewDayDatesDTO?
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: Problem?
     @KeptList var problemKinds: [ProblemKind]
     @KeptPart var receipt: Receipt?
+    @KeptList var receipts: [Receipt]
     @Kept var remindNextSeason: Bool
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
@@ -154,7 +177,10 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar
+        case thread, calendar, receipts
+        case extraLast = "extra_last"
+        case addressShared = "address_shared"
+        case canShareAddress = "can_share_address"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case canMessage = "can_message"
@@ -283,9 +309,12 @@ struct CrewDayDetailsBody: Encodable, Hashable {
     var addOnIds: [String]?
     var note: String?
     var message: String?
+    /// The crew reads the house number while it works out a price; left out, it doesn't.
+    var shareAddress: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case address, note, message
+        case shareAddress = "share_address"
         case clientRequestId = "client_request_id"
         case homeId = "home_id"
         case optionId = "option_id"

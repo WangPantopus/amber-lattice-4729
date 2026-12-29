@@ -170,6 +170,15 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// When its address, and how to get in, open for this reader; nil once open, or when they won't.
     @KeptPart var addressOpensText: String?
     @KeptPart var accessOpensText: String?
+    /// False while the household keeps its house number from a crew that prices it.
+    @KeptPart var addressShared: Bool?
+    /// Whether this reader sees amounts; nil from a server that doesn't say.
+    @KeptPart var seesMoney: Bool?
+    @KeptPart var extra: CrewDayExtraDTO?
+    /// The same proposal for a reader who sees no amounts.
+    @KeptPart var extraWaiting: CrewDayExtraDTO?
+    @KeptPart var extraLast: CrewDayExtraLastDTO?
+    @KeptPart var extraNote: CrewDayExtraNoteDTO?
 
     /// When it opens for this reader, in the server's words.
     var opensText: String? {
@@ -182,7 +191,12 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, state, actions, details, note, scope, unread, address, problem
+        case id, label, state, actions, details, note, scope, unread, address, problem, extra
+        case addressShared = "address_shared"
+        case seesMoney = "sees_money"
+        case extraWaiting = "extra_waiting"
+        case extraLast = "extra_last"
+        case extraNote = "extra_note"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"

@@ -48,7 +48,7 @@ struct CrewDayNextStop: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("crewDay.next.\(next.key)")
             }
-            FittingColumns(minimum: 150, spacing: Spacing.s2) {
+            CrewDayBeside(alignment: .center) {
                 if let address = home.address {
                     MapsAsk { ask in
                         CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
@@ -57,8 +57,8 @@ struct CrewDayNextStop: View {
                 }
                 CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
-                CrewDayProblemButton { model.problemHome = home }
             }
+            CrewDayProblemButton { model.problemHome = home }
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)

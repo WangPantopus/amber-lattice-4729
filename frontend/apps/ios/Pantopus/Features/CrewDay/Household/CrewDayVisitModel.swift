@@ -25,6 +25,8 @@ final class CrewDayVisitModel {
     /// The step on its way.
     private(set) var busy: String?
     var problem: String?
+    /// The card said no to the extra alone: another one can be tried until the time to answer is up.
+    private(set) var extraNeedsCard = false
     var toast: ToastMessage?
     var sheet: Sheet?
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
@@ -94,11 +96,38 @@ final class CrewDayVisitModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
-            if ["CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED"].contains(CrewDayErrors.code(error) ?? "") {
+            let code = CrewDayErrors.code(error) ?? ""
+            extraNeedsCard = code == "EXTRA_CARD_FAILED"
+            if Self.changed.contains(code) {
                 await readAgain()
             }
             return false
         }
+    }
+
+    /// What the page showed isn't so any more: it reads again under the reason.
+    private static let changed: Set<String> = [
+        "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED"
+    ]
+
+    /// Approves the extra with another card, for the extra alone: the first hold stays as it is.
+    func approveExtraWithAnotherCard() async {
+        guard let extra = visit?.extra, busy == nil else { return }
+        let visitId = id
+        problem = nil
+        let booking = await card.run(visitId: visitId) { setupId in
+            try await APIClient.shared.request(
+                CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
+            )
+        }
+        if let booking {
+            extraNeedsCard = false
+            stepped += 1
+            took(booking, done: nil)
+        } else if card.problem != nil {
+            await readAgain()
+        }
+        problem = card.problem
     }
 
     private func readAgain() async {

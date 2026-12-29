@@ -119,8 +119,13 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/extra`, taken back with `DELETE`. Routes `backend/routes/crewDays.js:164` and `:165`.
-    static func extra(home id: String, description: String, amountCents: Int) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/extra", body: Extra(description: description, amountCents: amountCents))
+    static func extra(home id: String, _ body: CrewDayExtraBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/extra", body: body)
+    }
+
+    /// `POST /homes/:id/extra-note`: what a worker found, for whoever may price it.
+    static func extraNote(home id: String, _ body: CrewDayExtraBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/extra-note", body: body)
     }
 
     static func withdrawExtra(home id: String) -> Endpoint {
@@ -162,16 +167,6 @@ enum CrewDayCrewEndpoints {
         private enum CodingKeys: String, CodingKey {
             case scope
             case totalCents = "total_cents"
-        }
-    }
-
-    private struct Extra: Encodable {
-        let description: String
-        let amountCents: Int
-
-        private enum CodingKeys: String, CodingKey {
-            case description
-            case amountCents = "amount_cents"
         }
     }
 

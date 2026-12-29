@@ -13,7 +13,7 @@ import Observation
 final class CrewDayHomeModel {
     /// The steps that ask for more than a press.
     enum Step: String, Identifiable {
-        case quote, decline, release, extra, newTime = "new_time", onTheWay = "on_the_way", cantGetIn = "cant_get_in"
+        case quote, decline, release, newTime = "new_time", onTheWay = "on_the_way", cantGetIn = "cant_get_in"
 
         var id: String {
             rawValue
@@ -27,6 +27,8 @@ final class CrewDayHomeModel {
         case finish
         /// "What's the problem?"
         case problem
+        /// Extra work, with its price for the household or without one for a manager.
+        case extra(prices: Bool)
 
         var id: Self {
             self
@@ -79,15 +81,22 @@ final class CrewDayHomeModel {
 
     /// Only what the server still offers for this home.
     func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
-        let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .extra: "extra"]
+        let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time"]
         sheet = nil
-        guard let key = steps[asked], page.home.actions.contains(where: { $0.key == key }) else { return }
+        // Extra work is priced by whoever may, and told to them by everybody else.
+        let keys = asked == .extra ? ["extra", "extra_note"] : [steps[asked]].compactMap { $0 }
+        guard let key = keys.first(where: { key in page.home.actions.contains { $0.key == key } }) else { return }
         perform(key)?()
     }
 
     func open(_ next: Step) {
         problem = nil
         sheet = .step(next)
+    }
+
+    func openExtra(prices: Bool) {
+        problem = nil
+        sheet = .extra(prices: prices)
     }
 
     func close() {
@@ -131,6 +140,7 @@ final class CrewDayHomeModel {
         if let step = Step(rawValue: key) { return { self.open(step) } }
         switch key {
         case "done": return { self.sheet = .finish }
+        case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
         default: return nil

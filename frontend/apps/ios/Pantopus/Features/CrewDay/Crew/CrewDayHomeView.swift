@@ -67,6 +67,7 @@ struct CrewDayHomeView: View {
     @ViewBuilder
     private func over(_ sheet: CrewDayHomeModel.Sheet, _ page: CrewDayHomePageDTO) -> some View {
         switch sheet {
+        case let .extra(prices): CrewDayExtraSheet(page: page, prices: prices, model: model)
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
         case .finish:
             CrewDayFinishSheet(
@@ -104,6 +105,7 @@ struct CrewDayHomeView: View {
             CrewDayReportCard(report: kept) { model.sheet = .finish }.crewDaySection(.leading, 1)
         }
         steps(home).crewDaySection(.leading, 1)
+        extra(home)
         if isVisit(home), !others(home).isEmpty { ifOff(home).crewDaySection(.leading, 2) }
         if home.note?.isEmpty == false || !page.requestPhotos.isEmpty {
             CrewDayPanel(title: "What they told you") {
@@ -132,7 +134,7 @@ struct CrewDayHomeView: View {
             CrewDayPanel(title: "What they agreed", identifier: "crewDay.home.agreed") { CrewDayChecks(items: page.included) }
                 .crewDaySection(.trailing, 6)
         }
-        if let price = home.priceCents, !hidesMoney {
+        if let price = home.priceCents, !hidesMoney, home.seesMoney != false {
             // A home that left or was released earns nothing.
             self.price(home, price, net: home.state.group == "ended" ? nil : page.netCents).crewDaySection(.trailing, 7)
         }
@@ -141,6 +143,25 @@ struct CrewDayHomeView: View {
         }
         .id(Self.thread)
         .crewDaySection(.trailing, 8)
+    }
+
+    /// Extra work, where it stands: waiting for the home, found by a worker, or how the last one ended.
+    @ViewBuilder
+    private func extra(_ home: CrewDayHomeDTO) -> some View {
+        if let waiting = home.extra ?? home.extraWaiting {
+            CrewDayExtraWaiting(extra: waiting, onEnd: model.load).crewDaySection(.leading, 1)
+        } else if let last = home.extraLast, home.state.group == "ready" {
+            CrewDayExtraLast(last: last).crewDaySection(.leading, 1)
+        }
+        if let note = home.extraNote {
+            CrewDayExtraNotePanel(note: note, onPrice: pricer(home)).crewDaySection(.leading, 1)
+        }
+    }
+
+    /// Pricing the extra, for whoever may.
+    private func pricer(_ home: CrewDayHomeDTO) -> (@MainActor () -> Void)? {
+        guard home.actions.contains(where: { $0.key == "extra" }) else { return nil }
+        return { model.openExtra(prices: true) }
     }
 
     private func header(_ home: CrewDayHomeDTO) -> some View {
@@ -157,6 +178,12 @@ struct CrewDayHomeView: View {
                 CrewDayQuietLine(icon: .mapPin, text: opens)
             } else if home.address == nil, ["reserved", "ready", "waiting"].contains(home.state.group), home.priceCents != nil {
                 CrewDayQuietLine(icon: .mapPin, text: "The address opens to the people on the route at 5 PM the evening before.")
+            }
+            if home.addressShared == false, home.actions.contains(where: { $0.key == "quote" }) {
+                CrewDayQuietLine(
+                    icon: .eyeOff,
+                    text: "They haven't shared their address. Price from what they told you, or ask them to share it."
+                )
             }
             if let note = home.accessNote, !note.isEmpty {
                 CrewDayAccessNote(text: note)
@@ -211,7 +238,7 @@ struct CrewDayHomeView: View {
                 }
             }
             if home.address != nil || isVisit {
-                FittingColumns(minimum: 130, spacing: Spacing.s2) {
+                CrewDayBeside(alignment: .center) {
                     if let address = home.address {
                         MapsAsk { ask in
                             CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }

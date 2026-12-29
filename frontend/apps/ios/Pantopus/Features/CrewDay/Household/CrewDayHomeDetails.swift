@@ -54,6 +54,8 @@ final class CrewDayHomeDetailsModel {
     }
 
     var note = ""
+    /// The crew may see the house number while it works out a price. It starts off, and is the household's to change.
+    var sharesAddress = false
     private(set) var answer: CrewDayPriceDTO?
     private(set) var problem: String?
     private(set) var isAsking = false
@@ -69,6 +71,7 @@ final class CrewDayHomeDetailsModel {
             optionId = visit.request?.optionId ?? ""
             addOnIds = visit.request?.addOnIds ?? []
             note = visit.request?.note ?? ""
+            sharesAddress = visit.addressShared
             if let kept = visit.address {
                 typed = kept.line
                 isKept = true
@@ -84,6 +87,11 @@ final class CrewDayHomeDetailsModel {
             }
         }
         if options.count == 1, optionId.isEmpty { optionId = options[0].id }
+    }
+
+    /// The crew works out this price itself, so the house number could help it.
+    var isPricedByCrew: Bool {
+        options.contains { $0.id == optionId && $0.needsLook } || addOns.contains { addOnIds.contains($0.id) && $0.needsLook }
     }
 
     var isPicked: Bool {
@@ -155,6 +163,7 @@ final class CrewDayHomeDetailsModel {
         var body = CrewDayDetailsBody(optionId: optionId, addOnIds: addOnIds)
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { body.note = words }
+        if isPricedByCrew, sharesAddress { body.shareAddress = true }
         if isKept { return body }
         if let homeId {
             body.homeId = homeId
@@ -238,6 +247,15 @@ struct CrewDayHomeDetails: View {
                 }
             }
             if !model.addOns.isEmpty { extras }
+            if model.isPricedByCrew {
+                CrewDayChoice(
+                    title: "Share my address for this price",
+                    detail: "Optional. The crew sees your house number until you reserve or close the request.",
+                    isBox: true,
+                    isOn: model.sharesAddress
+                ) { model.sharesAddress.toggle() }
+                    .accessibilityIdentifier("crewDay.shareAddress")
+            }
             CrewDayTextBox(
                 label: "Note for the crew (optional)",
                 text: $model.note,
@@ -266,7 +284,7 @@ struct CrewDayHomeDetails: View {
         FittingColumns(minimum: 220, most: 2, spacing: Spacing.s4) {
             CrewDayAddressField(
                 label: "Your address",
-                hint: "Only the crew and Pantopus see it.",
+                hint: "Private. The crew sees it only close to your visit, or sooner if you share it for a price.",
                 unpicked: CrewDayHomeDetailsModel.pick,
                 isMissing: model.pressed && !model.isPicked,
                 typed: $model.typed,

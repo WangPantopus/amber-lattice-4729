@@ -42,7 +42,6 @@ struct CrewDayHomeSheet: View {
         case .quote: "Quote \(home.label)"
         case .decline: "Can't take \(home.label)?"
         case .release: "Release \(home.label)?"
-        case .extra: "Propose extra work"
         case .newTime: "Offer another time"
         case .onTheWay: "On our way"
         case .cantGetIn: "Can't get in"
@@ -52,9 +51,9 @@ struct CrewDayHomeSheet: View {
     var body: some View {
         CrewDaySheet(
             title: title,
-            holdsWork: text != startText || cents != nil && step == .extra || step == .newTime,
+            holdsWork: text != startText || step == .newTime,
             isBusy: model.busy != nil,
-            detents: [.newTime, .quote, .extra].contains(step) ? [.large] : [.medium, .large],
+            detents: [.newTime, .quote].contains(step) ? [.large] : [.medium, .large],
             onClose: model.close
         ) {
             content
@@ -74,7 +73,6 @@ struct CrewDayHomeSheet: View {
             )
             box("A short note (optional)")
             send("Release at no charge", CrewDayCrewEndpoints.release(home: home.id, note: words))
-        case .extra: extra
         case .newTime:
             CrewDayDatesForm(
                 least: 1,
@@ -113,23 +111,6 @@ struct CrewDayHomeSheet: View {
             CrewDayCrewEndpoints.quote(home: home.id, totalCents: cents ?? 0, scope: words),
             isReady: cents != nil && !words.isEmpty,
             done: "Private quote sent."
-        )
-    }
-
-    @ViewBuilder private var extra: some View {
-        box("What is it?", placeholder: "Flush the detached garage downspout")
-        CrewDayDollarBox(
-            label: "Added price, tax included",
-            cents: $cents,
-            hint: (cents.map { "New total \(CrewDayMoney.text((home.priceCents ?? 0) + $0)). " } ?? "")
-                + "Wait for their approval before you start it.",
-            identifier: "crewDay.extra.amount"
-        )
-        send(
-            "Send for approval",
-            CrewDayCrewEndpoints.extra(home: home.id, description: words, amountCents: cents ?? 0),
-            isReady: cents != nil && !words.isEmpty,
-            done: "Sent. The original agreement stands until they approve."
         )
     }
 
