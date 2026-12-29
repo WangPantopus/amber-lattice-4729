@@ -27,6 +27,10 @@ final class CrewDayAskModel {
     var service = "gutter_cleaning"
     var months: Set<String> = []
     var note = ""
+    var fit = CrewDayFit()
+    /// Only the crew whose page this came from, or any local crew too.
+    var isOnlyThisCrew = true
+    var neighbors = false
     private(set) var isSending = false
     var problem: String?
 
@@ -35,7 +39,7 @@ final class CrewDayAskModel {
     }
 
     /// This month and the five after it, on the phone's calendar.
-    let choices: [Month] = {
+    static var months: [Month] {
         let calendar = Calendar(identifier: .gregorian)
         let start = calendar.dateInterval(of: .month, for: Date())?.start ?? Date()
         return (0..<6).compactMap { calendar.date(byAdding: .month, value: $0, to: start) }.map { date in
@@ -45,7 +49,17 @@ final class CrewDayAskModel {
                 label: date.formatted(.dateTime.month(.wide))
             )
         }
-    }()
+    }
+
+    /// Who is asked: nil for any local crew.
+    var askedCrew: String? {
+        isOnlyThisCrew ? businessId : nil
+    }
+
+    /// Neighbors can join a request that any crew may answer.
+    var mayShowNeighbors: Bool {
+        askedCrew == nil && !mustSay
+    }
 
     /// "Something else" says nothing by itself: the right crews hear by these words.
     var mustSay: Bool {
@@ -71,10 +85,12 @@ final class CrewDayAskModel {
         do {
             _ = try await APIClient.shared.request(CrewDayEndpoints.ask(CrewDayAskBody(
                 service: service,
-                businessId: businessId,
+                businessId: askedCrew,
                 homeId: homeId,
                 months: months.isEmpty ? ["any"] : months.sorted(),
-                note: words.isEmpty ? nil : words
+                note: words.isEmpty ? nil : words,
+                neighbors: neighbors && mayShowNeighbors,
+                fit: fit
             )), as: CrewDayMadeDTO.self)
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
@@ -99,10 +115,10 @@ struct CrewDayAskView: View {
     }
 
     private static let anyCrewWords =
-        " Local crews that do this work hear about your street, and the first to open a day answers you."
+        " Local crews that do this work hear about your street, and can offer you a day."
 
     private var who: String {
-        model.businessId == nil ? "a local crew" : crewName ?? "this crew"
+        model.askedCrew == nil ? "a local crew" : crewName ?? "this crew"
     }
 
     var body: some View {
@@ -119,7 +135,7 @@ struct CrewDayAskView: View {
                         CrewDayWords(
                             text: "One crew does several homes on one trip. If they say yes, you get an invitation to share. You "
                                 + "don't chase replies or collect money, and nothing is booked until you accept a price."
-                                + (model.businessId == nil ? Self.anyCrewWords : ""),
+                                + (model.askedCrew == nil ? Self.anyCrewWords : ""),
                             isQuiet: true
                         )
                     }
@@ -162,10 +178,19 @@ struct CrewDayAskView: View {
                     }
                 }
             }
-            CrewDayField(label: "When?", hint: "Leave empty for any time.", isGroup: true) {
-                CrewDayPills(choices: model.choices.map { ($0.id, $0.label) }, isOn: { model.months.contains($0) }, pick: { month in
-                    if model.months.contains(month) { model.months.remove(month) } else { model.months.insert(month) }
-                })
+            CrewDayMonths(months: $model.months)
+            CrewDayFitQuestions(service: model.service, fit: $model.fit)
+            if let crewName, model.businessId != nil {
+                CrewDayField(label: "Who may answer?", isGroup: true) {
+                    VStack(spacing: Spacing.s2) {
+                        CrewDayChoice(
+                            title: "Only \(crewName)",
+                            detail: "They have 48 hours. After that you can ask others too.",
+                            isOn: model.isOnlyThisCrew
+                        ) { model.isOnlyThisCrew = true }
+                        CrewDayChoice(title: "Any local crew", isOn: !model.isOnlyThisCrew) { model.isOnlyThisCrew = false }
+                    }
+                }
             }
             CrewDayTextBox(
                 label: model.mustSay ? "What work do you need?" : "Anything they should know? (optional)",
@@ -174,6 +199,16 @@ struct CrewDayAskView: View {
                 lines: 2...6,
                 identifier: "crewDay.askForDay.note"
             )
+            if model.mayShowNeighbors {
+                CrewDayChoice(
+                    title: "Let neighbors see that a home nearby is interested",
+                    detail: "Never your name, address or number.",
+                    isBox: true,
+                    isOn: model.neighbors
+                ) { model.neighbors.toggle() }
+                    .accessibilityIdentifier("crewDay.askForDay.neighbors")
+            }
+            CrewDayQuietLine(icon: .info, text: "No card, no booking, no fee.")
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: "Ask for a day", isLoading: model.isSending) {
                 if await model.send() { open(.replacing(.mine)) }

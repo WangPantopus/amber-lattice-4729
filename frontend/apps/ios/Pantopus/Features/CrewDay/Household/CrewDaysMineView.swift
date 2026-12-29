@@ -89,17 +89,37 @@ struct CrewDaysMineView: View {
         .accessibilityIdentifier("crewDay.mine")
     }
 
+    private func openRequest(_ id: String) {
+        open(.crewDay(.request(id: id)))
+    }
+
     private func ask() {
         open(.crewDay(.ask(businessId: nil, crewName: nil)))
     }
 
     @ViewBuilder
     private func sections(_ list: CrewDaysMineDTO) -> some View {
-        let isNew = list.upcoming.isEmpty && list.requests.isEmpty && list.past.isEmpty
+        let isNew = list.upcoming.isEmpty && list.requests.isEmpty && list.joinedRequests.isEmpty && list.past.isEmpty
         if isNew { firstTime.crewDaySection(.leading, 0) }
         if !list.upcoming.isEmpty { visits("Coming up", list.upcoming).crewDaySection(.leading, 1) }
         if !list.requests.isEmpty {
             group("Days you asked for") { ForEach(list.requests) { requestCard($0) } }.crewDaySection(.leading, 2)
+        }
+        if !list.joinedRequests.isEmpty {
+            group("Days you joined") { ForEach(list.joinedRequests) { requestCard($0) } }.crewDaySection(.leading, 2)
+        }
+        if !list.nearbyRequests.isEmpty {
+            group("Interested nearby") {
+                ForEach(list.nearbyRequests) { near in
+                    CrewDayRowButton(icon: .home, identifier: "crewDay.nearbyRequest", onOpen: { openRequest(near.id) }, content: {
+                        Text(near.title).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                        Text(near.joined ? "You're in. Nothing is booked." : near.line)
+                            .scaledFont(13.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    })
+                }
+            }
+            .crewDaySection(.trailing, 3)
         }
         if !list.nearby.isEmpty {
             group("Coming near your home") {
@@ -140,7 +160,16 @@ struct CrewDaysMineView: View {
             CrewDayWords(text: request.crew?.name ?? "Any local crew", isQuiet: true)
             CrewDayChip(text: request.statusText, tone: request.offer != nil ? "good" : request.status == "no_crew" ? "neutral" : "info")
             if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
-            if let offer = request.offer {
+            // A server that has a page for it keeps every step there.
+            if request.can != nil, request.offer == nil, request.status != "no_crew" {
+                let live = request.offers.filter { $0.status == "pending" }.count
+                if live > 0 {
+                    PrimaryButton(title: live == 1 ? "See the offer" : "Compare \(live) offers") { openRequest(request.id) }
+                        .accessibilityIdentifier("crewDay.request.open")
+                } else {
+                    GhostButton(title: "Open this request") { openRequest(request.id) }.accessibilityIdentifier("crewDay.request.open")
+                }
+            } else if let offer = request.offer {
                 PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code))) }
             } else {
                 if request.status == "no_crew" { GhostButton(title: "Ask again") { ask() } }

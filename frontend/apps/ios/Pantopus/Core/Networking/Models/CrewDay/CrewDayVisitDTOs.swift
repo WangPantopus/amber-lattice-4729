@@ -242,36 +242,21 @@ struct CrewDayVisitCardDTO: Decodable, Hashable, Identifiable {
     }
 }
 
-/// A day this person asked a crew for.
-struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
-    struct Offer: Decodable, Hashable {
-        @Kept var code: String
-    }
-
-    @Kept var id: String
-    @Kept var serviceLabel: String
-    @Kept var streetLabel: String
-    @Kept var status: String
-    @Kept var statusText: String
-    @KeptPart var answerNote: String?
-    @KeptPart var crew: CrewDayCrewDTO?
-    @KeptPart var offer: Offer?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, status, crew, offer
-        case serviceLabel = "service_label"
-        case streetLabel = "street_label"
-        case statusText = "status_text"
-        case answerNote = "answer_note"
-    }
-}
-
 /// `GET /mine`.
 struct CrewDaysMineDTO: Decodable, Hashable {
     @KeptList var upcoming: [CrewDayVisitCardDTO]
     @KeptList var past: [CrewDayVisitCardDTO]
     @KeptList var requests: [CrewDayRequestDTO]
+    /// Days a neighbor asked for that this home joined, and those it could join.
+    @KeptList var joinedRequests: [CrewDayRequestDTO]
+    @KeptList var nearbyRequests: [CrewDayNearbyRequestDTO]
     @KeptList var nearby: [CrewDayOfferDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case upcoming, past, requests, nearby
+        case joinedRequests = "joined_requests"
+        case nearbyRequests = "nearby_requests"
+    }
 }
 
 /// `GET /today`.
@@ -357,19 +342,5 @@ struct CrewDayReserveBody: Encodable {
         case quoteNo = "quote_no"
         case totalCents = "total_cents"
         case setupIntentId = "setup_intent_id"
-    }
-}
-
-struct CrewDayAskBody: Encodable {
-    let service: String
-    let businessId: String?
-    let homeId: String
-    let months: [String]
-    let note: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case service, months, note
-        case businessId = "business_id"
-        case homeId = "home_id"
     }
 }

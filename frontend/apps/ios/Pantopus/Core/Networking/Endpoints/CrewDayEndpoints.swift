@@ -75,6 +75,40 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/requests/\(requestId)/withdraw", body: [String: String]())
     }
 
+    // MARK: A street's request
+
+    /// One request, as its own home, one that joined or a neighbor reads it. Route `backend/routes/crewDays.js`, `/requests/:id`.
+    static func request(_ id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/requests/\(id)")
+    }
+
+    static func change(request id: String, _ change: CrewDayRequestChange) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/change", body: change)
+    }
+
+    /// "Count me in", for one home. It books, holds and charges nothing.
+    static func join(request id: String, homeId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: ["home_id": homeId])
+    }
+
+    /// Out again: for one home, or for all of theirs.
+    static func leave(request id: String, homeId: String?) -> Endpoint {
+        Endpoint(method: .delete, path: "\(base)/requests/\(id)/interest", query: homeId.map { ["home_id": $0] } ?? [:])
+    }
+
+    static func notInterested(request id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/not-interested", body: [String: String]())
+    }
+
+    /// `choose`, `change-mind`, `recommend` or `ask-again`: each answers with the whole request.
+    static func offer(_ id: String, _ step: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/\(step)", body: [String: String]())
+    }
+
+    static func recommend(offer id: String, _ isOn: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/recommend", body: ["on": isOn])
+    }
+
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
     static func read(visit id: String) -> Endpoint {
         Endpoint(method: .get, path: visit(id))

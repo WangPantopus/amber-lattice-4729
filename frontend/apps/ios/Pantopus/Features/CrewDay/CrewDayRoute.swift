@@ -17,6 +17,10 @@ public enum CrewDayRoute: Hashable, Sendable {
     case mine
     /// "Ask for a day", of one crew or of any.
     case ask(businessId: String?, crewName: String?)
+    /// A street's request: this person's own, one they joined, or one they could join.
+    case request(id: String)
+    /// The crews' offers to it, side by side.
+    case offers(requestId: String)
 
     /// A crew's list, outside Business Mode.
     case crewList(businessId: String)
@@ -132,6 +136,10 @@ struct CrewDayScreen: View {
             CrewDaysMineView(onBack: onBack, open: open)
         case let .ask(businessId, crewName):
             CrewDayAskView(businessId: businessId, crewName: crewName, onBack: onBack, open: open)
+        case let .request(id):
+            CrewDayRequestView(requestId: id, onBack: onBack, open: open)
+        case let .offers(requestId):
+            CrewDayOffersView(requestId: requestId, onBack: onBack, open: open)
         case let .crewList(businessId):
             VStack(spacing: Spacing.s0) {
                 ContentDetailTopBar(title: "Crew Days", onBack: onBack, action: nil, scalesType: true)
