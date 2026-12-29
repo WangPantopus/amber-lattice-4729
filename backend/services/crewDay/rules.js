@@ -59,6 +59,9 @@ const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'o
 // The work is still to do on the home's day.
 const ON_ROUTE = ['booked', 'on_the_way'];
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
+/** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
+const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
+const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
 // Days a household can reach by link: open, started or finished.
 const LIVE_DAY_STATUSES = ['open', 'in_progress', 'done'];
 
@@ -289,6 +292,8 @@ module.exports = {
   LEAVABLE,
   ON_ROUTE,
   WORK_DONE,
+  doneFree,
+  workDone,
   LIVE_DAY_STATUSES,
   CAPACITY,
   RADIUS_M,
