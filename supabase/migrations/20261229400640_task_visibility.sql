@@ -2,6 +2,8 @@
 -- Filter before distance ordering, pagination, remote fallback and activity center selection.
 -- A caller can ask about another status, but a draft is never a public result.
 
+SET LOCAL lock_timeout = '5s';
+
 -- find_gigs_by_category_nearby
 CREATE OR REPLACE FUNCTION public.find_gigs_by_category_nearby(user_lat double precision, user_lon double precision, gig_category character varying, radius_meters integer DEFAULT 10000)
  RETURNS TABLE(id uuid, title character varying, description text, price numeric, deadline timestamp with time zone, user_id uuid, distance_meters integer, created_at timestamp with time zone)
