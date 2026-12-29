@@ -411,7 +411,7 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
-  if (request) await require('./requests').link(request, day);
+  if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
   // While paid routes are closed the day stays the draft it is.
   return body.open && !operatorId && (await paidRoutes.view('crew')).open ? open(day, userId) : day;
