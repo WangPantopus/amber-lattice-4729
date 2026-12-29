@@ -67,7 +67,7 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
         <span className="min-w-0 flex-1">
           {/* A long name gives way; the price never does. */}
           <span className="flex items-baseline gap-1.5 text-sm font-semibold text-app-text"><span className="min-w-0 truncate">{item.name}</span>{item.price_text && <span className="shrink-0 text-app-business">{item.price_text}</span>}</span>
-          <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{shop.name}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
+          <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{[shop.name, shop.location?.name].filter(Boolean).join(' · ')}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
           {facts && <span className="block truncate text-xs text-app-text-secondary">{facts}</span>}
         </span>
         {word && <span className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${word === 'Sold out' ? 'bg-app-surface-sunken text-app-text-secondary' : item.is_orderable ? 'bg-violet-600 text-white' : 'border border-violet-200 text-violet-700'}`}>{word}</span>}
@@ -110,7 +110,7 @@ const SLOW_MS = 2000;
  * [waiting] holds the businesses back a moment; things that take longer stay in their own tab, never pushing down what
  * is already being read.
  */
-export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; namesBusiness: boolean; waiting: boolean } {
+export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; namesBusiness: boolean; waiting: boolean; unread: boolean; retry: () => void } {
   const list = useItemsNearby(ask, false, on);
   const key = JSON.stringify(ask);
   const [tooSlow, setTooSlow] = useState('');
@@ -122,7 +122,18 @@ export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchRe
   }, [waiting, key]);
   // Not asked for: none, also of the ones an earlier look has kept.
   const first = on && tooSlow !== key ? list.data?.pages[0] : undefined;
-  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, namesBusiness: first?.names_business === true, waiting };
+  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, namesBusiness: first?.names_business === true, waiting,
+    unread: on && list.isError && !list.isFetching, retry: () => { void list.refetch(); } };
+}
+
+/** What businesses sell couldn't be read: said over the businesses, so that nobody takes it for none. */
+export function ItemsUnread({ retry }: { retry: () => void }) {
+  return (
+    <p className="mb-4 rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm text-app-text-secondary" role="status" data-testid="items-unread">
+      We couldn’t look for items just now.{' '}
+      <button type="button" onClick={retry} className="font-semibold text-primary-600 hover:underline">Try again</button>
+    </p>
+  );
 }
 
 /** "Items nearby": things to buy or book, the nearest good match first. */

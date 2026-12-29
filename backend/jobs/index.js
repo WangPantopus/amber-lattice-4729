@@ -45,6 +45,7 @@
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
 //   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
 //   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
@@ -371,6 +372,8 @@ function startJobs(options = {}) {
   // The evening-before reminder, and everything with a time to answer by (group minimums, quotes, new dates, cards).
   scheduleCron('4,19,34,49 * * * *', wrapJob('crewDayReminders', crewDayJobs.crewDayReminders), { scheduled: true, timezone: 'UTC' });
   scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
+  // A proposal can expire before the next visit reminder, including after a restart.
+  scheduleCron('* * * * *', wrapJob('crewDayExtras', crewDayJobs.crewDayExtras), { scheduled: true, timezone: 'UTC' });
 
   scheduleCron('*/5 * * * *', wrapJob('reconcilePaymentRefunds', reconcilePaymentRefunds), { scheduled: true, timezone: 'UTC' });
   scheduleCron('*/5 * * * *', wrapJob('reconcileMailPieces', reconcileMailPieces), { scheduled: true, timezone: 'UTC' });

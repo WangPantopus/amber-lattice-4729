@@ -111,6 +111,19 @@ public struct OfferReadCloseResponse: Decodable, Sendable, Hashable {
 
 // MARK: - Clip, QR, dismiss
 
+/// `POST …/release`: the hold to call off, as it was on screen.
+public struct OfferReleaseRequest: Encodable, Sendable {
+    public let expectedReservationVersion: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case expectedReservationVersion = "expected_reservation_version"
+    }
+
+    public init(expectedReservationVersion: String?) {
+        self.expectedReservationVersion = expectedReservationVersion
+    }
+}
+
 /// `POST …/clip` body.
 public struct OfferClipRequest: Encodable, Sendable {
     public let saveToVault: Bool
