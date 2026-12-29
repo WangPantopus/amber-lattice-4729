@@ -364,11 +364,15 @@ export interface CrewDayMoney {
 }
 export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; usual_item_id?: string; usual_price_cents?: number }
 export interface CrewDayPhone { text: string; number: string }
+/** What the first paid days keep to. Weekdays: 1 is Monday. `takes_part`: whether this crew is one of them. */
+export interface CrewDayPilot {
+  on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean;
+}
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
-  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null;
+  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null;
   routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
@@ -384,6 +388,7 @@ export interface CrewDayStreet {
   homes_text?: string | null; my_offer?: CrewDayMyOffer | null; /** A home asks whether this crew is still free. */ asked_again?: boolean; can_offer?: boolean; months_text?: string; fit_text?: string | null; detail: string; /** Read while the crew sets up a day for it. */ setup_note: string; center: { latitude: number; longitude: number };
 }
 export interface CrewDayList {
+  /** Left out by an older server. */ pilot?: CrewDayPilot | null;
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean; /** Whether offers may be sent to streets, and in words what is still missing. */ can_offer?: boolean; offer_missing?: string[]; offer_text?: string | null }; fee_pct: number;
   needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
   requests: CrewDayStreet[];

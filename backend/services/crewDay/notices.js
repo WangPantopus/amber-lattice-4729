@@ -177,7 +177,7 @@ async function requested(day, booking, { spotOpened = false } = {}) {
     body: `${spotOpened ? 'We asked the crew for your price. ' : ''}${await crewName(day)} will answer by ${by(booking.reply_due_at, day)}. You haven't reserved a spot or added a card.`, button: 'See your request' });
 }
 async function priceReady(day, booking, { spotOpened = false, own = false } = {}) {
-  const paid = await require('./paidRoutes').view('household');
+  const paid = require('./pilot').within(await require('./paidRoutes').view('household'), 'household', day, booking);
   // A listed price shown on the screen that asked for it needs no push of its own.
   await household(day, booking, { type: visit('price_offered'), title: spotOpened ? `A spot opened: your price is ${m(booking.price_cents)}` : `Your price is ${m(booking.price_cents)}`, push: spotOpened || own, mail: spotOpened || own,
     body: `${booking.quote_scope ? `${booking.quote_scope} ` : ''}${paid.open ? `Reserve by ${by(booking.quote_expires_at, day)} to take your spot. No payment today.` : paid.text}`, rows: totalRows(booking), button: paid.open ? 'Review and reserve' : 'See your price' });

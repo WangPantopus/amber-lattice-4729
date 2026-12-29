@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
@@ -221,7 +222,37 @@ class CrewDayVisitViewModel
             openForm("Use this card")
         }
 
-        fun looksGood() = step("looks_good") { repository.looksGood(id) }
+        /** [shown]: the sum and the card that stood beside the button, or null where nothing did. */
+        fun looksGood(shown: CrewDayPayDto?) = step("looks_good") { repository.looksGood(id, shown?.yes()) }
+
+        /** Pays what waits, for exactly the sum and the card in [shown]. */
+        fun pay(shown: CrewDayPayDto) {
+            if (busy.value != null) return
+            clearProblem()
+            working(PAY)
+            viewModelScope.launch {
+                when (val result = repository.pay(id, shown.yes())) {
+                    is NetworkResult.Success -> {
+                        result.data.booking?.let(::show)
+                        working(null)
+                        finish(PAY)
+                        askBank(result.data.approve)
+                    }
+                    is NetworkResult.Failure -> {
+                        working(null)
+                        say(result.error.crewDayMessage)
+                        // It may have gone through before the answer was lost, or something changed: the page says where it stands.
+                        refresh()
+                    }
+                }
+            }
+        }
+
+        private fun askBank(approve: CrewDayApproveDto?) {
+            val asked = approve?.takeIf { it.clientSecret.isNotBlank() } ?: return
+            kept[AT_BANK] = true
+            _cardAsk.value = CrewDayCardAsk.Bank(asked)
+        }
 
         /** One press pauses the payment; what is wrong is asked after it. [then]: the form, also when the press didn't get through. */
         fun pauseAndReport(then: () -> Unit) {
@@ -249,12 +280,16 @@ class CrewDayVisitViewModel
             note: String,
         ) = step(REPORT) { repository.reportProblem(id, CrewDayReportBody(kind, note.trim(), reportPhotos.paths)) }
 
-        /** Yes or no to the crew's offer, for exactly the total on screen; or `help` from Pantopus. */
-        fun settle(answer: String) {
+        /** Yes or no to the crew's offer, for exactly the total on screen and the card in [shown]; or `help` from Pantopus. */
+        fun settle(
+            answer: String,
+            shown: CrewDayPayDto? = null,
+        ) {
             val offer = visit?.problem?.offer
             if (offer == null && answer != HELP) return
             step("$SETTLE$answer") {
-                repository.settleProblem(id, CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }))
+                val total = offer?.totalCents.takeIf { answer == ACCEPT }
+                repository.settleProblem(id, CrewDaySettleBody(answer, offer?.id, total, shown?.yes()))
             }
         }
 
@@ -361,10 +396,7 @@ class CrewDayVisitViewModel
                     result.data.booking?.let(::show)
                     working(null)
                     finish(CARD)
-                    result.data.approve?.takeIf { it.clientSecret.isNotBlank() }?.let {
-                        kept[AT_BANK] = true
-                        _cardAsk.value = CrewDayCardAsk.Bank(it)
-                    }
+                    askBank(result.data.approve)
                 }
                 is NetworkResult.Failure -> {
                     // A card already saved is sent again only when no answer came, or for a new price; else the form opens again.
@@ -422,6 +454,7 @@ class CrewDayVisitViewModel
             const val UNPAUSE = "unpause"
             const val HOME_SAVE = "home_save"
             const val SETTLE = "settle_"
+            const val PAY = "pay"
             const val ACCEPT = "accept"
             const val HELP = "help"
             const val PRICE_PHOTOS = 3

@@ -17,6 +17,7 @@ const requests = require('../services/crewDay/requests');
 const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
+const pilot = require('../services/crewDay/pilot');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -24,7 +25,8 @@ router.use(verifyToken, requireAdmin);
 router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'), { userId: req.user.id, find: typeof req.query.find === 'string' && req.query.find.trim() ? req.query.find : null })));
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
-router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
+router.get('/exposure', answer('admin_exposure', async () => ({ ...await paidRoutes.exposure(), pilot: pilot.configured() })));
+router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
 // One street's request: its homes as A, B, C and the crews that could be asked.
 router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {

@@ -19,6 +19,7 @@ const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const cards = require('./cards');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -86,6 +87,7 @@ function datesFrom(b, day, list) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= today.toISODate() || date > last) throw invalid(`Pick days in the next ${AHEAD_DAYS} days, after today.`, `dates.${i}.date`);
     if (date === b.service_date) throw invalid('That is the day you have. Name another one.', `dates.${i}.date`);
     const part = d.part ?? 'any';
+    pilot.mayBeOn(date, `dates.${i}.date`);
     if (!Object.hasOwn(PARTS, part)) throw invalid('Say morning, afternoon or any time.', `dates.${i}.part`);
     return { date, part };
   }).sort((x, y) => x.date.localeCompare(y.date));
@@ -132,6 +134,7 @@ async function clash(day, to) {
 
 /** Moves the visit, or says why it couldn't: { moved } or { failure }. */
 async function move(booking, day, to, note = askOf(booking).crew_note || null) {
+  await require('./paidRoutes').mustNotBeStopped();
   const proposal = withAsk(booking, { state: 'answered', offer: to, crew_note: note, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
@@ -168,6 +171,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'This home hasn\'t answered your extra work yet. Take that back or wait for the answer, then agree to a day.');
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
+  pilot.mustFit(to, { field: 'date' });
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
@@ -199,6 +203,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!termsFrom(booking, body.card_ok)) throw invalid('Check the amount and the card, then say yes.', 'card_ok');
+  pilot.mustFit(asked.offer);
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   const { moved, failure } = await move(booking, day, asked.offer);
   if (moved) return moved;
