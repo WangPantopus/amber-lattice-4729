@@ -26,6 +26,7 @@ const ENDED_WORDS = {
   new_dates_declined: 'The new dates didn\'t work, so your visit was cancelled.',
   no_new_date: 'No new date was picked in time, so your visit was cancelled.',
   quote_expired: 'The price wasn\'t accepted in time, so your request closed.',
+  walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
   no_spot: 'Booking closed before a spot opened.',
   card_not_fixed: 'Your card wasn\'t updated in time, so your spot was released.',
