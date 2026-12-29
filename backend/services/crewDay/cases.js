@@ -371,7 +371,7 @@ async function view(booking, day, side, events, reader = {}) {
       text: !showMoney && ['problem_offered', 'problem_agreed'].includes(e.kind) && e.data.total_cents !== undefined ? (e.kind === 'problem_agreed' ? 'Accepted. The report is closed.' : `Offered a lower price. ${e.data.note}`) : LINES[e.kind](e.data, day, side) })),
     can: {
       answer: side === 'household' && open && (offer?.status === 'open' || visit?.status === 'reported'),
-      help: side === 'household' && open && !now.with_support_at,
+      help: side === 'household' && open && !require('./caseFile').withPantopus(booking),
       withdraw: side === 'household' && mistaken(booking),
       appeal: (side === 'household' || Boolean(reader.canEdit)) && side !== 'operator' && mayAppeal(booking, side),
       propose: works && open && !giveBack().pending(booking) && visit?.status !== 'booked',

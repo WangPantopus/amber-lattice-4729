@@ -88,19 +88,28 @@ async function forStaff(booking, day, userId, people) {
   };
 }
 
+const taken = (owner) => new CrewDayError(409, 'CHANGED', `${owner.name} has this case. Hand it over if you want to go on with it.`);
 async function give(booking, day, userId, to, kind) {
   if (!isOpen(booking)) throw new CrewDayError(409, 'NO_OPEN_PROBLEM', 'This case is closed.');
   const before = caseOf(booking).owner || null;
   if (before && String(before.user_id) === String(to.id)) return booking;
   const given = await require('./bookings').transition(booking, [booking.status], { proposal: { ...(booking.proposal || {}), case: { ...caseOf(booking), owner: { user_id: to.id, name: to.name, at: nowIso() } } } },
-    (q) => q.eq('updated_at', booking.updated_at).eq('problem_status', 'open'));
+    (q) => q.eq('updated_at', booking.updated_at).eq('problem_status', 'open')).catch(async (err) => {
+    // Somebody else was first: say who has it now. Anything else that changed is read again by the page.
+    const now = err.code === 'CHANGED' ? await require('./bookings').loadBooking(booking.id) : null;
+    const { owner } = now ? caseOf(now) : {};
+    if (!owner || String(owner.user_id) === String(before?.user_id)) throw err;
+    if (String(owner.user_id) === String(to.id)) return null;
+    throw taken(owner);
+  });
+  if (!given) return require('./bookings').loadBooking(booking.id);
   await store.addEvent({ day, booking: given, actorUserId: userId, actorRole: 'operator', kind, data: { name: to.name, ...(before ? { from: before.name } : {}) }, visibleTo: 'operator' });
   return given;
 }
 /** { action: "take" }: a case nobody has. */
 async function take(booking, day, userId) {
   const { owner } = caseOf(booking);
-  if (owner && String(owner.user_id) !== String(userId)) throw new CrewDayError(409, 'CHANGED', `${owner.name} has this case. Hand it over if you want to go on with it.`);
+  if (owner && String(owner.user_id) !== String(userId)) throw taken(owner);
   const me = (await staff()).find((one) => String(one.id) === String(userId));
   return give(booking, day, userId, me || { id: userId, name: 'Staff' }, 'case_taken');
 }
@@ -111,4 +120,4 @@ async function handOver(booking, day, userId, body = {}) {
   return give(booking, day, userId, to, 'case_handed');
 }
 
-module.exports = { numberOf, find, facts, staff, ownAppeal, forStaff, take, handOver };
+module.exports = { withPantopus, numberOf, find, facts, staff, ownAppeal, forStaff, take, handOver };
