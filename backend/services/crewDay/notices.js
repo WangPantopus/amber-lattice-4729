@@ -476,6 +476,12 @@ async function offerForHomes(request, offer, what, { starter, others, crewName: 
 async function offerReminder(request, offer) {
   if (request.created_by) await people([request.created_by], { type: visit('offer'), title: 'An offer is waiting for you', body: `It ends ${by(offer.expires_at, request)}. You choose first; after a while any interested home can.`, link: requestLink(request), metadata: { request_id: request.id, offer_id: offer.id }, key: `crew-day-offer-reminder:${offer.id}`, why: ASKED });
 }
+/** Staff tells every home of a street that nobody has offered a day yet. It changes nothing. */
+async function noCrewYet(request, others, note) {
+  const shared = { type: visit('request_question'), title: `No crew yet for ${request.street_label}`, body: note || 'We\'re still asking local crews. Nothing is booked, and we\'ll tell you as soon as one offers a day.', link: requestLink(request), button: 'Open your request', metadata: { request_id: request.id }, facts: [request.title] };
+  if (request.created_by) await people([request.created_by], { ...shared, mail: true, why: ASKED });
+  await people(others, { ...shared, push: false, why: JOINED });
+}
 /** The offer's own crew: whoever sets up its days. */
 async function offerForCrew(request, offer, what) {
   const day = rules.formatDay(offer.service_date);
@@ -531,4 +537,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  noCrewYet, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, chargeFailed, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
