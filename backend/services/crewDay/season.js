@@ -64,28 +64,47 @@ async function notesOf(ids) {
 
 // ── The home's choice ──────────────────────────────────────────
 
-/** On the household's page of a paid visit: { on, months, choices, text }, or null. The page never waits for it. */
+/** What can still be promised for this visit: a time that has come already is no choice. */
+const ahead = (booking, day) => CHOICES.filter((c) => dueOn(booking, day, c.months).startOf('day') > DateTime.now());
+const aroundText = (on) => `We'll write around ${rules.formatDay(on.toISODate(), { long: true })}, ${on.year}.`;
+
+/**
+ * On the household's page of a paid visit: { on, months, choices, text }, or null when nothing can be promised any more. A
+ * reminder whose time has come and that goes out in one of the next runs still stands there, so it can be taken back. The
+ * page never waits for it.
+ */
 async function view(booking, day) {
   if (booking.status !== 'paid' || !personOf(booking)) return null;
   try {
     const { months, sent } = (await notesOf([booking.id])).get(String(booking.id));
-    if (sent || dueOn(booking, day, months).plus({ days: LATE_DAYS }) < DateTime.now()) return null;
-    return { on: booking.remind_next_season, months, choices: CHOICES.map((c) => ({ ...c, text: `We'll write around ${rules.formatDay(dueOn(booking, day, c.months).toISODate(), { long: true })}, ${dueOn(booking, day, c.months).year}.` })),
-      text: 'We ask first. Nothing is ever booked for you.' };
+    if (sent) return null;
+    const left = ahead(booking, day);
+    const waits = booking.remind_next_season && !left.some((c) => c.months === months) && dueOn(booking, day, months).plus({ days: LATE_DAYS }) > DateTime.now();
+    const choices = CHOICES.filter((c) => left.includes(c) || (waits && c.months === months)).map((c) => ({ ...c, text: left.includes(c) ? aroundText(dueOn(booking, day, c.months)) : 'We\'ll write in the next days.' }));
+    if (!choices.length) return null;
+    const chosen = choices.some((c) => c.months === months);
+    return { on: booking.remind_next_season && chosen, months: chosen ? months : choices[0].months, choices, text: 'We ask first. Nothing is ever booked for you.' };
   } catch (err) {
     logger.warn('crewDay.season_unread', { error: err.message });
     return null;
   }
 }
 
-/** POST /visits/:id/reminder { on, months? } */
-async function set(booking, body = {}) {
+/** POST /visits/:id/reminder { on, months? }, and the older switch, which names no months. A no always goes through. */
+async function set(booking, day, body = {}) {
   if (typeof body.on !== 'boolean') throw new CrewDayError(422, 'VALIDATION', 'Choose yes or no.', { field: 'on' });
   if (body.months !== undefined && !CHOICES.some((c) => c.months === body.months)) throw new CrewDayError(422, 'VALIDATION', 'Choose 6 months or a year.', { field: 'months' });
   if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
-  if (body.on && body.months && (await notesOf([booking.id])).get(String(booking.id)).months !== body.months) {
-    const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: booking.crew_day_id, booking_id: booking.id, actor_user_id: booking.household_user_id, actor_role: 'household', kind: MONTHS, data: { months: body.months }, visible_to: 'household' });
-    if (error) throw store.unavailable(MONTHS, error);
+  if (body.on) {
+    const { months, sent } = (await notesOf([booking.id])).get(String(booking.id));
+    const left = ahead(booking, day);
+    const wanted = left.find((c) => c.months === (body.months ?? months)) || (body.months === undefined ? left[0] : null);
+    // Never a yes to a reminder that will not come.
+    if (sent || !wanted) throw new CrewDayError(409, 'REMINDER_PASSED', left.length && !sent ? 'The time for that reminder has passed. Choose the other one.' : 'The time for this reminder has passed. Your next visit can have its own.', { field: 'months' });
+    if (wanted.months !== months) {
+      const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: booking.crew_day_id, booking_id: booking.id, actor_user_id: booking.household_user_id, actor_role: 'household', kind: MONTHS, data: { months: wanted.months }, visible_to: 'household' });
+      if (error) throw store.unavailable(MONTHS, error);
+    }
   }
   return booking.remind_next_season === body.on ? booking : require('./bookings').transition(booking, ['paid'], { remind_next_season: body.on });
 }

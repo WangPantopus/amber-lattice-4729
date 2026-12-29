@@ -155,8 +155,8 @@ router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) 
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
 router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
-router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking } = await own(id, who); return season.set(booking, body); }));
-router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
+router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, body); }));
+router.patch('/visits/:id', visit('remind', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, { on: Boolean(body.remind_next_season) }); }));
 
 // Into the home's shared record, only when asked: who reads it first, then the save.
 router.get('/visits/:id/home-save', answer('visit_home_preview', (req) => homeSave.preview(req.params.id, req.who)));
