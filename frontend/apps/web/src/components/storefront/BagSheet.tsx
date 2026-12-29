@@ -104,6 +104,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const [cardBusy, setCardBusy] = useState(false);
   // Its options aren't what they were: they are chosen again over the bag.
   const [again, setAgain] = useState<ShownLine | null>(null);
+  // As it is by now: it can sell out while its sheet is open.
+  const againItem = again && (lines.find((line) => line.key === again.key)?.item ?? again.item);
   const [proving, setProving] = useState(false);
   const [proofBusy, setProofBusy] = useState(false);
 
@@ -622,8 +624,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
-      {again?.item && (
-        <OptionsSheet key={again.key} item={again.item} before={again} onClose={() => setAgain(null)}
+      {again && againItem && store && (
+        <OptionsSheet key={again.key} item={againItem} store={store} before={again} onClose={() => setAgain(null)}
           onAdd={(quantity, optionIds, words) => { changeLine(businessId, again.key, { quantity, optionIds, note: words }); setMessage(null); setAgain(null); }} />
       )}
     </Drawer>

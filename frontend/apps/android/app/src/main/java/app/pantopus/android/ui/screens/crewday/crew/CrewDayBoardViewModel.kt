@@ -15,8 +15,12 @@ import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -46,6 +50,16 @@ class CrewDayBoardViewModel
         val team: StateFlow<List<CrewDayTeammate>?> = _team.asStateFlow()
 
         private var reach = CrewDayReachDto()
+
+        /** Homes whose stop is still on this phone. Once one arrives, the page is read again. */
+        val held: StateFlow<Set<String>> = reports.stops.map { it.keys }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+        init {
+            viewModelScope.launch {
+                held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
+                    .collect { (_, arrived) -> if (arrived) refresh() }
+            }
+        }
 
         override suspend fun read(): NetworkResult<CrewDayDetailDto> = repository.day(dayId)
 
@@ -100,6 +114,11 @@ class CrewDayBoardViewModel
         ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) { repository.arriving(homeId, minutes) }
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+
+        fun simple(
+            homeId: String,
+            key: String,
+        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(

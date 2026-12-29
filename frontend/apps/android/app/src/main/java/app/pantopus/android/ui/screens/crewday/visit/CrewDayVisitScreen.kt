@@ -36,6 +36,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
+import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
@@ -138,7 +139,7 @@ fun CrewDayVisitScreen(
         }
     }
     CrewDayPage(
-        title = visit?.stage()?.title ?: "Your visit",
+        title = visit?.pageTitle() ?: "Your visit",
         onBack = actions.onBack,
         state = state,
         onRetry = viewModel::load,
@@ -196,6 +197,8 @@ fun CrewDayVisitScreen(
                     }
                     CrewDayVisitStage.Before -> {
                         VisitHead(page)
+                        page.stop?.holdText?.let { CrewDayQuiet(it) }
+                        CrewDayDamageNoted(page.existingDamage)
                         Share(page)
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
