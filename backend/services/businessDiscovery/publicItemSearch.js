@@ -97,6 +97,8 @@ async function searchItems({
   if (nearbyError) throw new Error(nearbyError.message);
   const leftOut = left || new Set();
 
+  // The shops nearby are looked up by the thing alone: "up to $40" is no kind of shop.
+  const thing = storefrontItems.priceLimit(text).words;
   const now = new Date();
   const businesses = new Map();
   for (const row of nearby || []) {
@@ -131,7 +133,7 @@ async function searchItems({
   const [bookable, open, near] = await Promise.all([
     storefrontItems.bookableIds(shown.map((item) => item.id)),
     itemPlaces.openAt(shown.map(placeOf).filter((place) => place?.id && !place.main)),
-    withShops && few && page === 1 ? nearbyShops.shopsFor({ lat, lon, text, radiusMiles, businesses: nearby || [], now }) : null,
+    withShops && few && page === 1 ? nearbyShops.shopsFor({ lat, lon, text: thing, radiusMiles, businesses: nearby || [], now }) : null,
   ]);
   const items = shown.map((item) => {
     const business = businesses.get(String(item.business_user_id));
@@ -167,7 +169,7 @@ async function searchItems({
   });
 
   return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length, few,
-    ...(few && nearbyShops.namesABusiness(text) ? { names_business: true } : {}),
+    ...(few && nearbyShops.namesABusiness(thing) ? { names_business: true } : {}),
     ...(near && (near.unread ? { shops_unread: true } : { shops: near.shops })) };
 }
 
