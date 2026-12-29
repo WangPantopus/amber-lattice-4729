@@ -86,7 +86,11 @@ extension LocalOfferDetailViewModel {
         do {
             _ = try await readNow()
         } catch {
-            if Self.isRefusal(error) { hideHeldCode() }
+            if Self.isRefusal(error) {
+                hideHeldCode()
+                // An answer that was asked for before this no doesn't bring it back.
+                changed()
+            }
             // Not theirs, or not there any more: nothing of it stays on screen.
             switch error as? APIError {
             case .forbidden, .notFound: return state = .gone

@@ -126,7 +126,11 @@ function useNewestOffer(deliveryId: string, onDenied: () => void) {
     return mailCoupons.getOffer(deliveryId).then((answer) => take(answer.offer), (error) => {
       // Signed out, not theirs, or not there any more: no code of it stays on screen.
       const status = apiError(error).status ?? 0;
-      if ([401, 403, 404].includes(status)) onDenied();
+      if ([401, 403, 404].includes(status)) {
+        // An answer that was asked for before this no doesn't bring it back.
+        shown.current = ++asked.current;
+        onDenied();
+      }
       if (status === 403 || status === 404) setOffer(null);
       throw error;
     });

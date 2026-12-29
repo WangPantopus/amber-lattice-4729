@@ -475,8 +475,11 @@ class LocalOfferViewModel
             askedAt: Long,
         ) {
             qrAskedAt = askedAt
-            // An answer that lands after a checkout took the coupon, or after the offer ended, shows nothing; a slow one may have run out.
-            updateContent { if (it.offer.redemption?.isHeld == true) it else it.copy(qr = code, qrExpired = false).onTheClock() }
+            // An answer that lands after a checkout took the coupon, it was used, or the offer ended, shows nothing; a slow one may have run out.
+            updateContent {
+                val gone = it.offer.redemption?.isHeld == true || it.offer.isRedeemed || it.offer.isExpired
+                if (gone) it else it.copy(qr = code, qrExpired = false).onTheClock()
+            }
         }
 
         /** The code as it stands by now. Past the offer's own end none is any use, also with no signal to hear it from. */
@@ -566,7 +569,11 @@ class LocalOfferViewModel
         private suspend fun refreshOffer(): Boolean {
             val turn = ++asked
             val result = offers.offer(deliveryId)
-            if (result is NetworkResult.Failure && result.error.isRefusal) hideQr()
+            if (result is NetworkResult.Failure && result.error.isRefusal) {
+                hideQr()
+                // An answer that was asked for before this no doesn't bring it back.
+                changed()
+            }
             // Not theirs, or not there any more: nothing of it stays on screen.
             if (result is NetworkResult.Failure && result.error.code in GONE) showFailure(result.error)
             val fresh = (result as? NetworkResult.Success)?.data ?: return false
