@@ -36,6 +36,8 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState('');
+  // The street stopped taking payments while this page was open: the server's words, in place of the form.
+  const [closed, setClosed] = useState('');
   const resumed = useRef(false);
   // Back from the bank's page, until the next try: what became of that payment is all that is shown.
   const fromBank = useRef(searchParams.get('paid') === '1');
@@ -183,6 +185,7 @@ export default function PayLinkClient({ token }: { token: string }) {
         setMessage('That payment was open too long and was closed. Nothing was charged. Press Pay to start again.');
         return;
       }
+      if (crewDay && problem.code === 'PAID_ROUTES_PAUSED') { setClosed(problem.message); return; }
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
       setMessage(problem.message);
       // Guests stopped meanwhile: read again, it asks to sign in.
@@ -222,7 +225,7 @@ export default function PayLinkClient({ token }: { token: string }) {
           {preview.status === 'paid' && <Notice>This has already been paid.</Notice>}
           {preview.status === 'void' && (preview.refunded ? <Notice>This was paid, and the business has refunded it.</Notice>
             : <Notice tone="warn">The business cancelled this payment request.</Notice>)}
-          {preview.status === 'unavailable' && <Notice tone="warn">{preview.crew_day?.closed_text ?? "This payment link isn't available."}</Notice>}
+          {preview.status === 'unavailable' && <Notice tone={crewDay ? 'neutral' : 'warn'}>{preview.crew_day?.closed_text ?? "This payment link isn't available."}</Notice>}
           {preview.status === 'open' && !signedIn && (!guest || couponId) && (
             <>
               <QuoteLines lines={[{ key: 'subtotal', label: 'Subtotal', cents: preview.subtotal_cents, text: preview.subtotal_text },
@@ -238,11 +241,17 @@ export default function PayLinkClient({ token }: { token: string }) {
           {preview.status === 'open' && signedIn && preview.checkout?.state === 'own_business' && <Notice tone="warn">{preview.checkout.text}</Notice>}
           {preview.status === 'open' && signedIn && preview.checkout?.state === 'held_by_someone_else' && (
             <div className="space-y-3">
-              <Notice tone="warn">{preview.checkout.text}</Notice>
+              <Notice tone={preview.crew_day?.closed_text ? 'neutral' : 'warn'}>{preview.checkout.text}</Notice>
               <button type="button" onClick={() => void load()} className="h-11 w-full rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover">Try again</button>
             </div>
           )}
-          {preview.status === 'open' && (guest ? !couponId : signedIn && preview.checkout?.state === 'available') && quote && !sheet && (
+          {closed && preview.status === 'open' && (
+            <div className="space-y-3">
+              <Notice>{closed}</Notice>
+              <button type="button" onClick={() => { setClosed(''); void load(); }} className="h-11 w-full rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover">Try again</button>
+            </div>
+          )}
+          {!closed && preview.status === 'open' && (guest ? !couponId : signedIn && preview.checkout?.state === 'available') && quote && !sheet && (
             <div className="space-y-4">
               <TipPicker quote={quote} choice={choice} onChoose={(c) => { setChoice(c); setMessage(''); }}
                 onCustom={async (cents) => {
