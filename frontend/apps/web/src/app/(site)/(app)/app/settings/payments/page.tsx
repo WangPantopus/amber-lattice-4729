@@ -2,6 +2,7 @@
 "use client";
 
 import { Suspense, useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
@@ -20,6 +21,7 @@ import WithdrawModal from "../../../../../../components/wallet/WithdrawModal";
 import WalletTransactionList from "../../../../../../components/wallet/WalletTransactionList";
 import SchedulingConnectPanel from "@/components/scheduling/payments/SchedulingConnectPanel";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
+import { handoverPath } from "@/components/deals/items/paths";
 import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 function PaymentSettingsPageContent() {
@@ -656,6 +658,11 @@ function TransactionHistory() {
                         {tx.refund_note ? `· ${REFUND_CAME_BACK.toLowerCase()}` : words ? `· ${words}` : ""}
                       </p>
                       <RefundNote note={tx.refund_note} className="text-xs" />
+                      {heldItemPath(tx) && (
+                        <Link href={heldItemPath(tx)} className="text-xs font-semibold text-app-text underline" data-testid="history.heldItem">
+                          Confirm or cancel
+                        </Link>
+                      )}
                     </div>
                     <span
                       className={`ml-auto text-sm font-semibold ${
@@ -675,6 +682,12 @@ function TransactionHistory() {
     </div>
   );
 }
+
+/** Where something of the Marketplace whose card is held is confirmed or canceled, also while the Marketplace is hidden. */
+const heldItemPath = (tx: any): string | null => {
+  const { type, listing_id: listingId, offer_id: offerId } = tx.metadata || {};
+  return type === "listing_offer_checkout" && tx.payment_status === "authorized" && listingId && offerId ? handoverPath(listingId, offerId) : null;
+};
 
 /** A payment that never took money: canceled, refused or not finished. */
 const NEVER_CHARGED = new Set([
