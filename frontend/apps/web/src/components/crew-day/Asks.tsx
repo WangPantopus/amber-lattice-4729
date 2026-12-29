@@ -11,7 +11,7 @@ export const openAsk = (asks: Ask[] | null | undefined, kind: Ask['kind']) => as
 
 /** How the last one of a kind ended, in the server's words. */
 export function AskEnded({ asks }: { asks: Ask[] | null | undefined }) {
-  const ended = (asks ?? []).filter((ask) => ask.state !== 'open' && ask.answer_text);
+  const ended = (asks ?? []).filter((ask) => !['open', 'offered'].includes(ask.state) && ask.answer_text);
   if (!ended.length) return null;
   return <ul className="space-y-1">{ended.map((ask) => <li key={ask.id} className="text-sm leading-5 text-app-text-secondary">{ask.answer_text}</li>)}</ul>;
 }
