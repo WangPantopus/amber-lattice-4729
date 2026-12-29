@@ -108,13 +108,23 @@ private struct CrewDayOfferCard: View {
         return { onCrew(username) }
     }
 
+    /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.
+    private var tax: String {
+        if offer.taxIncluded { return "Included in these prices" }
+        return switch offer.notTaxed {
+        case true: "The crew says this work isn't taxed"
+        case false: "The crew hasn't said yet"
+        case nil: "Not in these prices"
+        }
+    }
+
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
         var rows = (offer.priceOptions + offer.addOns.map(extra)).map { price in
             CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
         }
         if offer.priceOptions.contains(where: { $0.priceCents != nil }) {
-            rows.append(.init(label: "Tax", value: offer.taxIncluded ? "Included in these prices" : "None on this work"))
+            rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
