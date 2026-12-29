@@ -9,7 +9,7 @@ import { apiError, parseDollars } from '@/components/money/money';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { AskEnded } from '../Asks';
-import { CaseHistory, CaseReport, OfferBody, ReturnBody } from '../Case';
+import { CaseHistory, CaseReport, OfferBody } from '../Case';
 import { ExtraEnded, TimeLeft } from '../Extra';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
@@ -225,8 +225,8 @@ export default function HomePanel({ homeId, first = null, known = null, manager,
       )}
       {home.problem && (
         <>
-          {home.problem.offer?.status === 'open' && <Card title="Your offer"><OfferBody problem={home.problem} side="crew" /></Card>}
-          {home.problem.return && <Card title={home.problem.return.status === 'booked' ? 'You come back' : 'Your return visit'}><p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{home.problem.return.visit_text}</p>{home.problem.return.status === 'reported' && <div className="mt-2"><ReturnBody visit={home.problem.return} /></div>}{can?.finish_done && <button type="button" className={`${crewButton} mt-3`} onClick={() => open('returned')}>Add photos and report it finished</button>}</Card>}
+          {home.problem.offer?.status === 'open' && home.problem.return?.status !== 'reported' && <Card title="Your offer"><OfferBody problem={home.problem} side="crew" /></Card>}
+          {home.problem.return && <Card title={home.problem.return.status === 'booked' ? 'You come back' : 'Your return visit'}><p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{home.problem.return.visit_text}</p>{home.problem.return.status === 'reported' && <div className="mt-2"><OfferBody problem={home.problem} side="crew" /></div>}{can?.finish_done && <button type="button" className={`${crewButton} mt-3`} onClick={() => open('returned')}>Add photos and report it finished</button>}</Card>}
           {can?.propose && !home.stop && <Card title={home.problem.offer ? 'Another answer' : 'Your answer'}><div className="space-y-2.5">
             {mayFinish && <button type="button" className={home.problem.offer ? secondaryButton : crewButton} onClick={() => open('finish')}>Offer to finish it</button>}
             {can.lower_price && <button type="button" className={secondaryButton} onClick={() => open('lower_price')}>Offer a lower price</button>}
