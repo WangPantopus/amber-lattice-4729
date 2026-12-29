@@ -38,8 +38,8 @@ extension StorefrontOrderCore {
 }
 
 extension StorefrontCheckoutModel {
-    static let wentThrough = "Your last order here went through: it's in Orders, bookings & rewards. "
-        + "What's in your bag now is another order."
+    static let wentThrough = "Your last order here went through. See it in Orders, bookings & rewards "
+        + "before you order what's in your bag."
 
     /// The bag came up with an order on file: it is shown when it is in after all, and off file once it is over for certain.
     func settleAttempt() async {
@@ -103,7 +103,8 @@ extension StorefrontCheckoutModel {
     func reused(_ orderId: String?, sentAs requestId: String) async {
         let again = "Your bag changed while the last order was starting. Place your order again."
         // Without a word on which one, nobody knows: it stays on file, and the line under the bag says so (`unknownOrder`).
-        guard let made = orderId ?? bag?.attempt?.orderId else { return }
+        let begun = bag?.attempt.flatMap { $0.requestId == requestId ? $0.orderId : nil }
+        guard let made = orderId ?? begun else { return }
         bags.made(made, by: requestId, businessId: businessId, account: owner)
         let now = await asItIs(made)
         // Nobody authorized a card for it: it is given up for the new one.

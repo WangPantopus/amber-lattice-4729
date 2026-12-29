@@ -425,6 +425,21 @@ function viewerFrom(user, guest, receipt) {
   return guestCheckout.guestPayer(guest, receipt);
 }
 
+/** Whether a request names the very coupon an order was placed with, or none where it has none: two can take the same off. */
+async function sameCoupon(order, body, { businessUserId, buyerId }) {
+  const { offer_redemption_id: id = null, offer_delivery_id: deliveryId = null, coupon_code: code = null } = body;
+  if (!order.coupon_redemption_id) return !id && !deliveryId && !code;
+  if (id) return id === order.coupon_redemption_id;
+  if (deliveryId) return (await require('../coupons/offerRedemptions').readRedemption(order.coupon_redemption_id))?.delivery_id === deliveryId;
+  if (!code) return false;
+  try {
+    return await require('../coupons/savedCoupons').couponFrom({ offer_code: code }, { businessUserId, buyerId }) === order.coupon_redemption_id;
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return false;
+    throw err;
+  }
+}
+
 /**
  * The order this buyer's same request already made at this business, or null. A request id used before by someone
  * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would. Its own buyer is told which
@@ -441,6 +456,7 @@ async function earlierRequest(ctx, body, viewer, mode, want = null, token = null
   if (!theirs) throw reused(null);
   const another = () => reused(order.id, {
     current_status: order.status,
+    payment_mode: order.payment_mode,
     ...(token ? { guest_receipt_token: token } : {}),
   });
   // Typed again for another address, it would send that order's receipt to the first one.
@@ -459,7 +475,8 @@ async function earlierRequest(ctx, body, viewer, mode, want = null, token = null
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
-  // The same reward and the same gift card, too: either would make it another order.
+  // The same coupon, reward and gift card, too: any of them would make it another order.
+  if (!(await sameCoupon(order, body, { businessUserId, buyerId: viewer.id }))) throw another();
   if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw another();
   return order;
 }
@@ -644,11 +661,9 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     throw unavailable("We couldn't place this order. Please try again.");
   }
   let order = placed.order;
-  // The database answered an order this request id made before (two sends that crossed): it must be for the same
-  // pickup time. An order for now is placed by a function that does not compare pickup times, so it is compared here.
-  if (placed.replayed && (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) !== (want ? want.startMs : null)) {
-    throw fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: order.id } });
-  }
+  // The database answered an order this request id made before (two sends that crossed). It compares less than is compared above, so
+  // that is done for this one too, before anything is set aside or asked of a card.
+  if (placed.replayed) order = await earlierRequest(ctx, body, viewer, mode, want, token) || order;
   if (slot && !order.scheduled_for_at) {
     // The pickup time was not kept: never an order for now by mistake.
     await transition(order.id, ['pending_payment', 'placed'], 'cancelled', {}).catch(() => null);
@@ -798,6 +813,11 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
       : new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
   });
+  if (!moved.ok && moved.error === 'COUPON_INVALID') {
+    // Its coupon could not be kept until the answer: nothing is sent at that total. Unless another try had sent it by then.
+    const now = await readOrder(order.id);
+    return now?.status === 'pending_payment' ? endForCoupon(now, 'Your coupon went to another purchase') : now || order;
+  }
   if (!moved.ok) {
     if (views.RELEASED.includes(moved.current_status) && moved.order) await payments.settleClosed(moved.order);
     return moved.order || order;
