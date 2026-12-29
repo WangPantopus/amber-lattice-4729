@@ -12,6 +12,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
 const hearAgain = require('./hearAgain');
+const dayTime = require('./dayTime');
 const again = require('./again');
 const store = require('./store');
 const words = require('./words');
@@ -421,10 +422,13 @@ async function accessFor(day, userId) {
 const GROUPS = [['needs_reply', 'Needs a reply'], ['waiting', 'Waiting for resident'], ['ready', 'Ready for visit'], ['reserved', 'Reserved'], ['reported', 'Work reported'], ['waitlist', 'Waitlist'], ['ended', 'Closed']];
 
 /** The route on one date: its stops in order, and the homes kept off it. */
-function routeOn(date, rows, homeOf) {
+async function routeOn(date, rows, homeOf, day) {
   const here = rows.filter((b) => b.service_date === date && (rules.ON_ROUTE.includes(b.status) || rules.workDone(b)) && !b.missed_at).sort(byRoute);
   const active = here.filter((b) => b.hold_state !== 'failed' || rules.workDone(b));
-  return { date, date_text: rules.formatDay(date, { long: true }), stops: active.map((b) => homeOf.get(b.id)), off_route: here.filter((b) => !active.includes(b)).map((b) => homeOf.get(b.id)),
+  // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
+  const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
+  const { time, homes } = dayTime.routeTime(date, active, day, { taking: bookings.isTaking(day), places: Math.max(0, day.capacity - committedIn(rows)), shortText: next ? await extras.shortText(next, day) : null });
+  return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: here.filter((b) => !active.includes(b)).map((b) => homeOf.get(b.id)),
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }
 
@@ -455,7 +459,7 @@ async function crewDay(dayId, userId) {
     assigned_user_ids: day.assigned_user_ids, price_options: day.price_options, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => h.state.group === key) })).filter((g) => g.homes.length),
-    routes: dates.map((date) => routeOn(date, rows, homeOf)).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
+    routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
     can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && paid.open && ['draft', 'declined', 'awaiting_crew'].includes(day.status),

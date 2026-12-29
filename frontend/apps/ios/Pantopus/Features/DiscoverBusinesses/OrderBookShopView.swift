@@ -325,9 +325,10 @@ struct OrderBookShopView: View {
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
             .centeredClearOfFold(minHeight: noteHeight)
-        } else if WideLayout.isBigScreen, hasNothing {
+        } else if WideLayout.isBigScreen, hasNothing, !model.showsFewFound {
             nothing
         } else {
+            itemsRetry
             if !model.shownItems.isEmpty {
                 heading("Items")
                 resultGrid { ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) } }
@@ -342,6 +343,9 @@ struct OrderBookShopView: View {
             }
             if model.noneFit, let intent = model.intent, !model.loading {
                 noneFit(intent)
+            }
+            if model.showsFewFound {
+                FewFoundSection(words: model.searched, around: model.here, openMap: actions.openMap)
             }
             places
             if model.isEmpty, !model.loading {
