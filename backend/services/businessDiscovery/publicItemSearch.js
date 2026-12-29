@@ -16,15 +16,19 @@
  * (`viewerExclusions`: the ones they blocked or are blocked by, and their own); a public caller hands in none.
  */
 
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
+const { timezoneFromCoordinates } = require('../../utils/timezone');
 const { inStock, oldCount } = require('../businessCommerce/storefront');
 const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
+const { askedTime, momentOf } = require('./askedTime');
 const itemPlaces = require('./itemPlaces');
 const nearbyShops = require('./nearbyShops');
+const { readyBy } = require('./readyBy');
 
 const DEFAULT_RADIUS_MILES = 10;
 const MAX_RADIUS_MILES = 30;
@@ -78,8 +82,9 @@ async function viewerExclusions(userId) {
  *   promise of them so they are read beside the businesses; null for a public read
  * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
- *   image_url, is_orderable, in_stock, stock_unsure (only when it is), bookable, can_ask_quote, business { id, name, username, logo_url, verified,
- *   average_rating, review_count, distance_miles, open_now, ordering_enabled }, and for a shop with several places
+ *   image_url, is_orderable, in_stock, stock_unsure (only when it is), ready_text (only where the words name a time), bookable,
+ *   can_ask_quote, business { id, name, username, logo_url, verified, average_rating, review_count, distance_miles, open_now,
+ *   ordering_enabled }, and for a shop with several places
  *   `location` { id, name }: the nearest that sells it, which `distance_miles` and `open_now` are about. `few`: fewer than three of all of them can
  *   still be had; then `names_business` when the words ask for a kind of business, not for a thing.
  * @throws when the businesses, the catalog or `exclude` cannot be read
@@ -99,7 +104,8 @@ async function searchItems({
   const leftOut = left || new Set();
 
   // The shops nearby are looked up by the thing alone: "up to $40" is no kind of shop.
-  const thing = storefrontItems.priceLimit(text).words;
+  const thing = storefrontItems.thingIn(text);
+  const { time } = askedTime(text);
   const now = new Date();
   const businesses = new Map();
   for (const row of nearby || []) {
@@ -118,7 +124,7 @@ async function searchItems({
   // Sold at none of the shop's places any more, there is nowhere to pick it up (as the shop's page has it).
   const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id)) && !placeOf(item)?.nowhere;
   const distance = (item) => placeOf(item)?.meters ?? (parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0);
-  const ranked = matches
+  const fitting = matches
     .filter((item) => businesses.has(String(item.business_user_id)) && (!orderableOnly || canOrder(item))
       && (placeOf(item)?.meters ?? 0) <= radiusMiles * MILES_TO_METERS
       && (!inStockOnly || inStock(item)))
@@ -126,21 +132,28 @@ async function searchItems({
       || Number(canOrder(b) && inStock(b)) - Number(canOrder(a) && inStock(a))
       || Number(oldCount(a)) - Number(oldCount(b))
       || distance(a) - distance(b)
-      || String(a.id).localeCompare(String(b.id)))
-    .slice(0, most);
+      || String(a.id).localeCompare(String(b.id)));
+  // Wanted by a time: only what can be ordered and be ready by then, and at the place that can.
+  const clock = time && DateTime.fromJSDate(now, { zone: timezoneFromCoordinates(lat, lon, 'America/Los_Angeles') });
+  const by = time && momentOf(time, clock);
+  const ready = time && (by ? await readyBy(fitting.filter((item) => canOrder(item) && inStock(item)), {
+    by, now: clock, placesAt: (item) => placeOf.toPickUp(item).filter((place) => (place.meters ?? 0) <= radiusMiles * MILES_TO_METERS),
+  }) : new Map());
+  const ranked = (ready ? fitting.filter((item) => ready.has(item.id)) : fitting).slice(0, most);
+  const placeFor = (item) => (ready && placeOf(item)?.id ? ready.get(item.id).place : placeOf(item));
 
   // What is sold out, or sold nowhere any more, is listed, but it is no answer to somebody who wants one.
   const few = ranked.filter((item) => inStock(item) && !placeOf(item)?.nowhere).length < nearbyShops.FEW;
   const shown = ranked.slice((page - 1) * pageSize, page * pageSize);
   const [bookable, open, near] = await Promise.all([
     storefrontItems.bookableIds(shown.map((item) => item.id)),
-    itemPlaces.openAt(shown.map(placeOf).filter((place) => place?.id && !place.main)),
+    itemPlaces.openAt(shown.map(placeFor).filter((place) => place?.id && !place.main)),
     withShops && few && page === 1 ? nearbyShops.shopsFor({ lat, lon, text: thing, radiusMiles, businesses: nearby || [], now }) : null,
   ]);
   const items = shown.map((item) => {
     const business = businesses.get(String(item.business_user_id));
     const orderable = canOrder(item);
-    const place = placeOf(item)?.id ? placeOf(item) : null;
+    const place = placeFor(item)?.id ? placeFor(item) : null;
     const isBookable = bookable.has(String(item.id));
     return {
       id: item.id,
@@ -153,6 +166,7 @@ async function searchItems({
       is_orderable: orderable,
       in_stock: inStock(item),
       ...(oldCount(item) ? { stock_unsure: true } : {}),
+      ...(ready ? { ready_text: ready.get(item.id).text } : {}),
       bookable: isBookable,
       can_ask_quote: ASKABLE_KINDS.includes(item.kind),
       business: {
@@ -163,7 +177,7 @@ async function searchItems({
         verified: PANTOPUS_VERIFIED_STATUSES.has(business.verification_status),
         average_rating: parseFloat(business.average_rating) || null,
         review_count: parseInt(business.review_count, 10) || 0,
-        distance_miles: Math.round((distance(item) / MILES_TO_METERS) * 10) / 10,
+        distance_miles: Math.round(((place?.meters ?? distance(item)) / MILES_TO_METERS) * 10) / 10,
         open_now: (place && !place.main ? open.get(place.id) : business.is_open_now) ?? null,
         ordering_enabled: ordering.has(String(item.business_user_id)),
         ...(place ? { location: { id: place.id, name: place.name } } : {}),
