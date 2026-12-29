@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, CalendarPlus, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChartColumn, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
@@ -104,6 +104,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
           <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
           {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
           <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
+          {list.past.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/results`} className={quietButton}><ChartColumn className="h-4 w-4" aria-hidden />Results</Link>}
         </div>
       )}
       {!list.readiness.ready && list.can_edit && (

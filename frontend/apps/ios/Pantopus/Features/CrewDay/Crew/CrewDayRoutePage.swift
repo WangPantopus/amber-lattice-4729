@@ -35,7 +35,7 @@ struct CrewDayRouteSections: View {
                 .id("\(next.id) \(next.state.label)")
                 .crewDaySection(.leading, 2)
             doHere.crewDaySection(.trailing, 3)
-            CrewDayCantNow(home: next) { onOpen(next, $0) }.crewDaySection(.trailing, 4)
+            CrewDayCantNow(home: next, model: model) { onOpen(next, $0) }.crewDaySection(.trailing, 4)
         } else if let route = model.route, route.total > 0, route.done == route.total {
             CrewDayStateCard(
                 tone: "good",
@@ -145,20 +145,48 @@ struct CrewDayRouteSections: View {
     }
 }
 
-/// When the stop can't be done as planned: the two things a worker needs then, as large as the main step.
+/// When the stop can't be done as planned, or something was there before: what a worker needs then, as large as the main step.
 struct CrewDayCantNow: View {
     let home: CrewDayHomeDTO
+    let model: CrewDayPageModel
     let onOpen: @MainActor (CrewDayHomeOpening) -> Void
 
+    private func action(_ key: String) -> CrewDayActionDTO? {
+        home.actions.first { $0.key == key }
+    }
+
+    private var title: String {
+        if action("cant_get_in") != nil { return "Can't do it right now?" }
+        return home.offers("stop") ? "Something else?" : "Need them?"
+    }
+
     var body: some View {
-        let blocks = home.actions.first { $0.key == "cant_get_in" }
-        CrewDayPanel(title: blocks == nil ? "Need them?" : "Can't do it right now?", identifier: "crewDay.route.cantNow") {
-            if let blocks {
+        CrewDayPanel(title: title, identifier: "crewDay.route.cantNow") {
+            if let blocks = action("cant_get_in") {
                 CrewDayIconButton(title: blocks.label, icon: .lock) { onOpen(.cantGetIn) }
                     .accessibilityIdentifier("crewDay.next.cantGetIn")
             }
+            // The next home is often next door: nobody has to say first that they are on the way.
+            if let start = action("start"), start.style != "primary" {
+                CrewDayIconButton(title: "Already here? Start work", icon: .hammer, isBusy: model.busy == start.key) {
+                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id)) }
+                }
+                .disabled(model.busy != nil)
+                .accessibilityIdentifier("crewDay.next.alreadyHere")
+            }
+            if let skip = action("skip") {
+                CrewDayIconButton(title: skip.label, icon: .skipForward, isBusy: model.busy == skip.key) {
+                    Task { await model.tap(skip.key, home: home.id) }
+                }
+                .disabled(model.busy != nil)
+                .accessibilityIdentifier("crewDay.next.skip")
+            }
             CrewDayIconButton(title: "Message this home", icon: .messageCircle) { onOpen(.messages) }
                 .accessibilityIdentifier("crewDay.next.message")
+            if home.offers("stop") {
+                CrewDayIconButton(title: "Damage that was already here", icon: .alertCircle) { onOpen(.damage) }
+                    .accessibilityIdentifier("crewDay.next.damage")
+            }
         }
     }
 }

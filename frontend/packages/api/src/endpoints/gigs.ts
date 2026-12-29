@@ -230,6 +230,31 @@ export async function getGigs(
   };
 }
 
+export interface GigBusinessChoice {
+  businessId: string;
+  name: string;
+  distance: string;
+  rating: number | null;
+  reviewCount: number;
+  licenseVerified: boolean;
+  sentAt: string | null;
+}
+
+export interface GigOutreach {
+  actorId: string;
+  sessionScope: string;
+  gigId: string;
+  scopeVersion: number;
+  updatedAt: string;
+  service: string;
+  businesses: GigBusinessChoice[];
+}
+
+/** Read only. A business can offer this service without having a time available. */
+export function getGigOutreach(gigId: string): Promise<GigOutreach> {
+  return get<GigOutreach>(`/api/gigs/${encodeURIComponent(gigId)}/outreach`);
+}
+
 /**
  * Get a single gig by ID with full details
  */

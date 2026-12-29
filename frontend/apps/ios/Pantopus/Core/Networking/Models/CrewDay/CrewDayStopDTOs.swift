@@ -1,0 +1,83 @@
+//
+//  CrewDayStopDTOs.swift
+//  Pantopus
+//
+//  Work that stops before it is finished (`backend/services/crewDay/stops.js`): why, and who was told.
+//
+
+import Foundation
+
+/// Why the work stops, as the server knows it. The words are what the worker taps.
+enum CrewDayStopReason: String, Codable, CaseIterable, Identifiable {
+    case hurt, unsafe, weBroke = "we_broke", wrongHome = "wrong_home", time, weather, other
+
+    var id: String {
+        rawValue
+    }
+
+    /// Danger, damage or a wrong home can stop a visit that hasn't begun, too.
+    var isEarly: Bool {
+        [.hurt, .unsafe, .weBroke, .wrongHome].contains(self)
+    }
+}
+
+/// A stop as its crew reads it.
+struct CrewDayStopDTO: Decodable, Hashable {
+    @Kept var reason: String
+    @Kept var reasonText: String
+    @Kept var atText: String
+    /// "Pressed 10:42 AM, received 11:05 AM", where the two lie apart.
+    @KeptPart var timesText: String?
+    /// Danger, damage or a wrong home: Pantopus support answers before anybody goes on.
+    @Kept var urgent: Bool
+    @Kept var cleared: Bool
+    /// Who was told. The server's words only: this phone never says it by itself.
+    @KeptPart var toldText: String?
+    @KeptPart var holdText: String?
+    @KeptPart var note: String?
+
+    /// Nobody goes on here until support says so.
+    var waits: Bool {
+        urgent && !cleared
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case reason, urgent, cleared, note
+        case reasonText = "reason_text"
+        case atText = "at_text"
+        case timesText = "times_text"
+        case toldText = "told_text"
+        case holdText = "hold_text"
+    }
+}
+
+/// What became of a stop. Every part may be missing: the page is null for somebody who isn't on the route any more, and an
+/// older server says nothing about the stop itself. Any answer at all means that the server has it.
+struct CrewDayStopAnswer: Decodable {
+    struct Sent: Decodable, Hashable {
+        /// `stopped`, `again` or `support`.
+        @Kept var taken: String
+        @Kept var text: String
+    }
+
+    @KeptPart var home: CrewDayHomePageDTO?
+    @KeptPart var stopSent: Sent?
+
+    private enum CodingKeys: String, CodingKey {
+        case home
+        case stopSent = "stop_sent"
+    }
+}
+
+/// A reason, and nothing else that has to be there.
+struct CrewDayStopBody: Encodable, Hashable {
+    let reason: String
+    let note: String?
+    /// When Stop was pressed, by this phone's clock. People read it; every deadline runs from when the stop arrived.
+    let capturedAt: String
+
+    private enum CodingKeys: String, CodingKey {
+        case reason, note
+        case capturedAt = "captured_at"
+    }
+}
