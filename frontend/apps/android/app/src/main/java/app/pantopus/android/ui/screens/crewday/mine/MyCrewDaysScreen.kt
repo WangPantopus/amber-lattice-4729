@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.semibold
+import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -68,6 +69,8 @@ data class MyCrewDaysActions(
     val onOpenVisit: (bookingId: String) -> Unit,
     val onOpenInvitation: (code: String) -> Unit,
     val onAsk: () -> Unit,
+    /** A request's own page: where it stands, the crews' offers, or joining one nearby. */
+    val onOpenRequest: (requestId: String) -> Unit,
 )
 
 @Composable
@@ -118,7 +121,20 @@ fun MyCrewDaysScreen(
             }
             Section("Coming up", list.upcoming) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
             Section("Days you asked for", list.requests) { request ->
-                RequestCard(request, withdrawing = busy == request.id, actions) { leaving = request.id }
+                // A request with a page of its own is followed there; one from an older server stays whole in the list.
+                if (request.can != null) {
+                    RequestRow(request) { actions.onOpenRequest(request.id) }
+                } else {
+                    RequestCard(request, withdrawing = busy == request.id, actions) { leaving = request.id }
+                }
+            }
+            Section("You're counted in", list.joinedRequests) { request -> RequestRow(request) { actions.onOpenRequest(request.id) } }
+            Section("Homes nearby want the same", list.nearbyRequests.filterNot { it.joined }) { near ->
+                CrewDayRowCard({ actions.onOpenRequest(near.id) }, Modifier.testTag("crewDays.nearRequest.${near.id}")) {
+                    Text(near.title, style = semibold, color = PantopusColors.appText)
+                    CrewDayQuiet(listOfNotNull(near.areaText, near.homesText).filter(String::isNotBlank).joinToString(", "))
+                    near.line?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+                }
             }
             Section("Coming near your home", list.nearby) { CrewDayNearbyRow(it, { actions.onOpenInvitation(it.code) }) }
             Section("Past", list.past) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
@@ -142,6 +158,20 @@ internal fun <T> Section(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading(title)
         items.forEach { row(it) }
+    }
+}
+
+@Composable
+private fun RequestRow(
+    request: CrewDayRequestDto,
+    onOpen: () -> Unit,
+) {
+    CrewDayRowCard(onOpen, Modifier.testTag("crewDays.request.${request.id}")) {
+        Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
+        CrewDayQuiet(listOfNotNull(request.monthsText, request.homesText).joinToString(", "))
+        val offers = request.offers.count { it.can.choose }
+        request.statusText?.let { Text(it, style = smallBold, color = PantopusColors.appTextStrong) }
+        if (offers > 0) CrewDayChip(if (offers == 1) "One crew can come" else "$offers crews can come", "good")
     }
 }
 

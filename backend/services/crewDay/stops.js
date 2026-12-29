@@ -226,7 +226,8 @@ async function stop(bookingId, userId, body = {}) {
 async function report(bookingId, userId, body = {}) {
   return onLatest(bookingId, userId, async (booking, day) => {
     if (!stopped(booking) || !booking.started_at) throw refuse('NOT_STOPPED', 'Say what was done after you stopped work that had started.');
-    const lines = [...(day.included || []), ...(booking.line_items || []).map((item) => item.label)];
+    // A worker reads the lines without amounts, and sends them so.
+    const lines = [...(day.included || []), ...(booking.line_items || []).flatMap((item) => [item.label, rules.withoutAmounts(item.label)])];
     const done = Array.isArray(body.done) ? [...new Set(body.done.map(String))] : [];
     if (!done.every((line) => lines.includes(line))) throw invalid('Pick from what this visit includes.', 'done');
     const note = bookings.text(body.note, 500);

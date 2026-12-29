@@ -480,13 +480,21 @@ async function readBusinessHosts(businessId, eventType, hostUserId) {
   ]);
   checked(assignees);
   checked(team);
-  const onTeam = new Set((team.data || []).map((m) => m.user_id));
+  const onTeam = new Set((team.data || []).filter((m) => m.role_base !== 'viewer').map((m) => m.user_id));
   const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
   const assigned = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id)).filter((id) => onTeam.has(id));
   if (eventType.assignment_mode === 'collective' && assigned.length !== (assignees.data || []).length) return () => [];
+  // A customer who picked a person can only move to that person's openings. Even by opening hours,
+  // never substitute the owner if that person is gone, no longer does the service or can only view.
+  if (eventType.requireSelectedHost) {
+    const eligible = eventType.assignment_mode === 'round_robin' && hostUserId && assigned.includes(hostUserId);
+    if (!eligible) return () => [];
+  }
   const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one') && onTeam.has(hostUserId);
   return (byHours) => {
-    const ids = !assigned.length && byHours && firstOwner ? [firstOwner] : assigned;
+    // Opening hours cover an unassigned service. They cannot replace a team
+    // whose selected workers have all left or lost their booking role.
+    const ids = !assignees.data?.length && byHours && firstOwner ? [firstOwner] : assigned;
     return [...new Set(hostFirst ? [hostUserId, ...ids] : ids)];
   };
 }
@@ -798,7 +806,9 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   const { memberIds, schedules, requiredMemberIds } = await resolveMembers(
     ownerType, ownerId, eventType, memberOverride, hostUserId, overrideDates(fromMs, toMs),
   );
-  const activeMemberIds = memberIds.filter((id) => schedules[id]); // members without a schedule contribute nothing
+  // Keep the service's grid clock even when the selected member has a schedule in another time zone.
+  const scheduled = memberIds.filter((id) => schedules[id]);
+  const activeMemberIds = eventType.requireSelectedHost ? scheduled.filter((id) => id === hostUserId) : scheduled;
   if (!activeMemberIds.length) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
@@ -847,7 +857,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
 
   // Reference tz for the candidate grid: single-owner -> their schedule tz; multi -> first member's tz.
   // A business's opening hours set its grid, wherever its people keep their own schedules.
-  const firstSchedule = schedules[activeMemberIds[0]];
+  const firstSchedule = schedules[scheduled[0]];
   const refTz = firstSchedule?.openHours?.timezone || firstSchedule?.timezone || viewerTimezone || 'UTC';
 
   const slots = computeSlotsCore({
