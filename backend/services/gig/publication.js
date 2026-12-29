@@ -153,6 +153,11 @@ async function mayAlert(input) {
     const words = authored(gig);
     if (await clinicalDirectoryOnly(...words) !== false
       || tellsTooMuch([gig.title, gig.description, gig.scope_description].join(' '))) return false;
+    // Independent fields can accidentally form an exempt product or sports
+    // name across their boundary. A match in either field still withholds the alert.
+    for (const word of words) {
+      if (await clinicalDirectoryOnly(word) !== false) return false;
+    }
     const work = words.join(' ').normalize('NFKC');
     if (needsOtherLicenseReview(work)) return false;
     if (/\b(?:baby[\s-]*sit\w*|nann(?:y|ies)|(?:child|elder|senior|patient|personal|respite)[\s-]*care|care[\s-]*giv\w*)\b/i.test(work)
