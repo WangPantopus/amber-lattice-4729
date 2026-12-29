@@ -408,7 +408,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const leaves = (total: number) => keep(total) - taxIn(total) - (cost ?? 0);
   const signed = (cents: number) => (cents < 0 ? `−${dollars(-cents)}` : dollars(cents));
   const priced = form.price_options.filter((o) => o.label.trim() && !o.needs_look && o.price_cents);
-  const blocked = list.readiness && (!list.readiness.ready || (offering && !list.readiness.documents_verified));
+  const blocked = list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
   const paused = !offering && list.paid_routes && !list.paid_routes.open ? list.paid_routes.text : null;
   const columns = 'flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8';
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
@@ -467,7 +467,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
             : <OfferPreview picture offer={{ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rateOk ? rate : 0, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: form.min_homes ?? null }} feePct={null} />}
           </Card>
           <div className={side}>
-            {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body="Publish your page, set up payouts and have Pantopus check your documents first." />}
+            {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body={list.readiness?.offer_text ?? 'Publish your page, set up payouts and have Pantopus check your documents first.'} />}
             {blocked && !offering && <StateCard tone="warn" title="Not ready to open yet" body={`${list.readiness?.missing.includes('publish_page') ? 'Publish your page' : ''}${(list.readiness?.missing.length ?? 0) > 1 ? ' and set up payouts' : list.readiness?.missing.includes('set_up_payouts') ? 'Set up payouts' : ''} first. Keep this as a draft and open it then.`} />}
             {!blocked && paused && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={paused} />}
             {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body="It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it." />}
