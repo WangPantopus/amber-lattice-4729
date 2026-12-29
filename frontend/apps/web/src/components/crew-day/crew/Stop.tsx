@@ -17,7 +17,7 @@ interface FormProps { home: Home; busy: boolean; problem: string; onSend: Send }
 const REASONS: [crewDays.CrewDayStopReason, string, string, boolean][] = [
   ['hurt', 'Someone is hurt', 'Pantopus support hears at once', true],
   ['unsafe', "It isn't safe here", 'Support and your manager hear at once', true],
-  ['we_broke', 'We broke something', 'Support and your manager hear at once', false],
+  ['we_broke', 'We broke something', 'Support and your manager hear at once', true],
   ['wrong_home', 'This is the wrong home', 'Support and your manager hear at once', true],
   ['time', 'We ran out of time', '', false],
   ['weather', 'The weather stopped us', '', false],
