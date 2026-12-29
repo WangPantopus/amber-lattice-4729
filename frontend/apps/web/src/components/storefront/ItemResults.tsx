@@ -47,7 +47,7 @@ export function MatchedItems({ username, items, className = '' }: { username: st
 }
 
 /** One thing to buy or book: its picture, price, whose it is, how near, and what can be done with it. */
-export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult & { ready_text?: string }; source?: BusinessPageSource }) {
+export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult & { stock_unsure?: boolean; ready_text?: string }; source?: BusinessPageSource }) {
   const shop = item.business;
   const word = offerWord(item);
   const facts = [
@@ -71,6 +71,8 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
           {facts && <span className="block truncate text-xs text-app-text-secondary">{facts}</span>}
           {/* Searched with a time ("quiche by 5 pm"): when it can be picked up. */}
           {item.ready_text && <span className="block text-xs font-medium text-app-text" data-testid="item-result-ready">{item.ready_text}</span>}
+          {/* The shop counted it a while ago; its page says so too. */}
+          {item.stock_unsure && <span className="block text-xs text-app-text-secondary" data-testid="item-result-unsure">May have run out</span>}
         </span>
         {word && <span className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${word === 'Sold out' ? 'bg-app-surface-sunken text-app-text-secondary' : item.is_orderable ? 'bg-violet-600 text-white' : 'border border-violet-200 text-violet-700'}`}>{word}</span>}
       </Link>
