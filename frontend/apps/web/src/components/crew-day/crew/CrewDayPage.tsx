@@ -145,7 +145,8 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
   return (
     <Card title="By home">
       <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
-      <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link>
+      <div className="mt-2 flex flex-wrap gap-x-5"><Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/statement`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">See every dollar</Link>
+        <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link></div>
     </Card>
   );
 }
