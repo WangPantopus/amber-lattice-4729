@@ -64,8 +64,10 @@ class StorefrontHowToGetViewModel
             locationId: String?,
             prepMinutes: Int?,
         ): FirstPickup? {
-            val read = (orders.pickupSlots(businessId, locationId = locationId, prepMinutes = prepMinutes) as? NetworkResult.Success)?.data ?: return null
-            val day = read.days.orEmpty().firstOrNull { one -> one.slots.orEmpty().any { it.available != false } } ?: return FirstPickup(null)
+            val answer = orders.pickupSlots(businessId, locationId = locationId, prepMinutes = prepMinutes)
+            val read = (answer as? NetworkResult.Success)?.data ?: return null
+            val open = read.days.orEmpty().firstOrNull { one -> one.slots.orEmpty().any { it.available != false } }
+            val day = open ?: return FirstPickup(null)
             val slot = day.slots.orEmpty().first { it.available != false }
             return FirstPickup("${day.label}, ${slot.label}${elsewhere(read.timezone, slot.startAt)}")
         }
