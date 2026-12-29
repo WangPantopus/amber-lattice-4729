@@ -467,6 +467,8 @@ export default function QuickModifiers({
             <button
               key={p.value}
               className={`pill${locationTab === p.value ? ' active' : ''}`}
+              disabled={p.value === 'home' && homesLoading}
+              aria-pressed={locationTab === p.value}
               onClick={() => onSelectLocationTab(p.value)}
               type="button"
             >
@@ -637,7 +639,8 @@ export default function QuickModifiers({
               value={customPrice}
               onChange={(e) => onCustomPriceChange(e.target.value)}
               min="1"
-              step="1"
+              step="0.01"
+              aria-label="Task price"
             />
           </div>
         )}

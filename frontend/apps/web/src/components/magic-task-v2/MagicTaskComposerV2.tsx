@@ -36,7 +36,11 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
   // ── Core state ──────────────────────────────────────────
   const [text, setText] = useState('');
   const [preview, setPreview] = useState<{ source: string; response: MagicDraftResponse } | null>(null);
-  const draft = preview?.source === text.trim() ? preview.response : null;
+  // A new suggestion must never silently undo someone's edits to public wording.
+  const [wording, setWording] = useState<{ title?: string; description?: string }>({});
+  const draft = preview?.source === text.trim()
+    ? { ...preview.response, draft: { ...preview.response.draft, ...wording } }
+    : null;
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -67,6 +71,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
       const t = setTimeout(() => {
         setText('');
         setPreview(null);
+        setWording({});
         setReceipt(null);
         setBusy(false);
         setScheduleType('asap');
@@ -108,6 +113,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     // Apply modifier overrides to draft
     const finalDraft = { ...draft.draft };
     finalDraft.schedule_type = scheduleType;
+    if (finalDraft.privacy_level === 'exact_immediately') finalDraft.privacy_level = 'exact_after_accept';
     // Only attach a specific time window when the user actually picked a scheduled slot.
     // Otherwise, 'asap'/'today' should leave time_window_start empty.
     if (scheduleType === 'scheduled') {
@@ -143,7 +149,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           ...(selectedLocation.mode === 'remote' ? { task_format: 'remote' as const } : {}),
           source_flow: 'magic',
           ai_confidence: draft.confidence,
-          ai_draft_json: draft.draft as unknown as Record<string, unknown>,
+          ...(draft.draft.budget_range ? { ai_draft_json: { budget_range: draft.draft.budget_range } } : {}),
         });
       });
       const gig = result?.gig;
@@ -185,7 +191,10 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
             <div className="v2-left">
               <HeroInput
                 value={text}
-                onChange={setText}
+                onChange={(value) => {
+                  setText(value);
+                  if (!value.trim()) setWording({});
+                }}
                 disabled={busy}
               />
 
@@ -213,6 +222,9 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
               <LiveAIPanel
                 text={text}
                 onDraftReady={handleDraftReady}
+                onWordingChange={(field, value) => setWording((kept) => ({ ...kept, [field]: value }))}
+                hasEdits={Object.keys(wording).length > 0}
+                customPrice={priceOption === 'custom' ? customPrice : null}
                 onPost={handlePost}
                 onStartManually={startManually}
                 draft={draft}

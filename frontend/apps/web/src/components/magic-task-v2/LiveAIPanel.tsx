@@ -2,28 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import * as api from '@pantopus/api';
-import type { MagicDraftResponse, MagicTaskDraft, ScheduleType } from '@pantopus/types';
-import { PRO_CATEGORIES } from '@pantopus/types';
+import type { MagicDraftResponse, MagicTaskDraft } from '@pantopus/types';
+import { money } from '@/components/gigs/priceWords';
 import { Loader2, Sparkles } from 'lucide-react';
 
 const DEBOUNCE_MS = 800;
 const MIN_WORDS = 3;
-
-const ENGAGEMENT_LABELS: Record<string, { icon: string; label: string }> = {
-  instant_accept: { icon: '\u26A1', label: 'Instant Accept' },
-  curated_offers: { icon: '\uD83D\uDCCB', label: 'Offers' },
-  quotes: { icon: '\uD83D\uDCBC', label: 'Quotes' },
-};
-
-function inferEngagement(category: string, schedule: ScheduleType): string {
-  if (PRO_CATEGORIES.some((c) => c.toLowerCase() === category.toLowerCase())) return 'quotes';
-  if (schedule === 'asap') return 'instant_accept';
-  return 'curated_offers';
-}
-
-function fmtMoney(n: number): string {
-  return `$${Math.round(n)}`;
-}
 
 /**
  * Decide how to display the price/budget. Always prefer a concrete range when one is
@@ -34,15 +18,15 @@ function computePriceLabel(draft: MagicTaskDraft): string {
   const hasRange = !!(range && Number.isFinite(range.min) && Number.isFinite(range.max) && range.max >= range.min);
 
   if (draft.pay_type === 'fixed' && draft.budget_fixed) {
-    return fmtMoney(draft.budget_fixed);
+    return money(draft.budget_fixed);
   }
   if (draft.pay_type === 'hourly' && draft.hourly_rate) {
-    const hourly = `${fmtMoney(draft.hourly_rate)}/hr`;
-    return hasRange ? `${hourly} · typical ${fmtMoney(range!.min)}–${fmtMoney(range!.max)}` : hourly;
+    const hourly = `${money(draft.hourly_rate)}/hr`;
+    return hasRange ? `${hourly} · typical ${money(range!.min)}–${money(range!.max)}` : hourly;
   }
   // pay_type === 'offers' (or anything else): show suggested range when we have one
   if (hasRange) {
-    return `${fmtMoney(range!.min)}–${fmtMoney(range!.max)} suggested`;
+    return `${money(range!.min)}–${money(range!.max)} suggested`;
   }
   return 'Open to offers';
 }
@@ -79,6 +63,9 @@ function computeDeliveryRoute(draft: MagicTaskDraft): { pickup?: string; dropoff
 interface LiveAIPanelProps {
   text: string;
   onDraftReady: (source: string, response: MagicDraftResponse) => void;
+  onWordingChange: (field: 'title' | 'description', value: string) => void;
+  hasEdits: boolean;
+  customPrice: string | null;
   onPost: () => void;
   onStartManually: () => void;
   draft: MagicDraftResponse | null;
@@ -89,6 +76,9 @@ interface LiveAIPanelProps {
 export default function LiveAIPanel({
   text,
   onDraftReady,
+  onWordingChange,
+  hasEdits,
+  customPrice,
   onPost,
   onStartManually,
   draft,
@@ -99,9 +89,6 @@ export default function LiveAIPanel({
   const [editSource, setEditSource] = useState<string | null>(null);
   const trimmed = text.trim();
   const editing = editSource === trimmed;
-  function changeWording(field: 'title' | 'description', value: string) {
-    if (draft && !isPosting) onDraftReady(trimmed, { ...draft, draft: { ...draft.draft, [field]: value } });
-  }
   const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
 
   // A response for earlier wording cannot replace the current preview or enable posting.
@@ -127,17 +114,13 @@ export default function LiveAIPanel({
 
   const state = draft ? 'ready' : wordCount < MIN_WORDS ? 'empty'
     : failedText === trimmed ? 'error' : 'loading';
-  const engagement = draft
-    ? inferEngagement(draft.draft.category, draft.draft.schedule_type)
-    : null;
-  const engInfo = engagement ? ENGAGEMENT_LABELS[engagement] || ENGAGEMENT_LABELS.curated_offers : null;
-
-  const priceLabel = draft ? computePriceLabel(draft.draft) : null;
+  const priceLabel = customPrice === null
+    ? draft && computePriceLabel(draft.draft)
+    : Number.isFinite(Number(customPrice)) && Number(customPrice) > 0 ? money(customPrice) : 'Enter a price';
 
   // Delivery tasks: show pickup → dropoff from module fields when present.
   const deliveryRoute = draft ? computeDeliveryRoute(draft.draft) : null;
 
-  // Short description preview (2 lines max).
   const descriptionPreview = draft?.draft.description?.trim() || null;
 
   // Estimated time: show whenever AI provided a number, formatted smartly.
@@ -171,7 +154,7 @@ export default function LiveAIPanel({
       {draft && (
         <div className="ai-content">
           <div className="ai-header">
-            <span className="ai-label">AI Interpretation</span>
+            <span className="ai-label">{hasEdits ? 'Your edited draft' : 'Task preview'}</span>
             <span className="confidence-dot" style={{ background: confidenceColor }} />
           </div>
 
@@ -180,12 +163,12 @@ export default function LiveAIPanel({
               <label>
                 Task title
                 <input value={draft.draft.title || ''} maxLength={255} disabled={isPosting}
-                  onChange={(event) => changeWording('title', event.target.value)} />
+                  onChange={(event) => onWordingChange('title', event.target.value)} />
               </label>
               <label>
                 Public description
                 <textarea value={draft.draft.description || ''} rows={4} maxLength={5000} disabled={isPosting}
-                  onChange={(event) => changeWording('description', event.target.value)} />
+                  onChange={(event) => onWordingChange('description', event.target.value)} />
               </label>
             </div>
           ) : (
@@ -213,13 +196,6 @@ export default function LiveAIPanel({
             <div className="ai-field">
               <span className="ai-field-label">Time</span>
               <span className="ai-value">{timeLabel}</span>
-            </div>
-          )}
-
-          {engInfo && (
-            <div className="ai-field">
-              <span className="ai-field-label">Mode</span>
-              <span className="ai-engagement-chip">{engInfo.icon} {engInfo.label}</span>
             </div>
           )}
 
@@ -360,6 +336,7 @@ export default function LiveAIPanel({
           letter-spacing: 0.05em;
         }
         .ai-title {
+          overflow-wrap: anywhere;
           font-size: 16px;
           font-weight: 600;
           color: rgb(var(--app-text));
@@ -371,10 +348,9 @@ export default function LiveAIPanel({
           font-size: 13px;
           line-height: 1.45;
           color: rgb(var(--app-text-secondary));
-          display: -webkit-box;
-          -webkit-line-clamp: 3;
-          -webkit-box-orient: vertical;
-          overflow: hidden;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+          flex-shrink: 0;
         }
         .ai-route {
           display: flex;
@@ -434,18 +410,8 @@ export default function LiveAIPanel({
           font-weight: 600;
           color: rgb(var(--app-text));
         }
-        .ai-engagement-chip {
-          font-size: 13px;
-          font-weight: 500;
-          background: rgba(2, 132, 199, 0.12);
-          color: var(--color-primary-700);
-          padding: 4px 12px;
-          border-radius: 9999px;
-          border: 1px solid rgba(2, 132, 199, 0.3);
-        }
         @media (prefers-color-scheme: dark) {
-          .ai-chip,
-          .ai-engagement-chip {
+          .ai-chip {
             color: var(--color-primary-300);
           }
         }
@@ -538,25 +504,7 @@ export default function LiveAIPanel({
           cursor: not-allowed;
         }
         @media (prefers-color-scheme: dark) {
-          .ai-wording label { display: block; margin: 6px 0; font-size: 14px; font-weight: 600; }
-        .ai-wording input, .ai-wording textarea {
-          display: block;
-          width: 100%;
-          margin-top: 4px;
-          padding: 8px;
-          font-size: 16px;
-          font-weight: 400;
-          color: inherit;
-          background: transparent;
-          border: 1px solid currentColor;
-          border-radius: 8px;
-        }
-        .ai-wording-toggle {
-          min-height: 44px;
-          text-decoration: underline;
-          font-weight: 600;
-        }
-        .ai-edit-btn {
+          .ai-edit-btn {
             color: var(--color-primary-300);
           }
         }
