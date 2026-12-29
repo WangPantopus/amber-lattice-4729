@@ -72,6 +72,12 @@ PRs, screenshots and chat. Preserve unrelated local work.
     Money signals. It never promises a saving, and sets a home beside only what its state's boards count.
   - **Saved:** everything a person saved is one list, by category and newest first, opened from the Record tab of their
     own profile; only they see it. Anything new that can be saved joins it (`backend/services/saved/savedList.js`).
+  - **Buying from a shop:** the shop page, item, bag, pay, order status and the shop owner's delivery settings are drawn for every
+    size in [docs/product/buying-journey](docs/product/buying-journey/README.md), in the look the founder approved on December 28.
+    Build those screens from it, with its one list for all platforms and its [pricing rule](docs/product/buying-journey/pricing.md):
+    free delivery and shipping look at prices after specials and before coupons. For pickup, build the bag, paying, the order and
+    the shop's pickup orders and handover from its [pickup folder](docs/product/buying-journey/pickup/README.md), which says which
+    drawing decides and which rules win over a drawing. One bag and one order page for every way to get an order.
   - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab
     shows only to someone who may open it. A new business screen goes inside one
     of those or into setup. A personal link or notification leaves Business Mode

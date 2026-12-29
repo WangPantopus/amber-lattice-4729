@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Crew Day photos: completion photos from the crew, and the household's own (for a price or a problem),
+ * Crew Day photos: completion photos, what it found and its answer to a report from the crew, and the household's own (for a price or a problem),
  * stored without their metadata (services/photoMetadata.js: no location, camera or time; HEIC becomes JPEG) in the
  * existing private completion bucket (GIG_COMPLETION_BUCKET) under crew-day/<crew_day_id>/<booking_id>/, and read
  * only through short-lived signed URLs by that household, the crew and the operator.
@@ -16,7 +16,7 @@ const { CrewDayError } = require('./rules');
 
 const SIGNED_URL_SECONDS = 60 * 60;
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png' };
-const PURPOSES = ['done', 'problem', 'request', 'extra'];
+const PURPOSES = ['done', 'problem', 'request', 'extra', 'answer'];
 let checkedBucket = null;
 
 function unavailable() {

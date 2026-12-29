@@ -9,13 +9,12 @@
  *  - A standard home gets the crew's listed price at once. Anything the crew marked for its own look goes to it, with a
  *    time to answer by.
  *  - Every quote is kept as it was sent (the 'quote_sent' events), with when it was accepted. A message never changes a
- *    price: extra work stands as a proposal until the household approves its new total and the card covers it.
+ *    price: extra work is a proposal of its own (./extras.js).
  *  - Leaving is free until the crew starts the work, and nobody else's price moves.
  *
  * `who` is whoever is asking for the household: { userId } signed in, or { token } by the private link.
  */
 
-const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -27,6 +26,8 @@ const guests = require('./guests');
 const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
+const access = require('./access');
+const paidRoutes = require('./paidRoutes');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -147,7 +148,6 @@ async function quote(code, body = {}, user = null) {
     tax_cents: price.tax_cents,
     needs_look: price.needs_look,
     line_items: price.line_items,
-    home_size: own ? { sq_ft: own.sq_ft, lot_sq_ft: own.lot_sq_ft, home_type: own.home_type, hint: own.size_hint } : null,
     message: reaches ? (price.needs_look ? `The crew sets this price itself, within ${day.reply_hours} hours. No card needed to ask.` : null) : outOfArea(day, line),
   };
 }
@@ -183,25 +183,28 @@ async function homeFrom(day, body, userId) {
     address_key: addressKey(address), latitude: address.latitude, longitude: address.longitude };
 }
 
+/** The household lets the crew read its address while it works out a price. Kept in `proposal`, which a home being priced has no other use for. */
+const sharedAddress = (on) => (on ? { share_address: true } : null);
+
 /** What a home asks for, as it is kept: its address, what fits it, and its note. Empty for a question alone. */
 async function detailsFrom(day, body, userId, sameHome = false) {
   if (!body.option_id) return {};
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
-  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: price.line_items,
-    request_note: text(body.note, 500),
-    ...(body.share_address_for_quote !== undefined ? { share_address_for_quote: Boolean(body.share_address_for_quote) } : {}) };
+  // Sharing the address for a price is the household's own choice, for the address it is made for: another one starts closed.
+  const sharing = body.share_address === undefined && sameHome ? {} : { proposal: sharedAddress(body.share_address === true) };
+  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), ...sharing, option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: price.line_items,
+    request_note: text(body.note, 500) };
 }
 
-/** Whether the day takes homes right now (including walk-ups while the crew is on the street before booking_closes_at). */
+/** Whether the day takes homes right now. */
 function isTaking(day, now = new Date()) {
-  return ['open', 'in_progress'].includes(day.status) && now < new Date(day.booking_closes_at)
-    && (Boolean(day.confirmed_at) || !day.decide_by || now < new Date(day.decide_by));
+  return day.status === 'open' && now < new Date(day.booking_closes_at) && (Boolean(day.confirmed_at) || !day.decide_by || now < new Date(day.decide_by));
 }
 
 function mustBeTaking(day) {
   if (isTaking(day)) return;
   const closed = !day.confirmed_at && day.decide_by && Date.parse(day.decide_by) < Date.parse(day.booking_closes_at) ? day.decide_by : day.booking_closes_at;
-  throw new CrewDayError(409, 'BOOKING_CLOSED', ['open', 'in_progress'].includes(day.status) ? `Booking closed ${rules.formatDeadline(closed, day.timezone)}.`
+  throw new CrewDayError(409, 'BOOKING_CLOSED', day.status === 'open' ? `Booking closed ${rules.formatDeadline(closed, day.timezone)}.`
     : "This Crew Day isn't taking homes any more.");
 }
 
@@ -268,64 +271,13 @@ async function findRepeat(dayId, clientRequestId) {
   return data || null;
 }
 
-/**
- * What an account or proven email already has going on this day that matches this request:
- * - If `addressKeyValue` is provided, only merges into a booking for the same physical address (or an addressless
- *   open question), so one account/email can book multiple distinct addresses on the same Crew Day.
- * - If `addressKeyValue` is omitted (pure question), returns the newest live booking for that person on this day.
- */
-async function liveOneOf(dayId, { userId = null, email = null, addressKeyValue = null }) {
-  let query = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', dayId).in('status', rules.LIVE)
-    .order('created_at', { ascending: false }).limit(20);
+/** What an account or a proven email already has going on this day, or null. */
+async function liveOneOf(dayId, { userId = null, email = null }) {
+  let query = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', dayId).in('status', rules.LIVE);
   query = userId ? query.eq('household_user_id', userId) : query.eq('contact_email', email).is('household_user_id', null);
-  const { data, error } = await query;
+  const { data, error } = await query.limit(1).maybeSingle();
   if (error) throw store.unavailable('live_one', error);
-  const rows = data || [];
-  if (!rows.length) return null;
-  if (!addressKeyValue) return rows[0];
-  return rows.find((b) => b.address_key === addressKeyValue)
-    || rows.find((b) => b.status === 'question' && !b.address_key)
-    || null;
-}
-
-/** Server-side check: did this signed-in user ask for or join interest on a street request answered by this Crew Day? */
-async function wasFromPantopusRequest(dayId, userId) {
-  if (!userId) return false;
-  const { data: reqs, error } = await supabaseAdmin.from('CrewDay').select('id, created_by')
-    .eq('kind', 'request').eq('fulfilled_by', dayId).limit(50);
-  if (error || !reqs?.length) return false;
-  if (reqs.some((r) => String(r.created_by) === String(userId))) return true;
-  const { data: interest } = await supabaseAdmin.from('CrewDayInterest').select('id')
-    .in('request_id', reqs.map((r) => r.id)).eq('user_id', userId).limit(1);
-  return Boolean(interest?.length);
-}
-
-/**
- * First-touch locked attribution (D2):
- * 1. Repeat customer (prior qualifying paid Payment with this crew) → repeat / own (2% + card, 0% founding).
- * 2. Request-origin or operator-origin Crew Day → always pantopus (cannot be downgraded by resending a direct link).
- * 3. User originated/joined a street request answered by this day → pantopus_request / pantopus.
- * 4. Crew-initiated day: Pantopus discovery (pantopus_nearby / pantopus_request) → pantopus;
- *    direct link / QR door hanger / walk-up → own.
- */
-async function resolveAttribution(day, { userId = null, email = null, source = null }) {
-  const repeat = await money.isRepeatCustomer(day.business_user_id, { userId, email });
-  if (repeat) return { booking_source: 'repeat', fee_basis: 'own' };
-  const cleanSource = ['direct_link', 'pantopus_nearby', 'pantopus_request', 'walk_up'].includes(source) ? source : null;
-  const origin = day.origin_kind || 'crew';
-  if (origin === 'request' || origin === 'operator') {
-    return { booking_source: cleanSource === 'pantopus_nearby' ? 'pantopus_nearby' : 'pantopus_request', fee_basis: 'pantopus' };
-  }
-  if (userId && await wasFromPantopusRequest(day.id, userId)) {
-    return { booking_source: 'pantopus_request', fee_basis: 'pantopus' };
-  }
-  if (cleanSource === 'pantopus_nearby' || cleanSource === 'pantopus_request') {
-    return { booking_source: cleanSource, fee_basis: 'pantopus' };
-  }
-  if (cleanSource === 'walk_up') {
-    return { booking_source: 'walk_up', fee_basis: 'own' };
-  }
-  return { booking_source: 'direct_link', fee_basis: 'own' };
+  return data || null;
 }
 
 const codeAnswer = (booking) => ({ code_sent: { booking_id: booking.id, email: booking.contact_email, resend_seconds: guests.RESEND_SECONDS } });
@@ -359,18 +311,15 @@ async function start(code, user, body = {}) {
   }
   const details = await detailsFrom(day, body, user?.id);
   if (user) {
-    const live = await liveOneOf(day.id, { userId: user.id, addressKeyValue: details.address_key || null });
+    const live = await liveOneOf(day.id, { userId: user.id });
     if (live) return { booking: await addTo(day, live, { userId: user.id }, details, message) };
   }
-  const attribution = await resolveAttribution(day, { userId: user?.id || null, email: contact?.email || null, source: body.source || null });
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').insert({
     crew_day_id: day.id,
     household_user_id: user?.id || null,
     contact_name: contact?.name || null,
     contact_email: contact?.email || null,
-    contact_phone: contact?.phone || null,
     ...details,
-    ...attribution,
     status: 'unverified',
     service_date: day.service_date,
     window_start: day.window_start,
@@ -436,11 +385,11 @@ async function resend(bookingId) {
 async function verify(bookingId, code) {
   const { booking, day } = await unverified(bookingId);
   await guests.checkCode(booking, code);
-  const live = await liveOneOf(day.id, { email: booking.contact_email, addressKeyValue: booking.address_key || null });
+  const live = await liveOneOf(day.id, { email: booking.contact_email });
   if (live) {
     const { data: said } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'message').limit(1);
     const details = booking.option_id ? Object.fromEntries(['home_id', 'address_line', 'address_city', 'address_state', 'address_zip', 'address_key', 'latitude',
-      'longitude', 'option_id', 'add_on_ids', 'line_items', 'request_note', 'share_address_for_quote'].map((key) => [key, booking[key]])) : {};
+      'longitude', 'option_id', 'add_on_ids', 'line_items', 'request_note', 'proposal'].map((key) => [key, booking[key]])) : {};
     await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     const merged = await addTo(day, live, { userId: null }, details, said?.[0]?.data?.text || null);
     return { booking: merged, existing: true };
@@ -479,6 +428,17 @@ async function requestPhotos(bookingId, who, paths) {
   const valid = require('./photos').validPaths(booking, 'request', paths, { min: 0, max: 3 });
   if (!valid) throw invalid('Add up to three photos.', 'photo_paths');
   return transition(booking, [booking.status], { request_photo_paths: valid });
+}
+
+/** POST /bookings/:id/share-address { on }: whether the crew may read the address while it works out this home's price. */
+async function shareAddress(bookingId, who, body = {}) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  if (typeof body.on !== 'boolean') throw invalid('Say whether to share your address.', 'on');
+  if (!access.pricedByCrew(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', "The crew isn't working out a price for you now, so your address stays closed.");
+  if (access.shared(booking) === body.on) return booking;
+  const updated = await transition(booking, [booking.status], { proposal: sharedAddress(body.on) });
+  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.on ? 'address_shared' : 'address_closed', visibleTo: 'both' });
+  return updated;
 }
 
 // ── The crew answers ───────────────────────────────────────────
@@ -546,9 +506,17 @@ async function reserve(bookingId, who, body = {}) {
   }
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
   const card = await cards.chosen(booking, body);
+  // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
+  const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
+  try {
+    await paidRoutes.mustBeOpen('household', { cents: booking.price_cents, exceptId: booking.id });
+  } catch (err) {
+    await money.patch(booking.id, { consent_at: null }, (q) => q.eq('status', 'price_offered').eq('consent_at', claimed.consent_at));
+    throw err;
+  }
   let reserved;
   try {
-    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', consent_at: nowIso(),
+    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: null, consent_at: nowIso(),
       consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
   } catch (err) {
     if (err.code !== 'DAY_FULL') throw err;
@@ -564,7 +532,7 @@ async function reserve(bookingId, who, body = {}) {
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));
     } else if (held.hold_state === 'failed') {
-      await transition(held, ['booked'], { status: 'price_offered', quote_accepted_at: null, hold_state: null, hold_failure: null, hold_fix_by: null,
+      await transition(held, ['booked'], { status: 'price_offered', quote_accepted_at: null, consent_at: null, hold_state: null, hold_failure: null, hold_fix_by: null,
         payment_method_id: null, card_brand: null, card_last4: null });
       throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(reserved)} was declined. Nothing was charged and your price still stands. Try another card.`);
     } else if (!held.unread) reserved = held;
@@ -597,13 +565,7 @@ async function leave(bookingId, who) {
   if (!rules.LEAVABLE.includes(booking.status) || booking.started_at) {
     throw new CrewDayError(409, 'NOT_CANCELLABLE', "The crew has already started, so this can't be cancelled here. Message the crew.");
   }
-  const within24h = rules.COMMITTED.includes(booking.status)
-    && (rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) ?? 999) <= 24;
-  const left = await end(day, booking, {
-    by: 'household', reason: 'household', actorUserId: who.userId,
-    fields: within24h ? { cancelled_within_24h: true } : {},
-    guard: (q) => q.is('started_at', null),
-  });
+  const left = await end(day, booking, { by: 'household', reason: 'household', actorUserId: who.userId, guard: (q) => q.is('started_at', null) });
   if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
   return left;
 }
@@ -668,68 +630,12 @@ async function offerSpots(dayId) {
   return offered;
 }
 
-// ── Extra work ─────────────────────────────────────────────────
-
-/** POST /bookings/:id/extra { description, amount_cents, kind?, photo_paths? }: more work or on-site scope adjustment, as a proposal with optional photos. */
-async function proposeExtra(bookingId, userId, body = {}) {
-  const { booking, day } = await crewBooking(bookingId, userId);
-  if (!rules.ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
-  if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
-  const description = text(body.description, 200);
-  if (!description) throw invalid('Say what the extra work or price adjustment is.', 'description');
-  const amount = Number(body.amount_cents);
-  if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  const kind = body.kind === 'scope_adjustment' ? 'scope_adjustment' : 'extra';
-  const photoPaths = body.photo_paths == null ? [] : require('./photos').validPaths(booking, 'extra', body.photo_paths, { min: 0, max: 4 });
-  if (!photoPaths) throw invalid('Add up to four photos.', 'photo_paths');
-  const extra = { id: crypto.randomUUID(), kind, description, amount_cents: amount, total_cents: booking.price_cents + amount, photo_paths: photoPaths, status: 'open', sent_at: nowIso() };
-  const updated = await transition(booking, rules.ON_ROUTE, { extra }, (q) => q.eq('price_cents', booking.price_cents));
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: extra, visibleTo: 'both' });
-  await notices.extraProposed(day, updated).catch(() => {});
-  return updated;
-}
-
-/** DELETE /bookings/:id/extra: the crew takes its proposal back. */
-async function withdrawExtra(bookingId, userId) {
-  const { booking, day } = await crewBooking(bookingId, userId);
-  if (booking.extra?.status !== 'open') return booking;
-  const updated = await transition(booking, [booking.status], { extra: { ...booking.extra, status: 'withdrawn', answered_at: nowIso() } }, (q) => q.eq('extra->>id', booking.extra.id).eq('extra->>status', 'open'));
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_withdrawn', data: { id: booking.extra.id }, visibleTo: 'both' });
-  return updated;
-}
-
-/** POST /bookings/:id/extra-answer { id, approve, total_cents }: the household's own yes, for exactly the total it saw. */
-async function answerExtra(bookingId, who, body = {}) {
-  const { booking, day } = await householdBooking(bookingId, who);
-  const { extra } = booking;
-  if (typeof body.approve !== 'boolean') throw invalid('Approve or keep the original.', 'approve');
-  if (extra && extra.id === body.id && extra.status === (body.approve ? 'approved' : 'declined')) return booking;
-  if (!extra || extra.id !== body.id || extra.status !== 'open' || !rules.ON_ROUTE.includes(booking.status)) {
-    throw new CrewDayError(409, 'CHANGED', 'This proposal is no longer open. Refresh to see where it stands.');
-  }
-  const answered = { ...extra, status: body.approve ? 'approved' : 'declined', answered_at: nowIso() };
-  let updated;
-  if (body.approve) {
-    if (Number(body.total_cents) !== extra.total_cents) throw new CrewDayError(409, 'QUOTE_CHANGED', 'The new total changed. Check it and approve again.');
-    updated = await money.changeTotal(booking, day, { price_cents: extra.total_cents, tax_cents: rules.taxInside(extra.total_cents, day.tax_rate_bp), extra: answered,
-      line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
-      consent_text: cards.extraConsent(day, booking, extra), consent_at: nowIso() });
-    if (!updated) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
-  } else {
-    updated = await transition(booking, rules.ON_ROUTE, { extra: answered }, (q) => q.eq('extra->>id', extra.id).eq('extra->>status', 'open'));
-  }
-  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.approve ? 'extra_approved' : 'extra_declined',
-    data: { id: extra.id, total_cents: updated.price_cents }, visibleTo: 'both' });
-  await notices.extraAnswered(day, updated).catch(() => {});
-  return updated;
-}
-
 // ── After it is reserved ───────────────────────────────────────
 
 /** PUT /bookings/:id/access { note }: gate codes and the like, asked for only after booking; an empty note takes them back. */
-async function access(bookingId, who, body = {}) {
+async function setAccess(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
-  if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status)) {
+  if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) && !access.returning(booking)) {
     throw new CrewDayError(409, 'NOT_EDITABLE', 'Access instructions can be added once your visit is reserved, until the work is done.');
   }
   const note = text(body.note, 500);
@@ -739,28 +645,11 @@ async function access(bookingId, who, body = {}) {
   return updated;
 }
 
-/** PATCH /bookings/:id { remind_next_season?, share_address_for_quote?, contact_phone? } */
-async function updatePreferences(bookingId, who, body = {}) {
-  const { booking } = await householdBooking(bookingId, who);
-  const fields = {};
-  if (body.remind_next_season !== undefined) {
-    if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
-    fields.remind_next_season = Boolean(body.remind_next_season);
-  }
-  if (body.share_address_for_quote !== undefined) {
-    if (!rules.ASKING.includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', 'Address sharing for quoting can only be changed while waiting for a quote.');
-    fields.share_address_for_quote = Boolean(body.share_address_for_quote);
-  }
-  if (body.contact_phone !== undefined || body.phone !== undefined) {
-    fields.contact_phone = guests.normalizePhone(body.contact_phone ?? body.phone);
-  }
-  if (!Object.keys(fields).length) throw invalid('Nothing to update.');
-  return transition(booking, [booking.status], fields);
-}
-
-/** PATCH /bookings/:id { remind_next_season } (backwards-compatible wrapper) */
+/** PATCH /bookings/:id { remind_next_season } */
 async function remindNextSeason(bookingId, who, on) {
-  return updatePreferences(bookingId, who, { remind_next_season: on });
+  const { booking } = await householdBooking(bookingId, who);
+  if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
+  return transition(booking, ['paid'], { remind_next_season: Boolean(on) });
 }
 
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
@@ -785,6 +674,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, proposeExtra, withdrawExtra, answerExtra, access, updatePreferences, remindNextSeason, useCard,
-  dismiss, detailsLabel, text, resolveAttribution,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard,
+  dismiss, detailsLabel, text,
 };

@@ -169,16 +169,22 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   });
   const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
 
-  // The business's own team can't order from it, so its page doesn't offer to. Asked only where there is ordering, and kept
-  // with the side menu's copy of the same list.
+  // A storefront link can replace a bag. Leave it untouched until the viewer and
+  // current team membership are known, even if the menu has an older cached list.
   const myTeams = useQuery({
-    queryKey: queryKeys.myBusinesses(),
+    queryKey: [...queryKeys.myBusinesses(), 'storefront', currentUser?.id ?? null],
     queryFn: () => api.businesses.getMyBusinesses(),
     enabled: !!currentUser?.id && commerce?.ordering_enabled === true,
-    staleTime: 5 * 60_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
     retry: false,
   });
-  const isTeam = !!business?.id && (currentUser?.id === business.id || !!myTeams.data?.businesses?.some((team) => team.business_user_id === business.id));
+  const teamKnown = myTeams.isFetchedAfterMount && myTeams.isSuccess && Array.isArray(myTeams.data?.businesses);
+  const isTeam = !!currentUser?.id && !!business?.id && (currentUser.id === business.id ||
+    (teamKnown && myTeams.data.businesses.some((team) => team.business_user_id === business.id)));
+  const guest = currentUser === null && !api.getAuthToken();
+  const orderViewerReady = guest || (!!currentUser?.id && teamKnown);
+  const orderCheckFailed = !orderViewerReady && !isTeam && (currentUser === null || (!!currentUser?.id && myTeams.isError));
 
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
@@ -438,8 +444,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
   return (
     <SavedProductsProvider businessId={String(business.id)} viewerId={currentUser?.id ? String(currentUser.id) : undefined}>
-    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={shownCatalog} catalogTotal={catalogTotal}
-      locations={locations} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
+    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={orderViewerReady ? commerce : null} catalog={shownCatalog} catalogTotal={catalogTotal}
+      locations={locations} signedIn={!!currentUser} isTeam={isTeam || !orderViewerReady} getSource={pageOrigin} onOrderLink={showMenu}>
     <div
       className="bg-app-surface-raised min-h-screen"
       // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
@@ -523,6 +529,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               )}
 
               {ordering && <OrderingLine commerce={commerce} />}
+              {ordering && orderCheckFailed && (
+                <p role="status" className="mt-1 text-xs text-app-text-secondary">
+                  We couldn’t check whether you can order here.{' '}
+                  <button type="button" className="underline" onClick={() => currentUser?.id ? void myTeams.refetch() : window.location.reload()}>Try again</button>
+                </p>
+              )}
               {ordering && isTeam && <p className="mt-1 text-xs text-app-text-secondary" data-testid="ordering-team-note">Customers see an Order button here. You can’t order from your own business.</p>}
 
               {/* Tagline */}
@@ -535,7 +547,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {/* CTAs */}
             <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
               {/* The main button: the menu where people order, Book where a service books online, otherwise Ask for a quote (as on Android). */}
-              {ordering && !isTeam && (
+              {ordering && orderViewerReady && !isTeam && (
                 <button type="button" onClick={showMenu} data-testid="business-order"
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
                   Order for pickup

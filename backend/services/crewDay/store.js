@@ -165,7 +165,7 @@ async function readiness(businessUserId) {
  * as a typed address is, and `trusted: false` keeps the home itself off the booking.
  */
 async function myHomes(userId, { pricing = false } = {}) {
-  const homeColumns = 'id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng, sq_ft, lot_sq_ft, home_type';
+  const homeColumns = 'id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng';
   const [occupancies, owned] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select(`verification_status, verification_source, home:home_id (${homeColumns})`)
       .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
@@ -183,10 +183,6 @@ async function myHomes(userId, { pricing = false } = {}) {
     homes.set(String(home.id), {
       id: home.id, trusted, line: home.address2 ? `${home.address}, ${home.address2}` : home.address, city: home.city,
       state: home.state, zip: home.zipcode,
-      sq_ft: home.sq_ft ?? null,
-      lot_sq_ft: home.lot_sq_ft ?? null,
-      home_type: home.home_type || null,
-      size_hint: homeSizeHint(home),
       point: Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null,
     });
   };
@@ -197,15 +193,6 @@ async function myHomes(userId, { pricing = false } = {}) {
   for (const home of owned.data || []) add(home);
   if (pricing) for (const row of occupancies.data || []) add(row.home, false);
   return [...homes.values()];
-}
-
-/** Human-readable county-record home dimensions to help households pick the right fixed-price tier. */
-function homeSizeHint(home) {
-  if (!home) return null;
-  const parts = [];
-  if (Number(home.sq_ft) > 0) parts.push(`${Number(home.sq_ft).toLocaleString('en-US')} sq ft`);
-  if (Number(home.lot_sq_ft) > 0) parts.push(`${Number(home.lot_sq_ft).toLocaleString('en-US')} sq ft lot`);
-  return parts.length ? parts.join(' · ') : null;
 }
 
 /** The household's saved card, if this Stripe payment method is theirs (the add-card flow stores it locally). */
@@ -220,7 +207,6 @@ async function savedCard(userId, paymentMethodId) {
 
 module.exports = {
   myHomes,
-  homeSizeHint,
   savedCard,
   unavailable,
   getDay,

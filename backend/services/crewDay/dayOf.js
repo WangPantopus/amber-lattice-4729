@@ -45,17 +45,9 @@ async function order(dayId, userId, body = {}) {
   return homes[0].service_date;
 }
 
-/** Whether this visit is still inside the post-window grace period to report finished work (12h after window_end). */
-function inReportGrace(booking, day, now = new Date()) {
-  const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
-  if (!end) return false;
-  const at = DateTime.fromJSDate(now);
-  return booking.service_date <= rules.todayIn(day.timezone, now) && at <= end.plus({ hours: rules.REPORT_GRACE_HOURS });
-}
-
 /**
- * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started
- * or is still within the 12-hour post-window grace period can still be reported done after the window or midnight.
+ * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
+ * be reported after midnight too.
  */
 async function onItsDay(bookingId, userId, { late = false } = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
@@ -63,8 +55,7 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
     throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
   }
   const today = rules.todayIn(day.timezone);
-  const lateOk = late && ((booking.started_at && booking.service_date <= today) || inReportGrace(booking, day));
-  if (booking.service_date !== today && !lateOk) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
+  if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
@@ -92,49 +83,13 @@ async function onTheWay(bookingId, userId, body = {}) {
   return updated;
 }
 
-/** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. Requires access if blocked. */
+/** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. */
 async function startWork(bookingId, userId) {
   const { booking, day } = await onItsDay(bookingId, userId);
   if (booking.started_at) return booking;
-  if (booking.cant_get_in_at) {
-    throw new CrewDayError(409, 'ACCESS_BLOCKED', 'This stop is marked as unable to get in. Tap "We got in" once the gate is open, or offer another time.');
-  }
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null });
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
-  return updated;
-}
-
-/** POST /homes/:id/access-restored: crew confirms it now has access after a locked-gate alert. */
-async function accessRestored(bookingId, userId) {
-  const { booking, day } = await onItsDay(bookingId, userId);
-  if (!booking.cant_get_in_at) return booking;
-  const updated = await bookings.transition(booking, ON_ROUTE, { cant_get_in_at: null, gate_ready_at: nowIso() });
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'access_restored', visibleTo: 'both' });
-  return updated;
-}
-
-/**
- * POST /homes/:id/skip { note? }: crew defers an unstarted stop (e.g. locked gate) to the back of today's route so it
- * can proceed to the next stop and return later. Never marks the stop missed and never releases the card hold.
- */
-async function skipStop(bookingId, userId, body = {}) {
-  const { booking, day } = await onItsDay(bookingId, userId);
-  if (booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', 'This visit has already started and cannot be skipped.');
-  const sameDay = (await store.bookingsByDay([day.id])).get(String(day.id))
-    .filter((b) => b.service_date === booking.service_date && ON_ROUTE.includes(b.status));
-  const maxPos = sameDay.reduce((max, b) => Math.max(max, Number(b.route_position) || 0), sameDay.length);
-  const note = bookings.text(body.note, 300);
-  const updated = await bookings.transition(booking, ON_ROUTE, {
-    status: 'booked',
-    eta_start: null,
-    eta_end: null,
-    route_position: maxPos + 1,
-  }, (q) => q.is('started_at', null));
-  await store.addEvent({
-    day, booking: updated, actorUserId: userId, actorRole: 'crew',
-    kind: 'stop_skipped', data: { route_position: updated.route_position, ...(note ? { note } : {}) }, visibleTo: 'crew',
-  });
   return updated;
 }
 
@@ -209,7 +164,7 @@ async function markDone(bookingId, userId, body = {}) {
   const now = await bookings.crewBooking(bookingId, userId);
   if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
   const { booking, day } = await onItsDay(bookingId, userId, { late: true });
-  if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
+  if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
   if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');
   const summary = bookings.text(body.summary, 500);
@@ -224,11 +179,11 @@ async function markDone(bookingId, userId, body = {}) {
   return updated;
 }
 
-/** Stores a photo: the crew's finished work, or the household's for a price or a problem. Answers its path. */
+/** Stores a photo: the crew's finished work or extra work it found, or the household's for a price or a problem. Answers its path. */
 async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   const { booking } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
   if (!buffer?.length) throw invalid('Add a photo.', 'photo');
   return { path: await photos.store({ booking, purpose, buffer }) };
 }
 
-module.exports = { order, onTheWay, startWork, accessRestored, skipStop, inReportGrace, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+module.exports = { order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };

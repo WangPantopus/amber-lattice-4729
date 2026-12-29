@@ -16,97 +16,34 @@ const SERVICES = {
   gutter_cleaning: {
     label: 'Gutter cleaning',
     day: 'Gutter Day',
-    default_capacity: 6,
-    default_minutes: 60,
-    season_days: 180,
-    log_category: 'gutter',
     included: ['Cleans every gutter by hand', 'Flushes each downspout', 'Bags the debris and takes it away'],
-    default_options: [
-      { label: 'One story', price_cents: 15000, needs_look: false },
-      { label: 'Two stories', price_cents: 22000, needs_look: false },
-      { label: 'Large or complex home', price_cents: null, needs_look: true },
-    ],
   },
   leaf_cleanup: {
     label: 'Leaf cleanup',
     day: 'Leaf Day',
-    default_capacity: 6,
-    default_minutes: 60,
-    season_days: 180,
-    log_category: 'landscape',
     included: ['Rakes leaves from the lawn and beds', 'Clears the walkways and the driveway', 'Bags the leaves and takes them away'],
-    default_options: [
-      { label: 'Small yard (under 5,000 sq ft)', price_cents: 12000, needs_look: false },
-      { label: 'Medium yard (5,000–10,000 sq ft)', price_cents: 18000, needs_look: false },
-      { label: 'Large or heavy-tree lot', price_cents: null, needs_look: true },
-    ],
   },
   roof_moss: {
     label: 'Roof moss',
     day: 'Roof Moss Day',
-    default_capacity: 4,
-    default_minutes: 90,
-    season_days: 330,
-    log_category: 'roof',
     included: ['Removes moss from the roof by hand', 'Treats the roof against regrowth', 'Clears what falls into the gutters'],
-    default_options: [
-      { label: 'One story (under 2,000 sq ft)', price_cents: 25000, needs_look: false },
-      { label: 'Two stories or larger', price_cents: 35000, needs_look: false },
-      { label: 'Steep or heavy moss', price_cents: null, needs_look: true },
-    ],
   },
   holiday_lights: {
     label: 'Holiday lights',
     day: 'Holiday Lights Day',
-    default_capacity: 5,
-    default_minutes: 75,
-    season_days: 330,
-    log_category: 'generic',
     included: ['Hangs lights along the roofline', 'Uses clips that leave no marks', 'Tests every strand before leaving'],
-    default_options: [
-      { label: 'Front roofline (one story)', price_cents: 25000, needs_look: false },
-      { label: 'Front roofline (two stories)', price_cents: 35000, needs_look: false },
-      { label: 'Full wrap or custom display', price_cents: null, needs_look: true },
-    ],
   },
   window_washing: {
     label: 'Window washing',
     day: 'Window Day',
-    default_capacity: 6,
-    default_minutes: 60,
-    season_days: 180,
-    log_category: 'cleaning',
     included: ['Washes every outside window', 'Wipes the frames and sills', 'Leaves no streaks or drips'],
-    default_options: [
-      { label: 'Up to 15 windows', price_cents: 15000, needs_look: false },
-      { label: '16–25 windows', price_cents: 22000, needs_look: false },
-      { label: 'Over 25 windows or French panes', price_cents: null, needs_look: true },
-    ],
   },
   pressure_washing: {
     label: 'Pressure washing',
     day: 'Pressure Washing Day',
-    default_capacity: 6,
-    default_minutes: 60,
-    season_days: 180,
-    log_category: 'cleaning',
     included: ['Washes the driveway and walkways', 'Rinses the front steps', 'Clears the moss and stains it can'],
-    default_options: [
-      { label: 'Standard 2-car driveway & walkway', price_cents: 15000, needs_look: false },
-      { label: 'Large driveway, patio & walkways', price_cents: 24000, needs_look: false },
-      { label: 'Custom or heavy staining', price_cents: null, needs_look: true },
-    ],
   },
-  other: {
-    label: 'Something else',
-    day: 'Crew Day',
-    default_capacity: 5,
-    default_minutes: 60,
-    season_days: 180,
-    log_category: 'generic',
-    included: [],
-    default_options: [{ label: 'Standard visit', price_cents: null, needs_look: true }],
-  },
+  other: { label: 'Something else', day: 'Crew Day', included: [] },
 };
 const SERVICE_KEYS = Object.keys(SERVICES);
 
@@ -134,8 +71,6 @@ const HOLD_WITHIN_HOURS = 48;
 // A conditional day is decided before any card is held.
 const DECIDE_BEFORE_HOURS = 48;
 const CHARGE_DELAY_HOURS = 24;
-// After the arrival window closes, the crew still has this long to upload photos and report work done (even if Start work wasn't tapped).
-const REPORT_GRACE_HOURS = 12;
 
 class CrewDayError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -201,6 +136,30 @@ function taxInside(totalCents, taxRateBp) {
   const rate = Number(taxRateBp) || 0;
   return rate > 0 ? totalCents - Math.round((totalCents * 10000) / (10000 + rate)) : 0;
 }
+
+// ── Extra work ──────────────────────────────────────────────────
+// Kept on the booking as `extra`: { id, status, … } the latest proposal, `holds` one entry for each approved extra whose
+// money is held apart from the visit's own hold, `note` what a worker told whoever sets prices.
+const EXTRA_ANSWER_MINUTES = 10;
+
+const extraExpiresAt = (extra) => extra.expires_at || DateTime.fromISO(extra.sent_at).plus({ minutes: EXTRA_ANSWER_MINUTES }).toUTC().toISO();
+/** The household can still answer it: sent, on a visit still to be done, and in time by this server's clock. */
+const extraOpen = (b, now = Date.now()) => b.extra?.status === 'open' && ON_ROUTE.includes(b.status) && Date.parse(extraExpiresAt(b.extra)) > now;
+
+/** Approved extras with a hold of their own: [{ id, label, amount_cents, tax_cents, invoice_id, expires_at, paid, … }]. */
+const extraHolds = (b) => b.extra?.holds || [];
+
+/** The part of a home's agreement its first hold is for: all of it but the extras held apart. */
+function basePart(b) {
+  const holds = extraHolds(b);
+  if (!holds.length) return b;
+  const apart = new Set(holds.map((h) => h.id));
+  const sum = (key) => holds.reduce((total, h) => total + h[key], 0);
+  return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
+}
+
+/** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
+const dueCents = (b) => b.price_cents - extraHolds(b).reduce((total, h) => total + (h.paid ? h.amount_cents : 0), 0);
 
 // ── Copy formats (01-spec.md "Copy") ────────────────────────────
 // "Tue, Nov 17"
@@ -304,58 +263,6 @@ function webUrl(pathname) {
   return `${base}${pathname}`;
 }
 
-const minutesOf = (time) => {
-  const [h, m] = hhmm(time).split(':').map(Number);
-  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : 0;
-};
-
-/** Contiguous free spans (in minutes from midnight) inside [windowStart, windowEnd] after removing sorted busy blocks. */
-function freeSpans(windowStart, windowEnd, busy = []) {
-  const from = minutesOf(windowStart);
-  const to = minutesOf(windowEnd);
-  if (to <= from) return [];
-  const merged = (busy || [])
-    .map((span) => [Math.max(from, minutesOf(span.start)), Math.min(to, minutesOf(span.end))])
-    .filter(([s, e]) => e > s)
-    .sort((a, b) => a[0] - b[0])
-    .reduce((out, [s, e]) => {
-      const last = out[out.length - 1];
-      if (last && s <= last[1]) last[1] = Math.max(last[1], e);
-      else out.push([s, e]);
-      return out;
-    }, []);
-  const spans = [];
-  let cursor = from;
-  for (const [s, e] of merged) {
-    if (s > cursor) spans.push(s - cursor);
-    cursor = Math.max(cursor, e);
-  }
-  if (to > cursor) spans.push(to - cursor);
-  return spans;
-}
-
-/** Maximum homes that fit contiguously inside the free gaps of the window (never splits one stop across a busy job). */
-function contiguousFitCount(windowStart, windowEnd, busy = [], minutesPerHome = null, bufferMinutes = 0) {
-  const mins = Number(minutesPerHome);
-  if (!Number.isFinite(mins) || mins <= 0) return CAPACITY.max;
-  const buf = Math.max(0, Number(bufferMinutes) || 0);
-  return freeSpans(windowStart, windowEnd, busy).reduce((total, gap) => {
-    if (gap < mins) return total;
-    return total + 1 + Math.floor((gap - mins) / (mins + buf));
-  }, 0);
-}
-
-/** Strips phone numbers and email addresses from text shared with crews on open street requests. */
-function scrubContactInfo(value) {
-  if (typeof value !== 'string') return value;
-  const cleaned = value
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[contact removed]')
-    .replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[number removed]')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned || null;
-}
-
 module.exports = {
   DEFAULT_TIMEZONE,
   SERVICES,
@@ -374,7 +281,6 @@ module.exports = {
   HOLD_WITHIN_HOURS,
   DECIDE_BEFORE_HOURS,
   CHARGE_DELAY_HOURS,
-  REPORT_GRACE_HOURS,
   CrewDayError,
   newShareCode,
   SHARE_CODE_PATTERN,
@@ -386,6 +292,12 @@ module.exports = {
   hoursUntil,
   formatDeadline,
   taxInside,
+  EXTRA_ANSWER_MINUTES,
+  extraExpiresAt,
+  extraOpen,
+  extraHolds,
+  basePart,
+  dueCents,
   todayIn,
   formatDay,
   formatMonth,
@@ -399,7 +311,4 @@ module.exports = {
   inArea,
   timezoneFor,
   webUrl,
-  freeSpans,
-  contiguousFitCount,
-  scrubContactInfo,
 };

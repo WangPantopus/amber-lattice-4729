@@ -12,7 +12,6 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
 const emailService = require('../emailService');
-const smsService = require('../smsService');
 const adminAlerts = require('../adminAlerts');
 const { getBusinessPrimaryOwnerId, getActiveMembership, getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const rules = require('./rules');
@@ -72,32 +71,16 @@ async function email(to, { subject, lead, facts = [], rows = [], button, link, f
   const sent = await emailService.sendCrewDayEmail({ toEmail: to, subject, lead, facts, rows, button, link: rules.webUrl(link), footer,
     settingsLink: settings ? rules.webUrl('/app/profile/settings') : null });
   if (!sent?.success) logger.warn('crewDay.email_not_sent', { error: sent?.error });
-  return Boolean(sent?.success);
 }
 
-/** Optional urgent day-of SMS hook: uses smsService once a provider is configured; gracefully no-ops otherwise. */
-async function trySms(booking, text) {
-  if (!booking?.contact_phone || !smsService.isAvailable()) return false;
-  const sent = await smsService.sendSms({ to: booking.contact_phone, body: String(text || '').slice(0, 300) }).catch(() => ({ success: false }));
-  return Boolean(sent?.success);
-}
-
-/** Tells one household. `mail` false: an account hears in the app alone (a guest always gets the email, its only way to hear). `sms`: also text urgent day-of alerts when configured. */
-async function household(day, booking, { type, title, body, button = 'Open your visit', rows = [], mail = true, push = true, sms = false, key = null, facts = null, onGuestEmailResult = null }) {
+/** Tells one household. `mail` false: an account hears in the app alone (a guest always gets the email, its only way to hear). */
+async function household(day, booking, { type, title, body, button = 'Open your visit', rows = [], mail = true, push = true, key = null, facts = null }) {
   const link = guests.pagePath(booking);
   const card = facts || [day.title, words.visitText(booking)];
-  let smsSent = false;
-  if (sms) smsSent = await trySms(booking, `${title}: ${body} ${rules.webUrl(link)}`);
   if (!booking.household_user_id) {
-    if (!booking.contact_email) {
-      if (onGuestEmailResult) await onGuestEmailResult(smsSent);
-      return;
-    }
-    queueEmail(async () => {
-      const ok = await email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
-        footer: 'You got this because you asked about a Crew Day on Pantopus. This link is private to you: anyone with it can see and change your visit.' });
-      if (onGuestEmailResult) await onGuestEmailResult(ok || smsSent);
-    });
+    if (!booking.contact_email) return;
+    queueEmail(() => email(booking.contact_email, { subject: title, lead: body, facts: card, rows, button, link,
+      footer: 'You got this because you asked about a Crew Day on Pantopus. This link is private to you: anyone with it can see and change your visit.' }));
     return;
   }
   const told = await notify([booking.household_user_id], { type, title, body, link, push, key, metadata: { crew_day_id: day.id, booking_id: booking.id } });
@@ -119,7 +102,21 @@ async function crewPeople(day) {
   return [...ids];
 }
 
-async function crew(day, { type, title, body = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
+/**
+ * Tells the crew. `plain`: the title for the people on the route who may not see amounts, when `title` has one.
+ */
+async function crew(day, { plain = null, ...notice }) {
+  if (!plain) return tellCrew(day, notice);
+  const people = notice.to || await crewPeople(day);
+  // When the team can't be read, everyone gets the words without the amount.
+  const see = new Set((await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit', 'finance.view']).catch(() => [])).map(String));
+  const [withMoney, without] = [people.filter((id) => see.has(id)), people.filter((id) => !see.has(id))];
+  if (withMoney.length) await tellCrew(day, { ...notice, to: withMoney });
+  if (without.length) await tellCrew(day, { ...notice, title: plain, to: without });
+  return undefined;
+}
+
+async function tellCrew(day, { type, title, body = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
   const people = to || await crewPeople(day);
   const where = link || (booking ? links.crewHome(day, booking) : links.crewDay(day));
   const told = await notify(people, { type, title, body, link: where, push, key, metadata: { crew_day_id: day.id, business_id: day.business_user_id, ...(booking ? { booking_id: booking.id } : {}) } });
@@ -149,9 +146,10 @@ async function requested(day, booking, { spotOpened = false } = {}) {
     body: `${spotOpened ? 'We asked the crew for your price. ' : ''}${await crewName(day)} will answer by ${by(booking.reply_due_at, day)}. You haven't reserved a spot or added a card.`, button: 'See your request' });
 }
 async function priceReady(day, booking, { spotOpened = false, own = false } = {}) {
+  const paid = await require('./paidRoutes').view('household');
   // A listed price shown on the screen that asked for it needs no push of its own.
   await household(day, booking, { type: visit('price_offered'), title: spotOpened ? `A spot opened: your price is ${m(booking.price_cents)}` : `Your price is ${m(booking.price_cents)}`, push: spotOpened || own, mail: spotOpened || own,
-    body: `${booking.quote_scope ? `${booking.quote_scope} ` : ''}Reserve by ${by(booking.quote_expires_at, day)} to take your spot. No payment today.`, rows: totalRows(booking), button: 'Review and reserve' });
+    body: `${booking.quote_scope ? `${booking.quote_scope} ` : ''}${paid.open ? `Reserve by ${by(booking.quote_expires_at, day)} to take your spot. No payment today.` : paid.text}`, rows: totalRows(booking), button: paid.open ? 'Review and reserve' : 'See your price' });
 }
 async function waitlisted(day, booking) {
   await household(day, booking, { type: visit('waitlisted'), title: `You're on the waitlist for ${day.title}`, push: false,
@@ -175,7 +173,7 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', sms: true, body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 async function reminder(day, booking) {
   const when = booking.service_date === rules.todayIn(day.timezone) ? 'today' : 'tomorrow';
@@ -183,19 +181,31 @@ async function reminder(day, booking) {
     body: `${await crewName(day)} comes between ${rules.formatWindow(booking.window_start, booking.window_end)}.${day.prep_note ? ` ${day.prep_note}` : ''}${day.outside_only ? ' You don\'t need to be home.' : ''}`, button: 'Get ready' });
 }
 async function onTheWay(day, booking) {
-  await household(day, booking, { type: visit('on_the_way'), title: `${await crewName(day)} is on the way`, sms: true, body: `Expected ${rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone)}. Tell them when the gate is ready.`, mail: false });
+  await household(day, booking, { type: visit('on_the_way'), title: `${await crewName(day)} is on the way`, body: `Expected ${rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone)}. Tell them when the gate is ready.`, mail: false });
 }
 async function etaChanged(day, booking) {
   const when = booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : rules.formatWindow(booking.window_start, booking.window_end);
-  await household(day, booking, { type: visit('eta_changed'), title: 'New arrival time', sms: true, body: `${await crewName(day)} now expects ${when}.`, mail: false });
+  await household(day, booking, { type: visit('eta_changed'), title: 'New arrival time', body: `${await crewName(day)} now expects ${when}.`, mail: false });
 }
 async function cantGetIn(day, booking, note) {
-  await household(day, booking, { type: visit('cant_get_in'), title: `${await crewName(day)} can't get in`, sms: true, body: note, button: 'Answer the crew' });
+  await household(day, booking, { type: visit('cant_get_in'), title: `${await crewName(day)} can't get in`, body: note, button: 'Answer the crew' });
 }
 async function extraProposed(day, booking) {
-  const isScope = booking.extra?.kind === 'scope_adjustment';
-  await household(day, booking, { type: visit('extra'), title: isScope ? `Price adjustment proposed: ${m(booking.extra.amount_cents)}` : `Extra work proposed: ${m(booking.extra.amount_cents)}`, sms: true,
-    body: `${booking.extra.description}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
+  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${booking.extra.description}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
+}
+async function extraReminder(day, booking) {
+  await household(day, booking, { type: visit('extra'), title: 'The crew is waiting for your answer', body: `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`, button: 'Approve or decline', key: `crew-day-extra-reminder:${booking.extra.id}` });
+}
+/** A proposal ended without the household's answer: taken back, out of time, or no longer fitting the route. */
+async function extraEnded(day, booking) {
+  const { status, description, why } = booking.extra;
+  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${description}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
+  if (status === 'expired') await crew(day, { type: visit('extra_answered'), title: 'No answer: go on with the original work', body: description, booking });
+}
+/** A worker found something: whoever may set a price hears, never the household. */
+async function extraNoted(day, booking, byUserId) {
+  const to = (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String).filter((id) => id !== String(byUserId));
+  if (to.length) await crew(day, { type: visit('extra_note'), title: 'Your crew found extra work', body: booking.extra.note.description, booking, to, button: 'Set a price' });
 }
 async function newDates(day, booking) {
   const { proposal } = booking;
@@ -212,27 +222,14 @@ async function missed(day, booking) {
 // ── The work, the charge and problems ──────────────────────────
 
 async function workDone(day, booking) {
-  await household(day, booking, {
-    type: visit('done'),
-    title: `${await crewName(day)} reported your work done`,
-    sms: true,
-    body: `${booking.done_note} See the photos. Scheduled charge: ${m(booking.price_cents)} on ${by(booking.charge_due_at, day)}, unless you say it looks good sooner or report a problem.`,
-    button: 'Review the work',
-    onGuestEmailResult: async (delivered) => {
-      if (delivered) return;
-      // Hold automatic 24h capture if a guest never received their completion review notice.
-      await supabaseAdmin.from('CrewDayBooking').update({ completion_notice_failed: true, updated_at: new Date().toISOString() }).eq('id', booking.id);
-      await team('Crew Day completion notice failed', day, { type: visit('notice_failed'),
-        body: `Guest completion notice failed for ${day.title}. Automatic 24-hour capture is paused for operator follow-up.` }).catch(() => {});
-    },
-  });
+  await household(day, booking, { type: visit('done'), title: `${await crewName(day)} reported your work done`, body: `${booking.done_note} See the photos. We'll charge ${m(booking.price_cents)} ${by(booking.charge_due_at, day)}, unless you say it looks good sooner or report a problem.`, button: 'Review the work' });
 }
 /** The itemized receipt goes from the payment rail's own email (receipts/receiptEmails); this is the notice in the app. */
 async function charged(day, booking) {
   if (booking.household_user_id) await household(day, booking, { type: visit('charged'), title: `Paid ${rules.formatReceipt(booking.price_cents)} to ${await crewName(day)}`, body: 'Your receipt is ready.', mail: false, push: false });
 }
 async function chargeFailed(day, booking) {
-  await household(day, booking, { type: visit('charge_failed'), title: 'Your card didn\'t go through', body: `The work is done and ${m(booking.price_cents)} is due to ${await crewName(day)}. Use another card to pay.`, button: 'Pay with another card' });
+  await household(day, booking, { type: visit('charge_failed'), title: 'Your card didn\'t go through', body: `The work is done and ${m(rules.dueCents(booking))} is due to ${await crewName(day)}. Use another card to pay.`, button: 'Pay with another card' });
   await crew(day, { type: visit('charge_failed_crew'), title: 'A home\'s card was declined', body: `${day.title}: we asked the household for another card.`, booking, push: false });
 }
 async function problemUpdate(day, booking, body) {
@@ -248,6 +245,18 @@ async function householdMessage(day, booking, text) {
   await household(day, booking, { type: visit('message'), title: `${await crewName(day)} wrote to you`, body: text, button: 'Read and reply', facts: [day.title] });
 }
 
+// ── A report, being put right ──────────────────────────────────
+
+async function caseAnswered(day, booking, title, body) {
+  await household(day, booking, { type: visit('problem_update'), title, body, button: 'See your report' });
+}
+async function caseForCrew(day, booking, title, body, plain = null) {
+  await crew(day, { type: visit('problem'), title, plain, body, booking, mail: true, button: 'See the report' });
+}
+async function caseNeedsSupport(day, booking, subject) {
+  await team(subject, day, { type: visit('problem_opened'), body: `${day.title}. Payment waits for that home alone. Answer by ${by(booking.problem_due_at, day)}.` });
+}
+
 // ── The crew ───────────────────────────────────────────────────
 
 async function crewMessage(day, booking, text) {
@@ -257,7 +266,7 @@ async function quoteNeeded(day, booking) {
   await crew(day, { type: visit('price_needed'), title: 'A home needs your price', body: `${require('./bookings').detailsLabel(booking)}. Answer by ${by(booking.reply_due_at, day)}.`, booking, mail: true, button: 'Send a private quote' });
 }
 async function homeReserved(day, booking, committed) {
-  await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : `${committed} of ${day.min_homes} homes committed`}.`, booking });
+  await crew(day, { type: visit('new_booking'), title: `A home reserved for ${m(booking.price_cents)}`, plain: 'A home reserved', body: `${day.title}: ${day.confirmed_at ? `${committed} of ${day.capacity} spots filled` : `${committed} of ${day.min_homes} homes committed`}.`, booking });
 }
 async function homeLeft(day, booking, wasReserved) {
   await crew(day, { type: visit('booking_cancelled'), title: wasReserved ? 'A home cancelled' : 'A home withdrew its request', body: `${day.title}.${wasReserved ? ' Every other price stays the same.' : ''}`, booking, push: wasReserved });
@@ -270,7 +279,7 @@ async function homeReleasedForCard(day, booking) {
 }
 async function extraAnswered(day, booking) {
   const yes = booking.extra.status === 'approved';
-  await crew(day, { type: visit('extra_answered'), title: yes ? `Extra work approved: new total ${m(booking.price_cents)}` : 'The household kept the original work', body: booking.extra.description, booking });
+  await crew(day, { type: visit('extra_answered'), title: yes ? `Extra work approved: new total ${m(booking.price_cents)}` : 'The household kept the original work', plain: yes ? 'Extra work approved' : null, body: booking.extra.description, booking });
 }
 async function dateAnswered(day, booking) {
   await crew(day, { type: visit('dates_answered'), title: booking.status === 'booked' ? `A home picked ${rules.formatDay(booking.service_date)}` : 'A home can\'t make the new dates', body: day.title, booking, push: false });
@@ -316,20 +325,12 @@ async function invite(day, userId) {
 
 const monthsText = (months) => (months || []).map((month) => (month === 'any' ? 'any time' : rules.formatMonth(month))).join(', ');
 async function requestForCrew(request, { reminder = false } = {}) {
-  const safeNote = rules.scrubContactInfo(request.request_note);
-  await crew(request, { type: visit('request'), title: reminder ? `${request.street_label} is waiting for your answer` : `${request.street_label} asked for a Crew Day`, body: `${rules.SERVICES[request.service].label}, ${monthsText(request.request_months)}.${safeNote ? ` "${safeNote}"` : ''}`, link: links.crewList(request), mail: true, button: 'Set up a day' });
-}
-async function requestNamedSlow(request) {
-  if (!request.created_by) return;
-  const title = 'Want to open your request to other local crews?';
-  const body = `The crew you asked for ${request.street_label} hasn't replied after 48 hours. You can keep waiting or open your request to top local crews in one tap.`;
-  const link = '/app/crew-days';
-  await notify([request.created_by], { type: visit('request_expand'), title, body, link, metadata: { request_id: request.id }, key: `crew-day-expand:${request.id}` });
+  await crew(request, { type: visit('request'), title: reminder ? `${request.street_label} is waiting for your answer` : `${request.street_label} asked for a Crew Day`, body: `${rules.SERVICES[request.service].label}, ${monthsText(request.request_months)}.${request.request_note ? ` "${request.request_note}"` : ''}`, link: links.crewList(request), mail: true, button: 'Set up a day' });
 }
 // A business hears of a few new streets a day at most; the rest wait in its Crew Days.
 const NEARBY_A_DAY = 3;
-/** An open request, to one local business that does this work. Answers { delivered: boolean }. */
-async function requestNearby(request, businessUserId, away, { priority = false, homes = 1 } = {}) {
+/** An open request, to one local business that does this work. */
+async function requestNearby(request, businessUserId, away) {
   // The household is never one of the crew's people, and its id never leaves here.
   const asked = { ...request, business_user_id: businessUserId, created_by: null, assigned_user_ids: [] };
   const people = [];
@@ -337,67 +338,13 @@ async function requestNearby(request, businessUserId, away, { priority = false, 
     // eslint-disable-next-line no-await-in-loop -- an owner
     const { count } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('user_id', id).eq('type', visit('request_near'))
       .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
-    if (priority || (count || 0) < NEARBY_A_DAY) people.push(id);
+    if ((count || 0) < NEARBY_A_DAY) people.push(id);
   }
-  if (!people.length) return { delivered: false };
+  if (!people.length) return;
   const work = rules.SERVICES[request.service];
-  const safeNote = rules.scrubContactInfo(request.request_note);
-  const title = homes > 1
-    ? `${homes} homes on ${request.street_label} want ${work.label.toLowerCase()}`
-    : (request.service === 'other' ? 'A street near you is looking for a crew' : `${work.label} wanted on ${request.street_label}`);
-  await crew(asked, { type: visit('request_near'), title,
-    body: `${request.street_label}, ${request.city}, ${away} from you. ${monthsText(request.request_months).replace(/^a/, 'A')}.${safeNote ? ` "${safeNote}"` : ''} Submit a quick proposal or open a day there.`,
-    link: links.crewList(asked), mail: true, button: 'See the street', to: people, key: priority ? `crew-day-pool:${request.id}:${homes}:${businessUserId}` : `crew-day-request:${request.id}:${businessUserId}` });
-  return { delivered: true };
-}
-async function proposalReceived(request, proposal, crewFacts) {
-  if (!request.created_by) return;
-  const name = crewFacts?.name || 'A local crew';
-  const lowest = (proposal.price_options || []).filter((o) => !o.needs_look && o.price_cents).sort((a, b) => a.price_cents - b.price_cents)[0];
-  const fromText = lowest ? ` starting at ${m(lowest.price_cents)}` : '';
-  const title = `${name} proposed ${rules.formatDay(proposal.service_date)}`;
-  const body = `${rules.SERVICES[request.service].label} on ${request.street_label}${fromText}. Pick this crew to open the Crew Day for your street — every neighbor chooses their own booking.`;
-  const link = '/app/crew-days';
-  const told = await notify([request.created_by], { type: visit('proposal'), title, body, link, metadata: { request_id: request.id, proposal_id: proposal.id }, key: `crew-day-proposal:${proposal.id}` });
-  if (told.length) queueEmail(async () => { for (const to of await addressesOf(told)) await email(to, { subject: title, lead: body, facts: [request.title, rules.formatDay(proposal.service_date, { long: true })], button: 'Review proposal', link, settings: true, footer: 'You got this because you asked for a Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
-}
-async function proposalReminder(request, pendingCount) {
-  if (!request.created_by) return;
-  const title = `${words.count(pendingCount, 'crew proposal')} waiting for ${request.street_label}`;
-  const body = 'Pick a crew to open your Crew Day before their date hold expires, or an interested neighbor on your street can open it too.';
-  const link = '/app/crew-days';
-  await notify([request.created_by], { type: visit('proposal_reminder'), title, body, link, metadata: { request_id: request.id }, key: `crew-day-prop-rem:${request.id}` });
-}
-async function proposalOutcome(request, proposal, day, chosen) {
-  const asked = { ...request, business_user_id: proposal.business_user_id, created_by: null, assigned_user_ids: [] };
-  if (chosen && day) {
-    await crew(asked, { type: visit('proposal_chosen'), title: `${request.street_label} picked your proposal`, body: `${day.title} is now open for ${rules.formatDay(day.service_date, { long: true })}. Neighbors are reviewing their prices now.`, link: links.crewDay(day), mail: true, button: 'Open the Crew Day' });
-  } else {
-    await crew(asked, { type: visit('proposal_declined'), title: `${request.street_label} went with another crew`, body: `Your proposed date for ${rules.SERVICES[request.service].label} on ${request.street_label} is free again.`, link: links.crewList(asked), push: false });
-  }
-}
-async function neighborInvited(userId, request, day) {
-  if (!userId || !day) return;
-  const title = `${day.title} is open`;
-  const body = `You expressed interest in ${rules.SERVICES[day.service].label} near ${request.street_label}. Review your price for ${rules.formatDay(day.service_date, { long: true })} and book if it works for you.`;
-  const link = `/crew-day/${day.share_code}`;
-  const told = await notify([userId], { type: visit('interest_open'), title, body, link, metadata: { crew_day_id: day.id, code: day.share_code }, key: `crew-day-interest-open:${day.id}:${userId}` });
-  if (told.length) queueEmail(async () => { for (const to of await addressesOf(told)) await email(to, { subject: title, lead: body, facts: [day.title], button: 'Check my price', link, settings: true, footer: 'You got this because you tapped "Count me in" on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
-}
-async function seasonReminder(day, booking, crewFacts) {
-  const service = rules.SERVICES[day.service] || rules.SERVICES.other;
-  if (booking.household_user_id) {
-    const title = `Time for ${service.label.toLowerCase()} again?`;
-    const body = `${crewFacts?.name || 'Your crew'} served ${day.street_label} last season. Ask for another Crew Day on your street anytime.`;
-    await notify([booking.household_user_id], { type: visit('season_remind'), title, body, link: '/app/crew-days', metadata: { crew_day_id: day.id, booking_id: booking.id }, key: `crew-day-season:${booking.id}` });
-  }
-  await crew(day, { type: visit('season_repeat'), title: `Repeat ${day.title}?`, body: `It's been a season since ${day.title}. Repeat the route in one tap and invite past customers nearby.`, link: links.crewDay(day), push: false, key: `crew-day-season-crew:${day.id}` });
-}
-async function urgentIncident(day, booking) {
-  await team(`URGENT Crew Day incident: ${require('./problems').KINDS[booking.problem_kind] || booking.problem_kind}`, day, {
-    type: visit('urgent_incident'),
-    body: `Urgent incident (${booking.problem_kind}) reported on ${day.title}. Access instructions were wiped and payment/payout is paused immediately. Answer by ${by(booking.problem_due_at, day)}.`,
-  });
+  await crew(asked, { type: visit('request_near'), title: request.service === 'other' ? 'A street near you is looking for a crew' : `${work.label} wanted on ${request.street_label}`,
+    body: `${request.street_label}, ${request.city}, ${away} from you. ${monthsText(request.request_months).replace(/^a/, 'A')}.${request.request_note ? ` "${request.request_note}"` : ''} Open a day there and serve several homes on one trip.`,
+    link: links.crewList(asked), mail: true, button: 'See the street', to: people, key: `crew-day-request:${request.id}:${businessUserId}` });
 }
 async function requestWithdrawn(request, day) {
   await crew(day, { type: visit('request_withdrawn'), title: `${request.street_label} took its request back`, body: `You can still open ${day.title}, or leave it as it is.`, push: false });
@@ -437,8 +384,7 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed,
-  newDates, missed, workDone, charged, chargeFailed, problemUpdate, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
+module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
+  newDates, missed, workDone, charged, chargeFailed, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
   extraAnswered, dateAnswered, gateReady, reportWork, problemReported, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite,
-  requestForCrew, requestNamedSlow, requestNearby, requestWithdrawn, requestAnswered, proposalReceived, proposalReminder, proposalOutcome, neighborInvited, seasonReminder,
-  reviewNeeded, requestNew, chargeStuck, problemOpened, urgentIncident };
+  requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened };

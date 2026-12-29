@@ -63,18 +63,7 @@ function opens(booking, token) {
   return Boolean(m && booking && idIn(token) === booking.id && keys().some((key) => same(m[2], sign(key, linkText(booking)))));
 }
 
-/** Normalizes an optional phone number to E.164 (US 10-digit or +country digits), or null when omitted. */
-function normalizePhone(raw) {
-  if (raw == null || String(raw).trim() === '') return null;
-  const trimmed = String(raw).trim();
-  const digits = trimmed.replace(/\D/g, '');
-  if (trimmed.startsWith('+') && digits.length >= 10 && digits.length <= 15) return `+${digits}`;
-  if (digits.length === 10) return `+1${digits}`;
-  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
-  throw new CrewDayError(422, 'VALIDATION', 'Enter a valid mobile number, or leave it blank.', { field: 'phone' });
-}
-
-/** A new name, email address, and optional mobile phone as a guest typed them. */
+/** A new name and email address as a guest typed them. */
 function contactFrom(body = {}) {
   const email = String(body.email || '').trim().toLowerCase();
   if (email.length > 320 || !EMAIL.test(email)) {
@@ -83,8 +72,7 @@ function contactFrom(body = {}) {
   // eslint-disable-next-line no-control-regex
   const name = String(body.name || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) throw new CrewDayError(422, 'VALIDATION', 'Enter your name.', { field: 'name' });
-  const phone = normalizePhone(body.phone ?? body.contact_phone);
-  return { email, name, phone };
+  return { email, name };
 }
 
 async function checkStarts(email) {
@@ -184,4 +172,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenFor, pagePath, idIn, opens, normalizePhone, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES };
+module.exports = { tokenFor, pagePath, idIn, opens, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES };

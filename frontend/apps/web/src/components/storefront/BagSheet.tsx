@@ -251,7 +251,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const open = storeLine(commerce);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
-  const canPlace = Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null && (!scheduling || slot !== null);
+  // The coupon can't be kept for the pickup time that was picked: the total without it needs a yes before anything is ordered.
+  const couponOut = mode === 'prepaid' && settled && coupon !== null && priced?.coupon?.applied === false && priced.coupon.reason === 'not_for_later';
+  const canPlace = !couponOut && Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null && (!scheduling || slot !== null);
 
   const place = async () => {
     if (!priced || !canPlace) return;
@@ -422,6 +424,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const button = wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
     : scheduling && !slot ? 'Choose a pickup time'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
+    : couponOut ? 'Review the new total to go on'
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
       : mode === 'prepaid' && priced.payment_required === false ? 'Place order · Nothing left to pay'
       : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
@@ -439,6 +442,15 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       ) : (
         <>
           {said}
+          {couponOut && priced && (
+            <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="coupon-out">
+              <p><span className="font-semibold">Your coupon can’t be used for this pickup time.</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>. Your coupon stays saved.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={dropCoupon} data-testid="coupon-out-agree" className="min-h-11 rounded-lg bg-violet-600 px-4 font-semibold text-white hover:bg-violet-700">Agree to {priced.amount_due_text ?? priced.total_text}</button>
+                {!closedNow && <button type="button" onClick={() => { setLater(false); setPickup(businessId, null); setSlotProblem(null); }} className="min-h-11 rounded-lg border border-app-border bg-app-surface px-4 font-semibold text-app-text hover:bg-app-hover">Pick up as soon as possible</button>}
+              </div>
+            </div>
+          )}
           {cancelLine}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
