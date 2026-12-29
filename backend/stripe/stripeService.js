@@ -1712,14 +1712,17 @@ class StripeService {
         let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
         assertIntentBinding(payment, intent);
         if (unpaidOnly) checkUnpaidIntent(payment, intent);
+        if (unpaidOnly && intent.status !== 'canceled') {
+          // The lookup can outlive a booking confirmation or replacement card.
+          const { data: current, error } = await matchPaymentSnapshot(supabaseAdmin.from('Payment').select('*'), payment).maybeSingle();
+          if (error || !current) throw conflict('Booking payment changed');
+          await checkUnpaidBooking(current, expectedUnpaidBooking);
+          // The card may have been authorized while we were checking the booking.
+          intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+          assertIntentBinding(current, intent);
+          checkUnpaidIntent(current, intent);
+        }
         if (intent.status !== 'canceled') {
-          if (unpaidOnly) {
-            // The lookup can outlive a booking confirmation or replacement card.
-            const { data: current, error } = await matchPaymentSnapshot(supabaseAdmin.from('Payment').select('*'), payment).maybeSingle();
-            if (error || !current) throw conflict('Booking payment changed');
-            await checkUnpaidBooking(current, expectedUnpaidBooking);
-            checkUnpaidIntent(current, intent);
-          }
           try {
             intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
           } catch (error) {
