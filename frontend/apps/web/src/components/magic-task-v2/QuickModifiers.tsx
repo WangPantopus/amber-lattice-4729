@@ -75,7 +75,7 @@ function toFiniteNumber(v: unknown): number | null {
   return null;
 }
 
-function coordsFromHome(h: Record<string, any>): { latitude: number | null; longitude: number | null } {
+function coordsFromHome(h: Record<string, unknown>): { latitude: number | null; longitude: number | null } {
   // 1. map_center_lat / map_center_lng — the actual flat coordinate columns on Home (see migration 082).
   //    These are the most reliable source when the home was created through the standard onboarding.
   const mapLat = toFiniteNumber(h?.map_center_lat);
@@ -85,7 +85,7 @@ function coordsFromHome(h: Record<string, any>): { latitude: number | null; long
   }
 
   // 1b. { latitude, longitude } — what the Home list (/api/homes/my-homes, /primary) returns.
-  const loc = h?.location as Record<string, any> | undefined;
+  const loc = h?.location as Record<string, unknown> | undefined;
   const locLat = toFiniteNumber(loc?.latitude);
   const locLng = toFiniteNumber(loc?.longitude);
   if (locLat != null && locLng != null) return { latitude: locLat, longitude: locLng };
@@ -118,7 +118,7 @@ function coordsFromHome(h: Record<string, any>): { latitude: number | null; long
   return { latitude: null, longitude: null };
 }
 
-function homeLabel(h: Record<string, any>): string {
+function homeLabel(h: Record<string, unknown>): string {
   const line1 = [h.address, (h.address2 || h.unit_number) as string | undefined].filter(Boolean).join(' ');
   const line2 = [h.city, h.state, (h.zipcode || h.zip_code) as string | undefined].filter(Boolean).join(' ');
   return [line1, line2].filter(Boolean).join(', ');
@@ -154,7 +154,7 @@ export default function QuickModifiers({
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [customText, setCustomText] = useState('');
-  const locationRevision = useRef(0);
+  const locationRevision = useRef<symbol | null>(null);
   const [editingCurrentAddress, setEditingCurrentAddress] = useState<Exclude<SelectedLocation, { mode: 'remote' }> | null>(null);
   const [editedAddress, setEditedAddress] = useState('');
   const [editGeoError, setEditGeoError] = useState('');
@@ -163,7 +163,7 @@ export default function QuickModifiers({
   const showDatePicker = scheduleType === 'scheduled';
   const showPriceInput = priceOption === 'custom';
 
-  // Load user's homes on mount so "My Home" can auto-resolve. Fetch both the full list
+  // Load homes on mount for the home picker. Fetch both the full list
   // (for the multi-home dropdown) and the primary residence (for the default selection).
   useEffect(() => {
     let mounted = true;
@@ -197,7 +197,7 @@ export default function QuickModifiers({
     })();
     return () => {
       mounted = false;
-      locationRevision.current++;
+      locationRevision.current = null;
     };
   }, []);
 
@@ -205,7 +205,8 @@ export default function QuickModifiers({
   // Clear the postable location before resolving a new one. A late result cannot
   // replace a different choice, even when the user returns to the same tab.
   const beginLocationChange = () => {
-    const revision = ++locationRevision.current;
+    const revision = Symbol();
+    locationRevision.current = revision;
     onSelectedLocationChange(null);
     setGeoLoading(false);
     setEditGeoLoading(false);
@@ -228,7 +229,7 @@ export default function QuickModifiers({
       setHomesError('No homes on file yet. Add one in Settings, or use Current / Other.');
       return;
     }
-    const h = home as Home & Record<string, any>;
+    const h = home as Home & Record<string, unknown>;
     const address = homeLabel(h);
     if (!address) {
       setHomesError('That home has no address on file.');
@@ -483,6 +484,7 @@ export default function QuickModifiers({
           <div className="group-input">
             <select
               className="modifier-input"
+              aria-label="Task home"
               value={selectedLocation && selectedLocation.mode === 'home' ? (selectedLocation.homeId || '') : ''}
               onChange={(e) => pickHome(e.target.value)}
             >
@@ -491,7 +493,7 @@ export default function QuickModifiers({
               </option>
               {homes.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {homeLabel(h as unknown as Record<string, any>)}
+                  {homeLabel(h as unknown as Record<string, unknown>)}
                 </option>
               ))}
             </select>
