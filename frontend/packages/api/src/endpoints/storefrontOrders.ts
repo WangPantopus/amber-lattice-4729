@@ -157,6 +157,8 @@ export interface OrderInput {
   coupon_code?: string | null;
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
+  /** What the server gave with the shop in a search: it notes that it showed it, and nothing depends on it. */
+  origin_mark?: string | null;
   /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
   apply_loyalty_reward?: boolean;
   /** One of the two, on a card order: a gift card this person claimed, or the code of one. */

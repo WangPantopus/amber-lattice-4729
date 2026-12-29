@@ -63,6 +63,8 @@ const ON_ROUTE = ['booked', 'on_the_way'];
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
+/** A home at the truck whose card is being asked (./walkUp.js): its place is taken, and nobody at the crew knows of it yet. */
+const asking = (b) => b.status === 'booked' && b.proposal?.walk_up?.state === 'asking';
 const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
 /** Stopped before it was finished (./stops.js), and not yet on its way to another price. */
 const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.proposal?.stop);
@@ -294,6 +296,7 @@ function webUrl(pathname) {
 }
 
 module.exports = {
+  asking,
   DEFAULT_TIMEZONE,
   SERVICES,
   SERVICE_KEYS,

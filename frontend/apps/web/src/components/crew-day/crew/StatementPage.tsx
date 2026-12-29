@@ -89,6 +89,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               </li>))}</ul></Card>
             <div className="space-y-2.5">
               <a href={crewDays.statementCsvPath(dayId)} download className={state.key === 'estimate' ? secondaryButton : crewButton}><Download className="h-4 w-4" aria-hidden />Download as a spreadsheet</a>
+              <Link href={`/app/businesses/${businessId}/crew-days/results?day=${dayId}`} className={secondaryButton}>What&apos;s left after your costs</Link>
               <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={`${quietButton} -ml-3`}>Fees and payouts</Link>
             </div>
           </div>

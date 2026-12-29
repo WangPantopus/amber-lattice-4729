@@ -28,6 +28,20 @@ struct CrewDayCaseHistory: View {
     }
 }
 
+/// Damage the crew noted before it touched anything, as both sides read it.
+struct CrewDayDamageNoted: View {
+    let damage: CrewDayDamageDTO?
+
+    var body: some View {
+        if let damage, !damage.note.isEmpty {
+            CrewDayPanel(title: "Damage that was already here", identifier: "crewDay.damage.card") {
+                CrewDayWords(text: damage.note)
+                CrewDayPhotoGrid(photos: damage.photos, label: "Photo of the damage")
+            }
+        }
+    }
+}
+
 /// What the crew offers, as either side reads it.
 struct CrewDayCaseOffer: View {
     let problem: CrewDayProblemDTO
