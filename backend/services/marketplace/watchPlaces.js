@@ -116,10 +116,26 @@ async function runOrStepBack(watch, before = null) {
 const hold = () => ({ held: new Date().toISOString() });
 
 /**
+ * What came of a watch that somebody else changed or took off while it was being started: theirs stands, and the answer is
+ * what is so in the end. It isn't brought back.
+ */
+async function outcome(wanted, updated) {
+  for (let attempt = 1; ; attempt += 1) {
+    const all = await watchesOf(wanted.user_id);
+    const same = all.filter((watch) => sameWords(watch, wanted));
+    const running = same.find(isRunning);
+    if (running) return { watch: running, updated };
+    // Held by whoever changed it: it may still run, or step back.
+    if (attempt < MOST_TRIES && same.some((watch) => takesPlace(watch))) await pause(40, 300);
+    else return placesTaken(all) >= MOST ? { full: true } : { gone: true };
+  }
+}
+
+/**
  * Starts a watch for these words, or starts the one there is again.
  * @param {{ user_id: string, query: string, filters: object, label?: string|null }} wanted
  * @param {object} place  latitude, longitude, radius_miles, notify_new_matches
- * @returns {Promise<{ watch: object, updated: boolean }|{ full: true }>}
+ * @returns {Promise<{ watch: object, updated: boolean }|{ full: true }|{ gone: true }>} `watch` only when it runs
  */
 async function start(wanted, place) {
   for (let attempt = 1; attempt <= MOST_TRIES; attempt += 1) {
@@ -150,11 +166,7 @@ async function start(wanted, place) {
     if (!held) continue;
     const { watch, why } = await runOrStepBack(held, same);
     if (watch) return { watch, updated: Boolean(same) };
-    if (why === 'changed') {
-      // Somebody changed it at the same moment, or took it off again: theirs stands.
-      const now = (await watchesOf(wanted.user_id)).find((one) => one.id === held.id);
-      return { watch: now || held, updated: Boolean(same) };
-    }
+    if (why === 'changed') return outcome(wanted, Boolean(same));
   }
   return { full: true };
 }

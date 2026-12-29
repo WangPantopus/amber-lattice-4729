@@ -6,12 +6,11 @@
  *
  * The answer is item search's own (businessDiscovery/publicItemSearch.js), so a watch never tells of what that search
  * wouldn't show this person: a business they blocked, one too far, unpublished or their own, or something sold out.
- * What could be had when the watch began, and what was told since, is kept with it (`filters.seen`, `filters.since`), so an item is told once,
+ * What could be had when the watch began, and what was told since, is kept with it (watchMemory.js), so an item is told once,
  * whatever becomes of the notice, and one that was sold out or a draft then is news when it can be had. Nobody is told in
  * their quiet hours: the first look after them tells of what can still be had. No notice says what it is about.
  */
 
-const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
@@ -23,6 +22,7 @@ const { timezoneFromCoordinates } = require('../../utils/timezone');
 const { readByIds } = require('../businessMoney/shared');
 const { WATCH_DAYS } = require('./savedSearchWords');
 const { changeExactly } = require('./watchPlaces');
+const { markOf, marksOf, hasLooked, knownTo, remembering } = require('./watchMemory');
 
 const TYPE = 'saved_search_match';
 // One watch tells of something new at most this often, as a saved search does.
@@ -30,10 +30,8 @@ const QUIET_MINUTES = 30;
 const JOB = 'shop-watches';
 const DAY = 24 * 60 * 60 * 1000;
 const READ_SIZE = 1000;
-// What a watch remembers is part of an index (saved_search_same_once_idx), whose rows hold about 2,700 bytes: a short mark for
-// each item, and past so many of them one date for all.
-const MOST_MARKS = 200;
-const MARK = 6;
+// Of the items a claim tells of, so many are kept beside it, for a run that stops in the middle: the row must stay small.
+const MOST_TELLING = 50;
 const MOST_ANSWERS = 2000;
 // A notice being made this long ago isn't being made any more.
 const TELLING_MS = 2 * 60 * 1000;
@@ -113,23 +111,6 @@ const changeIfSame = (watch, change, now = Date.now()) => changeExactly(watch, c
   return watch.last_matched_at ? same.eq('last_matched_at', watch.last_matched_at) : same.is('last_matched_at', null);
 });
 
-const markOf = (id) => crypto.createHash('sha1').update(String(id)).digest('base64url').slice(0, MARK);
-const marksOf = (text) => (typeof text === 'string' ? text.match(new RegExp(`.{${MARK}}`, 'g')) || [] : []);
-
-/** What a watch remembers once it knows these items too: `seen`, or `since` when they are too many (whatever was put up before). */
-function remembering(watch, ids) {
-  const marks = [...new Set([...marksOf(watch.filters?.seen), ...ids.map(markOf)])];
-  return marks.length > MOST_MARKS ? { seen: '', since: new Date().toISOString() } : { seen: marks.join('') };
-}
-
-/** Is an item news to this watch? One that began without a look at what was there knows everything put up before it. */
-function newsTo(watch) {
-  const { seen, since = seen === undefined ? watch.created_at : null } = watch.filters || {};
-  const marks = new Set(marksOf(seen));
-  const from = since ? Date.parse(since) : 0;
-  return (item) => !marks.has(markOf(item.id)) && Date.parse(item.created_at) > from;
-}
-
 /** Is it the owner's quiet hours now: their own, else the app's, by the clock where the watch looks? */
 async function isQuietFor(watch, now) {
   const zone = timezoneFromCoordinates(watch.latitude, watch.longitude, 'America/Los_Angeles');
@@ -141,22 +122,21 @@ async function isQuietFor(watch, now) {
  * beside it as being told (`filters.telling`) and counts as seen only once the notice is there (`settle`).
  * @returns {Promise<object|null>} the claimed watch; null when it isn't the one that was read any more
  */
-const claim = (watch, now, items = []) => {
-  const at = new Date().toISOString();
-  const next = remembering(watch, items);
-  // Only what is new, beside what it knows already.
-  const news = next.since ? { since: next.since } : { items: next.seen.slice((watch.filters?.seen || '').length) };
-  return changeIfSame(watch, {
-    last_matched_at: new Date(now).toISOString(), filters: { telling: { at, before: watch.last_matched_at || null, ...news } },
-  }, now);
-};
+const claim = (watch, now, items = []) => changeIfSame(watch, {
+  last_matched_at: new Date(now).toISOString(),
+  filters: { telling: { at: new Date().toISOString(), before: watch.last_matched_at || null, items: items.slice(0, MOST_TELLING).map(markOf).join('') } },
+}, now);
 
-/** Ends a claim: its items are seen when the notice was made; when it wasn't, all is as before and they are told of next time. */
-const settle = (watch, made) => {
-  const { telling, seen } = watch.filters;
+/**
+ * Ends a claim: its items are known when the notice was made; when it wasn't, all is as before and they are told of next time.
+ * `items`: all of them, from whoever made the claim.
+ */
+const settle = (watch, made, items = []) => {
+  const { telling } = watch.filters;
   if (!made) return changeExactly(watch, { filters: { telling: undefined }, last_matched_at: telling.before });
-  const known = telling.since ? { seen: '', since: telling.since } : { seen: `${seen || ''}${telling.items}` };
-  return changeExactly(watch, { filters: { ...known, telling: undefined } });
+  const marks = [...marksOf(telling.items), ...items.map(markOf)];
+  // Of a person's listing there is nothing to remember.
+  return changeExactly(watch, { filters: { ...(marks.length ? remembering(watch.filters, marks) : {}), telling: undefined } });
 };
 
 /** Is there a notice of this watch since it was claimed? For when the answer to making one never came, or said none. */
@@ -172,13 +152,14 @@ async function noticeMade(watch) {
 const NOTICE = Object.freeze({ title: 'A watch of yours has a match', body: 'Open Pantopus to see it.' });
 
 /**
- * A watch was started, or moved to another place: what can be had there already is no news. Never throws: without it only
- * items put up after the watch began are.
+ * A watch was started, or moved to another place: what can be had there already is no news, but for `except`. Never throws:
+ * without it the job looks the next time (tellOne).
  * @returns {Promise<object>} the watch as it is kept
  */
-async function begin(watch) {
+async function begin(watch, except = new Set()) {
   try {
-    return await changeIfSame(watch, { filters: remembering(watch, (await answersTo(watch)).map((item) => item.id)) }) || watch;
+    const there = (await answersTo(watch)).map((item) => String(item.id)).filter((id) => !except.has(id));
+    return await changeIfSame(watch, { filters: remembering(watch.filters, there.map(markOf)) }) || watch;
   } catch (err) {
     logger.warn('shopWatches.start_unread', { error: err.message });
     return watch;
@@ -195,12 +176,16 @@ async function tellOne(read, changes, clock) {
     if (!watch) return false;
   }
   if (Date.parse(watch.last_matched_at) > clock() - QUIET_MINUTES * 60 * 1000) return false;
-  const isNews = newsTo(watch);
   const reach = Number(watch.radius_miles) + SHOWN_WITHIN_MILES;
-  const fresh = (await changes(watch.query))
-    .filter((item) => isNews(item)
-      && haversineMiles(watch.latitude, watch.longitude, item.point.latitude, item.point.longitude) <= reach)
-    .map((item) => String(item.id));
+  const changed = (await changes(watch.query)).filter(({ point }) => (
+    haversineMiles(watch.latitude, watch.longitude, point.latitude, point.longitude) <= reach));
+  if (!hasLooked(watch.filters)) {
+    // What was there when it began couldn't be read then: all but what was put up since.
+    await begin(watch, new Set(changed.filter((item) => Date.parse(item.created_at) > Date.parse(watch.created_at)).map((item) => String(item.id))));
+    return false;
+  }
+  const known = knownTo(watch.filters);
+  const fresh = changed.map((item) => String(item.id)).filter((id) => !known(id));
   if (!fresh.length) return false;
   if (await isQuietFor(watch, clock())) return false;
   const found = await answersTo(watch, fresh);
@@ -209,7 +194,8 @@ async function tellOne(read, changes, clock) {
   // Looked at again at the last moment: the search takes a while, and a long run may reach the evening.
   const now = clock();
   if (await isQuietFor(watch, now)) return false;
-  const claimed = await claim(watch, now, found.map((item) => item.id));
+  const items = found.map((item) => item.id);
+  const claimed = await claim(watch, now, items);
   if (!claimed) return false;
   const [first] = found;
   const sent = await createBulkNotifications([{
@@ -219,7 +205,7 @@ async function tellOne(read, changes, clock) {
   }]);
   // Can't be looked up or kept now: the claim stands, and the next run finds out what came of it.
   const made = sent.length > 0 || await noticeMade(claimed);
-  await settle(claimed, made);
+  await settle(claimed, made, items);
   if (!made) throw new Error('The notice could not be made');
   return true;
 }
