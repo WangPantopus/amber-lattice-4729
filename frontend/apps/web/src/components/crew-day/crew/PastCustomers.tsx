@@ -16,8 +16,6 @@ export default function PastCustomers({ dayId, choose, onDay }: { dayId: string;
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  // Just invited: an empty list now means that everybody who said yes has heard.
-  const [told, setTold] = useState(false);
   const load = useCallback(() => crewDays.pastCustomers(dayId).then((list) => {
     setNow(list);
     setPicked((before) => before.filter((id) => list.homes.some((home) => home.id === id)));
@@ -37,22 +35,20 @@ export default function PastCustomers({ dayId, choose, onDay }: { dayId: string;
     setBusy(true);
     setProblem('');
     try {
-      const { crew_day: day, result } = await crewDays.invitePast(dayId, picked);
+      const { crew_day: day, result } = await crewDays.inviteChosen(dayId, picked);
       toast[result.invited ? 'success' : 'info'](`${result.text.replace(/\.$/, '')}.`);
       setPicked([]);
       setChoosing(false);
-      setTold(result.invited > 0);
       onDay(day);
       await load();
       heading.current?.focus();
-    } catch (error) { setProblem(apiError(error).message); }
+    } catch (error) { setProblem(isServerBehind(error) ? "Choosing who hears isn't ready yet. Nobody was invited." : apiError(error).message); }
     setBusy(false);
   };
   return (
     <section className="space-y-3" aria-labelledby="crew-day-past">
       <h3 id="crew-day-past" ref={heading} tabIndex={-1} className="scroll-mt-4 outline-none text-base font-bold leading-6 text-app-text">Past customers nearby</h3>
       {!now ? !problem && <p role="status" className="text-sm leading-5 text-app-text-secondary">Looking who asked to hear from you…</p>
-        : !homes.length && told ? <p className="text-sm leading-5 text-app-text-secondary">Everybody nearby who said yes has heard about this day.</p>
         : !homes.length ? <div><p className="text-sm font-semibold leading-5 text-app-text">{now.empty_title}</p><p className="mt-0.5 text-sm leading-5 text-app-text-secondary">{now.empty_text}</p></div>
         : <p className="text-sm leading-5 text-app-text-secondary">{homes.length === 1 ? '1 home you’ve worked for asked to hear from you and is close enough.' : `${homes.length} homes you’ve worked for asked to hear from you and are close enough.`} Each hears once about this day.</p>}
       {homes.length > 0 && !choosing && <button type="button" className={secondaryButton} onClick={() => { setChoosing(true); heading.current?.focus({ preventScroll: true }); }}><Users className="h-4 w-4 flex-none" aria-hidden />Choose who to invite</button>}
