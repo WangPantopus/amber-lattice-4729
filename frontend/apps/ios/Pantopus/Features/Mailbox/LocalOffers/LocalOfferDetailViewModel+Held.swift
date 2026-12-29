@@ -12,6 +12,7 @@ extension LocalOfferDetailViewModel {
     func hideHeldCode() {
         showsQR = false
         qr = nil
+        qrTurn += 1
         stopQRLoop()
     }
 
@@ -36,9 +37,8 @@ extension LocalOfferDetailViewModel {
             return clipped?.isReady == true && offer?.isRedeemed != true ? clipped : nil
         }
         do {
-            let now: LocalOfferResponse = try await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
-            show(now.offer)
-            guard let redemption = now.offer.redemption, redemption.isReady, !now.offer.isRedeemed else { return nil }
+            // Something newer shown already leaves this answer no ground to order on.
+            guard let now = try await readNow(), let redemption = now.redemption, redemption.isReady, !now.isRedeemed else { return nil }
             return redemption
         } catch {
             if Self.isRefusal(error) { hideHeldCode() }
@@ -61,10 +61,11 @@ extension LocalOfferDetailViewModel {
         do {
             let call = MailOffersEndpoints.release(deliveryId: deliveryId, version: version)
             _ = try await api.request(call, as: OfferReleaseResponse.self)
+            changed()
         } catch {
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't cancel that checkout. Try again."), kind: .error)
         }
-        await reread()
+        await reread(announce: true)
     }
 
     /// The booking flow closed, swiped away too: the coupon stops riding along, and the offer is read again (a paid booking
@@ -73,7 +74,45 @@ extension LocalOfferDetailViewModel {
     func bookingClosed() {
         bookingCoupon = nil
         hideHeldCode()
-        Task { await reread() }
+        Task { await reread(announce: true) }
+    }
+
+    /// The offer as it is now (after a checkout, a scan at the counter, coming back to the app).
+    /// `announce`: they are waiting for it, so a read that fails is said.
+    func reread(announce: Bool = false) async {
+        do {
+            _ = try await readNow()
+        } catch {
+            guard announce, toast == nil, !Task.isCancelled else { return }
+            toast = ToastMessage(text: "Couldn't read this coupon again. Check your connection.", kind: .error)
+        }
+    }
+
+    /// The offer as it is now, shown; nil when something newer is shown already.
+    func readNow() async throws -> LocalOfferDTO? {
+        asked += 1
+        let turn = asked
+        let now: LocalOfferResponse = try await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
+        guard turn >= shown else { return nil }
+        shown = turn
+        show(now.offer)
+        return now.offer
+    }
+
+    /// A change of ours went through: whatever was asked before now is from before it.
+    func changed() {
+        asked += 1
+        shown = asked
+    }
+
+    private func show(_ fresh: LocalOfferDTO) {
+        let before = offer
+        state = .loaded(fresh)
+        if fresh.redemption?.isHeld == true || fresh.isExpired { hideHeldCode() }
+        if fresh.isRedeemed, before?.isRedeemed == false {
+            hideHeldCode()
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+        }
     }
 
     func showNotice(_ words: String) {

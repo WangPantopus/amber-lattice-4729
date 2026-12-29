@@ -116,7 +116,7 @@ function useNewestOffer(deliveryId: string) {
       return fresh;
     };
   }, []);
-  /** A change went through: whatever was asked before now is from before it. */
+  /** A change of ours went through: whatever was asked before now is from before it. */
   const changed = useCallback((change?: (was: Offer) => Offer) => {
     shown.current = ++asked.current;
     if (change) setOffer((was) => (was ? change(was) : was));
@@ -199,32 +199,39 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
     void queryClient.invalidateQueries({ queryKey: mailboxKeys.vaultFolders() });
   }, [redeemed, refreshLists, queryClient]);
 
-  // A checkout took the coupon while its code was on screen: that code is no use at the counter, so it goes at once, the typed one too.
+  // A checkout took the coupon while its code was on screen, or it was used, or ran out: that code is no use at the counter, so it
+  // goes at once, the typed one too.
   useEffect(() => {
-    if (!held) return;
+    if (!held && !redeemed && !expired) return;
     setQrOpen(false);
     setQr(null);
-  }, [held]);
+  }, [held, redeemed, expired]);
 
   // The QR is good for five minutes: ask for the next one while it stays on screen.
   const qrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Whether a code is still wanted: an answer that lands after the panel closed starts no renewal.
   const qrWanted = useRef(false);
+  // Which opening of the panel an answer is for: one that lands after it closed, or the page was put away, is left out.
+  const qrTurn = useRef(0);
   const renewQrIn = useCallback((ms: number, renew: () => void) => {
     if (qrTimer.current) clearTimeout(qrTimer.current);
     qrTimer.current = qrWanted.current ? setTimeout(renew, ms) : null;
   }, []);
   const loadQr = useCallback(async () => {
+    const turn = qrTurn.current;
     try {
       const next = await mailCoupons.getOfferQr(deliveryId);
-      if (!qrWanted.current) return false;
+      if (!qrWanted.current || turn !== qrTurn.current) return false;
       setQr(next);
       setQrProblem('');
       renewQrIn(Math.max(30, next.refresh_after_seconds) * 1000, () => { void loadQr(); });
       return true;
     } catch (error) {
+      if (turn !== qrTurn.current) return false;
       const problem = apiError(error);
       setQrProblem(problem.message);
+      // The server said no to this coupon: the code from before goes at once. Otherwise it is only that no answer came.
+      if (problem.status && problem.status >= 400 && problem.status < 500 && ![408, 429].includes(problem.status)) setQr(null);
       // No new code, and it may still come: asked again shortly, while the one on screen says it has run out once it has.
       if (!['ALREADY_REDEEMED', 'OFFER_EXPIRED', 'OFFER_NOT_FOUND', 'COUPON_ONLINE_ONLY'].includes(problem.code || '')) renewQrIn(15_000, () => { void loadQr(); });
       if (problem.code === 'ALREADY_REDEEMED' || problem.code === 'COUPON_IN_USE') {
@@ -241,6 +248,8 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
     const cameAt = Date.now();
     const goodFor = (qr.refresh_after_seconds + 50) * 1000;
     const look = () => {
+      // Put away, nobody shows it to anyone: it goes, and a new one is asked for when the page comes back (below).
+      if (document.visibilityState === 'hidden') { qrTurn.current += 1; setQr(null); return; }
       const over = Date.now() - cameAt >= goodFor;
       setQrOver(over);
       if (over && qrWanted.current && document.visibilityState === 'visible') void loadQr();
@@ -255,9 +264,22 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
   useEffect(() => {
     if (qrOpen && !redeemed && !expired && !held) return;
     qrWanted.current = false;
+    qrTurn.current += 1;
     if (qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
   }, [qrOpen, redeemed, expired, held]);
   useEffect(() => () => { qrWanted.current = false; if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
+  // Back with the panel still open: a new code, and the offer as it is by now.
+  useEffect(() => {
+    if (!qrOpen) return;
+    const back = () => {
+      if (document.visibilityState !== 'visible' || !qrWanted.current) return;
+      setQrProblem('');
+      void loadQr();
+      readAgain().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [qrOpen, loadQr, readAgain]);
   // The offer on screen, for an answer that comes after they left it.
   const here = useRef<string | null>(null);
   useEffect(() => {
@@ -357,7 +379,7 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
   };
 
   const showQr = async () => {
-    if (qrOpen) { qrWanted.current = false; setQrOpen(false); return; }
+    if (qrOpen) { qrWanted.current = false; setQrOpen(false); setQr(null); return; }
     setBusy('qr');
     qrWanted.current = true;
     const ok = await loadQr();
@@ -390,8 +412,10 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
   const release = async (version: string) => {
     setBusy('release');
     try {
-      const answer = await mailCoupons.releaseOffer(deliveryId, version);
-      changed((was) => ({ ...was, redemption: answer.redemption }));
+      await mailCoupons.releaseOffer(deliveryId, version);
+      // What it is by now, not as that answer had it: somebody at home may have started another checkout since.
+      changed();
+      await readAgain();
     } catch (error) {
       toast.error(apiError(error).message);
       readAgain().catch(() => { /* The next round reads it. */ });
@@ -587,7 +611,7 @@ function OpenedOffer({ deliveryId, drawer }: { deliveryId: string; drawer: strin
               </div>
             </>
           ) : (
-            <p role="alert" className="text-sm text-app-text">{qrOver ? `This code has run out, and a new one couldn’t be made. ${qrProblem}` : qrProblem || 'The code could not be made. Try again.'}</p>
+            <p role="alert" className="text-sm text-app-text">{qrOver ? `This code has run out, and a new one couldn’t be made. ${qrProblem}` : qrProblem || 'Getting your code…'}</p>
           )}
         </div>
       ) : null}

@@ -156,14 +156,28 @@ class MailOffersRepository
         ): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId, OfferReleaseRequest(version)) }
 
         /** Releases a held coupon on its own scope so backing out or leaving checkout frees it even after a ViewModel clears. */
-        fun releaseDetached(deliveryId: String) {
+        fun releaseDetached(deliveryId: String) = detach(deliveryId, version = null)
+
+        /**
+         * The same for the one hold that [version] names (`reservation_version`), as the checkout got it when it took the coupon. When it
+         * is another by now nothing is let go, and it is never asked again without the name.
+         */
+        fun releaseDetached(
+            deliveryId: String,
+            version: String,
+        ) = detach(deliveryId, version)
+
+        private fun detach(
+            deliveryId: String,
+            version: String?,
+        ) {
             val previous = pendingReleases[deliveryId]
             var job: Job? = null
             val created =
                 detached.launch(start = CoroutineStart.LAZY) {
                     previous?.join()
                     try {
-                        release(deliveryId)
+                        release(deliveryId, version)
                     } finally {
                         job?.let { pendingReleases.remove(deliveryId, it) }
                     }
