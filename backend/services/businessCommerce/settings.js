@@ -169,6 +169,8 @@ function publicView(settings, { payoutReady, openNow = true }) {
     default_prep_minutes: settings.default_prep_minutes,
     tax_rate_bps: settings.tax_rate_bps,
     pickup_instructions: settings.pickup_instructions,
+    // Until when an order can be called off is something to know before ordering.
+    accepts_at_once: prepaid && settings.auto_accept_prepaid,
     ...scheduleView(settings),
   };
 }
