@@ -81,8 +81,10 @@ async function summary(day, rows) {
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
   const payments = await paymentsOf(rows);
   const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
-    awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0 };
+    awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0 };
   for (const b of homes) {
+    // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
+    if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
     const paid = payments.get(String(b.id)) || [];
     const taken = b.status === 'paid' && paid.length > 0 && paid.every((payment) => TAKEN.includes(payment.payment_status));
     const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);

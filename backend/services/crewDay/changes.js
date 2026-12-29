@@ -65,13 +65,36 @@ function deadlineFor(day, dates, asked) {
   return (usual > now.plus({ hours: 12 }) ? usual : now.plus({ milliseconds: first.diff(now).as('milliseconds') / 2 })).toUTC().toISO();
 }
 
+/**
+ * The case of a home that moves to another date. A stop before any work ends with its visit; one that support hasn't
+ * answered yet stays open as what happened, and no longer as stopped work. Words of the household always stay.
+ */
+function caseMoves(booking) {
+  const { case: theirs, stop } = booking.proposal || {};
+  if (!theirs?.stopped) return theirs ? { kept: { case: theirs } } : { kept: {} };
+  const { stopped: _stopped, ...rest } = theirs;
+  if (booking.problem_note || !stop?.cleared_at) return { kept: { case: { ...rest, incident: stop?.reason || 'other' } } };
+  return { kept: {}, closed: { problem_status: null, problem_kind: null, problem_opened_at: null, problem_due_at: null } };
+}
+
 /** One home is offered new dates; its hold for the old one is let go. Null when it changed meanwhile. */
-async function offerHome(day, booking, proposal) {
-  const moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...(booking.proposal?.case ? { case: booking.proposal.case } : {}) }, new_date_choice: null, eta_start: null, eta_end: null,
-    gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null)).catch((err) => {
-    logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
-    return null;
-  });
+async function offerHome(day, given, proposal) {
+  let booking = given;
+  let moved = null;
+  for (let attempt = 0; !moved && attempt < 3; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only after something else changed the home, a stop above all */
+    if (attempt) booking = await bookings().loadBooking(given.id);
+    const { kept, closed = {} } = caseMoves(booking);
+    try {
+      moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
+        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null).eq('updated_at', booking.updated_at));
+    } catch (err) {
+      if (err.code === 'CHANGED' && attempt < 2) continue;
+      logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
+      return null;
+    }
+    /* eslint-enable no-await-in-loop */
+  }
   if (!moved) return null;
   await money.letGo(moved);
   await store.addEvent({ day, booking: moved, actorRole: 'crew', kind: 'dates_offered', data: { id: proposal.id, reason: proposal.reason, dates: proposal.dates, deadline_at: proposal.deadline_at, note: proposal.note }, visibleTo: 'both' });

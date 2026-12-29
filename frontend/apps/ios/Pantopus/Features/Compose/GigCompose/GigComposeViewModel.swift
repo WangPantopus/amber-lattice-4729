@@ -109,13 +109,18 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// step's primary CTA can route to the detail.
     private(set) var createdGigId: String?
 
-    /// Success-step "Notified M nearby helpers" counts from the
-    /// magic-post response.
+    /// Counts returned by magic-post. They do not establish delivery.
     private(set) var notifiedCount: Int = 0
     private(set) var nearbyHelpers: Int = 0
 
-    /// Success-step undo countdown ("Undo · Ns"). 0 hides the pill.
-    private(set) var undoSecondsRemaining: Int = 0
+    private(set) var isUndoing = false
+    private(set) var undoSecondsRemaining = 0
+    private var undoDeadline: Date?
+    private var undoWindow: TimeInterval = 10
+
+    var undoProgress: Double {
+        min(1, Double(undoSecondsRemaining) / undoWindow)
+    }
 
     /// One-shot navigation events the host view consumes.
     var pendingEvent: GigComposeOutboundEvent?
@@ -286,11 +291,11 @@ extension GigComposeViewModel {
             progressFraction: progressFraction(for: step),
             leading: leadingControl(for: step),
             primaryCTALabel: primaryCTALabel(for: step),
-            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isReadingIncludes,
+            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isReadingIncludes && !isUndoing,
             primaryCTAIdentifier: step == .describe ? "gigCompose.cta.reviewPost" : "wizardPrimaryCTA",
             secondaryCTA: secondaryCTA(for: step),
             secondaryCTAPlacement: usesScope && [.includes, .budget, .review].contains(step) ? .belowAsLink : .beside,
-            isSubmitting: isSubmitting || isReadingIncludes,
+            isSubmitting: isSubmitting || isReadingIncludes || isUndoing,
             dirty: dirtyForCloseConfirm,
             showsProgressBar: step != .success
         )
@@ -801,6 +806,7 @@ extension GigComposeViewModel {
     }
 
     private func advance() async {
+        guard !isSubmitting, !isUndoing, !isReadingIncludes else { return }
         switch currentStep {
         case .describe:
             // Leaving the describe step on the Magic path commits the
@@ -998,7 +1004,7 @@ extension GigComposeViewModel {
         ]
     }
 
-    /// "Sat Oct 18 · 9:00 AM" / "Flexible" / "Recurring" — nil when the
+    /// Summary of the schedule sent with the task. Returns nil when the
     /// schedule is still unset (or one-time without a date).
     var whenSummary: String? {
         switch form.scheduleType {
@@ -1009,7 +1015,7 @@ extension GigComposeViewModel {
             fmt.dateFormat = "EEE MMM d · h:mm a"
             return fmt.string(from: date)
         case .recurring:
-            return "Recurring"
+            return "Flexible · No repeats scheduled"
         case .flexible:
             return "Flexible"
         case nil:
@@ -1085,10 +1091,13 @@ extension GigComposeViewModel {
     // MARK: - API
 
     private func submit() async {
+        guard createdGigId == nil, !isSubmitting else { return }
+        infoMessage = nil
+        errorMessage = nil
         Analytics.track(.ctaComposeGigSubmit)
         if !isOnlineProvider() {
             stashOfflineDraft()
-            errorMessage = "You're offline — we saved this as a draft. Post it from the Gigs feed when you're back."
+            errorMessage = "You're offline. Reconnect to post your task."
             return
         }
         guard let body = buildMagicPostBody() else {
@@ -1096,9 +1105,10 @@ extension GigComposeViewModel {
             return
         }
         isSubmitting = true
-        defer { isSubmitting = false }
+        let requestedAt = Date()
         do {
             let response: MagicPostResponse = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api)
+            isSubmitting = false
             // A draft stashed by an earlier offline attempt just shipped.
             if let queuedDraftId {
                 draftQueue.remove(id: queuedDraftId)
@@ -1108,21 +1118,19 @@ extension GigComposeViewModel {
             notifiedCount = response.notifiedCount ?? 0
             nearbyHelpers = response.nearbyHelpers ?? 0
             transition(to: .success)
-            startUndoCountdown(windowMs: response.gig.undoWindowMs ?? 10000)
+            startUndoCountdown(for: response.gig, requestedAt: requestedAt)
             // The task is up; only now do the poster's instructions start, and its success doesn't wait for them.
             Task { await startInstructions() }
             if let checklistLink {
-                // The task is posted; its success actions don't wait for the link.
-                isSubmitting = false
                 await linkChecklistItem(checklistLink, gigId: response.gig.id)
             }
         } catch {
-            if Self.isConnectivityError(error) {
-                stashOfflineDraft()
-                errorMessage = "No connection — we saved this as a draft. Post it from the Gigs feed when you're back."
+            isSubmitting = false
+            if Self.isConnectivityError(error) { stashOfflineDraft() }
+            if let refusal = error as? APIError, refusal.isPlainNo {
+                errorMessage = refusal.errorDescription
             } else {
-                errorMessage = (error as? APIError)?.errorDescription
-                    ?? "Couldn't post your task. Please try again."
+                errorMessage = "We couldn't confirm your post. Check My Tasks before posting again."
             }
         }
     }
@@ -1135,6 +1143,7 @@ extension GigComposeViewModel {
                 HomeDashboardEndpoints.hireSeasonalChecklistItem(homeId: link.homeId, itemId: link.itemId, gigId: gigId)
             )
         } catch {
+            guard createdGigId == gigId else { return }
             noteMessage = "This task could not be marked on your seasonal checklist."
         }
     }
@@ -1190,36 +1199,63 @@ extension GigComposeViewModel {
         .dataNotAllowed, .internationalRoamingOff
     ]
 
-    /// Tick the success step's "Undo · Ns" pill down once a second.
-    private func startUndoCountdown(windowMs: Int) {
+    /// The server starts the window before it sends the receipt. A legacy receipt
+    /// with just a duration can only count from when we sent the request.
+    private func startUndoCountdown(for gig: MagicPostGigDTO, requestedAt: Date) {
         undoCountdownTask?.cancel()
-        undoSecondsRemaining = max(0, Int((Double(windowMs) / 1000).rounded()))
+        undoDeadline = nil
+        undoSecondsRemaining = 0
+        guard gig.canUndo == true else { return }
+        let window = min(gig.undoWindowMs ?? 10000, 10000)
+        guard window > 0 else { return }
+        undoWindow = Double(window) / 1000
+        let deadline: Date
+        if let expiresAt = gig.undoExpiresAt {
+            guard let expiry = DealTimes.date(expiresAt) else { return }
+            deadline = min(expiry, Date().addingTimeInterval(undoWindow))
+        } else {
+            guard gig.undoWindowMs != nil else { return }
+            deadline = requestedAt.addingTimeInterval(undoWindow)
+        }
+        guard deadline > Date() else { return }
+        undoDeadline = deadline
+        undoSecondsRemaining = Int(ceil(deadline.timeIntervalSinceNow))
         undoCountdownTask = Task { [weak self] in
-            while let self, undoSecondsRemaining > 0, !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled else { return }
-                undoSecondsRemaining = max(0, undoSecondsRemaining - 1)
+            while !Task.isCancelled, let self {
+                // Recompute after each wake so suspending the app cannot extend the window.
+                let remaining = min(undoWindow, max(0, deadline.timeIntervalSinceNow))
+                undoSecondsRemaining = Int(ceil(remaining))
+                guard undoSecondsRemaining > 0 else { return }
+                try? await Task.sleep(for: .seconds(remaining - Double(undoSecondsRemaining - 1)))
             }
         }
     }
 
-    /// `POST /api/gigs/:gigId/undo` — pull the freshly posted gig back
-    /// within the window and return to the review step, form intact.
+    /// Only a matching receipt lets the poster return to review and post again.
     func undoPost() async {
-        guard let gigId = createdGigId, undoSecondsRemaining > 0 else { return }
+        guard !isUndoing, let gigId = createdGigId, let deadline = undoDeadline, undoSecondsRemaining > 0 else { return }
+        undoCountdownTask?.cancel()
+        undoSecondsRemaining = 0
+        undoDeadline = nil
+        guard deadline > Date() else {
+            errorMessage = "Time to undo ran out. Open your task to check its status."
+            return
+        }
+        isUndoing = true
+        defer { isUndoing = false }
         do {
-            _ = try await api.request(GigsEndpoints.undoGig(gigId: gigId), as: GigUndoResponse.self)
-            undoCountdownTask?.cancel()
-            undoSecondsRemaining = 0
+            let receipt: GigUndoResponse = try await api.request(GigsEndpoints.undoGig(gigId: gigId))
+            guard receipt.gigId == gigId else { throw APIError.invalidResponse }
             createdGigId = nil
             Task { await instructionSaver.forget() }
             transition(to: .review)
             infoMessage = "Task undone"
         } catch {
-            // Window raced out (or server refused) — kill the pill so the
-            // user isn't offered an undo that can't succeed.
-            undoCountdownTask?.cancel()
-            undoSecondsRemaining = 0
+            if (error as? APIError)?.isPlainNo == true {
+                errorMessage = "This task couldn't be undone. Open it to check its status."
+            } else {
+                errorMessage = "We couldn't confirm Undo. Check My Tasks before posting again."
+            }
         }
     }
 
