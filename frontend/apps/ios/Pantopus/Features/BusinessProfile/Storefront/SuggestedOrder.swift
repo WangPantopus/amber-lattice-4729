@@ -49,8 +49,10 @@ extension StorefrontPresenter {
         let missing = asked.filter { storefront.item($0) == nil }
         if !missing.isEmpty {
             // Further down a menu too long for its page: asked for by its id, not counted as gone.
+            let owner = StorefrontBags.shared.account
             let more = await viewModel.menuItems(missing, places: storefront.places)
-            guard !Task.isCancelled else { return }
+            // Somebody else signed in meanwhile: the link was not theirs.
+            guard !Task.isCancelled, owner == StorefrontBags.shared.account else { return }
             guard let more else { return tell("We couldn\u{2019}t check the menu just now. Try again in a moment.", viewModel) }
             storefront = storefront.adding(more)
             menu = storefront
