@@ -41,6 +41,10 @@ extension StorefrontPresenter {
         guard var storefront = page.storefront else {
             return tell("\(page.header.displayName) isn\u{2019}t taking orders on Pantopus right now.", viewModel)
         }
+        // Nothing is called gone while what can be ordered couldn't be read; the page says so, with "Try again".
+        guard !storefront.isUnread else {
+            return tell("We couldn\u{2019}t check the menu just now. Try again in a moment.", viewModel)
+        }
         let asked = link.asked
         let missing = asked.filter { storefront.item($0) == nil }
         if !missing.isEmpty {
