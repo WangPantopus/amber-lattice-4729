@@ -386,35 +386,46 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
 // DB layer — resolve members, batch-fetch busy, then call the pure core.
 // ------------------------------------------------------------
 
+// A failed calendar read is not evidence that someone is free. Also refuse
+// incomplete result sets if the database API capped a busy interval query.
+function checked({ data, error, count }) {
+  if (error || (count != null && count !== data?.length)) {
+    throw Object.assign(new Error('We couldn’t check this schedule. Please try again.'), {
+      statusCode: 503, code: 'SCHEDULE_UNAVAILABLE',
+    });
+  }
+  return data;
+}
+
 async function loadScheduleForUser(userId, scheduleId) {
   let schedule = null;
   if (scheduleId) {
     // Ownership-scoped: schedule_id on an event type is host-settable input. Without the
     // user_id predicate a foreign schedule id silently drove another user's hours into this
     // host's availability; scoping degrades a foreign pointer to the owner's default.
-    const { data } = await supabaseAdmin
+    const result = await supabaseAdmin
       .from('AvailabilitySchedule')
       .select('*')
       .eq('id', scheduleId)
       .eq('user_id', userId)
       .maybeSingle();
-    schedule = data || null;
+    schedule = checked(result) || null;
   }
   if (!schedule) {
-    const { data } = await supabaseAdmin
+    const result = await supabaseAdmin
       .from('AvailabilitySchedule')
       .select('*')
       .eq('user_id', userId)
       .eq('is_default', true)
       .maybeSingle();
-    schedule = data || null;
+    schedule = checked(result) || null;
   }
   if (!schedule) return null; // member has not set hours -> contributes nothing
-  const [{ data: rules }, { data: overrides }] = await Promise.all([
-    supabaseAdmin.from('AvailabilityRule').select('weekday, start_time, end_time').eq('schedule_id', schedule.id),
-    supabaseAdmin.from('AvailabilityOverride').select('date, is_unavailable, start_time, end_time').eq('schedule_id', schedule.id),
+  const [rules, overrides] = await Promise.all([
+    supabaseAdmin.from('AvailabilityRule').select('weekday, start_time, end_time', { count: 'exact' }).eq('schedule_id', schedule.id),
+    supabaseAdmin.from('AvailabilityOverride').select('date, is_unavailable, start_time, end_time', { count: 'exact' }).eq('schedule_id', schedule.id),
   ]);
-  return { id: schedule.id, timezone: schedule.timezone, rules: rules || [], overrides: overrides || [] };
+  return { id: schedule.id, timezone: schedule.timezone, rules: checked(rules) || [], overrides: checked(overrides) || [] };
 }
 
 /**
@@ -429,15 +440,17 @@ async function loadScheduleForUser(userId, scheduleId) {
 async function readBusinessHosts(businessId, eventType, hostUserId) {
   const [assignees, team] = await Promise.all([
     // A service not booked online yet has no event type, and nobody picked for it.
-    eventType.id ? supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
+    eventType.id ? supabaseAdmin.from('EventTypeAssignee').select('subject_id', { count: 'exact' }).eq('event_type_id', eventType.id).eq('is_active', true)
       .order('priority', { ascending: true }).order('subject_id', { ascending: true }) : { data: [] },
-    supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', businessId).eq('is_active', true)
+    supabaseAdmin.from('BusinessTeam').select('user_id, role_base', { count: 'exact' }).eq('business_user_id', businessId).eq('is_active', true)
       .order('created_at', { ascending: true }),
   ]);
-  if (assignees.error || team.error) throw (assignees.error || team.error);
+  checked(assignees);
+  checked(team);
   const onTeam = new Set((team.data || []).map((m) => m.user_id));
   const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
   const assigned = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id)).filter((id) => onTeam.has(id));
+  if (eventType.assignment_mode === 'collective' && assigned.length !== (assignees.data || []).length) return () => [];
   const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one') && onTeam.has(hostUserId);
   return (byHours) => {
     const ids = !assigned.length && byHours && firstOwner ? [firstOwner] : assigned;
@@ -463,12 +476,11 @@ function isUntouchedSchedule(schedule) {
 /** The schedules these people set up themselves, by person. Throws when it can't be read. */
 async function schedulesSetBy(userIds) {
   if (!userIds.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('AvailabilitySchedule')
+  const schedules = await supabaseAdmin.from('AvailabilitySchedule')
     .select('id, user_id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
-      + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)')
+      + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)', { count: 'exact' })
     .in('user_id', userIds).eq('is_default', true);
-  if (error) throw error;
-  return new Map((data || []).filter((schedule) => !isUntouchedSchedule(schedule)).map((schedule) => [schedule.user_id, schedule]));
+  return new Map((checked(schedules) || []).filter((schedule) => !isUntouchedSchedule(schedule)).map((schedule) => [schedule.user_id, schedule]));
 }
 
 /**
@@ -509,14 +521,14 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
   if (memberOverride && memberOverride.length) {
     memberIds = [...new Set(memberOverride)].sort();
   } else {
-    const { data: assignees } = await supabaseAdmin
+    const assignees = await supabaseAdmin
       .from('EventTypeAssignee')
-      .select('subject_id')
+      .select('subject_id', { count: 'exact' })
       .eq('event_type_id', eventType.id)
       .eq('is_active', true)
       .order('priority', { ascending: true })
       .order('subject_id', { ascending: true });
-    memberIds = [...new Set((assignees || []).map((a) => a.subject_id))];
+    memberIds = [...new Set((checked(assignees) || []).map((a) => a.subject_id))];
   }
   const schedules = {};
   await Promise.all(
@@ -525,6 +537,21 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
     })
   );
   return { memberIds, schedules, requiredMemberIds: memberIds };
+}
+
+// Only a current assignment with an agreed start AND end takes this
+// person's time. A suggested window or a no-show deadline is not a shift.
+// Keep the Task and customer out of booking responses and calendar data.
+async function taskIntervals(memberIds, fromIso, toIso) {
+  const rows = checked(await supabaseAdmin.from('GigBid')
+    .select('user_id, starts_at, ends_at, gig:Gig!inner(accepted_by)', { count: 'exact' })
+    .in('user_id', memberIds)
+    .in('status', ['accepted', 'assigned'])
+    .in('gig.status', ['assigned', 'in_progress'])
+    .lt('starts_at', toIso)
+    .gt('ends_at', fromIso));
+  return rows.filter((row) => row.gig.accepted_by === row.user_id)
+    .map((row) => ({ memberId: row.user_id, start: Date.parse(row.starts_at), end: Date.parse(row.ends_at) }));
 }
 
 /**
@@ -553,7 +580,7 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   const businessHostId = ownerType === 'business' ? ownerId : null;
   let bookingsQuery = supabaseAdmin
     .from('Booking')
-    .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min')
+    .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
     .in('host_user_id', businessHostId ? [...memberIds, businessHostId] : memberIds)
     .in('status', ['pending', 'confirmed'])
     .lt('start_at', toIso)
@@ -565,7 +592,9 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
       .neq('id', excludeBookingId)
       .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
   }
-  const { data: bookings } = await bookingsQuery;
+  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromIso, toIso)]);
+  for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
+  const bookings = checked(bookingRows);
   for (const b of bookings || []) {
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
@@ -587,21 +616,21 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
 
   // 2. Availability blocks. Split into two queries (avoids a fragile nested .or() and the NULL
   //    three-valued-logic trap): non-recurring rows overlapping the window + all recurring rows.
-  const { data: blocksOnce } = await supabaseAdmin
+  const blocksOnce = checked(await supabaseAdmin
     .from('AvailabilityBlock')
-    .select('user_id, start_at, end_at')
+    .select('user_id, start_at, end_at', { count: 'exact' })
     .in('user_id', memberIds)
     .is('recurrence_rule', null)
     .lt('start_at', toIso)
-    .gt('end_at', fromIso);
+    .gt('end_at', fromIso));
   for (const blk of blocksOnce || []) {
     if (busy[blk.user_id]) busy[blk.user_id].push({ start: Date.parse(blk.start_at), end: Date.parse(blk.end_at) });
   }
-  const { data: blocksRec } = await supabaseAdmin
+  const blocksRec = checked(await supabaseAdmin
     .from('AvailabilityBlock')
-    .select('user_id, start_at, end_at, recurrence_rule, timezone')
+    .select('user_id, start_at, end_at, recurrence_rule, timezone', { count: 'exact' })
     .in('user_id', memberIds)
-    .not('recurrence_rule', 'is', null);
+    .not('recurrence_rule', 'is', null));
   for (const blk of blocksRec || []) {
     if (!busy[blk.user_id]) continue;
     const startMs = Date.parse(blk.start_at);
@@ -612,18 +641,18 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   //    Non-recurring query INCLUDES open-ended events (end_at IS NULL), which a single
   //    `end_at.gt` filter would silently drop via NULL three-valued logic.
   if (ownerType === 'home') {
-    const { data: eventsOnce } = await supabaseAdmin
+    const eventsOnce = checked(await supabaseAdmin
       .from('HomeCalendarEvent')
-      .select('start_at, end_at, assigned_to')
+      .select('start_at, end_at, assigned_to', { count: 'exact' })
       .eq('home_id', ownerId)
       .is('recurrence_rule', null)
       .lt('start_at', toIso)
-      .or(`end_at.gt.${fromIso},end_at.is.null`);
-    const { data: eventsRec } = await supabaseAdmin
+      .or(`end_at.gt.${fromIso},end_at.is.null`));
+    const eventsRec = checked(await supabaseAdmin
       .from('HomeCalendarEvent')
-      .select('start_at, end_at, recurrence_rule, assigned_to, timezone')
+      .select('start_at, end_at, recurrence_rule, assigned_to, timezone', { count: 'exact' })
       .eq('home_id', ownerId)
-      .not('recurrence_rule', 'is', null);
+      .not('recurrence_rule', 'is', null));
     for (const ev of [...(eventsOnce || []), ...(eventsRec || [])]) {
       const startMs = Date.parse(ev.start_at);
       const endMs = ev.end_at ? Date.parse(ev.end_at) : startMs + DAY_MS; // open-ended event -> all-day (24h) busy
@@ -683,6 +712,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   if (!activeMemberIds.length) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
+  if (mode === 'collective' && requiredMemberIds.some((id) => !schedules[id])) return [];
   // What is busy is read a day wider than the range on each side: a booking that ends before the range, or starts
   // after it, still blocks times inside it through its own buffer and this event type's (12 hours each at most).
   // Without that, a range of one time (isSlotAvailable, a link that names a time) never saw the bookings beside it.
@@ -702,7 +732,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   if ((eventType.daily_cap || 0) > 0) {
     let dayQuery = supabaseAdmin
       .from('Booking')
-      .select('start_at')
+      .select('start_at', { count: 'exact' })
       .eq('event_type_id', eventType.id)
       .in('status', ['pending', 'confirmed'])
       .is('cohost_of_booking_id', null) // co-host shadows are the same meeting, not extra bookings
@@ -711,7 +741,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
       .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
       .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
     if (excludeBookingId) dayQuery = dayQuery.neq('id', excludeBookingId);
-    const { data: dayRows } = await dayQuery;
+    const dayRows = checked(await dayQuery);
     const counts = new Map();
     for (const r of dayRows || []) {
       const d = Math.floor(Date.parse(r.start_at) / DAY_MS);
