@@ -1798,16 +1798,22 @@ public struct HubTabRoot: View {
         }
     }
 
-    /// One local offer, over the Mailbox. One that is being paid for or booked with stays.
+    /// One local offer, over the Mailbox. One that is being paid for or booked with stays. (A shop it was opened from makes way for
+    /// a link, and its bag is kept: that takes a moment.)
     private func openMailOffer(_ deliveryId: String) {
         guard mode == .mailbox else {
             if path.last != .mailboxRoot { path.append(.mailboxRoot) }
             return
         }
         let mailbox = mailTabMailboxModel
-        guard mailbox.openOffer == nil || !mailbox.isOrderingWithOffer else { return }
-        path.removeAll { _ in true }
-        mailbox.openReadyOffer(deliveryId)
+        Task { @MainActor in
+            for _ in 0..<12 where mailbox.openOffer != nil && mailbox.isOrderingWithOffer {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard mailbox.openOffer == nil || !mailbox.isOrderingWithOffer else { return }
+            path.removeAll { _ in true }
+            mailbox.openReadyOffer(deliveryId)
+        }
     }
 
     /// A card's page, over the Mailbox showing Sent, which may not be open yet.

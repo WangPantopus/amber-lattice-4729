@@ -1500,7 +1500,9 @@ final class DeepLinkRouter {
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
             return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
-            if segments.count == 4, segments[2] == "offers", UUID(uuidString: segments[3]) != nil {
+            // The web's drawers: an offer is the same one whichever it was opened from.
+            if segments.count == 4, ["personal", "home", "business", "earn"].contains(sub), segments[2] == "offers",
+               UUID(uuidString: segments[3]) != nil {
                 return .mailOffer(deliveryId: segments[3])
             }
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
