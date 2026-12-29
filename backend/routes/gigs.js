@@ -1832,7 +1832,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     if (gigIds.length > 0) {
       const { data: gigs, error: gigsErr } = await supabaseAdmin
         .from('Gig')
-        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
+        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, started_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
         .in('id', gigIds);
 
       if (gigsErr) {
@@ -1852,7 +1852,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
 
     // 3) Attach gig object to each bid for frontend compatibility
     //    Normalize 'assigned' → 'accepted' for backwards compat.
-    //    The assignment terms a Start Work call binds (accepted_at, payment_id)
+    //    The assignment terms bound at start and completion
     //    belong to the assigned worker only; other bidders receive them as null.
     const kept = await dealReserve.keptAmong(safeBids.filter((b) => Array.isArray(gigsById[b.gig_id]?.requirements)));
     const merged = safeBids.map((b) => {
@@ -1866,6 +1866,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
         gig: gig ? {
           ...shown,
           accepted_at: viewerIsWorker ? gig.accepted_at ?? null : null,
+          started_at: viewerIsWorker ? gig.started_at ?? null : null,
           payment_id: viewerIsWorker ? gig.payment_id ?? null : null,
           // The helper's own: done and not confirmed yet is money still to come.
           owner_confirmed_at: viewerIsWorker ? confirmedAt ?? null : null,
@@ -5751,12 +5752,18 @@ router.get('/:gigId/completion-files/:fileId', verifyToken, async (req, res) => 
 // Older clients send proof alone. New clients bind the assignment they saw,
 // including the time the helper actually started, even when retrying a save.
 const completionTermFields = [...START_TERM_FIELDS, 'expectedStartedAt'];
-const completionTermsSchema = startTermsSchema.append({
-  expectedStartedAt: Joi.string().isoDate().allow(null),
+// Joi's ISO conversion drops the last three digits of a database timestamp.
+// Echo the exact values, including on Android where UTC arrives as Z.
+const completionTime = Joi.string().isoDate().raw().allow(null);
+const completionTermsSchema = startTermsSchema.keys({
+  expectedAcceptedAt: completionTime,
+  expectedStartedAt: completionTime,
 }).and(...completionTermFields);
 
 function matchesCompletionTerms(gig, terms) {
-  return matchesExpectedStartTerms(gig, terms) && sameTimestamp(gig.started_at, terms.expectedStartedAt);
+  return matchesExpectedStartTerms(gig, terms)
+    && serverUtcForm(gig.accepted_at) === serverUtcForm(terms.expectedAcceptedAt)
+    && serverUtcForm(gig.started_at) === serverUtcForm(terms.expectedStartedAt);
 }
 
 /** POST /api/gigs/:gigId/mark-completed with optional proof and the four assignment fields together. */

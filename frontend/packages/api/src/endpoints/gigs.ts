@@ -455,12 +455,14 @@ export async function startGig(gigId: string, expected?: StartGigExpectedTerms):
 /**
  * Worker marks gig completed: in_progress -> completed
  * @param proof - Optional proof of completion: note, photos, checklist
+ * @param expected - The assignment shown to the helper, with timestamps as received.
  */
 export async function markGigCompleted(
   gigId: string,
-  proof?: { note?: string; photos?: string[]; checklist?: { item: string; done: boolean }[] }
+  proof?: { note?: string; photos?: string[]; checklist?: { item: string; done: boolean }[] },
+  expected?: StartGigExpectedTerms & { expectedStartedAt: string | null }
 ): Promise<{ gig: GigSchema }> {
-  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/mark-completed`, proof || {});
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/mark-completed`, { ...proof, ...expected });
 }
 
 /**
