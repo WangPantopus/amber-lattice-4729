@@ -151,4 +151,30 @@ extension LocalOfferDetailView {
         .background(fill)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
+
+    /// Why the coupon can't be used now, until when if that is known, and the way to have it back.
+    func heldLine(_ held: LocalOfferRedemptionDTO) -> some View {
+        let end = MailOffersFormat.date(held.reservedUntil).flatMap { $0 > .now ? $0 : nil }
+        return VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text("A checkout is holding this coupon\(end.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? "").")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { Task { await viewModel.cancelCheckout() } } label: {
+                Text(viewModel.isCancellingCheckout ? "Cancelling\u{2026}" : "Cancel that checkout")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.isCancellingCheckout)
+            .accessibilityIdentifier("localOfferDetail.cancelCheckout")
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .accessibilityIdentifier("localOfferDetail.held")
+    }
 }

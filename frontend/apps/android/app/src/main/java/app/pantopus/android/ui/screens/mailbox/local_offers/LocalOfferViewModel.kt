@@ -47,7 +47,7 @@ sealed interface OfferReadMark {
 }
 
 /** Which button is working. */
-enum class OfferAction { Save, Order, Qr, Share, Say, Stop }
+enum class OfferAction { Save, Order, Qr, Release, Share, Say, Stop }
 
 data class LocalOfferContent(
     val offer: LocalOfferDto,
@@ -245,7 +245,7 @@ class LocalOfferViewModel
 
         /** A booking left before it was paid for still holds the coupon: it is the home's again at once, not in half an hour. */
         private suspend fun letGoOfUnpaidCheckout() {
-            if (content()?.offer?.redemption?.status != RESERVED) return
+            if (content()?.offer?.redemption?.isHeld != true) return
             offers.release(deliveryId)
             refreshOffer()
         }
@@ -348,6 +348,7 @@ class LocalOfferViewModel
          */
         fun order() {
             val offer = content()?.offer ?: return
+            if (offer.redemption?.isHeld == true) return
             offers.noteTap(deliveryId, "order")
             act(OfferAction.Order) {
                 val redemptionId =
@@ -407,6 +408,7 @@ class LocalOfferViewModel
 
         /** "Show QR": the five-minute code, asked again before it runs out, while the page watches for the scan. */
         fun showQr() {
+            if (content()?.offer?.redemption?.isHeld == true) return
             act(OfferAction.Qr) {
                 val askedAt = SystemClock.elapsedRealtime()
                 when (val result = offers.qr(deliveryId)) {
@@ -420,6 +422,15 @@ class LocalOfferViewModel
                         refuse(result.error, "Couldn't show the code. Please try again.")
                     }
                 }
+            }
+        }
+
+        /** "Cancel that checkout": the coupon is the home's again. An order already sent is cancelled from the order, and the answer says so. */
+        fun cancelCheckout() {
+            act(OfferAction.Release) {
+                val result = offers.release(deliveryId)
+                if (result is NetworkResult.Failure) refuse(result.error, "Couldn't cancel that checkout. Please try again.")
+                refreshOffer()
             }
         }
 
@@ -486,7 +497,8 @@ class LocalOfferViewModel
         private suspend fun refreshOffer() {
             val fresh = (offers.offer(deliveryId) as? NetworkResult.Success)?.data ?: return
             val justUsed = fresh.isRedeemed && content()?.offer?.isRedeemed == false
-            updateContent { it.copy(offer = fresh) }
+            // A code shown before a checkout took the coupon is no use at the counter: it goes at once.
+            updateContent { it.copy(offer = fresh, qr = if (fresh.redemption?.isHeld == true) null else it.qr) }
             if (justUsed) offers.noteOfferUsed()
         }
 
@@ -587,7 +599,6 @@ class LocalOfferViewModel
 
             /** How long past its renewal time a code is still good: the server gives a minute; a little is kept in hand. */
             private const val QR_SPARE_MS = 50_000L
-            private const val RESERVED = "reserved"
             private const val MILLIS = 1000L
             private const val INVOICE_PAGE = 50
             private val SESSION_OVER = setOf(403, 404, 410)

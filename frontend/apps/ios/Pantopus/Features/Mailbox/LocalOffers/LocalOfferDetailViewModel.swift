@@ -50,7 +50,7 @@ final class LocalOfferDetailViewModel {
     /// 0 to 1 of the foreground time a read needs.
     private(set) var readProgress: Double = 0
     private(set) var readOutcome: ReadOutcome = .reading
-    private(set) var qr: OfferQRResponse?
+    var qr: OfferQRResponse?
     /// The QR on screen can still be scanned. False once it ran out before a new one came: it is never shown as live then.
     private(set) var qrIsLive = false
     private(set) var isLoadingQR = false
@@ -58,6 +58,7 @@ final class LocalOfferDetailViewModel {
     var open = LocalOfferOpenParts()
     private(set) var isClipping = false
     private(set) var isStopping = false
+    var isCancellingCheckout = false
     /// The others at home are being told ("Share with household").
     var isSharing = false
     /// What the home just said about it ("Useful") is being saved.
@@ -94,7 +95,7 @@ final class LocalOfferDetailViewModel {
     private var readClosed = false
     private var isForeground = false
     private var ticker: Task<Void, Never>?
-    private var qrLoop: Task<Void, Never>?
+    var qrLoop: Task<Void, Never>?
     /// When the QR came, on a clock that runs while the phone sleeps.
     private var qrCameAt: ContinuousClock.Instant?
     /// Stops calling the code live when it runs out.
@@ -164,6 +165,7 @@ final class LocalOfferDetailViewModel {
         else { return }
         let before = offer
         state = .loaded(response.offer)
+        if response.offer.redemption?.isHeld == true { hideHeldCode() }
         if response.offer.isRedeemed, before?.isRedeemed == false {
             showsQR = false
             stopQRLoop()
@@ -296,7 +298,7 @@ extension LocalOfferDetailViewModel {
     /// "Order with 25% off": the coupon is clipped if it wasn't, then the order target the business chose opens with
     /// it attached: its counter payment, its booking flow, or (for a checkout the app doesn't have) its web page.
     func order() async {
-        guard let offer else { return }
+        guard let offer, offer.redemption?.isHeld != true else { return }
         tapped(.order)
         var redemption = offer.redemption
         if redemption == nil { redemption = await clip(saveToVault: false) }
@@ -373,7 +375,7 @@ extension LocalOfferDetailViewModel {
         bookingCoupon = nil
         Task {
             await reread()
-            if offer?.redemption?.status == "reserved" {
+            if offer?.redemption?.isHeld == true {
                 _ = try? await api.request(MailOffersEndpoints.release(deliveryId: deliveryId), as: OfferReleaseResponse.self)
                 await reread()
             }
@@ -390,7 +392,7 @@ extension LocalOfferDetailViewModel {
             stopQRLoop()
             return
         }
-        guard await loadQR() else { return }
+        guard offer?.redemption?.isHeld != true, await loadQR() else { return }
         showsQR = true
         startQRLoop()
     }
@@ -464,11 +466,6 @@ extension LocalOfferDetailViewModel {
                 if offer?.isRedeemed == true { return }
             }
         }
-    }
-
-    private func stopQRLoop() {
-        qrLoop?.cancel()
-        qrLoop = nil
     }
 
     // MARK: - Stop offers from this business

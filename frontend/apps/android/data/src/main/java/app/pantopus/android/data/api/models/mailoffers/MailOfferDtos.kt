@@ -180,7 +180,10 @@ data class OfferRedemptionDto(
     @Json(name = "order_total_cents") val orderTotalCents: Int? = null,
     /** `online` or `in_store`, once used. */
     val where: String? = null,
-)
+) {
+    /** A checkout, or an order that waits for its answer, has it: it can't be ordered with or shown meanwhile. */
+    val isHeld: Boolean get() = status == "reserved"
+}
 
 @JsonClass(generateAdapter = true)
 data class LocalOfferDto(

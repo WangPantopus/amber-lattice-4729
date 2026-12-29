@@ -65,6 +65,8 @@ import app.pantopus.android.core.routing.WebLinkFallback
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
+import app.pantopus.android.data.orders.clockWords
+import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -206,6 +208,7 @@ private fun OfferBody(
     val offer = content.offer
     val creative = offer.creative
     val live = !offer.isRedeemed && !offer.isExpired
+    val held = offer.redemption?.takeIf { live && it.isHeld }
     Column(
         modifier =
             Modifier
@@ -220,13 +223,14 @@ private fun OfferBody(
         if (offer.isRedeemed) RedeemedCard(offer)
         creative.body?.takeIf { it.isNotBlank() }?.let { Text(it, color = PantopusColors.appText, fontSize = 15.sp, lineHeight = 22.sp) }
 
+        held?.let { HeldByCheckout(it.reservedUntil, content.working, viewModel::cancelCheckout) }
         if (live && creative.isCoupon) {
             if (creative.allowsOrder) {
                 PrimaryButton(
                     title = orderTitle(creative),
                     onClick = viewModel::order,
                     isLoading = content.working == OfferAction.Order,
-                    isEnabled = content.working == null,
+                    isEnabled = content.working == null && held == null,
                     modifier = Modifier.fillMaxWidth().testTag("localOffer.order"),
                 )
             }
@@ -238,7 +242,7 @@ private fun OfferBody(
                             title = title,
                             onClick = viewModel::showQr,
                             isLoading = content.working == OfferAction.Qr,
-                            isEnabled = content.working == null,
+                            isEnabled = content.working == null && held == null,
                             modifier = Modifier.fillMaxWidth().testTag("localOffer.showQr"),
                         )
                     } else {
@@ -246,7 +250,7 @@ private fun OfferBody(
                             title = title,
                             onClick = viewModel::showQr,
                             isLoading = content.working == OfferAction.Qr,
-                            isEnabled = content.working == null,
+                            isEnabled = content.working == null && held == null,
                             modifier = Modifier.fillMaxWidth().testTag("localOffer.showQr"),
                         )
                     }
@@ -537,6 +541,40 @@ private fun RedeemedCard(offer: LocalOfferDto) {
 
 /** The in-store code: a bright QR inside a slowly turning border, the code a cashier can type, and what to do. */
 @OptIn(ExperimentalFoundationApi::class)
+/** Why the coupon can't be used now, until when if that is known, and the way to have it back. */
+@Composable
+private fun HeldByCheckout(
+    until: String?,
+    working: OfferAction?,
+    onCancel: () -> Unit,
+) {
+    val end = commerceInstant(until)?.takeIf { it.toEpochMilli() > System.currentTimeMillis() }?.let { clockWords(until) }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .testTag("localOffer.held"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text(
+            "A checkout is holding this coupon${end?.let { " until $it" }.orEmpty()}.",
+            color = PantopusColors.appText,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        )
+        GhostButton(
+            title = "Cancel that checkout",
+            onClick = onCancel,
+            isLoading = working == OfferAction.Release,
+            isEnabled = working == null,
+            modifier = Modifier.fillMaxWidth().testTag("localOffer.cancelCheckout"),
+        )
+    }
+}
+
 @Composable
 private fun QrPanel(
     qr: OfferQrDto,

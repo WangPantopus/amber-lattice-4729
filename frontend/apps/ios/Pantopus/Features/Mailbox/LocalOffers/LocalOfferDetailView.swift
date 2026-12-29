@@ -274,7 +274,10 @@ private extension LocalOfferDetailView {
     @ViewBuilder
     func offerActions(_ offer: LocalOfferDTO) -> some View {
         if offer.creative.isCoupon, !offer.isRedeemed, !offer.isExpired {
+            if let held = offer.redemption, held.isHeld { heldLine(held) }
             actionBar(offer)
+                .disabled(offer.redemption?.isHeld == true)
+                .opacity(offer.redemption?.isHeld == true ? 0.5 : 1)
             if viewModel.showsQR, let qr = viewModel.qr {
                 LocalOfferQRPanel(qr: qr, isLive: viewModel.qrIsLive, businessName: offer.business.name)
                     .id(Self.qrAnchor)

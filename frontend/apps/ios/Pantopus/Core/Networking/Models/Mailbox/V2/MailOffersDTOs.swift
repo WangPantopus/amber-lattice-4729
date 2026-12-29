@@ -382,6 +382,11 @@ public struct LocalOfferRedemptionDTO: Decodable, Sendable, Hashable {
     public var isRedeemed: Bool {
         status == "redeemed"
     }
+
+    /// A checkout, or an order that waits for its answer, has it: it can't be ordered with or shown meanwhile.
+    public var isHeld: Bool {
+        status == "reserved"
+    }
 }
 
 /// An offer as the resident's screen draws it.
