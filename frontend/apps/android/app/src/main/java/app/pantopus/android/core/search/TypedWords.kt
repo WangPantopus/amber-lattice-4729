@@ -26,14 +26,13 @@ class TypedWords(typed: String) {
         return own.isNotEmpty() && words.size >= own.size && words == TypedWords(place).words.take(words.size)
     }
 
-    companion object {
+    private companion object {
         /** A comma parts words as a space does: "Camas, WA". */
-        private val SPACES = Regex("[\\s,]+")
+        val SPACES = Regex("[\\s,]+")
 
         /** The accents a letter was split from, and every apostrophe a keyboard can type. */
-        private val LEFT_OUT = Regex("[\\p{M}'’‘ʼ]")
+        val LEFT_OUT = Regex("[\\p{M}'’‘ʼ]")
 
-        /** [text] as it is compared. */
         fun folded(text: String): String {
             val apart = Normalizer.normalize(text, Normalizer.Form.NFD)
             return apart.replace(LEFT_OUT, "").lowercase(Locale.ROOT)

@@ -179,4 +179,10 @@ public enum StorefrontEndpoints {
         if shops { query["shops"] = "1" }
         return Endpoint(method: .get, path: "/api/businesses/items/search", query: query)
     }
+
+    /// `GET /api/marketplace/saved-searches?shops=1` — "Watch for this": the person's watches for what shops sell, which the
+    /// list of saved item searches leaves out. Route `backend/routes/marketplace.js`.
+    public static func itemWatches() -> Endpoint {
+        Endpoint(method: .get, path: "/api/marketplace/saved-searches", query: ["shops": "1"])
+    }
 }

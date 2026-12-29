@@ -2,10 +2,13 @@
 
 import { useState, type ReactNode } from 'react';
 import type { PublicCatalogItem } from '@pantopus/api';
+import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { formatCents } from '@/components/money/money';
 import { optionsOk } from './bag';
+import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
+import type { StorefrontValue } from './Storefront';
 
 type Add = (quantity: number, optionIds: string[], note: string) => void;
 
@@ -88,10 +91,41 @@ function useOptions(item: PublicCatalogItem, onAdd: Add): { body: ReactNode; but
   return { body, button };
 }
 
-/** On a business's page: in a sheet of its own. */
-export default function OptionsSheet({ item, onClose, onAdd }: { item: PublicCatalogItem; onClose: () => void; onAdd: Add }) {
+/**
+ * On a business's page: in a sheet of its own. What has sold out says so, with the way to the rest of the shop. `preview`:
+ * the business's own team sees what a customer does, and can't order.
+ */
+export default function OptionsSheet({ item, store, preview = false, onClose, onAdd }: {
+  item: PublicCatalogItem;
+  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'>;
+  preview?: boolean;
+  onClose: () => void;
+  onAdd: Add;
+}) {
   const { body, button } = useOptions(item, onAdd);
-  return <BottomSheet open onClose={onClose} title={item.name} subhead={item.description || undefined} footer={button}>{body}</BottomSheet>;
+  const soldOut = item.in_stock === false;
+  const unsure = !soldOut && (item as ShopItem).stock_unsure === true;
+  return (
+    <BottomSheet open onClose={onClose} title={item.name} subhead={item.description || undefined}
+      footer={soldOut ? (
+        <div className="space-y-2" data-testid="item-sold-out">
+          <p role="status" className="text-center text-sm font-semibold text-app-text">Sold out right now{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
+          <button type="button" onClick={onClose} className="h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">See what else {store.businessName} has</button>
+        </div>
+      ) : preview ? (
+        <p className="text-center text-sm text-app-text-secondary" data-testid="item-preview">
+          This is what a customer sees, with “Add to bag{item.price_cents != null ? ` · ${formatCents(item.price_cents)}` : ''}” here. You can’t order from your own business.
+        </p>
+      ) : button}>
+      {soldOut ? <p className="text-sm text-app-text-secondary">Keep the link: when {store.businessName} has it again, it opens here.</p> : (
+        <div className="space-y-5">
+          {unsure && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-unsure">{store.businessName} counted this a while ago, so it may have run out since.</p>}
+          {preview ? <fieldset disabled className="contents">{body}</fieldset> : body}
+          <HowToGetIt item={item} store={store} />
+        </div>
+      )}
+    </BottomSheet>
+  );
 }
 
 /** Inside something that is a sheet already (a Moment's viewer). */

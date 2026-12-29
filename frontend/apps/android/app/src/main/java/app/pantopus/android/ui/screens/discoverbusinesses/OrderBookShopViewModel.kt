@@ -2,7 +2,6 @@ package app.pantopus.android.ui.screens.discoverbusinesses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoverySearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
@@ -27,6 +26,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.Normalizer
+import java.util.Locale
 import javax.inject.Inject
 
 /** "Order, book & shop" as it stands: what is asked, and what answers it. */
@@ -112,8 +113,8 @@ data class OrderBookShopState(
     val showsFewFound: Boolean
         get() {
             if (!few || intent != null || filtered) return false
-            val asked = TypedWords.folded(searched)
-            val names = (businesses.map { it.name } + places.map { it.name }).map(TypedWords::folded)
+            val asked = plainName(searched)
+            val names = (businesses.map { it.name } + places.map { it.name }).map(::plainName)
             return names.none { it == asked || (' ' in asked && it.startsWith(asked)) }
         }
 
@@ -191,6 +192,16 @@ private val SHEET_PLACES =
 
 private val OrderBookShopState.miles: Double?
     get() = filters.radiusMiles.takeIf { it != DiscoverBusinessFilters.DEFAULT_RADIUS_MILES }
+
+/** The accents a letter was split from, and every apostrophe a keyboard can type. */
+private val NOT_COMPARED = Regex("[\\p{M}'’‘ʼ]")
+
+/**
+ * A name as it is compared: "Tany's" is "TANY’S". `TypedWords` can't tell a name's beginning: it matches a whole name
+ * (`isNameOf`), or its words in any order and in the middle of others (`foundIn`: "bread pan" is in "Panera Bread").
+ */
+private fun plainName(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(NOT_COMPARED, "").lowercase(Locale.ROOT)
 
 private fun OrderBookShopState.ask(): ShopAsk =
     ShopAsk(
