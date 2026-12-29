@@ -11,6 +11,7 @@ import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
+import app.pantopus.android.data.api.models.mailoffers.OfferRedemptionDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
@@ -351,20 +352,27 @@ class LocalOfferViewModel
             if (offer.redemption?.isHeld == true) return
             offers.noteTap(deliveryId, "order")
             act(OfferAction.Order) {
-                val redemptionId =
-                    offer.redemption?.id
-                        ?: when (val clipped = offers.clip(deliveryId, saveToVault = false)) {
-                            is NetworkResult.Success -> {
-                                updateContent { it.with(clipped.data.offer) }
-                                // Someone at home started a checkout with it a moment ago: the page now says so.
-                                if (clipped.data.redemption.isHeld) return@act
-                                clipped.data.redemption.id
-                            }
-                            is NetworkResult.Failure ->
-                                return@act refuse(clipped.error, "Couldn't get this coupon ready. Please try again.")
-                        }
-                openCheckout(offer, redemptionId)
+                couponToOrderWith(offer.redemption != null)?.let { openCheckout(offer, it.id) }
             }
+        }
+
+        /**
+         * The coupon as it is this moment ([saved]: the home has it, otherwise it is clipped now), for a checkout to start
+         * with. Null when none may: someone at home may just have started one, or used it, and the page then says so.
+         */
+        private suspend fun couponToOrderWith(saved: Boolean): OfferRedemptionDto? {
+            if (!saved) {
+                val clipped = offers.clip(deliveryId, saveToVault = false)
+                if (clipped is NetworkResult.Failure) refuse(clipped.error, NOT_READY)
+                val made = (clipped as? NetworkResult.Success)?.data ?: return null
+                updateContent { it.with(made.offer) }
+                return made.redemption.takeUnless { it.isHeld }
+            }
+            val read = offers.offer(deliveryId)
+            if (read is NetworkResult.Failure) refuse(read.error, NOT_READY)
+            val now = (read as? NetworkResult.Success)?.data ?: return null
+            updateContent { it.with(now) }
+            return now.redemption?.takeUnless { it.isHeld || now.isRedeemed }
         }
 
         /**
@@ -595,6 +603,7 @@ class LocalOfferViewModel
         companion object {
             const val DELIVERY_ID_KEY = "deliveryId"
             const val HOME_ID_KEY = "homeId"
+            private const val NOT_READY = "Couldn't get this coupon ready. Please try again."
             private const val HTTP_GONE = 410
             private const val TICK_MS = 250L
             private const val RETRY_MS = 1000L

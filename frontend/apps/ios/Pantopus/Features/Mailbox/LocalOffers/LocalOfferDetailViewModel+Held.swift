@@ -15,6 +15,29 @@ extension LocalOfferDetailViewModel {
         stopQRLoop()
     }
 
+    /// The code to show, never one of a coupon that is held.
+    var shownQR: OfferQRResponse? {
+        offer?.redemption?.isHeld == true ? nil : qr
+    }
+
+    /// The coupon as it is this moment, clipped when nobody had, for a checkout to start with. Nil when none may: someone at home
+    /// may just have started one, or used it, and the page then says so.
+    func couponToOrderWith() async -> LocalOfferRedemptionDTO? {
+        if offer?.redemption == nil {
+            let clipped = await clip(saveToVault: false)
+            return clipped?.isHeld == true ? nil : clipped
+        }
+        do {
+            let now: LocalOfferResponse = try await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
+            show(now.offer)
+            guard let redemption = now.offer.redemption, !redemption.isHeld, !now.offer.isRedeemed else { return nil }
+            return redemption
+        } catch {
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't check this coupon. Try again."), kind: .error)
+            return nil
+        }
+    }
+
     func stopQRLoop() {
         qrLoop?.cancel()
         qrLoop = nil

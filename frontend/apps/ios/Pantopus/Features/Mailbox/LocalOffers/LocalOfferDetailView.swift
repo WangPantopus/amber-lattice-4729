@@ -278,7 +278,7 @@ private extension LocalOfferDetailView {
             actionBar(offer)
                 .disabled(offer.redemption?.isHeld == true)
                 .opacity(offer.redemption?.isHeld == true ? 0.5 : 1)
-            if viewModel.showsQR, let qr = viewModel.qr {
+            if viewModel.showsQR, let qr = viewModel.shownQR {
                 LocalOfferQRPanel(qr: qr, isLive: viewModel.qrIsLive, businessName: offer.business.name)
                     .id(Self.qrAnchor)
             }
@@ -332,7 +332,7 @@ private extension LocalOfferDetailView {
             subline: creative.discountLabel == nil ? creative.subline : [creative.headline, creative.subline]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
             footLine: foot.joined(separator: " \u{00B7} "),
-            code: creative.isCoupon ? viewModel.qr?.manualCode : nil,
+            code: creative.isCoupon ? viewModel.shownQR?.manualCode : nil,
             stubLabel: stubLabel(offer),
             state: offer.isRedeemed ? .redeemed : offer.isExpired ? .expired : .live
         )

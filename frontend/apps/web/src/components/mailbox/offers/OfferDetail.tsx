@@ -280,9 +280,11 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     setBusy('order');
     tapped('order');
     try {
-      const mine = redemption ?? (await clip(false)).redemption;
-      // Someone at home started a checkout with it a moment ago: this page now says so, and starts no second one.
-      if (mine.status === 'reserved') return;
+      // As it is this moment: someone at home may just have started a checkout with it, or used it. This page then says so.
+      const now = redemption ? (await mailCoupons.getOffer(deliveryId)).offer : (await clip(false)).offer;
+      setOffer(now);
+      const mine = now.redemption;
+      if (!mine || mine.status !== 'clipped') return;
       const query = `coupon=${encodeURIComponent(mine.id)}&offer=${encodeURIComponent(deliveryId)}`;
       // The storefront, or the service, the business chose (paid with the coupon taken off); otherwise its counter checkout.
       if (storefront) {

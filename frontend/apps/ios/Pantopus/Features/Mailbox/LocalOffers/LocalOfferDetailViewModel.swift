@@ -161,12 +161,15 @@ final class LocalOfferDetailViewModel {
 
     /// The offer as it is now (after a checkout, a scan at the counter, coming back to the app).
     func reread() async {
-        guard let response: LocalOfferResponse = try? await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
-        else { return }
+        let now: LocalOfferResponse? = try? await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
+        if let now { show(now.offer) }
+    }
+
+    func show(_ fresh: LocalOfferDTO) {
         let before = offer
-        state = .loaded(response.offer)
-        if response.offer.redemption?.isHeld == true { hideHeldCode() }
-        if response.offer.isRedeemed, before?.isRedeemed == false {
+        state = .loaded(fresh)
+        if fresh.redemption?.isHeld == true { hideHeldCode() }
+        if fresh.isRedeemed, before?.isRedeemed == false {
             showsQR = false
             stopQRLoop()
             NotificationCenter.default.post(name: .localOffersChanged, object: nil)
@@ -301,10 +304,7 @@ extension LocalOfferDetailViewModel {
     func order() async {
         guard let offer, offer.redemption?.isHeld != true else { return }
         tapped(.order)
-        var redemption = offer.redemption
-        if redemption == nil { redemption = await clip(saveToVault: false) }
-        // Someone at home may have started a checkout with it a moment ago: the page now says so.
-        guard let redemption, !redemption.isHeld else { return }
+        guard let redemption = await couponToOrderWith() else { return }
         let target = offer.creative.orderTarget
         if let shop = target?.storefront, target?.available != false {
             openStorefront(shop, offer: offer)
