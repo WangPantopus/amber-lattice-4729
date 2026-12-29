@@ -9,7 +9,7 @@ import type { serviceBooking } from '@pantopus/api';
 import { copyToClipboard } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
-import { apiError, parseDollars } from '@/components/money/money';
+import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { decodeError } from '@/components/scheduling/decodeError';
 
@@ -95,6 +95,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => { if (booking) setDraft((now) => now ?? draftOf(booking)); }, [booking]);
   const [more, setMore] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; fix?: string | null } | null>(null);
   const patch = (change: Partial<Draft>) => { setProblem(null); setDraft((now) => (now ? { ...now, ...change } : now)); };
@@ -178,6 +179,10 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const fix = fixHref(businessId, item.id, booking?.blocked?.fix);
   const problemFix = fixHref(businessId, item.id, problem?.fix);
 
+  if (preview && draft && booking && !readOnly && !query.isError) {
+    return <CustomerPreview name={item.name} booking={booking} draft={draft} onClose={() => setPreview(false)} />;
+  }
+
   return (
     <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Online booking" subhead={item.name}
       footer={booking && draft && !readOnly ? (
@@ -187,6 +192,10 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               {problem.message} {problemFix && <Link href={problemFix.href} className="font-semibold underline">{problemFix.label}</Link>}
             </p>
           )}
+          <button type="button" onClick={() => setPreview(true)} disabled={busy || needsStaff || query.isError || query.isFetching}
+            className="min-h-11 w-full rounded-lg border border-app-border text-sm font-semibold text-app-link hover:bg-app-hover disabled:opacity-50">
+            See it as a customer
+          </button>
           <button type="button" onClick={() => void save()} disabled={busy || !changed || needsStaff} data-testid="service-booking-save"
             className="h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
         </div>
@@ -204,7 +213,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p id="service-booking-switch" className="text-sm font-semibold text-app-text">Allow online booking</p>
-              <p className="text-xs text-app-text-secondary">Customers pick a time and book it themselves.</p>
+              <p className="text-xs text-app-text-secondary">{draft.approve ? 'Customers request a time. You confirm it.' : 'Customers can book an available time themselves.'}</p>
             </div>
             <button type="button" role="switch" aria-checked={draft.on} aria-labelledby="service-booking-switch" onClick={toggle} disabled={cantSwitchOn} data-testid="service-booking-switch"
               className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50 ${draft.on ? 'bg-violet-600' : 'bg-app-border-strong'}`}>
@@ -216,7 +225,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           {booking.blocked && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="service-booking-blocked">
               {booking.blocked.text} {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
-              {booking.on && !readOnly && STILL_ON.has(booking.blocked.code) && (
+              {booking.on && !booking.staff_required && !readOnly && STILL_ON.has(booking.blocked.code) && (
                 <button type="button" onClick={() => void reopen()} data-testid="service-booking-reopen" className="font-semibold underline disabled:opacity-50">
                   {booking.blocked.code === 'PAGE_PAUSED' ? 'Take bookings again' : 'Open bookings'}
                 </button>
@@ -310,6 +319,76 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
         )}
         </>
       )}
+    </BottomSheet>
+  );
+}
+
+/** Only the editor's choices. Opening a live booking link would show the saved settings and miss new services. */
+function CustomerPreview({ name, booking, draft, onClose }: {
+  name: string;
+  booking: serviceBooking.ServiceBooking;
+  draft: Draft;
+  onClose: () => void;
+}) {
+  const pay = booking.pay_choices.find((c) => c.key === draft.pay);
+  const where = booking.where_choices?.find((c) => c.key === draft.where);
+  const cancel = pay?.asks_cancel && booking.cancel_choices?.find((c) => c.key === draft.cancel);
+  const online = draft.pay === 'full' || draft.pay === 'deposit';
+  const deposit = draft.pay === 'deposit' ? parseDollars(draft.deposit) : null;
+  const invalidDeposit = draft.pay === 'deposit' && (!deposit || pay?.min_cents == null || pay.max_cents == null
+    || deposit < pay.min_cents || deposit > pay.max_cents);
+  const depositHint = pay?.min_cents != null && pay.max_cents != null
+    ? `Use a deposit from ${formatCents(pay.min_cents)} to ${formatCents(pay.max_cents)}.`
+    : 'Check the deposit before previewing payment.';
+  const issue = booking.blocked?.text
+    || (!pay?.available && (pay?.why_not || 'Check how customers pay.'))
+    || (draft.where && !where?.available && (where?.why_not || 'Check where the service takes place.'))
+    || (invalidDeposit && depositHint);
+  const guest = !online ? 'Enter a name and email. No account needed.'
+    : booking.guest_payments_available === true ? 'Use a name, email and card to continue without an account.'
+    : booking.guest_payments_available === false ? 'Sign in to pay for this appointment.'
+    : 'The booking page will show whether payment needs a sign-in.';
+
+  return (
+    <BottomSheet open onClose={onClose} title="Preview" subhead="Nothing is saved or booked here." className="md:max-w-2xl"
+      footer={<button type="button" className="min-h-11 w-full rounded-lg border border-app-border text-sm font-semibold text-app-link hover:bg-app-hover" onClick={onClose}>Go on editing</button>}>
+      <div className="grid gap-3 text-sm text-app-text md:grid-cols-2">
+        <div className="min-w-0 space-y-2 rounded-xl border border-app-border p-4">
+          <h4 className="break-words text-lg font-semibold">{name}</h4>
+          {!draft.on ? <p>Online booking would be off for this service.</p> : (
+            <>
+              <p className="text-app-text-secondary">{lengthText(draft.minutes)}{where?.available && ` · ${where.label}`}</p>
+              {booking.fixed_price_text && <p className="flex justify-between gap-3 border-t border-app-border pt-3">
+                <span className="text-app-text-secondary">Service price</span>
+                <strong>{booking.fixed_price_text}</strong>
+              </p>}
+              {issue ? <p role="status" className="text-app-warning">{issue}</p> : (
+                <>
+                  <p>{deposit ? `${formatCents(deposit)} deposit, the rest after the visit` : online ? pay?.detail : 'No payment when booking'}</p>
+                  {cancel && <p className="text-app-text-secondary">{cancel.label} · {cancel.detail}</p>}
+                </>
+              )}
+            </>
+          )}
+        </div>
+        {draft.on && !issue && (
+          <div className="min-w-0 space-y-2 rounded-xl border border-app-border p-4">
+            <h4 className="font-semibold">{draft.approve ? 'Request a time' : 'Book'}</h4>
+            <p>{draft.approve ? 'You must approve the request before the time is confirmed.'
+              : online ? 'An available time is confirmed once payment clears.' : 'Customers can confirm an available time themselves.'}</p>
+            {online && draft.approve && <p>A hold goes on the card when they send the request. They are charged only if you approve.</p>}
+            <div className="border-t border-app-border pt-2">
+              <p className="font-semibold">Guest</p>
+              <p className="text-app-text-secondary">{guest}</p>
+            </div>
+            <div>
+              <p className="font-semibold">Signed in</p>
+              <p className="text-app-text-secondary">{online ? 'The booking belongs to the paying account.' : 'Use the account email to see the booking in My bookings.'}</p>
+            </div>
+            <p className="text-xs text-app-text-secondary">Available times are checked on the booking page.</p>
+          </div>
+        )}
+      </div>
     </BottomSheet>
   );
 }

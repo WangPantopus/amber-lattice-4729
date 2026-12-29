@@ -36,6 +36,9 @@ export interface ServiceBooking {
   blocked: { code: string; text: string; fix: 'hours' | 'location' | 'payouts' | 'service' | 'booking_page' | null } | null;
   pay: string;
   pay_choices: ServicePayChoice[];
+  /** Preview only. The public booking page checks the selected time and checkout again. */
+  fixed_price_text?: string | null;
+  guest_payments_available?: boolean;
   deposit_cents?: number | null;
   deposit_text?: string | null;
   pay_text: string | null;

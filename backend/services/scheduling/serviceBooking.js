@@ -17,6 +17,7 @@ const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
+const guestCheckout = require('../guestCheckout');
 
 const { MIN_CARD_CENTS } = payments;
 
@@ -207,6 +208,9 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     blocked: blocked && { code: blocked.code, text: blocked.text, fix: blocked.fix },
     pay,
     pay_choices: payChoices(item, Boolean(payouts)),
+    // Preview the catalog price and guest card option before saving a new payment choice.
+    fixed_price_text: price ? money(price) : null,
+    guest_payments_available: Boolean(price && payouts && guestCheckout.available()),
     deposit_cents: link ? depositOf(link) : null,
     deposit_text: link && depositOf(link) ? money(depositOf(link)) : null,
     pay_text: ownerPayText({ owner_type: 'business', ...shown }),
