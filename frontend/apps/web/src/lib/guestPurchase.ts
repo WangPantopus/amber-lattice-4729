@@ -15,6 +15,8 @@ export interface GuestPurchase {
   name: string;
   /** Opens the receipt, once the payment was started. */
   receiptToken?: string;
+  /** An order's: that its email was confirmed here. Good for this order only, and for twelve hours. */
+  proof?: string;
 }
 
 const key = (scope: string) => `pantopus.guest-purchase.${scope}`;
@@ -81,6 +83,7 @@ export function keptPurchase(scope: string): GuestPurchase | null {
     return {
       requestId: kept.requestId, what: String(kept.what ?? ''), email: String(kept.email ?? ''), name: String(kept.name ?? ''),
       ...(typeof kept.receiptToken === 'string' && kept.receiptToken ? { receiptToken: kept.receiptToken } : {}),
+      ...(typeof kept.proof === 'string' && kept.proof ? { proof: kept.proof } : {}),
     };
   } catch {
     return null;

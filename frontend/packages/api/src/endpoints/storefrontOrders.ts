@@ -513,6 +513,21 @@ const store = (businessId: string) => `/api/businesses/${encodeURIComponent(busi
 const order = (orderId: string) => `/api/orders/${encodeURIComponent(orderId)}`;
 const guestHeader = (token?: string | null) => (token ? { headers: { 'X-Guest-Receipt-Token': token } } : {});
 
+/** What a guest's link alone shows of their order: the shop, and how far it is. */
+export interface GuestOrderOutline {
+  id: string;
+  status: OrderStatus | (string & {});
+  status_text: string;
+  payment_mode: OrderPaymentMode;
+  placed_at: string | null;
+  accept_deadline_at: string | null;
+  business: { id: string; name: string; username: string | null; logo_url: string | null };
+  is_guest: boolean;
+}
+export type GuestOrderAnswer =
+  | { needs_proof: true; order: GuestOrderOutline; claimed?: boolean }
+  | { needs_proof?: false; order: BuyerOrder; claimed?: boolean; claim_token?: string; claim_expires_at?: string };
+
 // ---- The buyer ----
 
 export const previewOrder = (businessId: string, data: OrderInput, options?: { signal?: AbortSignal }) =>
@@ -548,18 +563,28 @@ export const createOrder = (businessId: string, data: OrderInput & {
  * 409 PAYMENT_NOT_AUTHORIZED (not yet: the card form stays) | ORDER_ALREADY_CLOSED (it expired unpaid, or was cancelled).
  */
 export const confirmOrderAuth = (orderId: string, guestReceiptToken?: string | null) =>
-  post<{ order: BuyerOrder }>(`${order(orderId)}/confirm-auth`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
+  post<{ order: BuyerOrder | GuestOrderOutline; needs_proof?: boolean }>(`${order(orderId)}/confirm-auth`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
 
-export const getOrder = (orderId: string, guestReceiptToken?: string | null) =>
-  apiRequest<{ order: BuyerOrder }>('GET', order(orderId), undefined, { ...PUBLIC_PAGE, ...guestHeader(guestReceiptToken) });
+export const getOrder = (orderId: string) => apiRequest<{ order: BuyerOrder }>('GET', order(orderId), undefined, PUBLIC_PAGE);
 
-/** The order a guest's link opens, by the link alone; `claim_token` while it can be saved to an account. */
-export const openGuestOrder = (guestReceiptToken: string) =>
-  post<{ order: BuyerOrder; claim_token?: string; claim_expires_at?: string }>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
+/** How a guest's order stands, by the token this browser has for it. */
+export const getGuestOutline = (orderId: string, guestReceiptToken: string) =>
+  apiRequest<{ order: GuestOrderOutline }>('GET', order(orderId), undefined, { ...PUBLIC_PAGE, ...guestHeader(guestReceiptToken) });
+
+/** The order a guest's link opens: its outline, and all of it with the proof that they read its email. `claim_token` while it can be saved to an account. */
+export const openGuestOrder = (guestReceiptToken: string, guestProof?: string | null) =>
+  post<GuestOrderAnswer>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) }, PUBLIC_PAGE);
+/** Six digits to the email the order was placed with. 429 CODE_TOO_SOON or CODE_TOO_MANY. */
+export const sendGuestDigits = (guestReceiptToken: string) =>
+  post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
+/** The digits typed. `guest_proof` opens this order for twelve hours: in a body or a header, never in an address or a log. */
+export const checkGuestDigits = (guestReceiptToken: string, code: string) =>
+  post<{ guest_proof: string; guest_proof_expires_at: string; order: BuyerOrder }>('/api/orders/guest-proof/check', { guest_receipt_token: guestReceiptToken, code }, PUBLIC_PAGE);
 
 /** Until the business accepts it. 409 ORDER_ALREADY_CLOSED (`details.current_status`). */
-export const cancelOrder = (orderId: string, guestReceiptToken?: string | null) =>
-  post<{ order: BuyerOrder }>(`${order(orderId)}/cancel`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
+export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder | GuestOrderOutline }>(`${order(orderId)}/cancel`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
 export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>

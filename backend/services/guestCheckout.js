@@ -11,6 +11,8 @@
  *    confirms the payment and opens the receipt, also after the key changes.
  *  - A claim token is signed and expires. It names a purchase, so whoever signs in with it can save the purchase to their
  *    account (claim_guest_purchase, once). Neither token is ever logged.
+ *  - A storefront order is the exception: its receipt token shows how far it is, and everything else waits for six digits
+ *    emailed to the guest (guestProof.js). Its claim token is made only for someone who has that proof.
  *  - No answer says whether an email has an account.
  *  - GUEST_CHECKOUT=off stops every new guest payment (card testing); receipts, confirming and claiming still work.
  */
@@ -123,12 +125,15 @@ async function paymentOf(row) {
  */
 const isClaimed = (kind, row) => Boolean(row?.claimed_by_user_id || row?.[KINDS[kind].owner]);
 
+// An order's claim tokens are of a second kind, made after its email was proven. The first kind went out in emails.
+const CLAIM_VERSION = (kind) => (kind === 'order' ? 2 : 1);
+
 /** A token that saves this purchase to whoever signs in with it: { claim_token, claim_expires_at }; {} once it is claimed. */
 function claimTokenFor({ kind, row, days = CLAIM_DAYS }) {
   const hash = row?.[KINDS[kind].hash];
   if (!hash || isClaimed(kind, row)) return {};
   const exp = Math.floor((Date.now() + days * DAY_MS) / 1000);
-  const body = Buffer.from(JSON.stringify([1, kind, row.id, hash.slice(0, 32), exp])).toString('base64url');
+  const body = Buffer.from(JSON.stringify([CLAIM_VERSION(kind), kind, row.id, hash.slice(0, 32), exp])).toString('base64url');
   return { claim_token: `${body}.${sign(keys()[0], `pantopus:guest-claim:v1:${body}`)}`, claim_expires_at: new Date(exp * 1000).toISOString() };
 }
 
@@ -144,13 +149,18 @@ function readClaim(token) {
     throw invalid();
   }
   const [version, kind, id, ref, exp] = Array.isArray(parts) ? parts : [];
-  if (version !== 1 || !KINDS[kind] || !UUID.test(String(id)) || !(Number(exp) > 0)) throw invalid();
+  if (![1, 2].includes(version) || !KINDS[kind] || !UUID.test(String(id)) || !(Number(exp) > 0)) throw invalid();
+  if (version !== CLAIM_VERSION(kind)) {
+    if (kind !== 'order') throw invalid();
+    throw fail(403, 'PROVE_EMAIL', "Open your order from the link in your email and confirm it's you. You can save it from there.");
+  }
   if (exp * 1000 <= Date.now()) throw fail(410, 'CLAIM_EXPIRED', 'This link has expired. Open the one in your newest receipt email.');
   return { kind, id, ref };
 }
 
-/** "Save to Pantopus" in the receipt email; null when the purchase isn't a guest's to save. */
+/** "Save to Pantopus" in the receipt email; null when the purchase isn't a guest's to save, or is an order (saved from its own page). */
 function saveLink({ kind, row }) {
+  if (kind === 'order') return null;
   const { claim_token: token } = claimTokenFor({ kind, row, days: EMAIL_CLAIM_DAYS });
   const base = String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
   return token ? `${base}/claim-receipt?t=${encodeURIComponent(token)}` : null;
@@ -481,11 +491,12 @@ kindOf.order = {
 
 const isPaid = (payment) => Boolean(payment?.captured_at);
 
-/** A guest's receipt reopened: { kind, id, claimed, paid_screen, claim_token?, claim_expires_at? }. Throws why not. */
-async function openReceipt(token) {
+/** A guest's receipt reopened: { kind, id, claimed, paid_screen, claim_token?, claim_expires_at? }. Throws why not. An order's needs `proof`. */
+async function openReceipt(token, proof = null) {
   const found = await rowForReceipt(token);
   if (!found || !kindOf[found.kind]) throw fail(404, 'RECEIPT_NOT_FOUND', "We couldn't find this receipt.");
   const { kind, row, payment } = found;
+  if (kind === 'order' && !require('./guestProof').proven(row, proof)) throw require('./guestProof').needed();
   if (!isPaid(payment)) throw fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
   return { kind, id: row.id, claimed: isClaimed(kind, row), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
 }
@@ -551,5 +562,5 @@ async function purchaseOf(payment) {
 module.exports = {
   escapeText, isClaimed, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
   KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
-  guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
+  guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256, keys, sign, same,
 };

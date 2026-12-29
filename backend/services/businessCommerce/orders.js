@@ -449,7 +449,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
     const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
-    return { status, body: { order: view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
+    return { status, body: { order: token ? views.withoutPickup(view) : view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
 
   // The same request again (a lost answer, a second tap) answers the order it already made, before anything is
@@ -1451,6 +1451,11 @@ async function orderOfReceipt(guestToken) {
   return found?.row || null;
 }
 
+/** What a guest's link shows before the email is proven. */
+async function outlineForGuest(order) {
+  return views.guestOutline(order, (await views.businessCards([order])).get(order.id));
+}
+
 async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
   const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId });
   return view;
@@ -1669,7 +1674,7 @@ async function sweepStale({ limit = 50 } = {}) {
 
 module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
-  quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, readOrder,
+  quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,
 };

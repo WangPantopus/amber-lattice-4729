@@ -30,7 +30,7 @@ export async function settleCheckout(businessId: string): Promise<string | null>
   if (!orderId) return null;
   const token = keptPurchase(`order:${orderId}`)?.receiptToken ?? null;
   try {
-    const { order } = await asMyself(() => storefrontOrders.getOrder(orderId, token));
+    const { order } = await asMyself<{ order: { status: string } }>(() => (token ? storefrontOrders.getGuestOutline(orderId, token) : storefrontOrders.getOrder(orderId)));
     if (order.status === 'pending_payment') {
       // Asked of Stripe, through the server, before anything is called off.
       const placed = await storefrontOrders.confirmOrderAuth(orderId, token).then((answer) => answer.order.status !== 'pending_payment', () => false);

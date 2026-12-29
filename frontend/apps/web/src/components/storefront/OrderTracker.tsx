@@ -8,7 +8,7 @@ import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
 import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
-import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import type { BuyerOrder, GuestOrderAnswer } from '@pantopus/api/endpoints/storefrontOrders';
 import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import MapsButton from '@/components/map/MapsMenu';
@@ -22,6 +22,7 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
+import GuestOrderGate from './GuestOrderGate';
 import { emptyBag, reorder } from './bag';
 import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
@@ -39,7 +40,8 @@ const STEP_OF: Record<string, number> = { placed: 0, accepted: 1, preparing: 1, 
 
 /**
  * An order, for the person who placed it: the number to show at the counter, where it is now (live), what is in it, and
- * what they can do. `id` is the order's, or a guest's receipt link, which opens it without an account.
+ * what they can do. `id` is the order's, or a guest's receipt link, which opens it without an account: how far it is, and the
+ * rest once they confirm the email they ordered with (GuestOrderGate).
  */
 export default function OrderTracker({ id }: { id: string }) {
   const router = useRouter();
@@ -48,22 +50,24 @@ export default function OrderTracker({ id }: { id: string }) {
   useOrderStatusEvents();
 
   // A guest's key to this order: from the link in their email, or kept in this tab since they placed it.
-  const [guest, setGuest] = useState<{ token: string; email: string } | null>(null);
+  const [guest, setGuest] = useState<{ token: string; email: string; proof?: string } | null>(null);
   const [looked, setLooked] = useState(false);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
       const kept = keptPurchase(`order:${id}`);
-      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email });
+      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email, proof: kept.proof });
     }
     setLooked(true);
   }, [id]);
 
-  const key = [...ORDERS_KEY, 'one', id, guest ? 'guest' : 'mine'];
+  // A proof is part of what is asked: what was answered without it (or with one that ran out) is another answer.
+  const keyFor = (proof?: string) => [...ORDERS_KEY, 'one', id, !guest ? 'mine' : proof ? `proven:${proof.slice(-12)}` : 'guest'];
+  const key = keyFor(guest?.proof);
   const read = useQuery({
     queryKey: key,
-    queryFn: async (): Promise<{ order: BuyerOrder; claim_token?: string }> =>
-      guest ? storefrontOrders.openGuestOrder(guest.token) : asMyself(() => storefrontOrders.getOrder(id)),
+    queryFn: async (): Promise<GuestOrderAnswer> =>
+      guest ? storefrontOrders.openGuestOrder(guest.token, guest.proof) : asMyself(() => storefrontOrders.getOrder(id)),
     enabled: looked && (Boolean(guest) || getAuthToken() !== null),
     retry: false,
     staleTime: 0,
@@ -76,21 +80,28 @@ export default function OrderTracker({ id }: { id: string }) {
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
   });
-  const order = read.data?.order;
+  const answer = read.data;
+  const outline = answer?.needs_proof ? answer.order : null;
+  const order = answer && !answer.needs_proof ? answer.order : undefined;
+  const either = order ?? outline;
 
   // The link's token leaves the address bar (and this tab keeps it), so a copied address opens nothing.
   useEffect(() => {
-    if (!order || !guest || !isToken(id)) return;
-    keepPurchase(`order:${order.id}`, { requestId: order.id, what: order.id, email: '', name: '', receiptToken: guest.token });
-    window.history.replaceState(window.history.state, '', `/order/${order.id}`);
-  }, [order, guest, id]);
+    if (!either || !guest || !isToken(id)) return;
+    // The same order kept in this tab already has its proof, and the email it was placed with.
+    const kept = keptPurchase(`order:${either.id}`);
+    if (kept?.receiptToken === guest.token) {
+      if (kept.proof && !guest.proof) setGuest({ token: guest.token, email: kept.email, proof: kept.proof });
+    } else keepPurchase(`order:${either.id}`, { requestId: either.id, what: either.id, email: '', name: '', receiptToken: guest.token });
+    window.history.replaceState(window.history.state, '', `/order/${either.id}`);
+  }, [either, guest, id]);
 
   // A bank's page came back here, or the tab closed between the card and the answer: the server asks Stripe once more.
   const asked = useRef(false);
   const [checking, setChecking] = useState(false);
-  const businessId = order?.business.id;
-  const pending = order?.status === 'pending_payment';
-  const orderId = order?.id;
+  const businessId = either?.business.id;
+  const pending = either?.status === 'pending_payment';
+  const orderId = either?.id;
   useEffect(() => {
     if (!pending || !orderId || !businessId || asked.current) return;
     asked.current = true;
@@ -109,7 +120,7 @@ export default function OrderTracker({ id }: { id: string }) {
     });
   }, [pending, orderId, businessId, guest, queryClient]);
   // Stripe can tell the server first: this tab's checkout was already sent when its page opened, so its bag is done with.
-  const sent = Boolean(order?.placed_at);
+  const sent = Boolean(either?.placed_at);
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
     emptyBag(businessId);
@@ -123,6 +134,17 @@ export default function OrderTracker({ id }: { id: string }) {
   if (!looked || (read.isPending && read.fetchStatus !== 'idle')) {
     return <div className="flex min-h-[50vh] items-center justify-center" aria-label="Loading"><div className="h-8 w-8 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" /></div>;
   }
+  if (outline && guest && !pending) {
+    return <GuestOrderGate order={outline} token={guest.token} email={guest.email} claimed={Boolean(answer?.claimed)}
+      onOpen={(proof, whole) => {
+        const kept = keptPurchase(`order:${outline.id}`);
+        keepPurchase(`order:${outline.id}`, { requestId: outline.id, what: outline.id, email: '', name: '', ...kept, receiptToken: guest.token, proof });
+        // Shown at once; asked again with the proof, it also carries what saves the order to an account.
+        queryClient.setQueryData(keyFor(proof), { order: whole });
+        setGuest({ ...guest, proof });
+      }} />;
+  }
+  if (outline) return <UnpaidOrder name={outline.business.name} username={outline.business.username} checking={checking} />;
   if (!order) {
     const problem = read.error ? orderProblem(read.error) : null;
     const missing = !problem || problem.status === 404 || problem.status === 401;
@@ -155,7 +177,7 @@ export default function OrderTracker({ id }: { id: string }) {
     }))) return;
     setBusy('cancel');
     try {
-      await asMyself(() => storefrontOrders.cancelOrder(order.id, guest?.token));
+      await asMyself(() => storefrontOrders.cancelOrder(order.id, guest?.token, guest?.proof));
     } catch (error) {
       const problem = orderProblem(error);
       // The business answered first: the page shows what it is now.
@@ -275,7 +297,7 @@ export default function OrderTracker({ id }: { id: string }) {
 
       {order.help && !guest && (
         <OrderHelp key={order.id} order={order} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
-          onAgain={async () => { const { data, isError } = await read.refetch(); return isError ? undefined : data?.order; }} />
+          onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
 
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
@@ -311,12 +333,27 @@ export default function OrderTracker({ id }: { id: string }) {
       </section>
 
       {/* A receipt, and an order to save, once the card was charged. */}
-      {guest && ['paid', 'partially_refunded', 'refunded'].includes(order.payment_state ?? '') && <GuestReceiptActions receiptToken={guest.token} claimToken={read.data?.claim_token} email={guest.email || undefined} saveText="Keep this order with your others, and review the business as a paying customer." />}
+      {guest && ['paid', 'partially_refunded', 'refunded'].includes(order.payment_state ?? '') && <GuestReceiptActions receiptToken={guest.token} claimToken={answer && !answer.needs_proof ? answer.claim_token : undefined} pdf={false} saveText="Keep this order with your others, and review the business as a paying customer." />}
 
       {stars > 0 && order.review && (
         <ReviewSheet businessId={shop.id} stars={stars} onClose={() => setStars(0)} onPosted={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
           opening={{ source: 'order', post: order.review.post, prompt: order.review.prompt, detail_text: `Order ${order.order_number}`, happened_at: order.completed_at ?? '', closes_at: '', paid_customer: order.review.paid_customer }} />
       )}
     </div>
+  );
+}
+
+/** A guest's checkout whose card was never authorized: nothing was sent, so there is nothing to prove. */
+function UnpaidOrder({ name, username, checking }: { name: string; username: string | null; checking: boolean }) {
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5" role="status" data-testid="order-unpaid">
+      <h1 className="text-base font-semibold text-app-text">{checking ? 'Checking your card…' : 'This order hasn’t been sent yet'}</h1>
+      {!checking && (
+        <>
+          <p className="mt-1 text-sm text-app-text">Your card wasn’t authorized, so {name} hasn’t seen it and nothing was charged.</p>
+          {username && <Link href={`/b/${encodeURIComponent(username)}?bag=1`} className="mt-4 inline-flex h-11 items-center rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">Back to your bag</Link>}
+        </>
+      )}
+    </section>
   );
 }

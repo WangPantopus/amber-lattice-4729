@@ -1,0 +1,107 @@
+'use strict';
+
+/**
+ * Who is opening an order placed without an account (V2.1 M41; the founder, December 28, 2026).
+ *
+ * The link in a guest's emails names their order, and links get forwarded. So the link alone shows the shop and how far the order
+ * is. What was bought, what it cost, where to pick it up, the pickup code, cancelling and saving it to an account wait for six
+ * digits sent to the email it was ordered with.
+ *
+ *  - The digits work for ten minutes, for five tries, once. Where that stands is on the order (guest_order_proof), as a keyed hash.
+ *  - The right digits give a proof: signed, for this one order and the token it was placed with, for twelve hours. It opens nothing else.
+ *  - It ends early when the order is saved to an account, or when its checks are revoked (`epoch`).
+ *  - Paying proves nothing about an email. The page that paid can still confirm its own payment, and call off one it never finished.
+ *
+ * The digits and the proof are never logged and never in an address. Other purchases made without an account keep their own rules.
+ */
+
+const crypto = require('crypto');
+const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
+const guestCheckout = require('./guestCheckout');
+
+const PROOF_MS = 12 * 60 * 60 * 1000;
+const CODE_MINUTES = 10;
+const RESEND_SECONDS = 60;
+
+const { fail, keys, sign, same } = guestCheckout;
+const unavailable = () => fail(503, 'UNAVAILABLE', "We couldn't do that right now. Please try again in a moment.");
+const REFUSALS = {
+  NOT_FOUND: [404, 'NOT_FOUND', 'Not found'],
+  CLAIMED: [409, 'ORDER_CLAIMED', 'This order is saved to a Pantopus account. Sign in to that account to open it.'],
+  TOO_SOON: [429, 'CODE_TOO_SOON', 'We just sent you an email. Give it a minute before asking for another.'],
+  TOO_MANY: [429, 'CODE_TOO_MANY', "We've sent as many emails as we can for this order today. Please try again tomorrow."],
+  EXPIRED: [410, 'CODE_EXPIRED', 'Those digits have run out. Ask for new ones.'],
+  NO_TRIES: [429, 'CODE_NO_TRIES', 'Those digits have been tried too many times. Ask for new ones.'],
+  WRONG: [422, 'CODE_WRONG', "Those digits aren't right."],
+};
+function refusal(answer) {
+  const [status, code, message] = REFUSALS[answer.error] || REFUSALS.NOT_FOUND;
+  const left = answer.tries_left;
+  return fail(status, code, answer.error === 'WRONG' ? `${message} You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : message,
+    answer.retry_at ? { details: { retry_at: new Date(answer.retry_at).toISOString() } } : {});
+}
+
+const codeHash = (orderId, code) => sign(keys()[0], `pantopus:guest-order-code:v1:${orderId}:${code}`);
+
+async function move(order, action, hash = null) {
+  const { data, error } = await supabaseAdmin.rpc('guest_order_proof', {
+    p_order_id: order.id, p_token_hash: order.guest_token_hash, p_action: action, p_code_hash: hash,
+  });
+  if (error || !data) {
+    logger.error('guestProof.failed', { orderId: order.id, action, error: error?.message });
+    throw unavailable();
+  }
+  return data;
+}
+
+/** Emails new digits to the address the order was placed with. Answers { resend_seconds }, never the address. */
+async function send(order, businessName) {
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const hash = codeHash(order.id, code);
+  const made = await move(order, 'issue', hash);
+  if (!made.ok) throw refusal(made);
+  const sent = await require('./emailService').sendGuestOrderCodeEmail({ toEmail: order.guest_email, code, businessName, minutes: CODE_MINUTES })
+    .catch((err) => ({ success: false, error: err.message }));
+  if (sent?.success === false) {
+    logger.warn('guestProof.email_not_sent', { orderId: order.id });
+    await move(order, 'unsent', hash).catch(() => null);
+    throw fail(503, 'EMAIL_NOT_SENT', "We couldn't send the email. Please try again in a moment.");
+  }
+  return { resend_seconds: RESEND_SECONDS };
+}
+
+/** The proof for these digits: { guest_proof, guest_proof_expires_at }. Throws why not. */
+async function check(order, typed) {
+  const code = String(typed || '').trim();
+  if (!/^\d{6}$/.test(code)) throw fail(422, 'VALIDATION', 'Type the six digits from the email.', { field: 'code' });
+  const done = await move(order, 'check', codeHash(order.id, code));
+  if (!done.ok) throw refusal(done);
+  const exp = Math.floor((Date.now() + PROOF_MS) / 1000);
+  const body = Buffer.from(JSON.stringify([1, order.id, order.guest_token_hash.slice(0, 32), done.epoch, exp])).toString('base64url');
+  return { guest_proof: `${body}.${sign(keys()[0], `pantopus:guest-order-proof:v1:${body}`)}`, guest_proof_expires_at: new Date(exp * 1000).toISOString() };
+}
+
+/** Whether this proof opens this order now. Never throws. */
+function proven(order, proof) {
+  if (!order?.guest_token_hash || order.customer_user_id || typeof proof !== 'string' || proof.length > 600) return false;
+  const [body, signature, extra] = proof.split('.');
+  if (!body || !signature || extra !== undefined || !keys().some((key) => same(signature, sign(key, `pantopus:guest-order-proof:v1:${body}`)))) return false;
+  try {
+    const [version, id, ref, epoch, exp] = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    return version === 1 && id === order.id && ref === order.guest_token_hash.slice(0, 32) && epoch === (order.guest_proof?.epoch || 0) && exp * 1000 > Date.now();
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Whether somebody has shown they read the email this order was placed with. */
+const emailProven = (order) => Boolean(order.guest_proof?.proven_at);
+
+/** Ends every proof of this order made so far. */
+const revoke = (order) => move(order, 'revoke');
+
+/** What someone is told who has the link and not the proof. */
+const needed = () => fail(403, 'PROVE_EMAIL', "Confirm the email you ordered with first. We'll send you six digits.");
+
+module.exports = { send, check, proven, emailProven, revoke, needed };

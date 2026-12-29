@@ -250,8 +250,7 @@ async function accepted(order) {
     : order.ready_by_at ? ` It should be ready around ${views.clock(order.ready_by_at, business.timezone)}.` : '';
   const { card, gift, cardText, giftText } = partsOf(order);
   const charged = [card > 0 ? `Your card was charged ${cardText}` : null, gift > 0 ? `${giftText} came off your gift card` : null].filter(Boolean).join(', and ');
-  // An order no card paid for can't be saved to an account (claim_guest_purchase asks for a charged card).
-  await emailGuest(order, { subject: `${business.name} accepted your order ${order.order_number}`, save: card > 0,
+  await emailGuest(order, { subject: `${business.name} accepted your order ${order.order_number}`,
     words: `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} ${charged}.` });
 }
 
@@ -271,21 +270,19 @@ async function guestOrderLink(order) {
 /**
  * One email to a guest about their order: what happened, and the link back to it. A guest has no account to notify and
  * no socket to hear on, so each step that matters to them is an email: sent, accepted, ready, and when the business
- * couldn't take it. `save`: also the link that saves the order to a Pantopus account (once it is charged). Never throws.
+ * couldn't take it. Saving it to an account is on the order's own page, once its email is proven (guestProof.js). Never throws.
  */
-async function emailGuest(order, { subject, words, save = false }) {
+async function emailGuest(order, { subject, words }) {
   if (order.customer_user_id || !order.guest_email) return;
   try {
     const guestCheckout = require('../guestCheckout');
     const link = await guestOrderLink(order).catch(() => null);
-    const saveLink = save ? guestCheckout.saveLink({ kind: 'order', row: order }) : null;
     const style = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;";
     const html = [
       `<p style="${style}color:#374151;">${guestCheckout.escapeText(words)}</p>`,
       link ? `<p style="${style}"><a href="${guestCheckout.escapeText(link)}">See your order ${guestCheckout.escapeText(order.order_number)}</a></p>` : '',
-      saveLink ? `<p style="${style}"><a href="${guestCheckout.escapeText(saveLink)}">Save this order to Pantopus</a></p>` : '',
     ].join('');
-    const text = [words, link ? `See your order: ${link}` : null, saveLink ? `Save this order to Pantopus: ${saveLink}` : null].filter(Boolean).join('\n\n');
+    const text = [words, link ? `See your order: ${link}` : null].filter(Boolean).join('\n\n');
     const sent = await require('../emailService').sendEmail({ to: order.guest_email, subject, text, html });
     if (sent?.success === false) throw new Error(sent.error || 'not sent');
   } catch (err) {
@@ -301,8 +298,10 @@ async function moved(order, { quiet = false } = {}) {
   if (quiet) return;
   if (order.status === 'ready') {
     await toBuyer(order, { type: 'order_ready', title: `Order ${order.order_number} is ready for pickup`, body: `At ${business.name}` });
+    // Where to go stays on the order's page until somebody has shown they read this address.
+    const how = business.pickup_instructions && require('../guestProof').emailProven(order) ? ` ${business.pickup_instructions}` : '';
     await emailGuest(order, { subject: `Your order ${order.order_number} is ready for pickup`,
-      words: `Your order ${order.order_number} is ready for pickup at ${business.name}.${business.pickup_instructions ? ` ${business.pickup_instructions}` : ''}` });
+      words: `Your order ${order.order_number} is ready for pickup at ${business.name}.${how}` });
   } else if (order.status === 'completed') {
     await toBuyer(order, { type: 'order_completed', title: `Thanks for picking up from ${business.name}!`, body: 'How was it?' });
   }
