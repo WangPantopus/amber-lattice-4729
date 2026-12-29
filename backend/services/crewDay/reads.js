@@ -42,6 +42,14 @@ function priceFrom(day) {
   return prices.length ? prices.reduce((a, b) => (b.price_cents < a.price_cents ? b : a)) : null;
 }
 
+/** The backup date, as anyone reads it before booking: what happens if it rains, and that nothing moves by itself. */
+function rainDate(day) {
+  const rain = day.pilot?.rain_date;
+  if (!rain) return null;
+  const [dateText, hours] = [rules.formatDay(rain.date, { long: true }), rules.formatWindow(rain.window_start, rain.window_end)];
+  return { ...rain, date_text: dateText, window_text: hours, text: `If it rains, the crew can offer ${dateText}, ${hours}. You choose it, or cancel free. Nothing moves by itself.` };
+}
+
 function offer(day) {
   const lowest = priceFrom(day);
   const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents,
@@ -55,7 +63,7 @@ function offer(day) {
     decide_by_text: day.decide_by ? rules.formatDeadline(day.decide_by, day.timezone) : null,
     included: day.included || [], excluded: day.excluded || [], outside_only: day.outside_only, prep_note: day.prep_note, reply_hours: day.reply_hours,
     tax_included: day.tax_rate_bp > 0, price_from: lowest ? option(lowest) : null,
-    price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(option),
+    price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(option), rain_date: rainDate(day),
   };
 }
 
@@ -371,6 +379,13 @@ function routeOn(date, rows, homeOf) {
     done: active.filter((b) => rules.WORK_DONE.includes(b.status)).length, total: active.length };
 }
 
+/** For the crew alone: whether the rain date is still free, read now. It is never held. */
+async function rainCheck(day) {
+  if (!day.pilot?.rain_date || ['done', 'cancelled'].includes(day.status)) return null;
+  const [clash] = await days.rainClashes(day);
+  return { free: !clash, held: false, text: clash ? `You're busy then, ${clash.time_text}. Pick another time before you offer it.` : 'You\'re free then, but the time isn\'t held for you. We check again before you offer it.' };
+}
+
 /** GET /:id/crew: the whole day for its crew. */
 async function crewDay(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
@@ -396,7 +411,7 @@ async function crewDay(dayId, userId) {
     can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && paid.open && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
       move: reader.canEdit && Boolean(day.confirmed_at) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
-    cancel_text: words.callOff(day, rows), paid_routes: paid,
+    cancel_text: words.callOff(day, rows), paid_routes: paid, rain_check: reader.canEdit ? await rainCheck(day) : null,
     past_customers: reader.canEdit && bookings.isTaking(day) ? (await require('./changes').pastCustomers(day)).length : 0,
     invitations_opened: count || 0,
   };

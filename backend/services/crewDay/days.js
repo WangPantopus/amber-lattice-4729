@@ -23,6 +23,7 @@ const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
 
 const { CrewDayError } = rules;
+const RAIN_WITHIN_DAYS = 14;
 
 function invalid(message, field) {
   return new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -133,6 +134,19 @@ function parseTime(value, field, label) {
   return `${m[1]}:${m[2]}`;
 }
 
+/** The backup date a crew may name when it sets a day up: after the day itself, within two weeks. Never held, never moved to by itself. */
+function parseRainDate(raw, serviceDate, windowStart, windowEnd) {
+  if (raw == null) return null;
+  const date = String(raw.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= serviceDate || date > DateTime.fromISO(serviceDate).plus({ days: RAIN_WITHIN_DAYS }).toISODate()) {
+    throw invalid(`Pick a rain date in the ${RAIN_WITHIN_DAYS} days after the visit, or leave it out.`, 'rain_date');
+  }
+  const start = parseTime(raw.window_start ?? windowStart, 'rain_date', 'The rain date');
+  const end = parseTime(raw.window_end ?? windowEnd, 'rain_date', 'The rain date');
+  if (end <= start) throw invalid('The rain date has to end after it starts.', 'rain_date');
+  return { date, window_start: start, window_end: end };
+}
+
 /**
  * The whole New Crew Day form, merged over the stored day for an edit, checked as one: a day is always complete, so
  * a draft can be opened at any time. `checkTiming` (off for an open day, whose date and window can't change) refuses a
@@ -202,6 +216,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
       throw invalid('Give homes time to join. Pick a later date, or make it a guaranteed day.', 'decide_by');
     }
   }
+  const rainDate = parseRainDate(input.rain_date !== undefined ? input.rain_date : base.pilot?.rain_date, serviceDate, windowStart, windowEnd);
   const priceOptions = parseOptions(pick('price_options'), base.price_options || []);
   const addOns = parseAddOns(pick('add_ons'), base.add_ons || []);
   const title = input.title !== undefined
@@ -238,6 +253,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     prep_note: text(pick('prep_note'), { field: 'prep_note', label: 'The note for households', max: 500 }),
     price_options: priceOptions,
     add_ons: addOns,
+    pilot: { ...(base.pilot || {}), rain_date: rainDate },
   };
 }
 
@@ -295,7 +311,7 @@ async function withUsualPrices(businessUserId, options) {
 
 const FORM_FIELDS = ['service', 'title', 'street_label', 'city', 'state', 'center', 'radius_m', 'service_date', 'window_start', 'window_end', 'capacity',
   'booking_closes_at', 'commitment', 'min_homes', 'decide_by', 'show_count', 'discoverable', 'minutes_per_home', 'busy', 'reply_hours', 'tax_rate_bp',
-  'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons'];
+  'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons', 'rain_date'];
 // An open day keeps its place, date and window (it moves only by offering new dates) and how it is decided; homes that
 // reserved keep their prices whatever the list says.
 const OPEN_EDITABLE = ['capacity', 'show_count', 'discoverable', 'reply_hours', 'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons'];
@@ -430,7 +446,7 @@ async function edit(dayId, userId, body = {}) {
     form.price_options = await withUsualPrices(day.business_user_id, form.price_options);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
-      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'] };
+      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], pilot: ['rain_date'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
   }
   const updated = await update(day, { ...changes, ...team });
@@ -513,6 +529,10 @@ async function review(dayId, operatorId, { approve, note }) {
 async function jobsOn(businessUserId, userId, date) {
   if (!(await crewAccess(businessUserId, userId, 'profile.edit')).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that business.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !DateTime.fromISO(date).isValid) throw invalid('Pick the date.', 'date');
+  return jobsFor(businessUserId, date);
+}
+
+async function jobsFor(businessUserId, date) {
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('primary_location_id').eq('business_user_id', businessUserId).maybeSingle();
   const { data: place } = profile?.primary_location_id
     ? await supabaseAdmin.from('BusinessLocation').select('timezone').eq('id', profile.primary_location_id).maybeSingle() : { data: null };
@@ -521,11 +541,11 @@ async function jobsOn(businessUserId, userId, date) {
   const [start, end] = [from.toUTC().toISO(), from.plus({ days: 1 }).toUTC().toISO()];
   const [bookings, asked, days] = await Promise.all([
     supabaseAdmin.from('Booking').select('id, start_at, end_at').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
-      .lt('start_at', end).gt('end_at', start).order('start_at').limit(30),
+      .lt('start_at', end).gt('end_at', start).order('start_at').limit(100),
     supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
-      .lt('scheduled_start_at', end).gt('scheduled_end_at', start).order('scheduled_start_at').limit(30),
+      .lt('scheduled_start_at', end).gt('scheduled_end_at', start).order('scheduled_start_at').limit(100),
     supabaseAdmin.from('CrewDay').select('id, title, window_start, window_end').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
-      .eq('service_date', date).limit(10),
+      .eq('service_date', date).order('window_start').limit(100),
   ]);
   for (const result of [bookings, asked, days]) if (result.error) throw store.unavailable('jobs', result.error);
   const local = (iso, edge) => {
@@ -540,6 +560,13 @@ async function jobsOn(businessUserId, userId, date) {
   return { date, timezone: zone, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
 }
 
+/** What the crew already has while a rain date would run, read now: [] when it is free. */
+async function rainClashes(day) {
+  const rain = day.pilot?.rain_date;
+  if (!rain) return [];
+  return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
+}
+
 /** The crew's own services with one clear price, to show a saving against. */
 async function usualPrices(businessUserId) {
   const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, price_cents').eq('business_user_id', businessUserId)
@@ -550,5 +577,5 @@ async function usualPrices(businessUserId) {
 
 module.exports = {
   parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
-  usualPrices, update,
+  usualPrices, update, rainClashes,
 };
