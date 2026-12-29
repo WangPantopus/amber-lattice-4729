@@ -425,6 +425,15 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   return safe;
 }
 
+// The two private lists have always carried minutes inside urgent_details.
+// Read the timestamped sample for consistency, without expanding their response.
+function privateListGig(gig, canViewPrivateWork) {
+  const shown = redactGigTracking(gig, canViewPrivateWork);
+  delete shown.helper_eta_minutes;
+  delete shown.helper_location_updated_at;
+  return shown;
+}
+
 // A saved Gig row sent back by a write such as /start. Its raw PostGIS columns
 // are EWKB hex strings, which the apps decode as location objects and reject;
 // drop them (as the create reply does) with the tracking fields above.
@@ -1524,7 +1533,7 @@ router.get('/user/me', verifyToken, async (req, res) => {
     // client answered "permission denied" here. The owner filter is this query's own.
     let query = supabaseAdmin
       .from('Gig')
-      .select(GIG_LIST)
+      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at`)
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
 
@@ -1539,7 +1548,7 @@ router.get('/user/me', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch your gigs' });
     }
 
-    res.json({ gigs: (gigs || []).map(gig => redactGigTracking(gig, true)) });
+    res.json({ gigs: (gigs || []).map(gig => privateListGig(gig, gig.user_id === userId)) });
   } catch (err) {
     logger.error('User gigs fetch error', { error: err.message, userId: req.user.id });
     res.status(500).json({ error: 'Failed to fetch your gigs' });
@@ -1617,7 +1626,7 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
     const ownerIds = Array.from(new Set([userId, ...managedBusinessIds]));
     let query = supabaseAdmin
       .from('Gig')
-      .select(`${GIG_LIST}, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`)
+      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`)
       .in('user_id', ownerIds)
       .order('created_at', { ascending: false })
       .limit(parseInt(limit));
@@ -1671,7 +1680,7 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
 
       const { completion_note, completion_photos, completion_checklist, ...listedGig } = gig;
       return {
-        ...redactGigTracking(listedGig, true),
+        ...privateListGig(listedGig, ownerIds.includes(listedGig.user_id)),
         completion_review: paidGigAcceptance.completionReview(gig),
         bid_count: bidStats.bid_count,
         bidsCount: bidStats.bid_count,
@@ -8515,7 +8524,8 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
 
     // Retrying a departure without a new estimate must not renew the old one.
     const departing = status === 'on_the_way';
-    const resetTracking = !departing || previous !== status || helper_eta_minutes !== undefined;
+    const changedEstimate = helper_eta_minutes !== undefined && helper_eta_minutes !== existingUrgent.helper_eta_minutes;
+    const resetTracking = !departing || previous !== status || changedEstimate;
     const updatedUrgent = {
       ...existingUrgent,
       current_fulfillment_status: status,
