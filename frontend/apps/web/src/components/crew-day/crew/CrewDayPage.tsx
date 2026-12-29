@@ -116,8 +116,9 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   // own customers, whose rate has the card processing on top. No sum is ever worked out from it.
   const beforeTax = (money.customer_total_cents * 10000) / (10000 + day.tax_rate_bp);
   const onePercent = money.fee_pct !== null && !money.fee_mixed && Math.abs(money.fee_cents - (beforeTax * money.fee_pct) / 100) <= counted + 1;
-  // Every home paid: nothing about the amount is a projection any more.
-  const settled = money.collected_cents > 0 && money.collected_cents + money.refunded_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
+  // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
+  // here, it could stand in for a home that still has to pay.
+  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
   return (
     <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
       <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
