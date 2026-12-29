@@ -120,7 +120,13 @@ private fun ReadyLink(
                 .background(Color.White)
                 .border(1.dp, PantopusColors.appBorder, shape)
                 .padding(Spacing.s4),
-    ) { QrCanvas(url = url, foreground = Color.Black, modifier = Modifier.fillMaxWidth().aspectRatio(1f).testTag("businessCatalog.link.code")) }
+    ) {
+        QrCanvas(
+            url = url,
+            foreground = Color.Black,
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).testTag("businessCatalog.link.code"),
+        )
+    }
     Text(
         url,
         color = PantopusColors.appTextSecondary,
