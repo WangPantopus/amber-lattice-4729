@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
+import RouteTime from './RouteTime';
 import OfferPreview from './OfferPreview';
 import { ManagerCall } from './Stop';
 import ShareCard from './ShareCard';
@@ -32,13 +33,13 @@ function Tools({ tools, busy }: { tools: Tool[]; busy: string }) {
   );
 }
 
-function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; chosen: boolean; onOpen: () => void; order?: { up: (() => void) | null; down: (() => void) | null; at: number; shown: boolean } }) {
+function HomeRow({ home, chosen, onOpen, order, time }: { home: crewDays.CrewDayHome; chosen: boolean; onOpen: () => void; /** "About 10:55 AM, 45 minutes". */ time?: string; order?: { up: (() => void) | null; down: (() => void) | null; at: number; shown: boolean } }) {
   return (
     <li className={`flex items-center gap-2 rounded-xl border bg-app-surface ${chosen ? 'border-app-business' : 'border-app-border'}`}>
       {order && <span className="ml-3 grid h-7 w-7 flex-none place-items-center rounded-full bg-app-business-bg text-sm font-bold text-app-business">{order.at}</span>}
       <button type="button" onClick={onOpen} aria-expanded={chosen} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
         <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{home.address?.line ?? home.label}</span><Chip tone={home.state.tone}>{home.state.label}</Chip>{home.unread && <span className="h-2.5 w-2.5 rounded-full bg-app-business-solid"><span className="sr-only">New message</span></span>}</span>
-          <span className="block text-sm leading-5 text-app-text-secondary">{[home.details, home.price_cents !== null && !home.state.line?.includes(dollars(home.price_cents)) ? dollars(home.price_cents) : null].filter(Boolean).join(', ')}</span>{home.state.line && <span className="block text-sm leading-5 text-app-text-strong">{home.state.line}</span>}</span>
+          <span className="block text-sm leading-5 text-app-text-secondary">{[home.details, home.price_cents !== null && !home.state.line?.includes(dollars(home.price_cents)) ? dollars(home.price_cents) : null].filter(Boolean).join(', ')}</span>{time && <span className="block text-sm leading-5 text-app-text-secondary">{time}</span>}{home.state.line && <span className="block text-sm leading-5 text-app-text-strong">{home.state.line}</span>}</span>
         <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></button>
       {order?.shown && <span className="flex flex-none flex-col pr-1">{(['up', 'down'] as const).map((way) => <button key={way} type="button" disabled={!order[way]} onClick={() => order[way]?.()} aria-label={`Move ${home.address?.line ?? home.label} ${way}`} className="grid h-11 w-11 place-items-center rounded-lg text-app-text-secondary hover:bg-app-hover disabled:opacity-25">{way === 'up' ? <ArrowUp className="h-4 w-4" aria-hidden /> : <ArrowDown className="h-4 w-4" aria-hidden />}</button>)}</span>}
     </li>
@@ -145,7 +146,8 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
   return (
     <Card title="By home">
       <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
-      <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link>
+      <div className="mt-2 flex flex-wrap gap-x-5"><Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/statement`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">See every dollar</Link>
+        <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link></div>
     </Card>
   );
 }
@@ -207,6 +209,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const { state, can } = day;
   const shownRoute = day.routes.find((r) => r.date === route) ?? day.routes.find((r) => r.done < r.total) ?? day.routes[0];
   const onDay = day.status === 'in_progress' || day.routes.some((r) => r.stops.some((s) => s.address));
+  // When each stop is likely to be reached, by the crew's own minutes for a home. It is for the crew alone.
+  const times = new Map(day.routes.flatMap((r) => r.stops).filter((home) => home.about_text && home.minutes).map((home) => [home.id, `${home.about_text}, ${home.minutes} minutes`]));
   // On the day, a stop is in the route above: listed once.
   const onRoute = new Set(onDay && shownRoute ? [...shownRoute.stops, ...shownRoute.off_route].map((home) => home.id) : []);
   const groups = day.groups.map((group) => ({ ...group, homes: group.homes.filter((home) => !onRoute.has(home.id)) })).filter((group) => group.homes.length > 0);
@@ -225,7 +229,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     ...(can.message_all ? [{ key: 'message', icon: MessageSquare, title: 'Message every home', line: 'One private message each', act: () => open('message') }] : []),
     ...(can.move ? [{ key: 'move', icon: CloudRain, title: day.rain_date ? `Move to ${day.rain_date.date_text}` : 'Move for rain', line: 'Each home takes a new date or cancels free', act: () => open('move') }] : []),
     ...(day.can_edit ? [{ key: 'team', icon: Users, title: 'Who works this route', line: crewNames ? `${crewNames} ${crewNames === 1 ? 'person' : 'people'} picked` : 'Nobody picked yet', act: openTeam }] : []),
-    ...(day.past_customers > 0 ? [{ key: 'past', icon: Users, title: `Invite ${day.past_customers} past ${day.past_customers === 1 ? 'customer' : 'customers'} nearby`, line: 'Homes you worked for that asked to hear from you', act: () => void run('past', () => crewDays.invitePast(day.id), (r) => `${r.invited ?? 0} past ${r.invited === 1 ? 'customer' : 'customers'} invited.`) }] : []),
+    ...(day.past_customers > 0 ? [{ key: 'past', icon: Users, title: `Invite ${day.past_customers} past ${day.past_customers === 1 ? 'customer' : 'customers'} nearby`, line: day.past_customers === 1 ? 'A home you worked for. It gets one notice about this day' : 'Homes you worked for. Each gets one notice about this day', act: () => void run('past', () => crewDays.invitePast(day.id), (r) => `${r.invited ?? 0} past ${r.invited === 1 ? 'customer' : 'customers'} invited.`) }] : []),
     ...(can.repeat ? [{ key: 'repeat', icon: Repeat, title: 'Repeat this route', line: 'The same street and prices on a new date', act: () => router.push(`/app/businesses/${businessId}/crew-days/new?repeat=${day.id}`) }] : []),
   ];
   if (can.cancel) tools.push({ key: 'cancel', icon: Ban, title: 'Call off this day', line: 'Every home hears at once', act: () => open('cancel') });
@@ -236,6 +240,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
+          {shownRoute?.time && shownRoute.total > 0 && shownRoute.done < shownRoute.total && <RouteTime time={shownRoute.time} dateText={day.routes.length > 1 ? shownRoute.date_text : null} />}
           {day.money && day.money.homes > 0 && <MoneyCard money={day.money} day={day} />}
           {day.money && <ByHome day={day} businessId={businessId} />}
           {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
@@ -270,13 +275,13 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-app-text">{worker && nextStop ? 'Other stops' : 'Route'} <span className="text-sm font-medium text-app-text-secondary">{shownRoute.done} of {shownRoute.total} reported done</span></h2>{shownRoute.done < shownRoute.total && <button type="button" className={quietButton} onClick={() => open('late')}><Clock className="h-4 w-4" aria-hidden />Running late</button>}</div>
               {day.routes.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Route date">{day.routes.map((r) => <button key={r.date} type="button" role="tab" aria-selected={r.date === shownRoute.date} onClick={() => setRoute(r.date)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${r.date === shownRoute.date ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong text-app-text'}`}>{r.date_text} ({r.total})</button>)}</div>}
-              <ol className="space-y-2">{shownRoute.stops.map((home, i) => (worker && !ordering && home.id === nextStop?.id ? null : <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} order={{ at: i + 1, shown: ordering, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />))}</ol>
+              <ol className="space-y-2">{shownRoute.stops.map((home, i) => (worker && !ordering && home.id === nextStop?.id ? null : <HomeRow key={home.id} home={home} time={times.get(home.id)} chosen={home.id === homeId} onOpen={() => openHome(home.id)} order={{ at: i + 1, shown: ordering, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />))}</ol>
               {shownRoute.stops.length > 1 && shownRoute.done < shownRoute.total && <button type="button" aria-pressed={ordering} className={quietButton} onClick={() => setOrdering(!ordering)}>{ordering ? 'Keep this order' : 'Change order'}</button>}
               {shownRoute.off_route.length > 0 && <><h3 className="text-sm font-semibold text-app-text-secondary">Off the route until their card is fixed</h3><ul className="space-y-2">{shownRoute.off_route.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></>}
             </section>
           )}
           {groups.map((group) => (
-            <section key={group.key} className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{group.label} <span className="font-medium text-app-text-secondary">{group.homes.length}</span></h2><ul className="space-y-2">{group.homes.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></section>
+            <section key={group.key} className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{group.label} <span className="font-medium text-app-text-secondary">{group.homes.length}</span></h2><ul className="space-y-2">{group.homes.map((home) => <HomeRow key={home.id} home={home} time={times.get(home.id)} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></section>
           ))}
           {groups.length === 0 && onRoute.size === 0 && day.status === 'open' && <Card><Users className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">No homes yet</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Share the link or hang printed cards on the street. {day.invitations_opened > 0 ? `The invitation was opened ${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}.` : ''}</p><button type="button" className={`${crewButton} mt-3`} onClick={() => open('share')}>Share or print</button></Card>}
           {wide && panel && dayCards}

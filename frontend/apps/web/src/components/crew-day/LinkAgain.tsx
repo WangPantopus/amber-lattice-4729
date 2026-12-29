@@ -10,15 +10,16 @@ import PublicFrame from './PublicFrame';
 import { Busy, Card, Field, Problem, StateCard, TextInput, primaryButton, quietButton } from './parts';
 
 /** Why a private link opens nothing any more, in the server's words where it has some. */
-export interface GoneLink { why: 'off' | 'account' | 'unknown'; title: string; text: string }
+export interface GoneLink { why: 'off' | 'ended' | 'account' | 'unknown'; title: string; text: string }
 
-/** Whether this refusal means that the link itself is no good (replaced, taken into an account, or never one). Null for anything else. */
+/** Whether this refusal means that the link itself is no good (replaced, ended, taken into an account, or never one). Null for anything else. */
 export function goneLink(error: unknown): GoneLink | null {
   const { status, code, message } = apiError(error);
   const title = (error as { data?: { title?: string } })?.data?.title;
   // The server's sentence begins with its title, for a page that shows only one of them.
   const rest = title && message.startsWith(`${title}. `) ? message.slice(title.length + 2) : message;
   if (status === 410 && code === 'LINK_OFF') return { why: 'off', title: title ?? 'This link no longer works', text: rest };
+  if (status === 410 && code === 'LINK_ENDED') return { why: 'ended', title: title ?? 'This link has ended', text: rest };
   if (status === 410 && code === 'LINK_IN_ACCOUNT') return { why: 'account', title: title ?? 'This visit is in an account now', text: rest };
   if (status === 404) return { why: 'unknown', title: "This link doesn't open a visit", text: 'Check that it is the whole link, or ask for a new one.' };
   return null;

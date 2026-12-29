@@ -57,7 +57,12 @@ async function loadBooking(bookingId) {
 /** The booking and its day, for its own household only. */
 async function householdBooking(bookingId, who) {
   let booking = await loadBooking(bookingId);
-  if (who.token && booking && booking.status !== 'unverified') booking = await guests.startNext(booking, who.token) || booking;
+  if (who.token && booking && booking.status !== 'unverified') {
+    // Which of its links this is: the one in use, or the next one, opened for the first time.
+    const version = guests.opens(booking, who.token) ? booking.link_version : guests.opens(guests.withNext(booking), who.token) ? booking.link_version + 1 : null;
+    if (version && !booking.household_user_id) await require('./linkEnd').mustLast(booking, await store.getDay(booking.crew_day_id), version);
+    booking = await guests.startNext(booking, who.token) || booking;
+  }
   const mine = booking && booking.status !== 'unverified' && ((who.userId && String(booking.household_user_id) === String(who.userId))
     || (who.token && guests.opens(booking, who.token)));
   if (!mine) throw (who.token && booking?.status !== 'unverified' && guests.closed(booking, who.token)) || bookingNotFound();
@@ -663,13 +668,6 @@ async function setAccess(bookingId, who, body = {}) {
   return updated;
 }
 
-/** PATCH /bookings/:id { remind_next_season } */
-async function remindNextSeason(bookingId, who, on) {
-  const { booking } = await householdBooking(bookingId, who);
-  if (booking.status !== 'paid') throw new CrewDayError(409, 'NOT_EDITABLE', 'We can remind you once this visit is paid.');
-  return transition(booking, ['paid'], { remind_next_season: Boolean(on) });
-}
-
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
 async function useCard(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
@@ -700,6 +698,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard, payAgain,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };
