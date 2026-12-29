@@ -330,7 +330,7 @@ public struct BusinessCatalogView: View {
                 onMove: { direction in Task { await viewModel.move(itemId: row.id, direction: direction) } },
                 onCopy: { open(.copy(row), beside: beside) },
                 onStatus: { status in Task { await viewModel.setStatus(status, of: row) } },
-                onLink: viewModel.knowsPage ? { linked = row } : nil,
+                onLink: linkAction(row),
                 onDelete: { pendingDelete = row },
                 isOpen: beside && form.item?.id == row.id,
                 archiveQuestion: archiveQuestion
@@ -365,6 +365,12 @@ public struct BusinessCatalogView: View {
 // MARK: - Dock
 
 private extension BusinessCatalogView {
+    /// Opens an item's link and code, once it is known whether the business's page is published.
+    func linkAction(_ row: BusinessCatalogItemRow) -> (@MainActor () -> Void)? {
+        guard viewModel.knowsPage else { return nil }
+        return { linked = row }
+    }
+
     func dock(beside: Bool) -> some View {
         Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
