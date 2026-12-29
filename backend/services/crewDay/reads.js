@@ -73,7 +73,8 @@ function offer(day) {
     commitment: day.commitment, confirmed: Boolean(day.confirmed_at), min_homes: day.min_homes, decide_by: day.decide_by,
     decide_by_text: day.decide_by ? rules.formatDeadline(day.decide_by, day.timezone) : null,
     included: day.included || [], excluded: day.excluded || [], outside_only: day.outside_only, prep_note: day.prep_note, reply_hours: day.reply_hours,
-    tax_included: day.tax_rate_bp > 0, price_from: lowest ? option(lowest) : null,
+    // Only what the crew said itself: false also stands for a crew that said nothing.
+    tax_included: day.tax_rate_bp > 0, not_taxed: !(day.tax_rate_bp > 0) && day.pilot?.not_taxed === true, price_from: lowest ? option(lowest) : null,
     price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(option), rain_date: rainDate(day),
   };
 }

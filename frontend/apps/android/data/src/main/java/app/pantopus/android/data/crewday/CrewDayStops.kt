@@ -1,6 +1,7 @@
 package app.pantopus.android.data.crewday
 
 import android.content.Context
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.storage.ChatFileCipher
@@ -42,6 +43,8 @@ data class CrewDayKeptStop(
     val pressedAt: Long = 0,
     /** Why the server refused it, in its words; it isn't sent again without the person. */
     val problem: String? = null,
+    /** The crew's manager, kept with the stop: it is needed most where there is no signal to ask for it. */
+    val manager: CrewDayPhoneDto? = null,
 ) {
     val isHurt: Boolean get() = reason == HURT
 

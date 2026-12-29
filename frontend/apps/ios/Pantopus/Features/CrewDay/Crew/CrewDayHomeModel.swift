@@ -29,6 +29,8 @@ final class CrewDayHomeModel {
         case problem
         /// Extra work, with its price for the household or without one for a manager.
         case extra(prices: Bool)
+        /// Damage that was there before the crew came.
+        case damage
         /// The crew's answer to a report.
         case answer(CrewDayCaseStep)
 
@@ -86,6 +88,7 @@ final class CrewDayHomeModel {
     func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
         let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time"]
         sheet = nil
+        if asked == .damage, page.home.offers("stop") { return open(.damage) }
         // Extra work is priced by whoever may, and told to them by everybody else.
         let keys = asked == .extra ? ["extra", "extra_note"] : [steps[asked]].compactMap { $0 }
         guard let key = keys.first(where: { key in page.home.actions.contains { $0.key == key } }) else { return }
@@ -103,8 +106,12 @@ final class CrewDayHomeModel {
     }
 
     func openExtra(prices: Bool) {
+        open(.extra(prices: prices))
+    }
+
+    func open(_ next: Sheet) {
         problem = nil
-        sheet = .extra(prices: prices)
+        sheet = next
     }
 
     func close() {
@@ -153,7 +160,9 @@ final class CrewDayHomeModel {
         case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
-        default: return nil
+        default:
+            guard let tap = CrewDayTap(key) else { return nil }
+            return { Task { await self.run(key, tap.endpoint(home: self.homeId), done: tap.said) } }
         }
     }
 
@@ -161,5 +170,37 @@ final class CrewDayHomeModel {
     static func onTheWay(home id: String, minutes: Int) -> Endpoint {
         let from = Date().addingTimeInterval(TimeInterval(minutes * 60))
         return CrewDayCrewEndpoints.onTheWay(home: id, from: from, to: from.addingTimeInterval(30 * 60))
+    }
+}
+
+extension CrewDayHomeDTO {
+    /// The server offers this step here now.
+    func offers(_ step: String) -> Bool {
+        actions.contains { $0.key == step }
+    }
+}
+
+/// A step that a tap does, with nothing to write, and what is said after it.
+enum CrewDayTap: String {
+    case here, skip, accessRestored = "access_restored"
+
+    init?(_ key: String) {
+        self.init(rawValue: key)
+    }
+
+    var said: String {
+        switch self {
+        case .here: "They know you're here."
+        case .skip: "Skipped for now. It's last on today's route."
+        case .accessRestored: "You can go back in."
+        }
+    }
+
+    func endpoint(home id: String) -> Endpoint {
+        switch self {
+        case .here: CrewDayStopEndpoints.here(home: id)
+        case .skip: CrewDayStopEndpoints.skip(home: id)
+        case .accessRestored: CrewDayStopEndpoints.accessRestored(home: id)
+        }
     }
 }
