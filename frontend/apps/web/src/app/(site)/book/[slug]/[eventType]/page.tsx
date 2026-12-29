@@ -66,10 +66,13 @@ export async function generateMetadata({
 
 export default async function PublicSlotPickerPage({
   params,
+  searchParams,
 }: {
   params: Promise<RouteParams>;
+  searchParams: Promise<{ host?: string }>;
 }) {
   const { slug, eventType } = await params;
+  const { host: requestedHost } = await searchParams;
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
@@ -147,7 +150,9 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
-      placeTimezone={page.timezone}
+          key={requestedHost || "anyone"}
+          requestedHost={requestedHost || null}
+          placeTimezone={page.timezone}
           slug={slug}
           eventTypeSlug={eventType}
           eventType={et}
