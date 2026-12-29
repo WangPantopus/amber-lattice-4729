@@ -125,10 +125,6 @@ internal fun StorefrontItemSheet(
                 }
                 item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-                if (!item.canAdd) {
-                    SoldOutNow(wasInBag = before != null, onBack = onDismiss)
-                    return@Column
-                }
                 item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
                     ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
                 }
@@ -169,6 +165,7 @@ internal fun StorefrontItemSheet(
                 CommerceButton(
                     title =
                         when {
+                            !item.canAdd -> "Sold out"
                             missing != null -> "Choose ${missing.name.lowercase()}"
                             before != null -> "Update bag · $total"
                             else -> "Add to bag · $total"
@@ -188,27 +185,6 @@ internal fun StorefrontItemSheet(
             }
         }
     }
-}
-
-/** Nothing of it can be ordered: why, and the way back. */
-@Composable
-private fun SoldOutNow(
-    wasInBag: Boolean,
-    onBack: () -> Unit,
-) {
-    Text(
-        if (wasInBag) "It sold out while it was in your bag. Take it out to go on." else "It's sold out right now.",
-        color = commercePalette.textSecondary,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        modifier = Modifier.testTag("storefront.itemSheet.soldOut"),
-    )
-    CommerceButton(
-        title = if (wasInBag) "Back to your bag" else "Close",
-        onClick = onBack,
-        minHeight = 52.dp,
-        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.back"),
-    )
 }
 
 @Composable
