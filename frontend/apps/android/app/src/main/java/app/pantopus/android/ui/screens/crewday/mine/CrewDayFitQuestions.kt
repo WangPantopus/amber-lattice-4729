@@ -23,7 +23,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** A home's answers when it asks or joins; null is "Not sure", which is an answer too. */
-internal data class CrewDayAnswers(
+data class CrewDayAnswers(
     val stories: Int? = null,
     val guards: Boolean? = null,
     val days: String = ANY,
