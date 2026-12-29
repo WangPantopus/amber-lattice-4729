@@ -137,6 +137,30 @@ function taxInside(totalCents, taxRateBp) {
   return rate > 0 ? totalCents - Math.round((totalCents * 10000) / (10000 + rate)) : 0;
 }
 
+// ── Extra work ──────────────────────────────────────────────────
+// Kept on the booking as `extra`: { id, status, … } the latest proposal, `holds` one entry for each approved extra whose
+// money is held apart from the visit's own hold, `note` what a worker told whoever sets prices.
+const EXTRA_ANSWER_MINUTES = 10;
+
+const extraExpiresAt = (extra) => extra.expires_at || DateTime.fromISO(extra.sent_at).plus({ minutes: EXTRA_ANSWER_MINUTES }).toUTC().toISO();
+/** The household can still answer it: sent, on a visit still to be done, and in time by this server's clock. */
+const extraOpen = (b, now = Date.now()) => b.extra?.status === 'open' && ON_ROUTE.includes(b.status) && Date.parse(extraExpiresAt(b.extra)) > now;
+
+/** Approved extras with a hold of their own: [{ id, label, amount_cents, tax_cents, invoice_id, expires_at, paid, … }]. */
+const extraHolds = (b) => b.extra?.holds || [];
+
+/** The part of a home's agreement its first hold is for: all of it but the extras held apart. */
+function basePart(b) {
+  const holds = extraHolds(b);
+  if (!holds.length) return b;
+  const apart = new Set(holds.map((h) => h.id));
+  const sum = (key) => holds.reduce((total, h) => total + h[key], 0);
+  return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
+}
+
+/** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
+const dueCents = (b) => b.price_cents - extraHolds(b).reduce((total, h) => total + (h.paid ? h.amount_cents : 0), 0);
+
 // ── Copy formats (01-spec.md "Copy") ────────────────────────────
 // "Tue, Nov 17"
 function formatDay(date, { long = false } = {}) {
@@ -268,6 +292,12 @@ module.exports = {
   hoursUntil,
   formatDeadline,
   taxInside,
+  EXTRA_ANSWER_MINUTES,
+  extraExpiresAt,
+  extraOpen,
+  extraHolds,
+  basePart,
+  dueCents,
   todayIn,
   formatDay,
   formatMonth,
