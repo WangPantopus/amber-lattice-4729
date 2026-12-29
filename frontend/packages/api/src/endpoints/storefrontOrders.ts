@@ -10,7 +10,7 @@
 // ============================================================
 
 import { del, apiRequest, get, patch, post } from '../client';
-import type { CatalogItem } from './businesses';
+import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
 /** What the stock switch answers (team only, so a count is in it). */
@@ -59,7 +59,14 @@ export interface StorefrontCommerce {
   max_schedule_days?: number;
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: number;
+  /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. Absent from an older server. */
+  accepts_at_once?: boolean;
+  /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
+  catalog_unread?: boolean;
 }
+
+/** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
 
 // ---- The business's settings ----
 
@@ -503,8 +510,13 @@ export interface OrderErrorDetails {
   resume_at?: string | null;
   cap_cents?: number;
   cap_text?: string;
-  order_id?: string;
+  /** `ORDER_REQUEST_REUSED`: the order that request made, null when it is somebody else's. */
+  order_id?: string | null;
   current_status?: OrderStatus | (string & {});
+  /** The same: how that order is paid. */
+  payment_mode?: OrderPaymentMode;
+  /** The same, to the guest who made it: opens it. */
+  guest_receipt_token?: string;
   reason?: string;
 }
 

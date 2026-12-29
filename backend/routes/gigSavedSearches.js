@@ -10,13 +10,30 @@ const express = require('express');
 const Joi = require('joi');
 const { canonicalGigCategory } = require('../services/magicTaskService');
 
+const { clinicalDirectoryMessage } = require('../utils/clinicalDirectory');
+const { adultRefusal } = require('../services/gigEligibility');
+
 const router = express.Router();
+router.use('/saved-searches', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 
 const MAX_SAVED_SEARCHES = 20;
+
+// Keep the existing adult confirmation at offer time. A known minor cannot start alerts.
+// Pausing or deleting an old search must always be possible.
+async function saveRefusal(userId, { name, search, category }) {
+  const message = clinicalDirectoryMessage(name, search, category)
+    || clinicalDirectoryMessage(name) || clinicalDirectoryMessage(search) || clinicalDirectoryMessage(category);
+  if (message) return { status: 422, body: { code: 'DIRECTORY_ONLY', error: message } };
+  const refusal = await adultRefusal(userId, 'make an offer');
+  return refusal?.body?.code === 'ADULT_CONFIRM_NEEDED' ? null : refusal;
+}
 
 const createSavedSearchSchema = Joi.object({
   name: Joi.string().max(120).allow('', null).optional(),
@@ -83,6 +100,8 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
   const userId = req.user.id;
   try {
     const body = req.body;
+    const refusal = await saveRefusal(userId, body);
+    if (refusal) return res.status(refusal.status).json(refusal.body);
     const row = {
       user_id: userId,
       name: body.name || null,
@@ -148,6 +167,19 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
  */
 router.patch('/saved-searches/:id', verifyToken, validate(updateSavedSearchSchema), async (req, res) => {
   try {
+    const pauseOnly = req.body.notify === false && Object.keys(req.body).length === 1;
+    if (!pauseOnly) {
+      const { data: current, error: readError } = await supabaseAdmin
+        .from('GigSavedSearch')
+        .select('name, search, category')
+        .eq('id', req.params.id)
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (!current) return res.status(404).json({ error: 'Saved search not found' });
+      const refusal = await saveRefusal(req.user.id, { ...current, ...req.body });
+      if (refusal) return res.status(refusal.status).json(refusal.body);
+    }
     const { data, error } = await supabaseAdmin
       .from('GigSavedSearch')
       .update(req.body)
