@@ -231,10 +231,17 @@ function uuidFrom(key) {
  *   - captured: refunded in full, once (a fixed request id per attempt, up to three, then a person is told).
  * Answers 'released', 'refunded', 'pending' or 'none'. Never throws.
  */
-async function settleClosed(order) {
+const settleClosed = async (order) => (await settleEnded(order)).card;
+
+/** The same, answering both halves: { card: as settleClosed, restBack: whether its reward and gift card money are all back }. Never throws. */
+async function settleEnded(order) {
   // Its reward, its gift card's hold (or the tender itself, once taken) and the stamp it earned go back first,
   // whether or not a card was ever asked for anything (Phase C1; never throws, and safe to repeat).
-  await tender().settleClosed(order);
+  const restBack = await tender().settleClosed(order);
+  return { card: await settleCard(order), restBack };
+}
+
+async function settleCard(order) {
   try {
     if (!order.payment_id || !RELEASED_ORDER.includes(order.status)) return 'none';
     let payment = await readPayment(order.payment_id);
@@ -442,5 +449,5 @@ async function releasable(payment, nowMs = Date.now()) {
 
 module.exports = {
   isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isKept, afterCaptured,
-  settleClosed, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
+  settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };

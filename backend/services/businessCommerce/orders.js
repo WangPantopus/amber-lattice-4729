@@ -377,8 +377,8 @@ async function close(order, to, { from, patch = {}, by }) {
   const moved = await transition(order.id, from, to, patch);
   if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
   if (moved.changed) {
-    const settled = await payments.settleClosed(moved.order);
-    await events.closed(moved.order, { by, settling: settled === 'pending' }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+    const settled = await payments.settleEnded(moved.order);
+    await events.closed(moved.order, { by, settled }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   }
   return moved.order;
 }
@@ -1075,8 +1075,8 @@ async function cancelPaid(order, words, actorId) {
     ended = (noted.ok && noted.order) || moved.order;
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
-  await tender.settleClosed(ended);
-  await events.closed(ended, { by: 'business' }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  const restBack = await tender.settleClosed(ended);
+  await events.closed(ended, { by: 'business', settled: { card: 'refunded', restBack } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
 }
 
