@@ -534,6 +534,8 @@ export interface GuestOrderOutline {
   accept_deadline_at: string | null;
   business: { id: string; name: string; username: string | null; logo_url: string | null };
   is_guest: boolean;
+  /** Of one that ended: whether nothing of it is left on a card. */
+  card_settled?: boolean;
 }
 export type GuestOrderAnswer =
   | { needs_proof: true; order: GuestOrderOutline; claimed?: boolean }

@@ -320,9 +320,9 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
 
 /**
  * An order as its link alone shows it (guestProof.js): the shop, and how far it is. Nothing of what was bought, what it cost,
- * its number, when it is for, or where to pick it up.
+ * its number, when it is for, or where to pick it up. `card_settled`, of one that ended: whether nothing of it is left on a card.
  */
-function guestOutline(order, business) {
+function guestOutline(order, business, payment = null) {
   return {
     id: order.id,
     status: order.status,
@@ -332,6 +332,7 @@ function guestOutline(order, business) {
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
     business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
     is_guest: !order.customer_user_id,
+    ...(RELEASED.includes(order.status) ? { card_settled: ['released', 'refunded', 'not_collected'].includes(paymentState(order, payment)) } : {}),
   };
 }
 
