@@ -36,11 +36,11 @@ async function candidateIdFor(user, businessId, permission = 'quotes.manage') {
 
 /**
  * A dispatch brought into step with Wave C and the clock before anyone reads it (quoteLink.reconcile), and a confirmed
- * one given its turn at the home's record (lifecycle.record). Never throws: unread, the row is answered as it is.
+ * one recorded for the business (lifecycle.record). Never throws: unread, the row is answered as it is.
  */
 async function upToDate(row) {
   const now = await require('./quoteLink').reconcile(row);
-  // A confirmed job: a payout still held from "Something's wrong" is released, and the home's record gets its turn.
+  // A confirmed job: a payout still held from "Something's wrong" is released, and the business contact is recorded.
   if (['confirmed', 'recorded'].includes(now.status)) await require('./lifecycle').releaseAfterConfirm(now);
   return now.status === 'confirmed' ? require('./lifecycle').record(now) : now;
 }
@@ -174,7 +174,7 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20, or
   if (!rows.length) return { dispatches: [], next_cursor: null };
   // Each one as it stands now; one that just closed stays on this page (the next read lists it under closed).
   // Only a request that can still move is brought into step with Wave C and the clock, a few at a time. A confirmed
-  // job's held payout and its home record are the single read's (upToDate), never a list's.
+  // job's held payout and its customer record are the single read's (upToDate), never a list's.
   const fresh = await store.inTurns(rows, 5, (row) => (store.ACTIVE.includes(row.status) ? require('./quoteLink').reconcile(row) : row));
   fresh.forEach((row, index) => { rows[index] = row; });
   const invites = await store.invitesOf(rows.map((row) => row.id));

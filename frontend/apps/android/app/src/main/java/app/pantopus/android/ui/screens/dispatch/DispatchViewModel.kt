@@ -381,7 +381,7 @@ class DispatchViewModel
         // ─── The requester: done, something's wrong, cancel ──────────────
 
         fun confirm() =
-            simple(BUSY_CONFIRM, "Couldn't confirm it. Try again.", "Thanks. It's saved to your home's record.") {
+            simple(BUSY_CONFIRM, "Couldn't confirm it. Try again.", "Work confirmed.") {
                 repo.confirm(dispatchId)
             }
 
