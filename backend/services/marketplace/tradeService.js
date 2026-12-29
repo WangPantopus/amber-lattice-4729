@@ -8,6 +8,9 @@
  * An accepted trade holds each of its listings as an accepted offer does (pending_pickup), and the trade's own row says whether that still stands:
  * it is moved from `accepted` once, by whoever is first. Completing it, calling it off, and a listing of it that goes back on sale, away or is deleted
  * (endTradesOf) all ask that one row before any listing changes. So a trade that is completed was still standing, and one that ended can't be.
+ *
+ * A listing is only changed here as it was read (`updated_at`, which every change of the row moves), and it is read before who holds it: whoever comes to hold it after that has
+ * changed it, and then nothing is written over them. A page that was only looked at moves it too, so it is read and tried again a few times.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -62,34 +65,44 @@ async function tradesWith(listingIds, statuses) {
   return data || [];
 }
 
-/** Which of these listings somebody else holds: the buyer of an accepted offer (also while their card is being charged), or another trade that was accepted later than this one. */
+/** Which of these listings somebody else holds: the buyer of an accepted offer (also while their card is being charged: the offer reads `completed` then, and is accepted again when nothing was charged), or another trade that was accepted later than this one. */
 async function heldForOthers(trade) {
   const ids = listingIdsOf(trade);
   const [{ data: offers, error }, trades] = await Promise.all([
-    supabaseAdmin.from('ListingOffer').select('listing_id').in('listing_id', ids).eq('status', 'accepted').or('ending.is.null,ending.eq.charging').limit(1000),
-    tradesWith(ids, ['accepted']),
+    supabaseAdmin.from('ListingOffer').select('listing_id').in('listing_id', ids).or('and(status.eq.accepted,ending.is.null),ending.eq.charging').limit(1000),
+    tradesWith(ids, ['accepted', 'completed']),
   ]);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   const later = trades.filter((one) => one.id !== trade.id && Date.parse(one.responded_at) > Date.parse(trade.responded_at));
   return new Set([...offers.map((offer) => offer.listing_id), ...later.flatMap(listingIdsOf)].filter((id) => ids.includes(id)));
 }
 
+const TRIES = 5;
+const readKept = async (ids) => {
+  const { data, error } = await supabaseAdmin.from('Listing').select('id, updated_at').in('id', ids).eq('status', 'pending_pickup');
+  if (error) throw new Error(`Listings read failed: ${error.message}`);
+  return data;
+};
+/** These rows and no newer ones, in one statement. */
+const asRead = (listings) => listings.map((one) => `and(id.eq.${one.id},updated_at.eq."${one.updated_at}")`).join(',');
+
 /**
- * What a trade that has ended held goes back on sale, but for `except`, whose owner has just said what becomes of it. Only a listing that is still as this read it:
- * one that was sold, put away or promised to somebody else meanwhile stays as it is. Never throws: the trade is over already.
+ * What this trade kept goes back on sale, but for `except`, whose owner has just said what becomes of it. One that was sold, put away or promised to somebody else meanwhile stays
+ * as it is. Never throws: the trade is over already, or never came to be.
  */
-async function releaseTrade(trade, { except = null } = {}) {
+async function releaseTrade(trade, { except = null, only = null } = {}) {
+  let left = (only || listingIdsOf(trade)).filter((id) => id !== except);
   try {
-    const others = await heldForOthers(trade);
-    const ids = listingIdsOf(trade).filter((id) => id !== except && !others.has(id));
-    if (!ids.length) return;
-    const { data, error } = await supabaseAdmin.from('Listing').select('id, updated_at').in('id', ids).eq('status', 'pending_pickup');
-    if (error) throw new Error(error.message);
-    for (const listing of data) {
-      const { error: backError } = await supabaseAdmin.from('Listing').update({ status: 'active', updated_at: new Date().toISOString() })
-        .eq('id', listing.id).eq('status', 'pending_pickup').eq('updated_at', listing.updated_at);
-      if (backError) throw new Error(backError.message);
+    for (let i = 0; i < TRIES && left.length; i += 1) {
+      const kept = await readKept(left);
+      const others = await heldForOthers(trade);
+      const free = kept.filter((one) => !others.has(one.id));
+      if (!free.length) return;
+      const { data: back, error } = await supabaseAdmin.from('Listing').update({ status: 'active', updated_at: new Date().toISOString() }).eq('status', 'pending_pickup').or(asRead(free)).select('id');
+      if (error) throw new Error(error.message);
+      left = free.map((one) => one.id).filter((id) => !back.some((one) => one.id === id));
     }
+    if (left.length) logger.error('trade.release_listings_error', { error: 'changed at every try', tradeId: trade.id, listingIds: left });
   } catch (err) {
     logger.error('trade.release_listings_error', { error: err.message, tradeId: trade.id });
   }
@@ -130,18 +143,6 @@ async function endTradesOf(listing, to) {
 }
 
 // ─── Public API ──────────────────────────────────────────────
-
-// Put listings held by this accept attempt (pending_pickup) back on sale when it can't finish.
-// A failed rollback is logged, since the caller is already failing.
-async function releaseHeldListings(listingIds) {
-  if (!listingIds || listingIds.length === 0) return;
-  const { error } = await supabaseAdmin
-    .from('Listing')
-    .update({ status: 'active', updated_at: new Date().toISOString() })
-    .in('id', listingIds)
-    .eq('status', 'pending_pickup');
-  if (error) logger.error('trade.release_listings_error', { error: error.message, listingIds });
-}
 
 async function proposeTrade({ targetListingId, proposerId, offeredListingIds, message, cashSupplement }) {
   // 1. Fetch target listing — verify active and open to trades
@@ -263,7 +264,10 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
     // Hold every listing in the trade first: active -> pending_pickup, as an accepted offer does
     // (never 'reserved'). Only active listings match, so a listing already promised elsewhere stops the accept, and a
     // failed write fails it instead of leaving the listings on sale.
-    const listingIds = [trade.target_listing_id, ...(trade.offered_listing_ids || [])];
+    const listingIds = listingIdsOf(trade);
+    // When this yes was given: put back again, an item stays with whoever came to hold it after that.
+    const at = new Date().toISOString();
+    const giveUp = (ids) => (ids.length ? releaseTrade({ ...trade, responded_at: at }, { only: ids }) : null);
     const { data: held, error: holdErr } = await supabaseAdmin
       .from('Listing')
       .update({ status: 'pending_pickup', updated_at: new Date().toISOString() })
@@ -273,7 +277,7 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
 
     if (holdErr) throw new Error(`Failed to hold the trade's listings: ${holdErr.message}`);
     if (!held || held.length !== listingIds.length) {
-      await releaseHeldListings((held || []).map(l => l.id));
+      await giveUp((held || []).map((l) => l.id));
       const err = new Error('A listing in this trade is no longer available');
       err.status = 409;
       throw err;
@@ -281,11 +285,11 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
 
     // Update trade status
     const { trade: updated, error: updateErr, refused } = await moveTrade(
-      tradeId, 'proposed', { status: 'accepted', responded_at: new Date().toISOString() }, 'Trade is no longer pending',
+      tradeId, 'proposed', { status: 'accepted', responded_at: at }, 'Trade is no longer pending',
     );
 
     if (updateErr) {
-      await releaseHeldListings(listingIds);
+      await giveUp(listingIds);
       if (refused) throw updateErr;
       throw new Error(`Failed to accept trade: ${updateErr.message}`);
     }
@@ -343,11 +347,13 @@ async function completeTrade({ tradeId, userId }) {
 
   // Only while each item is still kept for this very trade: one that went back on sale, or is somebody else's by now, isn't theirs to mark sold.
   const tradedIds = listingIdsOf(trade);
-  const [{ data: kept, error: keptErr }, others] = await Promise.all([
-    supabaseAdmin.from('Listing').select('id').in('id', tradedIds).eq('status', 'pending_pickup'), heldForOthers(trade)]);
-  if (keptErr) throw new Error(`Failed to read the trade's listings: ${keptErr.message}`);
   const over = () => refuse(409, 'TRADE_OVER', 'An item in this trade isn’t kept for it any more, so it can’t be completed. You can call the trade off.');
-  if (kept.length !== tradedIds.length || others.size) throw over();
+  const standing = async () => {
+    const kept = await readKept(tradedIds);
+    return kept.length === tradedIds.length && !(await heldForOthers(trade)).size ? kept : null;
+  };
+  let kept = await standing();
+  if (!kept) throw over();
 
   // The one step that decides: calling it off, or putting an item back on sale, asks this same row first.
   const { trade: updated, error: updateErr, refused } = await moveTrade(
@@ -358,25 +364,33 @@ async function completeTrade({ tradeId, userId }) {
   if (refused) throw updateErr;
   if (updateErr) throw new Error(`Failed to complete trade: ${updateErr.message}`);
 
-  // Mark every listing in the trade as gone: 'sold', which the screens and the money flow read (never 'traded').
+  // Mark every listing in the trade as gone: 'sold', which the screens and the money flow read (never 'traded'). All of them as they were read, or none.
   const now = new Date().toISOString();
-  const { data: sold, error: soldErr } = await supabaseAdmin
-    .from('Listing')
-    .update({ status: 'sold', sold_at: now, updated_at: now })
-    .in('id', tradedIds)
-    .eq('status', 'pending_pickup')
-    .select('id');
+  let failed = null;
+  let done = false;
+  try {
+    for (let i = 0; i < TRIES && kept && !done; i += 1) {
+      const { data: sold, error: soldErr } = await supabaseAdmin.from('Listing').update({ status: 'sold', sold_at: now, updated_at: now }).eq('status', 'pending_pickup').or(asRead(kept)).select('id');
+      if (soldErr) throw new Error(soldErr.message);
+      done = sold.length === tradedIds.length;
+      if (done) break;
+      if (sold.length) {
+        const { error: undoErr } = await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() }).in('id', sold.map((one) => one.id)).eq('status', 'sold').eq('sold_at', now);
+        if (undoErr) throw new Error(undoErr.message);
+      }
+      kept = await standing();
+    }
+  } catch (err) { failed = err; }
 
-  if (soldErr || sold.length !== tradedIds.length) {
-    if (sold?.length) await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() }).in('id', sold.map((one) => one.id)).eq('status', 'sold').eq('sold_at', now);
+  if (!done) {
     const { error: revertErr } = await supabaseAdmin
       .from('ListingTrade')
       .update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
       .eq('id', tradeId)
       .eq('status', 'completed');
     if (revertErr) logger.error('trade.complete.revert_error', { error: revertErr.message, tradeId });
-    if (!soldErr) throw over();
-    throw new Error(`Failed to mark the trade's listings sold: ${soldErr.message}`);
+    if (!failed) throw over();
+    throw new Error(`Failed to mark the trade's listings sold: ${failed.message}`);
   }
 
   // Nobody else who had begun to pay for one of them can have it now, as with every other sale.
