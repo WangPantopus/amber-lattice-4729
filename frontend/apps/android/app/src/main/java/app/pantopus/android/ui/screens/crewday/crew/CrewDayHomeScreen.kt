@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,25 +49,43 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.launch
 
 @Composable
 fun CrewDayHomeScreen(
     onBack: () -> Unit,
-    /** The step it was opened for ("Add photos and report done" on the next stop). */
+    /** The step it was opened for, by a notice or an older link. */
     step: String?,
+    /** The report of the finished work, a page of its own. */
+    onReport: (businessId: String, homeId: String) -> Unit,
     viewModel: CrewDayHomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
+    val scope = rememberCoroutineScope()
     var sheet by rememberSaveable { mutableStateOf(step?.takeIf { it in CREW_SHEETS }) }
+    var reporting by rememberSaveable { mutableStateOf(step == CrewDayHomeViewModel.DONE) }
+
+    fun report(home: CrewDayHomeDto) {
+        scope.launch {
+            viewModel.beginReport(home)
+            onReport(viewModel.businessId, home.id)
+        }
+    }
+    val opened = state.loaded
+    LaunchedEffect(opened?.id) {
+        if (reporting && opened != null) {
+            reporting = false
+            if (opened.actions.any { it.key == CrewDayHomeViewModel.DONE }) report(opened)
+        }
+    }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             sheet = null
-            // The work is reported: back to the route, which shows the next stop.
-            if (done.key == CrewDayHomeViewModel.DONE) onBack() else done.notice?.let(toast::success)
+            done.notice?.let(toast::success)
         }
     }
 
@@ -74,13 +93,23 @@ fun CrewDayHomeScreen(
         viewModel.clearProblem()
         sheet = key
     }
-    CrewDayPage(state.loaded?.label ?: "Home", onBack, state, viewModel::load, "crewDay.home", toast, crew = true) { home ->
+    CrewDayPage(
+        state.loaded?.label ?: "Home",
+        onBack,
+        state,
+        viewModel::load,
+        "crewDay.home",
+        toast,
+        crew = true,
+        above = { CrewDayUnsentReports(onReport, homeId = viewModel.id) },
+    ) { home ->
         CrewDayColumn(stands = home.state.key) {
             HomeHead(home)
             if (sheet == null) CrewDayProblem(problem)
             HomeSteps(home, busy) { key ->
                 when (key) {
                     "start" -> viewModel.startWork()
+                    CrewDayHomeViewModel.DONE -> report(home)
                     "withdraw_extra" -> viewModel.withdrawExtra()
                     else -> open(key)
                 }
@@ -165,8 +194,8 @@ internal fun WhereAndHow(home: CrewDayHomeDto) {
 private val ON_ROUTE_GROUPS = setOf("reserved", "ready", "waiting")
 
 /** The steps this build knows; a new one from the server is left out. */
-internal val CREW_SHEETS = setOf("quote", "decline", "release", "extra", "new_time", "on_the_way", "cant_get_in", "done")
-private val CREW_STEPS = CREW_SHEETS + setOf("start", "withdraw_extra")
+internal val CREW_SHEETS = setOf("quote", "decline", "release", "extra", "new_time", "on_the_way", "cant_get_in")
+private val CREW_STEPS = CREW_SHEETS + setOf("start", "withdraw_extra", "done")
 
 /** The steps of the day itself: while there is one, it stands alone and the rest wait behind "More". */
 internal val DAY_STEPS = setOf("on_the_way", "start", "done")

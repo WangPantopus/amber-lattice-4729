@@ -94,9 +94,12 @@ data class CrewDaysTabActions(
     /** The business's page, to publish it. */
     val onPublish: (businessId: String) -> Unit,
     val onPayouts: (businessId: String) -> Unit,
+    /** A report that is only on this phone. */
+    val onReport: (businessId: String, homeId: String) -> Unit,
 )
 
 @Composable
+@Suppress("LongMethod")
 fun CrewDaysTab(
     actions: CrewDaysTabActions,
     viewModel: CrewDaysTabViewModel = hiltViewModel(),
@@ -119,7 +122,16 @@ fun CrewDaysTab(
             done.notice?.let(toast::success)
         }
     }
-    CrewDayPage("Crew Days", actions.onBack, state, viewModel::load, "crewDays.crew", toast, crew = true) { list ->
+    CrewDayPage(
+        "Crew Days",
+        actions.onBack,
+        state,
+        viewModel::load,
+        "crewDays.crew",
+        toast,
+        crew = true,
+        above = { CrewDayUnsentReports(actions.onReport, businessId) },
+    ) { list ->
         val open: (CrewDayRowDto) -> Unit = { actions.onOpenDay(businessId, it.id) }
         val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
         CrewDayColumn {
