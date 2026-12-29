@@ -115,7 +115,7 @@ final class FewFoundModel {
             try await ask()
         } catch let APIError.clientError(status, message) where status == 400 {
             // The server's own words: "You can watch for up to 10 things at a time…".
-            problem = message ?? failed
+            problem = APIError.friendlyClientMessage(message) ?? failed
         } catch {
             problem = failed
         }
