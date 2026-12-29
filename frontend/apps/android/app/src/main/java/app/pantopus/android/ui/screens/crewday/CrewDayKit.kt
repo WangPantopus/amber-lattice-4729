@@ -30,9 +30,11 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.data.api.models.crewday.CrewDayPaidRoutesDto
 import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -147,3 +149,10 @@ fun CrewDayCaution(
 )
 
 private fun Modifier.crewDayBox(color: Color): Modifier = clip(RoundedCornerShape(Radii.lg)).background(color)
+
+/** New paid visits are paused for now: the server's own words. What is booked goes on. */
+@Composable
+fun CrewDayPaused(paid: CrewDayPaidRoutesDto?) {
+    if (paid == null || paid.open || paid.text.isNullOrBlank()) return
+    CrewDayStateCard("neutral", paid.text, null, Modifier.testTag("crewDay.paused"), icon = PantopusIcon.PauseCircle)
+}

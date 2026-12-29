@@ -40,6 +40,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPair
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -185,6 +186,7 @@ fun CrewDayVisitScreen(
                         VisitHead(page)
                         Share(page)
                         Report(page)
+                        if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
                         CrewDayProblem(said)
                         val otherCard by viewModel.extraCard.collectAsStateWithLifecycle()

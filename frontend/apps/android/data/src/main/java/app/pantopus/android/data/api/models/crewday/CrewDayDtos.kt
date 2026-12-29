@@ -79,6 +79,13 @@ data class CrewDayCardDto(
     val progress: CrewDayProgressDto? = null,
 )
 
+/** Whether new paid visits can be taken now, and why not, in words for whoever reads it. Missing: as before, they can. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPaidRoutesDto(
+    val open: Boolean = true,
+    val text: String? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayViewerDto(
     /** `crew`, `household` or `none`. */
@@ -115,6 +122,7 @@ data class CrewDayOfferDto(
     val card: CrewDayCardDto? = null,
     val viewer: CrewDayViewerDto? = null,
     @Json(name = "can_share") val canShare: Boolean = false,
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -341,6 +349,7 @@ data class CrewDayVisitDto(
     val thread: List<CrewDayThreadItemDto> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
     val calendar: CrewDayCalendarDto? = null,
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 /** A visit in a list: Your Crew Days and Today. */

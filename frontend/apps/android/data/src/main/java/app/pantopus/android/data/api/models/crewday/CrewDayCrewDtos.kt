@@ -66,6 +66,7 @@ data class CrewDayListDto(
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 /** The crew's other work that day, as hours. */
@@ -248,6 +249,7 @@ data class CrewDayDetailDto(
     @Json(name = "cancel_text") val cancelText: String? = null,
     @Json(name = "past_customers") val pastCustomers: Int = 0,
     @Json(name = "invitations_opened") val invitationsOpened: Int = 0,
+    @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
 )
 
 /** How many homes a step about the whole day reached. */
