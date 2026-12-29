@@ -17,7 +17,7 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
     <Link href={dayHref(businessId, day.id)} className="block p-4 first:rounded-t-2xl last:rounded-b-2xl hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-business">
       <span className="flex items-start gap-3">
         {day.status === 'draft' ? <Pencil className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden /> : <Truck className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden />}
-        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span><Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
+        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span>{day.service_date === dayFromNow(0) && <Chip tone="info">Today</Chip>}<Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
           <span className="block text-sm leading-5 text-app-text-secondary">{day.title}, {day.window_text}</span>
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
@@ -111,7 +111,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </StateCard>
       )}
       {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={list.paid_routes.text} />}
-      {(list.needs_you.length > 0 || chosen.length > 0) && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Needs you</h3>{chosen.map(street)}{list.needs_you.length > 0 && rows(list.needs_you)}</section>}
+      {(list.needs_you.length > 0 || chosen.length > 0) && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Needs you</h3>{chosen.map(street)}{list.needs_you.length > 0 && rows([...list.needs_you].sort((a, b) => Number(b.service_date === now) - Number(a.service_date === now)))}</section>}
       {group('Today', today)}
       {group('Still open from before', before)}
       {group('Coming up', later)}
