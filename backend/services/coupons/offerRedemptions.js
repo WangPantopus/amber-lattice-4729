@@ -730,14 +730,16 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
     // A partially linked booking must never fall through to invoice cancellation.
     // Pass the original hold through to the locked decision, not just the booking ID.
     const bookingId = payment.booking_id;
-    if (!bookingId || bookingId !== redemption.booking_id || payment.payment_type !== 'booking_payment' || payment.gig_id
+    const reservedUntil = redemption.reserved_until;
+    if (typeof reservedUntil !== 'string' || !Number.isFinite(Date.parse(reservedUntil))
+        || !bookingId || bookingId !== redemption.booking_id || payment.payment_type !== 'booking_payment' || payment.gig_id
         || payment.sold_type !== 'booking' || payment.sold_id !== bookingId || meta?.kind !== 'booking'
         || meta.booking_id !== bookingId || meta.offer_redemption_id !== redemption.id
         || !redemption.merchant_id || meta.business_user_id !== redemption.merchant_id || payment.payee_id !== redemption.merchant_id) {
       throw changed();
     }
     await require('../scheduling/bookingService').letGoCouponCheckout(bookingId, {
-      paymentId: payment.id, paymentIntentId: intentId, redemptionId: redemption.id, payerId: user.id,
+      paymentId: payment.id, paymentIntentId: intentId, redemptionId: redemption.id, payerId: user.id, reservedUntil,
     });
   } else {
     // An invoice for the rest of a booking can use booking pricing. Its sale ID
