@@ -104,7 +104,8 @@ export interface CrewDayDates {
 }
 /** A household's own page. */
 export interface CrewDayVisit {
-  id: string; status: string; is_guest: boolean; contact: { name: string; email: string } | null;
+  id: string; status: string; is_guest: boolean; contact: { name: string; email: string; /** The address with most of it hidden, and when it was proven. */ email_text?: string; verified_text?: string | null; can_change_email?: boolean;
+    /** A code is on its way to another address; the old one stays in use until it is entered. */ email_change?: { email_text: string; expires_text: string | null; resend_seconds: number } | null } | null;
   day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean; card: CrewDayInvitation['card'] | null };
   state: CrewDayState; actions: CrewDayAction[];
   visit: { date: string; window_start: string; window_end: string; text: string; starts_at: string; ends_at: string; off: boolean; eta_text: string | null };
@@ -200,6 +201,13 @@ export const forBusiness = (businessId: string) =>
 // ---- A household ----
 
 export const privateVisit = (token: string) => get<Page>(`${base}/private`, undefined, as(token));
+/** A guest's lost link: the answer is the same whether that address has a visit or not. */
+export const linkAgain = (email: string) => post<{ title: string; text: string }>(`${base}/link-again`, { email }, PUBLIC_PAGE);
+export const visitLinkAgain = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/link-again`, {}, as(who));
+/** Sends a code to another address; nothing changes until it is entered. */
+export const changeEmail = (bookingId: string, email: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/email`, { email }, as(who));
+/** Right: the visit's new private link. The one that was sent along is off from then on. */
+export const changeEmailCode = (bookingId: string, code: string, who: CrewDayHousehold = null) => post<Page & { token: string }>(`${visit(bookingId)}/email-code`, { code }, as(who));
 export const readVisit = (bookingId: string, who: CrewDayHousehold = null) => get<Page>(visit(bookingId), undefined, as(who));
 export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_request_id'>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/details`, data, as(who));
 export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/share-address`, { on }, as(who));
