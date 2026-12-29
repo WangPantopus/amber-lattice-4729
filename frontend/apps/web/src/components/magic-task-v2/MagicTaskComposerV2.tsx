@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Building2, X } from 'lucide-react';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import * as api from '@pantopus/api';
 import { codeOf, isRefusal, wordsIn } from '@/components/deals/words';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
@@ -41,6 +42,11 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
   const draft = preview?.source === text.trim()
     ? { ...preview.response, draft: { ...preview.response.draft, ...wording } }
     : null;
+  // Check locally before mounting the preview, including any corrected public wording.
+  const title = draft?.draft.title ?? wording.title;
+  const description = draft?.draft.description ?? wording.description;
+  const notice = clinicalDirectoryMessage(text) ?? clinicalDirectoryMessage(title, description)
+    ?? clinicalDirectoryMessage(title) ?? clinicalDirectoryMessage(description);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -60,7 +66,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
   // ── Derived state ───────────────────────────────────────
   const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-  const canPost = wordCount >= 3 && !!draft?.draft.title?.trim() && !!draft.draft.description?.trim()
+  const canPost = !notice && wordCount >= 3 && !!draft?.draft.title?.trim() && !!draft.draft.description?.trim()
     && !!selectedLocation && !busy && !receipt;
   const showInspiration = text.trim().length === 0;
 
@@ -89,7 +95,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     setPreview({ source, response });
   }, []);
 
-  const handlePost = useCallback(async () => {
+  const handlePost = async () => {
     if (!draft || !selectedLocation || !canPost || sending.current) return;
 
     // Build location payload. Remote tasks have no physical location, so we send null and the
@@ -162,7 +168,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
       sending.current = false;
       setBusy(false);
     }
-  }, [draft, text, canPost, scheduleType, selectedLocation, priceOption, customPrice, scheduledDate, onClose]);
+  };
 
   const startManually = () => {
     if (sending.current || text.trim()) return;
@@ -198,18 +204,20 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
                 disabled={busy}
               />
 
-              <QuickModifiers
-                scheduleType={scheduleType}
-                onScheduleChange={setScheduleType}
-                selectedLocation={selectedLocation}
-                onSelectedLocationChange={setSelectedLocation}
-                priceOption={priceOption}
-                onPriceChange={setPriceOption}
-                customPrice={customPrice}
-                onCustomPriceChange={setCustomPrice}
-                scheduledDate={scheduledDate}
-                onScheduledDateChange={setScheduledDate}
-              />
+              {!notice && (
+                <QuickModifiers
+                  scheduleType={scheduleType}
+                  onScheduleChange={setScheduleType}
+                  selectedLocation={selectedLocation}
+                  onSelectedLocationChange={setSelectedLocation}
+                  priceOption={priceOption}
+                  onPriceChange={setPriceOption}
+                  customPrice={customPrice}
+                  onCustomPriceChange={setCustomPrice}
+                  scheduledDate={scheduledDate}
+                  onScheduledDateChange={setScheduledDate}
+                />
+              )}
 
               <InspirationPrompts
                 visible={showInspiration}
@@ -219,18 +227,31 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
             {/* Right side — AI panel */}
             <div className="v2-right">
-              <LiveAIPanel
-                text={text}
-                onDraftReady={handleDraftReady}
-                onWordingChange={(field, value) => setWording((kept) => ({ ...kept, [field]: value }))}
-                hasEdits={Object.keys(wording).length > 0}
-                customPrice={priceOption === 'custom' ? customPrice : null}
-                onPost={handlePost}
-                onStartManually={startManually}
-                draft={draft}
-                isPosting={busy}
-                canPost={canPost}
-              />
+              {notice ? (
+                <section role="status" className="m-5 rounded-2xl border border-app-border bg-app-surface p-5 text-app-text">
+                  <Building2 className="mb-3 h-7 w-7 text-app-link" aria-hidden />
+                  <h3 className="text-xl font-semibold">Health care</h3>
+                  <p className="mt-3 text-base">{notice}</p>
+                  <p className="mt-3 text-sm text-app-text-secondary">This request stays out of Tasks.</p>
+                  {Object.keys(wording).length > 0 && (
+                    <button type="button" className="mt-3 min-h-11 font-semibold underline"
+                      onClick={() => setWording({})}>Discard wording edits</button>
+                  )}
+                </section>
+              ) : (
+                <LiveAIPanel
+                  text={text}
+                  onDraftReady={handleDraftReady}
+                  onWordingChange={(field, value) => setWording((kept) => ({ ...kept, [field]: value }))}
+                  hasEdits={Object.keys(wording).length > 0}
+                  customPrice={priceOption === 'custom' ? customPrice : null}
+                  onPost={handlePost}
+                  onStartManually={startManually}
+                  draft={draft}
+                  isPosting={busy}
+                  canPost={canPost}
+                />
+              )}
             </div>
           </div>
         </div>
