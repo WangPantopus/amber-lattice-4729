@@ -414,7 +414,10 @@ private fun Money(
         CrewDayRows(
             listOf(
                 CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText("Pantopus fee (${percent(money.feePct)} before tax)", crewDollars(-money.feeCents)),
+                CrewDayRowText(
+                    if (money.feeMixed) "Pantopus fee" else "Pantopus fee (${percent(money.feePct)} before tax)",
+                    crewDollars(-money.feeCents),
+                ),
             ),
             ink = ink,
             quiet = ink,

@@ -29,6 +29,9 @@ data class CrewDayReadinessDto(
     val missing: List<String> = emptyList(),
     /** An offer for a street that asked needs it; null from an older server. */
     @Json(name = "documents_verified") val documentsVerified: Boolean? = null,
+    /** Whether it may send an offer, and what is missing in words; null from an older server. */
+    @Json(name = "can_offer") val canOffer: Boolean? = null,
+    @Json(name = "offer_text") val offerText: String? = null,
 )
 
 /** The crew's own published catalog price: the only thing a saving is shown against. */
@@ -279,6 +282,8 @@ data class CrewDayRouteDto(
 data class CrewDayMoneyDto(
     val homes: Int = 0,
     @Json(name = "fee_pct") val feePct: Double = 0.0,
+    /** Homes pay different rates: then no one percent is true. */
+    @Json(name = "fee_mixed") val feeMixed: Boolean = false,
     @Json(name = "customer_total_cents") val customerTotalCents: Int = 0,
     @Json(name = "fee_cents") val feeCents: Int = 0,
     @Json(name = "projected_net_cents") val projectedNetCents: Int = 0,

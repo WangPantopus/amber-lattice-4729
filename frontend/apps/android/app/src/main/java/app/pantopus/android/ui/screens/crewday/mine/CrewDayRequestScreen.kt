@@ -162,6 +162,9 @@ fun CrewDayRequestScreen(
         val can = request.can
         CrewDayColumn(stands = "${request.status}${page.role}") {
             RequestHead(request)
+            request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
+                CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
+            }
             if (choosing == null && !answering) CrewDayProblem(problem)
             request.offer?.let { opened ->
                 CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, Modifier.testTag("crewDays.request.day"))

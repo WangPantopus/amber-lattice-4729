@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -216,6 +217,12 @@ class CrewDayEditorViewModel
         }
 
         private fun arg(key: String): String? = kept.get<String>(key)?.takeIf { it.isNotBlank() }
+
+        /** The first day an offer sent now can name; null where the server didn't say, or it isn't an offer. */
+        fun firstOfferDate(ui: CrewDayEditorUi): LocalDate? {
+            val from = ui.list.requests.firstOrNull { offering && it.id == requestId }?.offerFrom ?: return null
+            return (if (ui.form.conditional) from.conditional else from.guaranteed)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        }
 
         fun load() {
             _state.value = CrewDayUiState.Loading

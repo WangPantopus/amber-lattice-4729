@@ -259,12 +259,12 @@ private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
     readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw } != true
 
 /** The server takes an offer only from a crew whose documents were checked. */
-private fun CrewDayListDto.mayOffer(): Boolean = readiness.ready && readiness.documentsVerified != false
+private fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
 
 @Composable
 private fun OffersWait(list: CrewDayListDto) {
     if (list.requests.isEmpty() || !list.readiness.ready || list.mayOffer()) return
-    CrewDayQuiet("You can send offers once your business documents are checked.")
+    CrewDayQuiet(list.readiness.offerText ?: "You can send offers once your business documents are checked.")
 }
 
 @Composable
@@ -283,6 +283,7 @@ private fun AskingStreet(
             )?.let { Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
         request.homesText?.let { CrewDayIconLine(PantopusIcon.Home, "$it want this", style = PantopusTextStyle.small) }
+        request.fitText?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         offer()
         onSetUp?.let { CrewDayButton("Set up a day", it, style = CrewDayButtonStyle.Secondary) }
         CrewDayButton(if (request.anyCrew) "Not for us" else "Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)

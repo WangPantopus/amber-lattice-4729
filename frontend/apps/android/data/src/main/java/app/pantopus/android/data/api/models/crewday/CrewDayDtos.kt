@@ -593,6 +593,21 @@ data class CrewDayNearbyRequestsResponse(
     val requests: List<CrewDayNearbyRequestDto> = emptyList(),
 )
 
+/** The last crew that was chosen and said no, or didn't answer in time. */
+@JsonClass(generateAdapter = true)
+data class CrewDayLastNoDto(
+    val text: String = "",
+    /** The crew's own words. */
+    val note: String? = null,
+)
+
+/** The first dates an offer sent now can name; they move with time. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOfferFromDto(
+    val conditional: String? = null,
+    val guaranteed: String? = null,
+)
+
 /** A day someone asked for: their own ([statusText], [offer]), or as the crew it asked reads it ([months], [note], [center]). */
 @JsonClass(generateAdapter = true)
 data class CrewDayRequestDto(
@@ -623,6 +638,10 @@ data class CrewDayRequestDto(
     @Json(name = "my_offer") val myOffer: CrewDayMyOfferDto? = null,
     @Json(name = "asked_again") val askedAgain: Boolean = false,
     @Json(name = "can_offer") val canOffer: Boolean = false,
+    /** To a crew: what suits all its homes together ("Two stories, weekends suit them"). */
+    @Json(name = "fit_text") val fitText: String? = null,
+    @Json(name = "offer_from") val offerFrom: CrewDayOfferFromDto? = null,
+    @Json(name = "last_no") val lastNo: CrewDayLastNoDto? = null,
     /** Null from an older server, whose requests have no page of their own. */
     val can: CrewDayRequestCanDto? = null,
     /** To a crew: it asked for any local crew, not this one by name. */

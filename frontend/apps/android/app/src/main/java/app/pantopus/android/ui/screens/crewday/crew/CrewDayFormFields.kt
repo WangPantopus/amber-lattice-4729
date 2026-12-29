@@ -177,6 +177,7 @@ private fun WhereAndWhen(
                 viewModel.change { it.copy(serviceDate = date, busy = emptyList(), decideBy = null, bookingClosesAt = null, rainDate = "") }
             },
             Modifier.testTag("crewDay.editor.date"),
+            earliest = viewModel.firstOfferDate(ui),
         )
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
             viewModel.change {
