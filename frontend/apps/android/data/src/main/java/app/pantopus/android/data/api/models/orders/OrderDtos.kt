@@ -392,6 +392,8 @@ data class CommerceSettingsDto(
     @Json(name = "items_to_turn_on") val itemsToTurnOn: Int? = null,
     /** Items whose sizes or colors have to be added first. */
     @Json(name = "items_needing_choices") val itemsNeedingChoices: Int? = null,
+    /** The address of its public page, which an item's own link starts from; null while it isn't published. */
+    @Json(name = "page_url") val pageUrl: String? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

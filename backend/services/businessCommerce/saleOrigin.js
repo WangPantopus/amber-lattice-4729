@@ -1,0 +1,104 @@
+'use strict';
+
+/**
+ * Whether Pantopus really showed a shop to the person who then bought from it, noted down beside each sale so it can be
+ * compared with what the app says (`way_in`). A note only: the fee, the price and every answer are what they are without it.
+ *
+ *  - The mark: item search hands one out with each shop it lists. It is signed, names the shop, the place, the channel, the
+ *    signed-in person and the moment, and is good for a week. It is kept with the bag on their device: never in an address,
+ *    a payment, a log or a table.
+ *  - The note: one AnalyticsEvent for a sale, by an id made from the sale, so the same request again changes nothing. It says
+ *    the channel, the kind of sale and how the evidence stood; nobody can be told from it.
+ *  - Nothing here ever turns a sale into one Pantopus brought: with no mark, or one that doesn't fit, there is no evidence.
+ */
+
+const crypto = require('crypto');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const guestCheckout = require('../guestCheckout');
+
+const EVENT = 'sale_source_observed_v1';
+const PURPOSE = 'pantopus:sale-origin:v1:';
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MARK = /^[A-Za-z0-9_-]{20,500}\.[A-Za-z0-9_-]{43}$/;
+/** The channels a mark is handed out for; more follow with their pages. */
+const CHANNELS = new Set(['search']);
+
+const same = (one, other) => String(one || '').toLowerCase() === String(other || '').toLowerCase();
+const mac = (key, text) => crypto.createHmac('sha256', key).update(`${PURPOSE}${text}`).digest('base64url');
+/** The person in a mark: enough to tell them from another, and not their id. */
+const personIn = (key, userId) => mac(key, `person:${String(userId).toLowerCase()}`).slice(0, 22);
+
+/** A mark for one shop shown to one signed-in person; null where there is nobody to bind it to, or no key: a search answers all the same. */
+function markFor({ businessId, channel, userId, locationId = null, now = Date.now() }) {
+  if (!businessId || !userId || !CHANNELS.has(channel)) return null;
+  let key;
+  try {
+    [key] = guestCheckout.keys();
+  } catch (err) {
+    logger.warn('saleOrigin.no_mark', { error: err.message });
+    return null;
+  }
+  const body = Buffer.from(JSON.stringify({ b: String(businessId).toLowerCase(), c: channel, u: personIn(key, userId), t: now,
+    ...(locationId ? { l: String(locationId).toLowerCase() } : {}) })).toString('base64url');
+  return `${body}.${mac(key, body)}`;
+}
+
+/** What a mark is worth for this sale: { outcome, channel }. `shown` is the only one that is evidence. */
+function readMark(mark, { businessId, userId, locationId = null, now = Date.now() }) {
+  if (!mark) return { outcome: 'missing' };
+  if (typeof mark !== 'string' || !MARK.test(mark)) return { outcome: 'invalid' };
+  const [body, signature] = mark.split('.');
+  const key = guestCheckout.keys().find((one) => crypto.timingSafeEqual(Buffer.from(mac(one, body)), Buffer.from(signature)));
+  if (!key) return { outcome: 'invalid' };
+  const said = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  const channel = CHANNELS.has(said.c) ? said.c : null;
+  if (!channel || !Number.isFinite(said.t) || said.t > now + 60 * 1000) return { outcome: 'invalid' };
+  if (!same(said.b, businessId)) return { outcome: 'other_shop', channel };
+  if (now - said.t > WEEK_MS) return { outcome: 'expired', channel };
+  // A guest buys with no account: whose mark it was can't be known.
+  if (!userId) return { outcome: 'unbound', channel };
+  if (said.u !== personIn(key, userId)) return { outcome: 'other_person', channel };
+  // A mark for one place says nothing about a sale at another, or about one whose place isn't known (a gift card has none).
+  if (said.l && !locationId) return { outcome: 'place_unknown', channel };
+  if (said.l && !same(said.l, locationId)) return { outcome: 'other_place', channel };
+  return { outcome: 'shown', channel };
+}
+
+/** How the evidence stands for a sale whose app says `wayIn`. A coupon counts by its delivery and its redemption together. */
+function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
+  if (!discovered) return { channel: wayIn, outcome: 'direct' };
+  if (wayIn === 'mail_coupon') {
+    return { channel: wayIn, outcome: coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id) ? 'mail_redeemed' : 'missing' };
+  }
+  // Shown in search is no evidence for a sale that says the map: neither takes the other's place.
+  const read = readMark(mark, sale);
+  return { channel: wayIn, outcome: read.outcome === 'shown' && read.channel !== wayIn ? 'other_channel' : read.outcome };
+}
+
+/** The same sale has the same id, whoever asks again. */
+function eventId(kind, saleId) {
+  const hex = crypto.createHash('sha256').update(`${EVENT}|${kind}|${String(saleId).toLowerCase()}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Notes how the evidence stood when a sale was placed: called by the request that made it, never by a repeat, whose evidence
+ * may be another. A note that was lost stays lost. Nobody waits for it and it never throws: a sale is never held up, changed
+ * or refused for a note.
+ * @param {{ kind: 'order'|'gift_card', saleId: string, businessId: string, at?: string|null }} sale
+ */
+async function observe({ kind, saleId, at = null, ...sale }) {
+  try {
+    const { channel, outcome } = evidenceFor(sale);
+    const { error } = await supabaseAdmin.from('AnalyticsEvent').upsert({
+      id: eventId(kind, saleId), event: EVENT, user_id: sale.businessId, ...(at ? { created_at: at } : {}),
+      properties: { channel, type: kind, outcome, version: 1 },
+    }, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    logger.warn('saleOrigin.not_noted', { kind, error: err.message });
+  }
+}
+
+module.exports = { EVENT, WEEK_MS, markFor, readMark, evidenceFor, eventId, observe };
