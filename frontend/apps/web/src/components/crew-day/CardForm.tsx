@@ -10,6 +10,9 @@ import { Busy, Card, Choice, Problem, StateCard, besidePlus, footBar, primaryBut
 
 type Result = { booking: crewDays.CrewDayVisit; approve?: crewDays.CrewDayApprove | null };
 
+/** The card itself was refused: only another one helps, and a card form is used once. */
+const REFUSED = ['CARD_DECLINED', 'PAYMENT_METHOD_INVALID', 'EXTRA_CARD_FAILED'];
+
 /** The bank wants the household itself to approve the hold or the payment: its own step, then what Stripe says of it. */
 export async function approveWithBank(bookingId: string, approve: crewDays.CrewDayApprove, who: crewDays.CrewDayHousehold): Promise<crewDays.CrewDayVisit> {
   const stripe = approve.publishable_key ? await loadStripe(approve.publishable_key) : null;
@@ -59,7 +62,7 @@ function Form({ setupId, consent, consentTo, button, note, page, bookingId, who,
       const { message, code } = apiError(error);
       setProblem(message);
       // Another card is needed: the form is for a new one again.
-      if (code === 'CARD_DECLINED' || code === 'PAYMENT_METHOD_INVALID') setSaved(false);
+      if (code && REFUSED.includes(code)) setSaved(false);
     } finally {
       setBusy(false);
     }
@@ -127,7 +130,7 @@ export default function CardForm({ bookingId, who, consent = null, consentTo, bu
           try {
             return await send(setupId);
           } catch (error) {
-            if (['CARD_DECLINED', 'PAYMENT_METHOD_INVALID'].includes(String(apiError(error).code))) {
+            if (REFUSED.includes(String(apiError(error).code))) {
               setProblem(apiError(error).message);
             }
             throw error;
