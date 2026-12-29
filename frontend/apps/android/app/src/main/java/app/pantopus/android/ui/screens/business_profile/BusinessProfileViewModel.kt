@@ -563,8 +563,8 @@ class BusinessProfileViewModel
          * couldn't be read, or the page was read anew meanwhile: the answer is dropped, and nothing is known. Ask again.
          */
         suspend fun findFurther(ids: List<String>): Boolean {
-            val now = page ?: return false
-            val shown = now.publicResponse ?: return false
+            val now = page
+            val shown = now?.publicResponse ?: return false
             val missing = ids.filter { id -> shown.catalog.none { it.id.equals(id, ignoreCase = true) } }
             val username = now.detail.business.username
             if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return true
