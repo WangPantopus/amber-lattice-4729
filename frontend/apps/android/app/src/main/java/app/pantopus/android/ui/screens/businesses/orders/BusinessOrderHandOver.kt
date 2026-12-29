@@ -17,12 +17,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -116,10 +120,22 @@ private fun CodeEntry(
 ) {
     val name = order.customer?.firstName?.takeIf { it.isNotBlank() } ?: "your customer"
     var code by remember(order.id) { mutableStateOf("") }
+    var asked by remember(order.id) { mutableStateOf(false) }
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val send = {
         if (code.length == CODE_LENGTH && !working) {
+            asked = true
             onCode(code)
             code = ""
+        }
+    }
+    // After a wrong code the keyboard is there for the next one.
+    LaunchedEffect(working, problem) {
+        if (asked && !working && problem != null) {
+            asked = false
+            field.requestFocus()
+            keyboard?.show()
         }
     }
     OutlinedTextField(
@@ -132,7 +148,7 @@ private fun CodeEntry(
         textStyle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = commercePalette.text),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { send() }),
-        modifier = Modifier.fillMaxWidth().testTag("businessOrders.code"),
+        modifier = Modifier.fillMaxWidth().focusRequester(field).testTag("businessOrders.code"),
     )
     if (problem != null && code.isEmpty()) {
         Text(
