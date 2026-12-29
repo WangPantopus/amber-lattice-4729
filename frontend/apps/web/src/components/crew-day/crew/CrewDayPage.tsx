@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, CloudRain, Lock, MessageSquare, Navigation, Pencil, QrCode, Repeat, Users } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, Clock, CloudRain, MessageSquare, Navigation, Pencil, QrCode, Repeat, Users } from 'lucide-react';
 import { businessIam, crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Checks, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
 import DatesForm from './DatesForm';
-import HomePanel, { EtaPicker, mapsPlaceOf, sayOnTheWay, type Step } from './HomePanel';
+import HomePanel, { AccessNote, AddressOpens, EtaPicker, mapsPlaceOf, sayOnTheWay, type Step } from './HomePanel';
 import OfferPreview from './OfferPreview';
 import ShareCard from './ShareCard';
 
@@ -33,11 +33,12 @@ function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; 
 }
 
 /** The home to go to next: how to get there and in, and the one step it is waiting for. */
-function NextStop({ home, onChanged, onOpen }: { home: crewDays.CrewDayHome; onChanged: () => void; onOpen: (step?: Step) => void }) {
+function NextStop({ home, doHere, at, of, onChanged, onOpen }: { home: crewDays.CrewDayHome; /** What the work includes, for someone who only works the route. */ doHere: string[] | null; at: number; of: number; onChanged: () => void; onOpen: (step?: Step) => void }) {
   const [eta, setEta] = useState(20);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const next = home.actions.find((a) => a.style === 'primary' && ['on_the_way', 'start', 'done'].includes(a.key));
+  const stuck = home.actions.find((a) => a.key === 'cant_get_in');
   const go = async () => {
     if (!next) { onOpen(); return; }
     if (next.key === 'done') { onOpen('done'); return; }
@@ -48,13 +49,15 @@ function NextStop({ home, onChanged, onOpen }: { home: crewDays.CrewDayHome; onC
   };
   return (
     <section className="space-y-3 rounded-2xl border-2 border-app-business bg-app-surface p-4 sm:p-5" aria-labelledby="crew-day-next">
-      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold text-app-business">Next stop</p><h2 id="crew-day-next" className="text-xl font-bold leading-7 text-app-text">{home.address?.line ?? home.label}</h2><p className="text-sm leading-5 text-app-text-secondary">{home.details}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
-      {home.access_note && <p className="flex gap-2 rounded-xl bg-app-info-bg p-3 text-sm leading-5 text-app-text"><Lock className="mt-0.5 h-4 w-4 flex-none text-app-info" aria-hidden /><span className="whitespace-pre-wrap">{home.access_note}</span></p>}
+      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold text-app-business">Next stop, {at} of {of}</p><h2 id="crew-day-next" className="text-xl font-bold leading-7 text-app-text">{home.address?.line ?? home.label}</h2><p className="text-sm leading-5 text-app-text-secondary">{home.details}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
+      <AddressOpens home={home} />
+      <AccessNote home={home} />
       {home.note && <p className="whitespace-pre-wrap text-sm leading-5 text-app-text-strong">“{home.note}”</p>}
       {next?.key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
       <Problem>{problem}</Problem>
       {next && <button type="button" className={`${crewButton} min-h-14 text-base`} disabled={busy} onClick={() => void go()}><Busy on={busy}>{next.label}</Busy></button>}
-      <div className="flex flex-wrap gap-2">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button></div>
+      <div className="flex flex-wrap gap-2">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button>{stuck && <button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen('cant_get_in')}>{stuck.label}</button>}</div>
+      {doHere && doHere.length > 0 && <div className="border-t border-app-border pt-3"><h3 className="mb-2 text-sm font-bold leading-5 text-app-text">Do here</h3><Checks items={doHere} /></div>}
     </section>
   );
 }
@@ -133,14 +136,21 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const openHome = (id: string, step: Step = null) => { setFirstStep(step); setHomeId(id); };
   // The first home still to be worked on, on the day itself.
   const nextStop = onDay ? shownRoute?.stops.find((home) => home.actions.some((a) => ['on_the_way', 'start', 'done'].includes(a.key))) : undefined;
+  const tools: [string, typeof Users, string, () => void][] = [
+    ...(can.message_all ? [['message', MessageSquare, 'Message every home', () => open('message')] as [string, typeof Users, string, () => void]] : []),
+    ...(can.move ? [['move', CloudRain, day.rain_date ? `Move to ${day.rain_date.date_text}` : 'Move for rain', () => open('move')] as [string, typeof Users, string, () => void]] : []),
+    ...(day.can_edit ? [['team', Users, 'Who works this route', openTeam] as [string, typeof Users, string, () => void]] : []),
+    ...(day.past_customers > 0 ? [['past', Users, `Invite ${day.past_customers} past ${day.past_customers === 1 ? 'customer' : 'customers'} nearby`, () => void run('past', () => crewDays.invitePast(day.id), (r) => `${r.invited ?? 0} past ${r.invited === 1 ? 'customer' : 'customers'} invited.`)] as [string, typeof Users, string, () => void]] : []),
+    ...(can.repeat ? [['repeat', Repeat, 'Repeat this route', () => router.push(`/app/businesses/${businessId}/crew-days/new?repeat=${day.id}`)] as [string, typeof Users, string, () => void]] : []),
+  ];
   const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} first={firstStep} onChanged={load} onReported={() => { setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   return (
-    <div className="mx-auto max-w-6xl px-4 py-4">
+    <div className={`mx-auto max-w-6xl px-4 py-4 ${besideRound}`}>
       <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>
       <div className="mt-1 flex flex-wrap items-start justify-between gap-4">
         <div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">{day.title}</h1><Chip tone={state.tone}>{state.label}</Chip></div><div className="mt-1.5"><When>{day.date_text}, {day.window_text}</When></div></div>
         <div className="flex flex-wrap gap-2">
-          {can.share && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => open('share')}><QrCode className="h-4 w-4" aria-hidden />Share or print</button>}
+          {can.share && (day.can_edit || !onDay) && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => open('share')}><QrCode className="h-4 w-4" aria-hidden />Share or print</button>}
           {day.can_edit && day.editable_fields.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/edit`} className={`${secondaryButton} !w-auto`}><Pencil className="h-4 w-4" aria-hidden />Edit</Link>}
         </div>
       </div>
@@ -148,14 +158,15 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
         <div className="space-y-5">
           <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>
           {!sheet && <Problem>{problem}</Problem>}
+          {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="New bookings are paused" body={day.paid_routes.text} />}
           {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('open', () => crewDays.openDay(day.id), () => 'Your Crew Day is open. Share the link.')}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
           {can.confirm_early && <button type="button" className={crewButton} onClick={() => open('confirm')}>Confirm with {day.committed} {day.committed === 1 ? 'home' : 'homes'}</button>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
-          {nextStop && <NextStop key={`${nextStop.id}${nextStop.status}`} home={nextStop} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
+          {nextStop && <NextStop key={`${nextStop.id}${nextStop.status}`} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
           {can.open && <Card title="What homes will see"><OfferPreview offer={{ ...day, crew_name: day.crew?.name ?? null }} feePct={day.money?.fee_pct ?? null} /></Card>}
           {onDay && shownRoute && shownRoute.total + shownRoute.off_route.length > 0 && (
             <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-app-text">Route <span className="text-sm font-medium text-app-text-secondary">{shownRoute.done} of {shownRoute.total} reported done</span></h2>{shownRoute.done < shownRoute.total && <button type="button" className={quietButton} onClick={() => open('late')}>Running late</button>}</div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-app-text">Route <span className="text-sm font-medium text-app-text-secondary">{shownRoute.done} of {shownRoute.total} reported done</span></h2>{shownRoute.done < shownRoute.total && <button type="button" className={quietButton} onClick={() => open('late')}><Clock className="h-4 w-4" aria-hidden />Running late</button>}</div>
               {day.routes.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Route date">{day.routes.map((r) => <button key={r.date} type="button" role="tab" aria-selected={r.date === shownRoute.date} onClick={() => setRoute(r.date)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${r.date === shownRoute.date ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong text-app-text'}`}>{r.date_text} ({r.total})</button>)}</div>}
               <ol className="space-y-2">{shownRoute.stops.map((home, i) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} order={{ at: i + 1, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />)}</ol>
               {shownRoute.off_route.length > 0 && <><h3 className="text-sm font-semibold text-app-text-secondary">Off the route until their card is fixed</h3><ul className="space-y-2">{shownRoute.off_route.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></>}
@@ -164,29 +175,27 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {groups.map((group) => (
             <section key={group.key} className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{group.label} <span className="font-medium text-app-text-secondary">{group.homes.length}</span></h2><ul className="space-y-2">{group.homes.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => openHome(home.id)} />)}</ul></section>
           ))}
-          {groups.length === 0 && day.status === 'open' && <Card><Users className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">No homes yet</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Share the link or hang printed cards on the street. {day.invitations_opened > 0 ? `The invitation was opened ${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}.` : ''}</p><button type="button" className={`${crewButton} mt-3`} onClick={() => open('share')}>Share or print</button></Card>}
+          {groups.length === 0 && onRoute.size === 0 && day.status === 'open' && <Card><Users className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">No homes yet</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Share the link or hang printed cards on the street. {day.invitations_opened > 0 ? `The invitation was opened ${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}.` : ''}</p><button type="button" className={`${crewButton} mt-3`} onClick={() => open('share')}>Share or print</button></Card>}
         </div>
         <div className="space-y-5">
           {wide && panel && <div className="rounded-2xl border border-app-border bg-app-surface p-5">{panel}</div>}
           {day.money && <MoneyCard money={day.money} day={day} />}
-          <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} /></Card>
-          <div className="space-y-2">
-            {can.message_all && <button type="button" className={secondaryButton} onClick={() => open('message')}><MessageSquare className="h-4 w-4" aria-hidden />Message every home</button>}
-            {can.move && <button type="button" className={secondaryButton} onClick={() => open('move')}><CloudRain className="h-4 w-4" aria-hidden />Move for rain</button>}
-            {day.can_edit && <button type="button" className={secondaryButton} onClick={openTeam}><Users className="h-4 w-4" aria-hidden />Who works this route</button>}
-            {day.past_customers > 0 && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void run('past', () => crewDays.invitePast(day.id), (r) => `${r.invited ?? 0} past ${r.invited === 1 ? 'customer' : 'customers'} invited.`)}><Busy on={busy === 'past'}>Invite {day.past_customers} past {day.past_customers === 1 ? 'customer' : 'customers'} nearby</Busy></button>}
-            {can.repeat && <button type="button" className={secondaryButton} onClick={() => router.push(`/app/businesses/${businessId}/crew-days/new?repeat=${day.id}`)}><Repeat className="h-4 w-4" aria-hidden />Repeat this route</button>}
+          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
+          {tools.length > 0 && (
+            <Card title={onDay ? 'Run the day' : 'What you can do'}><div className="space-y-2.5">
+              {tools.map(([key, Icon, label, act]) => <button key={key} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={act}><Busy on={busy === key}><Icon className="h-4 w-4 flex-none" aria-hidden />{label}</Busy></button>)}
             {can.cancel && <button type="button" className={`${quietButton} w-full`} onClick={() => open('cancel')}>Call off this day</button>}
-          </div>
+            </div></Card>
+          )}
         </div>
       </div>
       <BottomSheet open={!wide && Boolean(homeId)} onClose={() => setHomeId(null)} title={homeId ? 'One home' : undefined} tall fill className={longSheet}><div className="pb-6">{!wide && panel}</div></BottomSheet>
       <BottomSheet open={sheet === 'share'} onClose={() => setSheet(null)} title="Street invitation" subhead="The same for every home. It never shows who has booked." tall><ShareCard day={day} /></BottomSheet>
       <BottomSheet open={sheet === 'confirm'} onClose={() => setSheet(null)} title={`Go ahead with ${day.committed} ${day.committed === 1 ? 'home' : 'homes'}?`}><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. New homes can still join.</p>{day.money && <Rows rows={[{ label: 'Projected for you', value: dollars(day.money.projected_net_cents), strong: true }]} />}<Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('confirm', () => crewDays.confirmDay(day.id), () => 'Confirmed. We told every home.')}><Busy on={busy === 'confirm'}>Confirm the day</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep waiting</button></div></BottomSheet>
-      <BottomSheet open={sheet === 'move'} onClose={() => setSheet(null)} title="Move for rain" subhead="The visit is off for every home until it picks a date or cancels free. Prices stay the same." tall><DatesForm min={2} start={day.window_start} end={day.window_end} note="Rain is in the forecast." submitLabel="Send new dates" busy={busy === 'move'} problem={problem} onSubmit={(data) => void run('move', () => crewDays.moveDay(day.id, data), () => 'Sent. Each home answers for itself.')} /></BottomSheet>
+      <BottomSheet open={sheet === 'move'} onClose={() => setSheet(null)} title="Move for rain" subhead="The visit is off for every home until it picks a date or cancels free. Prices stay the same." tall><DatesForm min={2} first={day.rain_date ?? null} start={day.window_start} end={day.window_end} note="Rain is in the forecast." submitLabel="Send new dates" busy={busy === 'move'} problem={problem} onSubmit={(data) => void run('move', () => crewDays.moveDay(day.id, data), () => 'Sent. Each home answers for itself.')} /></BottomSheet>
       <BottomSheet open={sheet === 'message'} onClose={() => setSheet(null)} title="Message every home" subhead="Each home gets its own private message. Replies come back one by one."><div className="space-y-4 pb-4"><Field label="Message">{(p) => <TextArea {...p} rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy) || !text.trim()} onClick={() => void run('message', () => crewDays.messageAll(day.id, text.trim()), (r) => `Sent to ${r.sent} ${r.sent === 1 ? 'home' : 'homes'}.`)}><Busy on={busy === 'message'}>Send</Busy></button></div></BottomSheet>
       <BottomSheet open={sheet === 'late'} onClose={() => setSheet(null)} title="Running late" subhead="Every home still waiting on this route hears the new time."><div className="grid grid-cols-2 gap-2.5 pb-4">{[15, 30, 60, 90].map((n) => <button key={n} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void run(`late${n}`, () => crewDays.runningLate(day.id, n, shownRoute?.date ?? day.service_date), (r) => `${r.moved ?? 0} ${r.moved === 1 ? 'home' : 'homes'} told.`)}><Busy on={busy === `late${n}`}>{n} minutes</Busy></button>)}<div className="col-span-2"><Problem>{problem}</Problem></div></div></BottomSheet>
-      <BottomSheet open={sheet === 'team'} onClose={() => setSheet(null)} title="Who works this route" subhead="Only they see addresses and access instructions, from the evening before."><div className="space-y-3 pb-4">{team === null ? !problem && <p role="status" className="text-sm text-app-text-secondary">Loading your team…</p> : team.map((person) => <Choice key={person.id} type="checkbox" checked={picked.includes(person.id)} onChange={() => setPicked(picked.includes(person.id) ? picked.filter((x) => x !== person.id) : [...picked, person.id])} title={person.name} />)}<p className="text-sm leading-5 text-app-text-secondary">With nobody picked, the business&apos;s owners and editors see them.</p><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy) || !team} onClick={() => void run('team', () => crewDays.editDay(day.id, { assigned_user_ids: picked.filter((x) => team?.some((person) => person.id === x)) }), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button></div></BottomSheet>
+      <BottomSheet open={sheet === 'team'} onClose={() => setSheet(null)} title="Who works this route" subhead="They see each address and its access instructions from 5 PM the evening before."><div className="space-y-3 pb-4">{team === null ? !problem && <p role="status" className="text-sm text-app-text-secondary">Loading your team…</p> : team.map((person) => <Choice key={person.id} type="checkbox" checked={picked.includes(person.id)} onChange={() => setPicked(picked.includes(person.id) ? picked.filter((x) => x !== person.id) : [...picked, person.id])} title={person.name} />)}<p className="text-sm leading-5 text-app-text-secondary">Whoever may edit this day sees addresses from 48 hours before. With nobody picked, they see the access instructions too.</p><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy) || !team} onClick={() => void run('team', () => crewDays.editDay(day.id, { assigned_user_ids: picked.filter((x) => team?.some((person) => person.id === x)) }), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button></div></BottomSheet>
       <BottomSheet open={sheet === 'cancel'} onClose={() => setSheet(null)} title="Call off this day?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{day.cancel_text}</p><Field label="Why (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={`${crewButton} !bg-app-error-solid`} disabled={Boolean(busy)} onClick={() => void run('cancel', () => crewDays.cancelDay(day.id, text.trim()))}><Busy on={busy === 'cancel'}>Call it off</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep the day</button></div></BottomSheet>
     </div>
   );
