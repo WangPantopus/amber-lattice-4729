@@ -361,11 +361,13 @@ extension StorefrontCheckoutSheet {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     StorefrontNotice(
                         icon: .info,
-                        text: "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved.",
+                        text: model.bag?.newTotal?.isForLater == false
+                            ? "Your coupon can\u{2019}t be used on this order. You\u{2019}d pay \(total)."
+                            : "Your coupon can\u{2019}t be used for this pickup time. You\u{2019}d pay \(total). Your coupon stays saved.",
                         tone: .warning
                     )
                     .accessibilityIdentifier("checkout.newTotal")
-                    GhostButton(title: "Agree to \(total)") { model.asksForNewTotal = false }
+                    GhostButton(title: "Agree to \(total)") { model.agreeToNewTotal() }
                         .accessibilityIdentifier("checkout.newTotal.agree")
                 }
             }

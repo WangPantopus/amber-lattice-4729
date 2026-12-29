@@ -55,14 +55,27 @@ internal val BuyerOrderDto.endedMoneyLine: String?
             step != null -> null
             // The bank sent a refund back: why it ended says what became of the money.
             refund != null -> null
-            !isPrepaid -> "Nothing was charged."
-            (refundedCents ?: 0) > 0 -> "${refundedText ?: MoneyText.money(refundedCents ?: 0)} is on its way back to your card."
-            paymentState == "refunded" -> "Your money is on its way back to your card."
+            // Paid at the counter, or not at all: nothing here knows of money.
+            !isPrepaid -> if (status == OrderStatus.NO_SHOW) null else "Nothing was charged."
+            paymentState == "partially_refunded" -> "$backText of your payment is on its way back to your card."
+            paymentState == "refunded" -> "$backText is on its way back to your card."
             paymentState == "released" -> "Your card hold was let go. Nothing was charged."
-            paymentState == "paid" -> "Your payment is being sent back to your card."
+            paymentState == "releasing" -> "Your card hold is being let go. This page says when it's done."
+            // Charged, and none of it back yet: a refund that is still to come, or a question at the bank.
+            paymentState == "paid" -> "Your card was charged, and nothing has come back yet. This page says when it does."
             // Not confirmed yet, or a word this app doesn't know: said as it is, never as done.
             else -> "Your card is still being settled. This page says when it's done."
         }
+
+private val BuyerOrderDto.backText: String
+    get() {
+        val known = refundedText ?: refundedCents?.takeIf { it > 0 }?.let(MoneyText::money)
+        return known ?: if (paymentState == "refunded") "Your money" else "Part"
+    }
+
+/** It ended, and its card isn't settled yet: worth asking about again. */
+internal val BuyerOrderDto.isSettling: Boolean
+    get() = step == null && isPrepaid && paymentState in setOf("releasing", "paid")
 
 internal val BuyerOrderDto.total: String get() = totalText ?: MoneyText.money(totalCents)
 

@@ -678,15 +678,16 @@ private fun PlaceButton(
             )
         }
         if (ui.couponOut) {
+            val lost = ui.bag.couponLost
             CommerceBanner(
-                title = "Your coupon can't be used for this pickup time.",
-                text = "You'd pay $total. Your coupon stays saved.",
+                title = if (lost) "Your coupon can't be used on this order." else "Your coupon can't be used for this pickup time.",
+                text = if (lost) "You'd pay $total." else "You'd pay $total. Your coupon stays saved.",
                 tone = CommerceTone.Wait,
                 modifier = Modifier.testTag("checkout.couponOut"),
             )
             CommerceButton(
                 title = "Agree to $total",
-                onClick = { viewModel.useCoupon(null) },
+                onClick = viewModel::agreeToTotal,
                 style = CommerceButtonStyle.Outline,
                 modifier = Modifier.fillMaxWidth().testTag("checkout.couponOut.agree"),
             )

@@ -71,7 +71,9 @@ export default function OrderTracker({ id }: { id: string }) {
     // Signed in, changes arrive over the socket; this is the safety net, and all a guest has.
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
-      if (!status || CLOSED.has(status)) return false;
+      if (!status) return false;
+      // Over, but its card isn't settled yet: this page says when it is.
+      if (CLOSED.has(status)) return ['releasing', 'paid'].includes(query.state.data?.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show' ? 20_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },

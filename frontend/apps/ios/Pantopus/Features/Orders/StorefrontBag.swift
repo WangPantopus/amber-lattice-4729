@@ -66,10 +66,20 @@ struct StorefrontBag: Codable, Hashable {
         var words: String
     }
 
+    /// The coupon they counted on came off: the total without it needs a yes, for that total and that pickup time. It stands
+    /// when the bag is opened again.
+    struct NewTotal: Codable, Hashable {
+        /// It only can't be kept for a later pickup time, and stays saved; otherwise it can't be used on this order.
+        let isForLater: Bool
+        var agreedCents: Int?
+        var agreedPickupAt: String?
+    }
+
     let businessId: String
     var businessName: String
     var lines: [StorefrontBagLine] = []
     var coupon: Coupon?
+    var newTotal: NewTotal?
     /// A note for the whole order.
     var note = ""
     /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
@@ -227,6 +237,7 @@ final class StorefrontBags {
         let wayIn = BusinessPageSource.mailCoupon.rawValue
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.coupon = coupon
+            bag.newTotal = nil
             bag.usesReward = nil
             bag.wayIn = wayIn
         }
@@ -236,8 +247,21 @@ final class StorefrontBags {
     func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
         edit(businessId) { bag in
             bag.coupon = coupon
+            bag.newTotal = nil
             if coupon != nil { bag.usesReward = nil }
         }
+    }
+
+    /// Their coupon comes off for a reason of its own, not by their hand: the total without it is asked about.
+    func loseCoupon(forLater: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.coupon = nil
+            bag.newTotal = .init(isForLater: forLater)
+        }
+    }
+
+    func setNewTotal(_ newTotal: StorefrontBag.NewTotal?, businessId: String) {
+        edit(businessId) { $0.newTotal = newTotal }
     }
 
     func setReward(_ on: Bool, businessId: String) {

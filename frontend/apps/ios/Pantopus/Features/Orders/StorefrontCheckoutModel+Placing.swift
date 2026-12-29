@@ -9,6 +9,24 @@
 import Foundation
 
 extension StorefrontCheckoutModel {
+    /// What a card would be asked for now.
+    private var dueCents: Int? {
+        preview.map { $0.amountDueCents ?? $0.totalCents }
+    }
+
+    /// The coupon they counted on doesn't come off: the total without it needs a yes first, for this total and this pickup time.
+    var asksForNewTotal: Bool {
+        guard mode == .prepaid, let newTotal = bag?.newTotal, let dueCents else { return false }
+        return newTotal.agreedCents != dueCents || newTotal.agreedPickupAt != bag?.pickup?.startAt
+    }
+
+    func agreeToNewTotal() {
+        guard asksForNewTotal, !isPricing, var newTotal = bag?.newTotal else { return }
+        newTotal.agreedCents = dueCents
+        newTotal.agreedPickupAt = bag?.pickup?.startAt
+        bags.setNewTotal(newTotal, businessId: businessId)
+    }
+
     /// Said for as long as an order from this bag may have gone in without an answer, also after the sheet was closed.
     var unknownOrder: String? {
         guard bag?.attempt != nil, !isPlacing, placed == nil else { return nil }
@@ -68,7 +86,6 @@ extension StorefrontCheckoutModel {
         timeLost = nil
         choseNow = false
         // The form is drawn again, and opens as it did the first time.
-        asksForNewTotal = false
         placed = nil
     }
 
@@ -177,7 +194,8 @@ extension StorefrontCheckoutModel {
         case .priceChanged:
             await price(saying: read.text)
         case .couponInvalid:
-            bags.setCoupon(nil, businessId: businessId)
+            // The price they saw had the coupon in it.
+            bags.loseCoupon(forLater: false, businessId: businessId)
             await price(saying: read.text)
         case .rewardUnavailable:
             bags.setReward(false, businessId: businessId)

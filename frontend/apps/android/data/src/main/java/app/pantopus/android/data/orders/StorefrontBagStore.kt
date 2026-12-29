@@ -64,6 +64,11 @@ data class StorefrontBag(
     val locationId: String? = null,
     /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
     val seenCents: Int? = null,
+    /** A coupon they had on it turned out to be gone when the order was placed: the total without it needs a yes. */
+    val couponLost: Boolean = false,
+    /** The total without their coupon that they said yes to, and the pickup time it was for: another one is asked again. */
+    val agreedCents: Int? = null,
+    val agreedPickupAt: String? = null,
     val at: Long = 0,
 ) {
     val count: Int get() = lines.sumOf { it.quantity }

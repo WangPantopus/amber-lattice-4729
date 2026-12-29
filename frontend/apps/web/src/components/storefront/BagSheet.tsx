@@ -23,7 +23,7 @@ import useViewerHome from '@/hooks/useViewerHome';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself, stillSignedIn } from './asMyself';
-import { emptyBag, linesFor, setCoupon, setLocation, setPickup, setQuantity } from './bag';
+import { agreeToTotal, emptyBag, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
@@ -71,7 +71,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
-  const { offerDeliveryId, wayIn, pickup, seenCents } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null };
+  const { offerDeliveryId, wayIn, pickup, seenCents, couponLost, agreed } = store?.bag
+    ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, couponLost: false, agreed: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
   // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
@@ -251,8 +252,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const open = storeLine(commerce);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
-  // The coupon can't be kept for the pickup time that was picked: the total without it needs a yes before anything is ordered.
-  const couponOut = mode === 'prepaid' && settled && coupon !== null && priced?.coupon?.applied === false && priced.coupon.reason === 'not_for_later';
+  // The coupon they counted on doesn't come off: it can't be kept for the pickup time that was picked, or it is gone. The total
+  // without it needs a yes before anything is ordered. The yes is for that total and that time, and outlives a reload.
+  const notForThen = coupon !== null && priced?.coupon?.applied === false && priced.coupon.reason === 'not_for_later';
+  const dueCents = priced ? priced.amount_due_cents ?? priced.total_cents : null;
+  const dueAt = slot?.start_at ?? null;
+  const couponOut = mode === 'prepaid' && settled && dueCents !== null && (notForThen || couponLost) && !(agreed?.cents === dueCents && agreed.at === dueAt);
   const canPlace = !couponOut && Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null && (!scheduling || slot !== null);
 
   const place = async () => {
@@ -311,7 +316,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         return;
       }
       const problem = orderProblem(error);
-      if (problem.code === 'COUPON_INVALID') dropCoupon();
+      if (problem.code === 'COUPON_INVALID') { setTypedCode(null); loseCoupon(businessId); }
       if (problem.code.startsWith('SLOT_')) loseSlot(problem.text, problem.code);
       if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
       if (problem.code === 'GIFT_CARD_INVALID') setGiftCard(null);
@@ -444,10 +449,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           {said}
           {couponOut && priced && (
             <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="coupon-out">
-              <p><span className="font-semibold">Your coupon can’t be used for this pickup time.</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>. Your coupon stays saved.</p>
+              <p><span className="font-semibold">{couponLost ? 'Your coupon can’t be used on this order.' : 'Your coupon can’t be used for this pickup time.'}</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>.{couponLost ? '' : ' Your coupon stays saved.'}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" onClick={dropCoupon} data-testid="coupon-out-agree" className="min-h-11 rounded-lg bg-violet-600 px-4 font-semibold text-white hover:bg-violet-700">Agree to {priced.amount_due_text ?? priced.total_text}</button>
-                {!closedNow && <button type="button" onClick={() => { setLater(false); setPickup(businessId, null); setSlotProblem(null); }} className="min-h-11 rounded-lg border border-app-border bg-app-surface px-4 font-semibold text-app-text hover:bg-app-hover">Pick up as soon as possible</button>}
+                <button type="button" onClick={() => { if (dueCents !== null) agreeToTotal(businessId, dueCents, dueAt); }} data-testid="coupon-out-agree" className="min-h-11 rounded-lg bg-violet-600 px-4 font-semibold text-white hover:bg-violet-700">Agree to {priced.amount_due_text ?? priced.total_text}</button>
+                {!closedNow && !couponLost && <button type="button" onClick={() => { setLater(false); setPickup(businessId, null); setSlotProblem(null); }} className="min-h-11 rounded-lg border border-app-border bg-app-surface px-4 font-semibold text-app-text hover:bg-app-hover">Pick up as soon as possible</button>}
               </div>
             </div>
           )}

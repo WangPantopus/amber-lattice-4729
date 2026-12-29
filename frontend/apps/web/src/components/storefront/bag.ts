@@ -32,11 +32,15 @@ export interface Bag {
   locationId: string | null;
   /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
   seenCents: number | null;
+  /** A coupon they had on it turned out to be gone when the order was placed: the total without it needs a yes. */
+  couponLost: boolean;
+  /** The total without their coupon that they said yes to, and the pickup time it was for. Another one is asked again. */
+  agreed: { cents: number; at: string | null } | null;
 }
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, couponLost: false, agreed: null };
 const PREFIX = 'pantopus.bag.';
 const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
 const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
@@ -63,7 +67,9 @@ function parse(text: string | null): Bag {
     // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
-      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null };
+      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
+      couponLost: kept.couponLost === true,
+      agreed: Number.isInteger(kept.agreed?.cents) ? { cents: kept.agreed!.cents, at: typeof kept.agreed!.at === 'string' ? kept.agreed!.at : null } : null };
   } catch {
     return EMPTY;
   }
@@ -139,7 +145,17 @@ export function setQuantity(businessId: string, key: string, quantity: number): 
 }
 
 export function setCoupon(businessId: string, offerDeliveryId: string | null): void {
-  change(businessId, (bag) => ({ ...bag, offerDeliveryId }));
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId, couponLost: false }));
+}
+
+/** Their coupon went somewhere else before the order was in: the total without it is asked about. */
+export function loseCoupon(businessId: string): void {
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId: null, couponLost: true, agreed: null }));
+}
+
+/** Yes to this total without the coupon, for this pickup time (null: as soon as it is ready). */
+export function agreeToTotal(businessId: string, cents: number, at: string | null): void {
+  change(businessId, (bag) => ({ ...bag, agreed: { cents, at } }));
 }
 
 export function setPickup(businessId: string, pickup: BagPickup | null): void {

@@ -37,8 +37,6 @@ final class StorefrontCheckoutModel {
     var problem: StorefrontProblem?
     /// A line that isn't a refusal: a price that changed, a coupon taken off, a card that was declined.
     var notice: String?
-    /// The coupon can't be kept for the pickup time that was picked: the total without it needs a yes first.
-    var asksForNewTotal = false
     /// Something that worked, said until the bag changes: the phone is verified.
     private(set) var goodNews: String?
     /// What can be verified to pay at pickup, read once the server asks for it.
@@ -193,7 +191,6 @@ final class StorefrontCheckoutModel {
     }
 
     func apply(_ coupon: SavedCouponDTO) {
-        asksForNewTotal = false
         bags.setCoupon(.init(deliveryId: coupon.deliveryId, code: nil, label: coupon.label), businessId: businessId)
         changed(after: .zero)
     }
@@ -316,7 +313,8 @@ final class StorefrontCheckoutModel {
     private func take(_ answer: StorefrontPreviewDTO, saying note: String?) {
         pricingFailed = nil
         notice = note
-        if bag?.pickup == nil { asksForNewTotal = false }
+        // As soon as possible again: nothing stands in a coupon's way, and it is offered once more.
+        if bag?.pickup == nil, bag?.newTotal?.isForLater == true { bags.setNewTotal(nil, businessId: businessId) }
         // The way to pay this shop really takes, unless the person picked one themselves.
         if !chosenMode, mode == .prepaid, !answer.modes.prepaid, answer.modes.payAtPickup {
             mode = .payAtPickup
@@ -327,9 +325,12 @@ final class StorefrontCheckoutModel {
         if let coupon = answer.coupon, !coupon.applied, let said = coupon.error, bag?.coupon != nil {
             // Off the bag, so it doesn't stand in the way; the sentence says why.
             codeRefused = bag?.coupon?.deliveryId == nil
-            bags.setCoupon(nil, businessId: businessId)
+            if coupon.reason == "not_for_later" {
+                bags.loseCoupon(forLater: true, businessId: businessId)
+            } else {
+                bags.setCoupon(nil, businessId: businessId)
+            }
             notice = said
-            asksForNewTotal = coupon.reason == "not_for_later"
         } else if let label = answer.coupon?.label, answer.coupon?.applied == true, var kept = bag?.coupon, kept.label != label {
             kept.label = label
             bags.setCoupon(kept, businessId: businessId)
