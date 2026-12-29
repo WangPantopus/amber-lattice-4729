@@ -6,6 +6,7 @@ const logger = require('../utils/logger');
 const money = require('../services/crewDay/money');
 const schedule = require('../services/crewDay/schedule');
 const extras = require('../services/crewDay/extras');
+const giveBack = require('../services/crewDay/giveBack');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -19,7 +20,7 @@ const withExtras = (run) => async () => ({ ...await run(), ...await extras.run()
 module.exports = {
   crewDayExtras: logged('crewDayExtras', () => extras.run()),
   crewDayHolds: logged('crewDayHolds', withExtras(() => money.runHolds())),
-  crewDayCharges: logged('crewDayCharges', withExtras(() => money.runCharges())),
+  crewDayCharges: logged('crewDayCharges', withExtras(async () => ({ ...await money.runCharges(), ...await giveBack.run() }))),
   crewDayReminders: logged('crewDayReminders', withExtras(() => schedule.runReminders())),
   crewDayDeadlines: logged('crewDayDeadlines', withExtras(() => schedule.runDeadlines())),
 };
