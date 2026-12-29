@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,8 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
-import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
+import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -27,6 +29,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayLinkRow
+import app.pantopus.android.ui.screens.crewday.CrewDayPair
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -81,7 +84,7 @@ internal fun StopWorkSheet(
     onClose: () -> Unit,
 ) {
     when (step) {
-        STOP -> StopSheet(home, viewModel, working, problem, onClose)
+        STOP -> StopSheet(home, viewModel, onClose)
         STOP_REPORT -> WhatWasDoneSheet(home, viewModel, working, problem, onClose)
         DAMAGE -> DamageSheet(viewModel, working, problem, onClose)
     }
@@ -91,8 +94,6 @@ internal fun StopWorkSheet(
 private fun StopSheet(
     home: CrewDayHomeDto,
     viewModel: CrewDayHomeViewModel,
-    working: Boolean,
-    problem: String?,
     onClose: () -> Unit,
 ) {
     val started = home.startedText != null
@@ -107,16 +108,13 @@ private fun StopSheet(
         foot =
             reason?.let {
                 {
-                    // A stop holds whether or not this phone gets through.
-                    if (problem != null) CrewDayProblem("$problem Stop anyway, and call your manager if this doesn't go through.")
                     CrewDayButton(
                         if (it == StopReason.Hurt) "Tell Pantopus and my manager" else "Stop and tell them",
-                        { viewModel.stopWork(CrewDayStopBody(it.key, note.trim().ifEmpty { null })) },
+                        { viewModel.stopWork(it.key, it.title, note) },
                         Modifier.testTag("crewDay.stop.send"),
                         if (it == StopReason.Hurt) CrewDayButtonStyle.Secondary else CrewDayButtonStyle.Danger,
-                        busy = working,
                     )
-                    CrewDayButton("Another reason", { picked = null }, style = CrewDayButtonStyle.Quiet, enabled = !working)
+                    CrewDayButton("Another reason", { picked = null }, style = CrewDayButtonStyle.Quiet)
                 }
             },
     ) {
@@ -138,8 +136,6 @@ private fun StopSheet(
                     note,
                     { note = it },
                     lines = 3,
-                    max = 500,
-                    enabled = !working,
                     testTag = "crewDay.stop.note",
                 )
                 CrewDayQuiet("This pauses the payment for this home. It isn't a judgment about you.")
@@ -181,6 +177,96 @@ private fun WrongHome(started: Boolean) {
             "Your manager and Pantopus hear about it. The household you were on your way to doesn't: its own visit is still to come."
         },
     )
+}
+
+/**
+ * A stop the server hasn't confirmed. It never says that anyone was told: call 911 and the manager first, and it goes by
+ * itself. Until then the person can add to it or take it back.
+ */
+@Composable
+internal fun UnsentStop(
+    stop: CrewDayKeptStop,
+    viewModel: CrewDayUnsentReportsViewModel,
+) {
+    val sending by viewModel.sending.collectAsStateWithLifecycle()
+    var adding by rememberSaveable(stop.homeId) { mutableStateOf(false) }
+    var asking by rememberSaveable(stop.homeId) { mutableStateOf(false) }
+    val trying = stop.homeId in sending
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.unsentStop"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        CrewDayStateCard(
+            "error",
+            if (trying) "Sending it now" else "Not sent yet. Call your manager.",
+            stop.problem ?: "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
+            deadline = "${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}, ${clock(stop.pressedAt)}",
+            icon = PantopusIcon.TriangleAlert,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                val context = LocalContext.current
+                CrewDayButton(
+                    "Call 911",
+                    context::dial911,
+                    Modifier.testTag("crewDay.unsentStop.911"),
+                    if (stop.isHurt) CrewDayButtonStyle.Danger else CrewDayButtonStyle.Secondary,
+                    PantopusIcon.Phone,
+                )
+                CrewDayButton(
+                    "Try sending now",
+                    { viewModel.trySendingStop(stop.homeId) },
+                    Modifier.testTag("crewDay.unsentStop.try"),
+                    CrewDayButtonStyle.Secondary,
+                    busy = trying,
+                )
+                CrewDayPair(
+                    { CrewDayButton("Add to it", { adding = true }, it, CrewDayButtonStyle.Quiet, enabled = !trying) },
+                    { CrewDayButton("Take it back", { asking = true }, it, CrewDayButtonStyle.Quiet, enabled = !trying) },
+                )
+            }
+        }
+    }
+    if (adding) AddToStop(stop, { adding = false }) { viewModel.addToStop(stop.homeId, it) }
+    if (asking) {
+        CrewPane {
+            CrewDaySheet("Take this back?", { asking = false }, "crewDay.unsentStop.takeBack") {
+                CrewDayQuiet("Then nothing is sent, and this home goes on as before.")
+                CrewDayButton(
+                    "Take it back",
+                    {
+                        asking = false
+                        viewModel.takeBackStop(stop.homeId)
+                    },
+                    Modifier.testTag("crewDay.unsentStop.takeBack.button"),
+                    CrewDayButtonStyle.Danger,
+                )
+                CrewDayButton("Keep it", { asking = false }, style = CrewDayButtonStyle.Secondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddToStop(
+    stop: CrewDayKeptStop,
+    onClose: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var note by rememberSaveable { mutableStateOf(stop.note) }
+    CrewPane {
+        CrewDaySheet("What happened?", onClose, "crewDay.unsentStop.note", subhead = "${stop.label}: ${stop.title}") {
+            CrewDayField("Note", note, { note = it }, lines = 3, testTag = "crewDay.unsentStop.note.field")
+            if (stop.isHurt) CrewDayQuiet("Only Pantopus support reads this.")
+            CrewDayButton(
+                "Save it",
+                {
+                    onSave(note)
+                    onClose()
+                },
+                Modifier.testTag("crewDay.unsentStop.note.save"),
+            )
+        }
+    }
 }
 
 /** What was done before the stop, from the lines the visit includes. It can be sent again until a price is offered. */

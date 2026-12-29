@@ -9,7 +9,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
-import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -146,7 +145,20 @@ class CrewDayHomeViewModel
         /** `here`, `skip`, `access-restored` or `resume`: a tap and nothing to write. */
         fun simple(key: String) = step(key, SIMPLE_STEPS[key]) { repository.homeStep(id, key.replace('_', '-')) }
 
-        fun stopWork(body: CrewDayStopBody) = step(STOP) { repository.stopWork(id, body) }
+        /** Kept on the phone first, so it holds without signal; the page says that nobody was told until the server has it. */
+        fun stopWork(
+            reason: String,
+            title: String,
+            note: String,
+        ) {
+            val home = state.value.loaded ?: return
+            viewModelScope.launch {
+                reports.stopWork(home, businessId, reason, title, note)
+                finish(STOP)
+                reports.deliver(id)
+                refresh()
+            }
+        }
 
         fun reportStopped(body: CrewDayStopReportBody) =
             step(STOP_REPORT, "Sent to your manager.") { repository.reportStopped(id, body).also(::answered) }

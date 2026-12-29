@@ -486,11 +486,12 @@ data class CrewDayProblemDoneBody(
     @Json(name = "photo_paths") val photoPaths: List<String>,
 )
 
-/** A stop is taken with its reason alone. */
+/** A stop is taken with its reason alone. [capturedAt]: when it was pressed, which may be long before it gets through. */
 @JsonClass(generateAdapter = true)
 data class CrewDayStopBody(
     val reason: String,
     val note: String? = null,
+    @Json(name = "captured_at") val capturedAt: String? = null,
 )
 
 /** [done]: lines the visit includes, word for word. */

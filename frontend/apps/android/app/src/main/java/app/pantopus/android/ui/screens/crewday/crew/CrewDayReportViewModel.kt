@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDaySentReport
@@ -202,7 +203,20 @@ class CrewDayUnsentReportsViewModel
         val unsent: Flow<List<CrewDayReport>> =
             reports.reports.map { all -> all.values.filterNot { it.isEmpty }.sortedBy { it.begunAt } }
 
+        /** Stops nobody is known to have heard of, the oldest first. */
+        val stops: Flow<List<CrewDayKeptStop>> = reports.stops.map { all -> all.values.sortedBy { it.pressedAt } }
+        val sending: StateFlow<Set<String>> = reports.sending
+
         init {
             viewModelScope.launch { reports.load() }
         }
+
+        fun addToStop(
+            homeId: String,
+            note: String,
+        ) = reports.addToStop(homeId, note)
+
+        fun trySendingStop(homeId: String) = reports.trySendingStop(homeId)
+
+        fun takeBackStop(homeId: String) = reports.takeBackStop(homeId)
     }
