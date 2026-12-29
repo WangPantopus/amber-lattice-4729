@@ -383,6 +383,23 @@ async function close(order, to, { from, patch = {}, by }) {
   return moved.order;
 }
 
+/**
+ * A checkout for a later pickup time that was started with a coupon, before those were refused (pricing.couponFor). Nobody can keep
+ * the coupon until the shop answers, so it goes no further: it ends here, the card's hold and the coupon are let go, and nothing is
+ * charged. One that was already sent, or charged, stays as it is.
+ */
+const couponForLater = (order) => order.status === 'pending_payment' && Boolean(order.scheduled_for_at && order.coupon_redemption_id);
+async function endCouponForLater(order) {
+  logger.info('businessOrders.coupon_for_later_ended', { orderId: order.id });
+  try {
+    return await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout',
+      patch: { decline_reason: "Your coupon can't be used for a later pickup time yet. It stays saved" } });
+  } catch (err) {
+    if (err.code !== 'ORDER_ALREADY_CLOSED') throw err;
+    return (await readOrder(order.id)) || order;
+  }
+}
+
 // ── Create ───────────────────────────────────────────────────
 
 function viewerFrom(user, guest, receipt) {
@@ -456,6 +473,12 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
   const earlier = await earlierRequest(businessUserId, body, viewer, mode, want);
   if (earlier) {
+    if (couponForLater(earlier)) {
+      // Never its card form again. One whose card was charged meanwhile is an order, and is answered as one.
+      const now = await markAuthorized(earlier, { source: 'replay' });
+      if (!views.RELEASED.includes(now.status)) return answer(now, 200);
+      throw fail(409, 'COUPON_INVALID', "Your coupon can't be used for a later pickup time yet. Nothing was charged, and it stays saved.", { details: { reason: 'not_for_later' } });
+    }
     if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) return pickUp(earlier, answer);
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
     // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
@@ -701,7 +724,11 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     if (views.RELEASED.includes(order.status)) await payments.settleClosed(order);
     return order;
   }
-  if (tender.nothingDue(order)) {
+  if (couponForLater(order)) {
+    // Whoever asks (the page, Stripe, the sweeper): it isn't sent, unless its card was charged already.
+    const status = order.payment_id ? await payments.authorization(order) : null;
+    if (!payments.wasTaken(status)) return endCouponForLater(order);
+  } else if (tender.nothingDue(order)) {
     // No card to wait for. It is sent only with its reward taken and its gift card's money set aside: both are
     // asked for again here (a repeat changes nothing), so an order that stopped half-way is never sent short.
     try {
