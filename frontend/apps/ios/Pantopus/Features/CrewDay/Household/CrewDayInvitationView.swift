@@ -134,8 +134,16 @@ struct CrewDayInvitationView: View {
                 }
                 .accessibilityIdentifier("crewDay.invitation.crew")
             } else if let mine {
-                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: mine))) }
+                let all = day.viewer?.bookingIds ?? []
+                PrimaryButton(title: all.count > 1 ? "Open my first visit" : "Open my visit") { open(.crewDay(.visit(id: mine))) }
                     .accessibilityIdentifier("crewDay.invitation.mine")
+                ForEach(Array(all.enumerated().dropFirst()), id: \.element) { index, id in
+                    GhostButton(title: "Open visit \(index + 1)") { open(.crewDay(.visit(id: id))) }
+                }
+                if canPrice, !all.isEmpty {
+                    CrewDayQuietButton(title: "Check another home") { model.open(.price) }
+                        .accessibilityIdentifier("crewDay.invitation.another")
+                }
             } else if canPrice {
                 PrimaryButton(title: isOpen ? "Check my price" : "Join the waitlist") { model.open(.price) }
                     .accessibilityIdentifier("crewDay.invitation.price")

@@ -226,7 +226,10 @@ struct CrewDayVisitView: View {
         if visit.problem != nil, !["paid", "refunded"].contains(visit.state.key) { state(visit).crewDaySection(.leading, 2) }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 3) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 4) }
-        if visit.status == "paid" { remind(visit).crewDaySection(.leading, 5) }
+        if visit.status == "paid" {
+            CrewDayHomeSave(visitId: visit.id).placeColumn(.leading, order: 5)
+            remind(visit).crewDaySection(.leading, 5)
+        }
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.trailing, 6) }
         if let report = visit.actions.first(where: { $0.key == "report" }), let perform = model.step(for: report.key) {
             CrewDayPanel(title: "Something wrong?") {

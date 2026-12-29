@@ -75,6 +75,14 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/requests/\(requestId)/withdraw", body: [String: String]())
     }
 
+    static func homeSave(visit id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(visit(id))/home-save")
+    }
+
+    static func saveToHome(visit id: String, showsPrice: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/home-save", body: ["show_price": showsPrice])
+    }
+
     // MARK: A street's request
 
     /// One request, as its own home, one that joined or a neighbor reads it. Route `backend/routes/crewDays.js`, `/requests/:id`.

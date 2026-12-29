@@ -184,10 +184,13 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         /// `crew`, `household` or `none`.
         @Kept var role: String
         @KeptPart var bookingId: String?
+        /// Every visit of this person on the day; empty from a server that allows one.
+        @Kept var bookingIds: [String]
 
         private enum CodingKeys: String, CodingKey {
             case role
             case bookingId = "booking_id"
+            case bookingIds = "booking_ids"
         }
     }
 

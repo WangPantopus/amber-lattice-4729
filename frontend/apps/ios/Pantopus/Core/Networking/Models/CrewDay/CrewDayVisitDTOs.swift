@@ -242,6 +242,34 @@ struct CrewDayVisitCardDTO: Decodable, Hashable, Identifiable {
     }
 }
 
+/// `GET /visits/:id/home-save`: what would go into the home's shared record, and who reads that.
+struct CrewDayHomeSaveDTO: Decodable, Hashable {
+    struct Entry: Decodable, Hashable {
+        @Kept var title: String
+        @Kept var dateText: String
+        @Kept var scope: String
+        @KeptPart var crew: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case title, scope, crew
+            case dateText = "date_text"
+        }
+    }
+
+    @Kept var canSave: Bool
+    @Kept var saved: Bool
+    @KeptPart var entry: Entry?
+    @KeptPart var priceCents: Int?
+    @Kept var readersText: String
+
+    private enum CodingKeys: String, CodingKey {
+        case saved, entry
+        case canSave = "can_save"
+        case priceCents = "price_cents"
+        case readersText = "readers_text"
+    }
+}
+
 /// `GET /mine`.
 struct CrewDaysMineDTO: Decodable, Hashable {
     @KeptList var upcoming: [CrewDayVisitCardDTO]
