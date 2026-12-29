@@ -70,7 +70,7 @@ final class LocalOfferDetailViewModel {
     var checkout: CounterPayTarget?
     /// The business's booking flow to present, when the order target is a service booked and paid online.
     var booking: ServiceBookingStart?
-    @ObservationIgnored private var bookingCoupon: BookingCoupon.Kept? // rides along with that booking
+    @ObservationIgnored var bookingCoupon: BookingCoupon.Kept? // rides along with that booking
     /// The business's storefront to present with the coupon already in its bag, when that is the order target (Wave D).
     var storefront: MomentsViewerProfile?
 
@@ -368,19 +368,6 @@ extension LocalOfferDetailViewModel {
             ]))
         } else {
             toast = ToastMessage(text: "This can't be ordered in the app yet. Show the QR in store instead.", kind: .neutral)
-        }
-    }
-
-    /// The booking flow closed, swiped away too: the coupon stops riding along; one that wasn't used is let go, then
-    /// the offer is read again (a paid booking used it up).
-    func bookingClosed() {
-        bookingCoupon = nil
-        Task {
-            await reread()
-            if offer?.redemption?.isHeld == true {
-                _ = try? await api.request(MailOffersEndpoints.release(deliveryId: deliveryId), as: OfferReleaseResponse.self)
-                await reread()
-            }
         }
     }
 }

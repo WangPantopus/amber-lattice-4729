@@ -65,6 +65,7 @@ import app.pantopus.android.core.routing.WebLinkFallback
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
+import app.pantopus.android.data.api.models.mailoffers.OfferRedemptionDto
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GhostButton
@@ -222,7 +223,7 @@ private fun OfferBody(
         if (offer.isRedeemed) RedeemedCard(offer)
         creative.body?.takeIf { it.isNotBlank() }?.let { Text(it, color = PantopusColors.appText, fontSize = 15.sp, lineHeight = 22.sp) }
 
-        held?.let { HeldByCheckout(it.reservedUntil, content.working, viewModel::cancelCheckout) }
+        held?.let { HeldByCheckout(it, content.working, viewModel::cancelCheckout) }
         if (live && creative.isCoupon) {
             if (creative.allowsOrder) {
                 PrimaryButton(
@@ -544,11 +545,12 @@ private fun RedeemedCard(offer: LocalOfferDto) {
  */
 @Composable
 private fun HeldByCheckout(
-    until: String?,
+    held: OfferRedemptionDto,
     working: OfferAction?,
-    onCancel: () -> Unit,
+    onCancel: (version: String) -> Unit,
 ) {
-    val end = clockWords(until)
+    val end = clockWords(held.reservedUntil)
+    val version = held.reservationVersion
     Column(
         modifier =
             Modifier
@@ -566,10 +568,10 @@ private fun HeldByCheckout(
             fontSize = 14.sp,
             lineHeight = 20.sp,
         )
-        if (end != null) {
+        if (end != null && version != null) {
             GhostButton(
                 title = "Cancel that checkout",
-                onClick = onCancel,
+                onClick = { onCancel(version) },
                 isLoading = working == OfferAction.Release,
                 isEnabled = working == null,
                 modifier = Modifier.fillMaxWidth().testTag("localOffer.cancelCheckout"),

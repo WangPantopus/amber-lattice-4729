@@ -246,8 +246,8 @@ class LocalOfferViewModel
 
         /** A booking left before it was paid for still holds the coupon: it is the home's again at once, not in half an hour. */
         private suspend fun letGoOfUnpaidCheckout() {
-            if (content()?.offer?.redemption?.isHeld != true) return
-            offers.release(deliveryId)
+            val held = content()?.offer?.redemption?.takeIf { it.isHeld } ?: return
+            offers.release(deliveryId, held.reservationVersion)
             refreshOffer()
         }
 
@@ -436,9 +436,9 @@ class LocalOfferViewModel
         }
 
         /** "Cancel that checkout": the coupon is the home's again. An order already sent is cancelled from the order, and the answer says so. */
-        fun cancelCheckout() {
+        fun cancelCheckout(version: String) {
             act(OfferAction.Release) {
-                val result = offers.release(deliveryId)
+                val result = offers.release(deliveryId, version)
                 if (result is NetworkResult.Failure) refuse(result.error, "Couldn't cancel that checkout. Please try again.")
                 refreshOffer()
             }

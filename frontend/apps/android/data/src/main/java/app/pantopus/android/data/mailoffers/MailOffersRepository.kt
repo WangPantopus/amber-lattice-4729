@@ -39,6 +39,7 @@ import app.pantopus.android.data.api.models.mailoffers.OfferReadHeartbeatDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReleaseRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferShareDto
 import app.pantopus.android.data.api.models.mailoffers.OfferTapRequest
 import app.pantopus.android.data.api.models.mailoffers.OffersSeenRequest
@@ -148,7 +149,11 @@ class MailOffersRepository
 
         suspend fun qr(deliveryId: String): NetworkResult<OfferQrDto> = safeApiCall { api.qr(deliveryId) }
 
-        suspend fun release(deliveryId: String): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId) }
+        /** [version]: the hold that was on screen (`reservation_version`). 409 `COUPON_HOLD_CHANGED` when it is another by now. */
+        suspend fun release(
+            deliveryId: String,
+            version: String? = null,
+        ): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId, OfferReleaseRequest(version)) }
 
         /** Releases a held coupon on its own scope so backing out or leaving checkout frees it even after a ViewModel clears. */
         fun releaseDetached(deliveryId: String) {

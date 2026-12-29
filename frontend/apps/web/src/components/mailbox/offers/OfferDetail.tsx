@@ -329,13 +329,15 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     }
   };
 
-  const release = async () => {
+  // `version`: the hold that was on screen at the tap. A newer checkout is never cancelled for it.
+  const release = async (version: string) => {
     setBusy('release');
     try {
-      const answer = await mailCoupons.releaseOffer(deliveryId);
+      const answer = await mailCoupons.releaseOffer(deliveryId, version);
       setOffer((was) => (was ? { ...was, redemption: answer.redemption } : was));
     } catch (error) {
       toast.error(apiError(error).message);
+      mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => { /* The next round reads it. */ });
     } finally {
       setBusy(null);
     }
@@ -501,8 +503,8 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-app-border bg-app-surface-sunken px-3 py-2.5 text-sm text-app-text">
           {/* With no end time an order that was sent has it: that is called off from the order, never from here. */}
           <span>{redemption?.reserved_until ? `A checkout is holding this coupon until ${clock(redemption.reserved_until)}.` : 'An order is using this coupon. If the order ends without it, the coupon comes back.'}</span>
-          {redemption?.reserved_until ? (
-            <button type="button" onClick={() => void release()} disabled={busy !== null} className="min-h-[44px] font-semibold text-primary-600 hover:underline disabled:opacity-50">
+          {redemption?.reserved_until && redemption.reservation_version ? (
+            <button type="button" onClick={() => void release(redemption.reservation_version!)} disabled={busy !== null} className="min-h-[44px] font-semibold text-primary-600 hover:underline disabled:opacity-50">
               {busy === 'release' ? 'Letting it go…' : 'Cancel that checkout'}
             </button>
           ) : null}

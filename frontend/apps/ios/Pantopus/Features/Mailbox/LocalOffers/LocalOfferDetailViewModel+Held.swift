@@ -44,16 +44,31 @@ extension LocalOfferDetailViewModel {
     }
 
     /// "Cancel that checkout": the coupon is the home's again. An order already sent is cancelled from the order, and the
-    /// answer says so.
-    func cancelCheckout() async {
+    /// answer says so. `version`: the hold that was on screen at the tap; a newer checkout is never cancelled for it.
+    func cancelCheckout(version: String) async {
         guard !isCancellingCheckout else { return }
         isCancellingCheckout = true
         defer { isCancellingCheckout = false }
         do {
-            _ = try await api.request(MailOffersEndpoints.release(deliveryId: deliveryId), as: OfferReleaseResponse.self)
+            let call = MailOffersEndpoints.release(deliveryId: deliveryId, version: version)
+            _ = try await api.request(call, as: OfferReleaseResponse.self)
         } catch {
             toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't cancel that checkout. Try again."), kind: .error)
         }
         await reread()
+    }
+
+    /// The booking flow closed, swiped away too: the coupon stops riding along; one that wasn't used is let go, then
+    /// the offer is read again (a paid booking used it up).
+    func bookingClosed() {
+        bookingCoupon = nil
+        Task {
+            await reread()
+            if let held = offer?.redemption, held.isHeld {
+                let call = MailOffersEndpoints.release(deliveryId: deliveryId, version: held.reservationVersion)
+                _ = try? await api.request(call, as: OfferReleaseResponse.self)
+                await reread()
+            }
+        }
     }
 }
