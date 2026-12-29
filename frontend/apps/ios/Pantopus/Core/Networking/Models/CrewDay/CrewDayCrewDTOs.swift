@@ -64,11 +64,19 @@ struct CrewDayListDTO: Decodable, Hashable {
         @KeptPart var detail: String?
         /// Who hears, and what they said: read while the crew sets up a day for it.
         @KeptPart var setupNote: String?
+        /// This crew's own offer to it, wherever that stands.
+        @KeptPart var myOffer: CrewDayProposalDTO?
+        /// A home asks whether the crew is still free: a new offer says yes.
+        @Kept var askedAgain: Bool
+        @Kept var canOffer: Bool
 
         private enum CodingKeys: String, CodingKey {
             case id, service, city, state, months, note, center, detail
             case anyCrew = "any_crew"
             case setupNote = "setup_note"
+            case myOffer = "my_offer"
+            case askedAgain = "asked_again"
+            case canOffer = "can_offer"
             case serviceLabel = "service_label"
             case streetLabel = "street_label"
         }
@@ -118,10 +126,12 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     @KeptList var usualPrices: [UsualPrice]
     @KeptList var services: [Service]
+    /// The crew's usual terms by kind of work; nil from a server that keeps none.
+    @KeptPart var templates: [CrewDayTemplateDTO]?
     let limits: Limits
 
     private enum CodingKeys: String, CodingKey {
-        case readiness, active, drafts, past, requests, services, limits
+        case readiness, active, drafts, past, requests, services, limits, templates
         case canEdit = "can_edit"
         case feePct = "fee_pct"
         case needsYou = "needs_you"

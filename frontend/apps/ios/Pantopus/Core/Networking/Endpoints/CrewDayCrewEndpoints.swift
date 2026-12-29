@@ -200,6 +200,38 @@ enum CrewDayCrewEndpoints {
         }
     }
 
+    // MARK: Offers and usual terms
+
+    static func offer(toRequest id: String, _ body: CrewDayOfferBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/offers", body: body)
+    }
+
+    static func calendar(offer id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
+    }
+
+    /// The crew's yes: only now a day opens, at the terms it offered.
+    static func confirm(offer id: String, discoverable: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: ["discoverable": discoverable], timeout: 45)
+    }
+
+    static func decline(offer id: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/decline", body: ["note": note])
+    }
+
+    static func withdraw(offer id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/withdraw", body: [String: String]())
+    }
+
+    /// Replaces the whole template of one kind of work.
+    static func saveUsual(businessId: String, service: String, _ fields: CrewDayFormBody.Fields) -> Endpoint {
+        Endpoint(method: .put, path: "\(base)/business/\(businessId)/templates/\(service)", body: fields)
+    }
+
+    static func forgetUsual(businessId: String, service: String) -> Endpoint {
+        Endpoint(method: .delete, path: "\(base)/business/\(businessId)/templates/\(service)")
+    }
+
     private struct Done: Encodable {
         let photoPaths: [String]
         let summary: String

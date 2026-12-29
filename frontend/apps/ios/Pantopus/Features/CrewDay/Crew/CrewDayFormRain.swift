@@ -49,3 +49,27 @@ struct CrewDayFormRain: View {
         return "On your calendar then: \(jobs.map { "\($0.what), \($0.timeText)" }.joined(separator: "; ")). \(held)"
     }
 }
+
+extension CrewDayFormModel {
+    /// A rain date starts on the visit's own hours, on the first day after it.
+    func toggleRainDate() {
+        draft.hasRainDate.toggle()
+        guard draft.hasRainDate, draft.rainDate == nil else { return }
+        draft.rainDate = rainDates?.lowerBound
+        draft.rainFrom = draft.from
+        draft.rainUntil = draft.until
+    }
+
+    /// The fourteen days after the visit; nil until its date is picked.
+    var rainDates: ClosedRange<Date>? {
+        guard let visit = draft.date, let first = Calendar.current.date(byAdding: .day, value: 1, to: visit),
+              let last = Calendar.current.date(byAdding: .day, value: 14, to: visit) else { return nil }
+        return first...last
+    }
+
+    /// Another visit date takes a rain date that no longer follows it along.
+    func keepRainDateAfterVisit() {
+        guard let picked = draft.rainDate, let dates = rainDates, !dates.contains(picked) else { return }
+        draft.rainDate = dates.lowerBound
+    }
+}

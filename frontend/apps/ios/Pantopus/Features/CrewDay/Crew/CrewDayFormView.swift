@@ -32,6 +32,7 @@ struct CrewDayFormView: View {
         return switch model.start {
         case .remaining: "Fill my remaining schedule"
         case .repeating: "Repeat this route"
+        case .offer: "Make an offer"
         case .blank, .request: "Create a Crew Day"
         }
     }
@@ -41,6 +42,10 @@ struct CrewDayFormView: View {
             return "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. "
                 + "Homes that reserved keep their prices."
         }
+        if model.offered != nil {
+            return "An offer lasts 24 hours and blocks nothing on your calendar. If they choose you, you check your calendar first. "
+                + "Other crews never see it."
+        }
         return model.start == .remaining
             ? "Offer nearby homes the time you have left that day. Your existing customer stays private."
             : "One street, one date, one invitation. Homes see the offer; each one books privately."
@@ -48,7 +53,8 @@ struct CrewDayFormView: View {
 
     /// The street this day is for: who hears when it opens, and what they said.
     private func asked(_ list: CrewDayListDTO) -> String? {
-        guard case let .request(id) = model.start else { return nil }
+        let asker: String? = if case let .request(id) = model.start { id } else { model.offered }
+        guard let id = asker else { return nil }
         return list.requests.first { $0.id == id }?.setupNote
     }
 
@@ -102,7 +108,7 @@ struct CrewDayFormView: View {
                     )
                     .padding(.horizontal, Spacing.s4)
                 }
-                if model.editing == nil {
+                if model.editing == nil, model.offered == nil {
                     CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
                         .disabled(model.busy != nil)
                         .accessibilityIdentifier("crewDay.form.draft")
@@ -139,17 +145,25 @@ struct CrewDayFormView: View {
         CrewDayPanel(title: "Only you see this") {
             CrewDayKeeps(offer: model.preview)
             CrewDayWords(text: "Your other jobs and who books are never on the invitation either.")
-            CrewDayQuietLine(icon: .info, text: "Nobody sees the day until you open it. Then homes can book right away.")
+            CrewDayQuietLine(
+                icon: .info,
+                text: model.offered == nil
+                    ? "Nobody sees the day until you open it. Then homes can book right away."
+                    : "The homes compare it with other offers. Nobody can book until you say yes."
+            )
         }
         .padding(.horizontal, Spacing.s4)
         .formColumnGroup()
-        if let closed = list.paidRoutes?.closedText {
+        // An offer is sent all the same: only a day waits as a draft.
+        if model.offered == nil, let closed = list.paidRoutes?.closedText {
             CrewDayStateCard(tone: "warn", title: "Saved as a draft for now", words: closed).padding(.horizontal, Spacing.s4)
         }
     }
 
     private func send(opens: Bool) async {
         guard let id = await model.send(opens: opens) else { return }
+        // An offer makes no day: it stands on the street's card in the list.
+        if model.offered != nil { return onBack() }
         // A changed day is right under this form; a new one takes the form's place.
         if model.editing == nil { open(.replacing(.crewDay(businessId: model.businessId, dayId: id))) } else { onBack() }
     }
@@ -160,6 +174,11 @@ struct CrewDayFormView: View {
             if model.editing != nil {
                 PrimaryButton(title: "Save changes", isLoading: model.busy != nil) { await send(opens: false) }
                     .accessibilityIdentifier("crewDay.form.save")
+            } else if model.step == .preview, model.offered != nil {
+                PrimaryButton(title: "Send this offer", isLoading: model.busy == "open", isEnabled: model.busy == nil) {
+                    await send(opens: true)
+                }
+                .accessibilityIdentifier("crewDay.form.sendOffer")
             } else if model.step == .preview {
                 let isOpen = model.list?.paidRoutes?.closedText == nil
                 PrimaryButton(

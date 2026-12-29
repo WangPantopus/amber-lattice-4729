@@ -71,6 +71,8 @@ final class CrewDayFormModel {
             CrewDayPriceInput(label: "One story"), CrewDayPriceInput(label: "Two stories", needsLook: true)
         ]
         var addOns: [CrewDayPriceInput] = []
+        /// To the homes, with an offer.
+        var note = ""
     }
 
     static let reach: [(value: Int, words: String)] = [
@@ -93,6 +95,10 @@ final class CrewDayFormModel {
     var problem: String?
     /// How often something was missing at a press: each time, the page goes to it.
     private(set) var asked = 0
+    /// The terms the form started from, for as long as nobody changed them.
+    private(set) var given: Terms?
+    /// What just happened to the crew's usual terms.
+    private(set) var usualSaid: String?
 
     init(businessId: String, start: CrewDayStart, editing: String?) {
         self.businessId = businessId
@@ -110,7 +116,15 @@ final class CrewDayFormModel {
         ["open", "in_progress"].contains(saved?.status ?? "")
     }
 
+    /// The street this offer answers; nil for a day.
+    var offered: String? {
+        if case let .offer(requestId) = start { return requestId }
+        return nil
+    }
+
     func can(_ field: String) -> Bool {
+        // An offer's street and work are the request's; the rest of these belong to a day.
+        if offered != nil, ["service", "decide_by", "show_count", "discoverable", "busy", "reply_hours"].contains(field) { return false }
         guard isOpenDay, let saved else { return true }
         return saved.editableFields.contains(field)
     }
@@ -145,7 +159,7 @@ final class CrewDayFormModel {
 
     private func begin(_ list: CrewDayListDTO) {
         draft.service = list.services.first?.key ?? ""
-        if case let .request(id) = start, let street = list.requests.first(where: { $0.id == id }) {
+        if let id = asker, let street = list.requests.first(where: { $0.id == id }) {
             draft.service = street.service
             draft.streetLabel = street.streetLabel
             draft.city = street.city
@@ -155,6 +169,20 @@ final class CrewDayFormModel {
         }
         draft.included = included(for: draft.service, in: list).map(Line.init(text:))
         draft.capacity = min(draft.capacity, max(list.limits.capacity, 1))
+        startFromUsual(list)
+    }
+
+    /// The street that asked, for a day or for an offer.
+    private var asker: String? {
+        if case let .request(id) = start { return id }
+        return offered
+    }
+
+    private func startFromUsual(_ list: CrewDayListDTO) {
+        if let template = list.templates?.first(where: { $0.service == draft.service }) {
+            Self.fill(&draft, from: template, most: max(list.limits.capacity, 1))
+        }
+        given = terms
     }
 
     private func included(for service: String, in list: CrewDayListDTO) -> [String] {
@@ -209,84 +237,6 @@ final class CrewDayFormModel {
             needsLook: option.needsLook,
             usualItemId: option.usualItemId
         )
-    }
-
-    // MARK: Filling in
-
-    /// Another kind of work brings its own list of what is included, unless the crew wrote its own.
-    func pick(service: String) {
-        guard let list, service != draft.service else { return }
-        if draft.included.map(\.text) == included(for: draft.service, in: list) {
-            draft.included = included(for: service, in: list).map(Line.init(text:))
-        }
-        draft.service = service
-    }
-
-    /// Homes see the street and the city, never the address that was picked.
-    func pick(_ address: NormalizedAddress) {
-        guard let latitude = address.latitude, let longitude = address.longitude else { return }
-        let line = address.address ?? draft.typed
-        let street = line.replacingOccurrences(of: #"^\s*\d+\S*\s+"#, with: "", options: .regularExpression)
-        draft.streetLabel = street.split(separator: ",").first.map(String.init) ?? street
-        draft.city = address.city ?? ""
-        draft.state = address.state ?? ""
-        draft.center = CrewDayPoint(latitude: latitude, longitude: longitude)
-    }
-
-    /// The crew's other jobs on the day, as hours, so only the time left is offered.
-    func readJobs() async {
-        jobs = nil
-        guard draft.hasOtherWork, can("busy"), let date = draft.date else { return }
-        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
-            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
-        )
-        guard !Task.isCancelled else { return }
-        jobs = read?.jobs ?? []
-        if draft.busy.isEmpty {
-            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
-        }
-    }
-
-    /// A rain date starts on the visit's own hours, on the first day after it.
-    func toggleRainDate() {
-        draft.hasRainDate.toggle()
-        guard draft.hasRainDate, draft.rainDate == nil else { return }
-        draft.rainDate = rainDates?.lowerBound
-        draft.rainFrom = draft.from
-        draft.rainUntil = draft.until
-    }
-
-    /// The fourteen days after the visit; nil until its date is picked.
-    var rainDates: ClosedRange<Date>? {
-        guard let visit = draft.date, let first = Calendar.current.date(byAdding: .day, value: 1, to: visit),
-              let last = Calendar.current.date(byAdding: .day, value: 14, to: visit) else { return nil }
-        return first...last
-    }
-
-    /// Another visit date takes a rain date that no longer follows it along.
-    func keepRainDateAfterVisit() {
-        guard let picked = draft.rainDate, let dates = rainDates, !dates.contains(picked) else { return }
-        draft.rainDate = dates.lowerBound
-    }
-
-    func readRainJobs() async {
-        rainJobs = nil
-        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return }
-        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
-            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
-        )
-        guard !Task.isCancelled else { return }
-        rainJobs = read?.jobs
-    }
-
-    /// How many homes fit in the time left, to say as they fill it in; the server has the last word.
-    var fits: Int? {
-        guard draft.hasOtherWork, draft.minutesPerHome > 0 else { return nil }
-        let (from, until) = (CrewDayClock.minutes(draft.from), CrewDayClock.minutes(draft.until))
-        let taken = draft.busy.reduce(0) { sum, job in
-            sum + max(0, min(until, CrewDayClock.minutes(job.until)) - max(from, CrewDayClock.minutes(job.from)))
-        }
-        return max(0, (until - from - taken) / draft.minutesPerHome)
     }
 
     /// The sales tax as the server keeps it, in hundredths of a percent; nil while it isn't a number.
@@ -352,6 +302,13 @@ final class CrewDayFormModel {
                 changed()
                 return editing
             }
+            if let offered {
+                let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                let body = CrewDayOfferBody(businessId: businessId, fields: fields, note: note.isEmpty ? nil : note)
+                let answer: CrewDayProposalAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.offer(toRequest: offered, body))
+                changed()
+                return answer.offer.id
+            }
             var body = CrewDayFormBody(businessId: businessId, open: opens, fields: fields)
             if case let .repeating(dayId) = start { body.repeatOf = dayId }
             if case let .request(id) = start { body.requestId = id }
@@ -371,6 +328,42 @@ final class CrewDayFormModel {
 }
 
 extension CrewDayFormModel {
+    /// Saves the prices and terms on the form for the next day of this kind of work. Its own action, never a side effect.
+    func saveUsual() async {
+        guard busy == nil else { return }
+        usualSaid = nil
+        guard taxRateBp != nil else {
+            problem = "Enter the sales tax as a percent, like 8.7."
+            return
+        }
+        await changeUsual(
+            CrewDayCrewEndpoints.saveUsual(businessId: businessId, service: draft.service, usualFields),
+            said: "Saved. Your next day of this kind starts from these."
+        )
+    }
+
+    func forgetUsual() async {
+        guard busy == nil else { return }
+        await changeUsual(
+            CrewDayCrewEndpoints.forgetUsual(businessId: businessId, service: draft.service),
+            said: "Removed. Nothing on this form changed."
+        )
+    }
+
+    private func changeUsual(_ endpoint: Endpoint, said: String) async {
+        busy = "usual"
+        problem = nil
+        defer { busy = nil }
+        do {
+            _ = try await APIClient.shared.request(endpoint, as: EmptyResponse.self)
+            let list: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
+            phase = .loaded(list)
+            usualSaid = said
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+    }
+
     /// Back to an earlier step: everything filled in stays.
     func back(to earlier: Step? = nil) {
         problem = nil
@@ -407,7 +400,85 @@ extension CrewDayFormModel {
             rain: draft.hasRainDate ? draft.rainDate.map {
                 "\(CrewDayClock.words($0)), \(CrewDayClock.words(hour: draft.rainFrom)) to \(CrewDayClock.words(hour: draft.rainUntil))"
             } : nil,
-            foundBy: draft.isDiscoverable ? "The link, and homes nearby" : "Only the link"
+            foundBy: offered != nil ? nil : draft.isDiscoverable ? "The link, and homes nearby" : "Only the link"
         )
+    }
+}
+
+// MARK: - Filling in
+
+extension CrewDayFormModel {
+    /// Another kind of work brings its own list of what is included, unless the crew wrote its own.
+    func pick(service: String) {
+        guard let list, service != draft.service else { return }
+        usualSaid = nil
+        // Untouched terms belong to the kind of work they came with: another kind starts from its own, or from none.
+        if let given, given == terms {
+            let blank = Draft()
+            draft.prices = blank.prices
+            draft.addOns = blank.addOns
+            draft.excluded = blank.excluded
+            draft.isOutside = blank.isOutside
+            draft.prepNote = blank.prepNote
+            draft.tax = blank.tax
+            draft.included = included(for: service, in: list).map(Line.init(text:))
+            draft.service = service
+            startFromUsual(list)
+            return
+        }
+        if draft.included.map(\.text) == included(for: draft.service, in: list) {
+            draft.included = included(for: service, in: list).map(Line.init(text:))
+        }
+        draft.service = service
+    }
+
+    /// Homes see the street and the city, never the address that was picked.
+    func pick(_ address: NormalizedAddress) {
+        guard let latitude = address.latitude, let longitude = address.longitude else { return }
+        let line = address.address ?? draft.typed
+        let street = line.replacingOccurrences(of: #"^\s*\d+\S*\s+"#, with: "", options: .regularExpression)
+        draft.streetLabel = street.split(separator: ",").first.map(String.init) ?? street
+        draft.city = address.city ?? ""
+        draft.state = address.state ?? ""
+        draft.center = CrewDayPoint(latitude: latitude, longitude: longitude)
+    }
+
+    /// The crew's other jobs on the day, as hours, so only the time left is offered.
+    func readJobs() async {
+        jobs = nil
+        guard draft.hasOtherWork, can("busy"), let date = draft.date else { return }
+        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
+            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
+        )
+        guard !Task.isCancelled else { return }
+        jobs = read?.jobs ?? []
+        if draft.busy.isEmpty {
+            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
+        }
+    }
+
+    func readRainJobs() async {
+        rainJobs = nil
+        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return }
+        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
+            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
+        )
+        guard !Task.isCancelled else { return }
+        rainJobs = read?.jobs
+    }
+
+    /// How many homes fit in the time left, to say as they fill it in; the server has the last word.
+    var fits: Int? {
+        guard draft.hasOtherWork, draft.minutesPerHome > 0 else { return nil }
+        // Each home takes one stretch: two short gaps never make a visit.
+        let until = CrewDayClock.minutes(draft.until)
+        var (homes, at) = (0, CrewDayClock.minutes(draft.from))
+        let spans = draft.busy.map { (start: CrewDayClock.minutes($0.from), end: CrewDayClock.minutes($0.until)) }
+            .sorted { $0.start < $1.start }
+        for span in spans + [(start: until, end: until)] {
+            homes += max(0, (min(until, span.start) - at) / draft.minutesPerHome)
+            at = max(at, span.end)
+        }
+        return homes
     }
 }

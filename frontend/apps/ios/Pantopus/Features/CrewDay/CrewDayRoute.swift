@@ -31,6 +31,8 @@ public enum CrewDayRoute: Hashable, Sendable {
     case crewHome(homeId: String, opens: CrewDayHomeOpening? = nil, hidesMoney: Bool = false)
     case newDay(businessId: String, start: CrewDayStart)
     case editDay(businessId: String, dayId: String)
+    /// A street chose this crew: is it really free?
+    case calendarCheck(businessId: String, offerId: String)
 }
 
 /// What a home's page is opened for, from the route: the page comes up with it.
@@ -46,6 +48,8 @@ public enum CrewDayStart: Hashable, Sendable {
     /// A street that asked.
     case request(id: String)
     case repeating(dayId: String)
+    /// An offer to a street that asked: the same form, and no day until a home chooses it and the crew says yes.
+    case offer(requestId: String)
 }
 
 /// What a Crew Day screen opens.
@@ -157,6 +161,9 @@ struct CrewDayScreen: View {
                 .environment(\.mainButtonKind, .business)
         case let .editDay(businessId, dayId):
             CrewDayFormView(businessId: businessId, editing: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .calendarCheck(businessId, offerId):
+            CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         }
     }

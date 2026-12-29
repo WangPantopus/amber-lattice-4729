@@ -13,6 +13,8 @@ final class CrewDaysTabModel {
     let businessId: String
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var isDeclining = false
+    /// The offer being taken back.
+    private(set) var withdrawing: String?
     var problem: String?
     var toast: ToastMessage?
 
@@ -28,6 +30,19 @@ final class CrewDaysTabModel {
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    func withdraw(_ offer: CrewDayProposalDTO) async {
+        guard withdrawing == nil else { return }
+        withdrawing = offer.id
+        defer { withdrawing = nil }
+        do {
+            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offer.id), as: CrewDayProposalAnswer.self)
+            toast = ToastMessage(text: "Taken back.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
+        }
+        await load()
     }
 
     func decline(_ street: CrewDayListDTO.Street, note: String) async -> Bool {
@@ -171,14 +186,43 @@ struct CrewDaysTabView: View {
                 CrewDayWords(text: "\(Self.months(street.months)). \(street.detail ?? "")", isQuiet: true)
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if canMake {
+            if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
+            if canMake, street.canOffer {
+                PrimaryButton(title: street.myOffer == nil ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
+                    .accessibilityIdentifier("crewDay.street.offer")
+                GhostButton(title: "Open a day right away") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
+            } else if canMake, street.myOffer == nil {
                 PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             }
-            CrewDayQuietButton(title: street.anyCrew ? "Not for us" : "Can't make it") {
-                model.problem = nil
-                declining = street
+            // While an offer waits it is taken back or answered on its own card.
+            if !["pending", "chosen"].contains(street.myOffer?.status ?? "") {
+                CrewDayQuietButton(title: street.anyCrew ? "Not for us" : "Can't make it") {
+                    model.problem = nil
+                    declining = street
+                }
+                .accessibilityIdentifier("crewDay.street.decline")
             }
-            .accessibilityIdentifier("crewDay.street.decline")
+        }
+    }
+
+    /// This crew's offer to the street, and what it can still do about it.
+    private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
+        CrewDayStateCard(
+            tone: offer.status == "chosen" ? "warn" : offer.status == "pending" ? "info" : "neutral",
+            title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
+            words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
+        ) {
+            CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
+            if offer.can?.confirm == true {
+                PrimaryButton(title: "Check your calendar") {
+                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
+                }
+                .accessibilityIdentifier("crewDay.street.check")
+            }
+            if offer.can?.withdraw == true {
+                CrewDayQuietButton(title: "Take it back", isBusy: model.withdrawing == offer.id) { Task { await model.withdraw(offer) } }
+                    .accessibilityIdentifier("crewDay.street.withdraw")
+            }
         }
     }
 
