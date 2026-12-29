@@ -345,7 +345,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const taxAndReply = (
         <div className="grid gap-4 sm:grid-cols-2">
           {can('tax_rate_bp') && <Field label="Sales tax inside these prices, %" hint="Leave empty if this work isn't taxed. You report and pay it.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} placeholder="0" onChange={(e) => setTax(e.target.value)} />}</Field>}
-          <Field label="Answer quotes within">{(p) => <select {...p} className={inputClass} value={form.reply_hours} onChange={(e) => set({ reply_hours: Number(e.target.value) })}>{[4, 12, 24, 48, 72].concat([4, 12, 24, 48, 72].includes(form.reply_hours) ? [] : [form.reply_hours]).map((h) => <option key={h} value={h}>{h} hours</option>)}</select>}</Field>
+          {!offering && <Field label="Answer quotes within">{(p) => <select {...p} className={inputClass} value={form.reply_hours} onChange={(e) => set({ reply_hours: Number(e.target.value) })}>{[4, 12, 24, 48, 72].concat([4, 12, 24, 48, 72].includes(form.reply_hours) ? [] : [form.reply_hours]).map((h) => <option key={h} value={h}>{h} hours</option>)}</select>}</Field>}
         </div>
   );
   const know = (

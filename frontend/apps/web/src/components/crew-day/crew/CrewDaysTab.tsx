@@ -37,7 +37,7 @@ function StreetCard({ businessId, request, ready, onPass }: { businessId: string
   return (
     <Card>
       <p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p>
-      <p className="text-sm leading-5 text-app-text-secondary">{[request.homes_text, request.months_text ?? months(request.months), request.fit_text].filter(Boolean).join('. ')}. {request.detail}</p>
+      <p className="text-sm leading-5 text-app-text-secondary">{[request.homes_text && !request.detail.includes(request.homes_text) ? request.homes_text : null, request.months_text ?? months(request.months), request.fit_text].filter(Boolean).join('. ')}. {request.detail}</p>
       {request.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.note}”</p>}
       {request.asked_again && <p className="mt-2 text-sm font-medium leading-5 text-app-text">A home asks if you&apos;re still free. Send an offer again if you are.</p>}
       {mine && (
@@ -66,7 +66,11 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   useEffect(load, [load]);
   if (!list) return problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card> : <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading Crew Days…</p>;
   const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</section>;
-  const empty = !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
+  // Homes that chose this crew wait for its answer, so they come before everything else.
+  const chosen = list.requests.filter((request) => request.my_offer?.status === 'chosen');
+  const looking = list.requests.filter((request) => request.my_offer?.status !== 'chosen');
+  const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} onPass={() => { setNote(''); setDeclining(request); }} />;
+  const empty = !chosen.length && !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
   const decline = async () => {
     if (!declining) return;
     setBusy(true);
@@ -97,13 +101,9 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </StateCard>
       )}
       {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={list.paid_routes.text} />}
-      {group('Needs you', list.needs_you)}
+      {(list.needs_you.length > 0 || chosen.length > 0) && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Needs you</h3>{chosen.map(street)}{list.needs_you.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</section>}
       {group('Coming up', list.active)}
-      {list.requests.length > 0 && (
-        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>
-          {list.requests.map((request) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} onPass={() => { setNote(''); setDeclining(request); }} />)}
-        </section>
-      )}
+      {looking.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>{looking.map(street)}</section>}
       {list.requests_note && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{list.requests_note}</p>}
       {group('Drafts', list.drafts)}
       {group('Past', list.past)}

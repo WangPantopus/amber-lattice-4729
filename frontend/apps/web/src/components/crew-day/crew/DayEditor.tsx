@@ -31,6 +31,8 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
   const [repeat, request, fill] = [params.get('repeat'), params.get('request') ?? offerTo, params.get('fill') === '1'];
   // The calendar names the day whose free time is being filled.
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') as string : '';
+  const hour = (name: string, usual: string) => (date && /^\d{2}:\d{2}$/.test(params.get(name) ?? '') ? params.get(name) as string : usual);
+  const [from0, to0] = [hour('from', '08:00'), hour('to', '14:00')];
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
   const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
   const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
@@ -43,9 +45,9 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       const asked = found.requests.find((r) => r.id === request);
       const service = asked?.service ?? found.services[0].key;
       const blank = withTemplate(blankForm(service, found.services.find((s) => s.key === service)?.included ?? []), found.templates);
-      setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date });
+      setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : { ...blank, service_date: date, window_start: from0, window_end: to0 });
     }).catch((error) => setProblem(apiError(error).message));
-  }, [businessId, dayId, repeat, request, date]);
+  }, [businessId, dayId, repeat, request, date, from0, to0]);
   const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
   // A new day, in this tab: what was typed for this street, repeat or gap, and for no other.

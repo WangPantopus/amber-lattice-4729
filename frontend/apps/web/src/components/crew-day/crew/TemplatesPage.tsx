@@ -15,7 +15,7 @@ type Input = crewDays.CrewDayTemplateInput;
 const inputOf = (from: Input): Input => ({ price_options: from.price_options, add_ons: from.add_ons, included: from.included, excluded: from.excluded, outside_only: from.outside_only, prep_note: from.prep_note ?? '', tax_rate_bp: from.tax_rate_bp ?? 0, capacity: from.capacity, radius_m: from.radius_m, minutes_per_home: from.minutes_per_home ?? null });
 
 /** What a crew keeps for one kind of work. Nothing about a street, a date or a home belongs here. */
-function TemplateForm({ businessId, service, list, onDone, onBack }: { businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void; onBack: () => void }) {
+function TemplateForm({ businessId, service, list, onDone }: { businessId: string; service: crewDays.CrewDayList['services'][number]; list: crewDays.CrewDayList; onDone: () => void }) {
   const kept = list.templates?.find((one) => one.service === service.key);
   const [form, setForm] = useState<Input>(() => inputOf(kept ?? blankForm(service.key, service.included)));
   const [tax, setTax] = useState(form.tax_rate_bp ? String(form.tax_rate_bp / 100) : '');
@@ -63,7 +63,7 @@ function TemplateForm({ businessId, service, list, onDone, onBack }: { businessI
           <Field label="Before the visit (optional)" hint="The same words go to every street. Leave out anything about one home.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={form.prep_note ?? ''} placeholder="Please leave the side gate accessible." onChange={(e) => set({ prep_note: e.target.value })} />}</Field>
           <Choice crew type="checkbox" checked={form.outside_only} onChange={() => set({ outside_only: !form.outside_only })} title="The work is all outside" detail="We tell homes they don't need to be there." />
         </div></Card>
-        <div className={`${footBar} ${besidePlus} space-y-2.5`}><Problem>{problem}</Problem><button type="submit" className={crewButton} disabled={busy}><Busy on={busy}>Save this template</Busy></button><button type="button" className={secondaryButton} disabled={busy} onClick={onBack}>Cancel</button></div>
+        <div className={`${footBar} ${besidePlus} space-y-2.5`}><Problem>{problem}</Problem><button type="submit" className={crewButton} disabled={busy}><Busy on={busy}>Save this template</Busy></button></div>
       </div>
     </form>
   );
@@ -92,7 +92,7 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{service ? 'New days and offers for this work start from here. Days that are already open don\'t change.' : 'Your prices and what\'s included, kept for each kind of work. New days and offers start from them.'}</p>
       {!list && (problem ? <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={load}>Try again</button></div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
       {list && !list.can_edit && <p className="text-sm leading-5 text-app-text-secondary">Only owners and editors keep templates.</p>}
-      {list?.can_edit && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} onBack={() => show(null)} onDone={() => { load(); show(null); }} /> : (
+      {list?.can_edit && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} onDone={() => { load(); show(null); }} /> : (
         <div className="space-y-3">
           <Problem>{problem}</Problem>
           {templates.map((kept) => (

@@ -10,7 +10,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { OfferTerms } from '../Offers';
-import { Busy, Card, Choice, Field, Problem, StateCard, TextArea, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Choice, Field, Problem, StateCard, TextArea, When, besidePlus, besideRound, crewButton, footBar, quietButton, secondaryButton } from '../parts';
 import DayStrip from './DayStrip';
 
 const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'good', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
@@ -38,7 +38,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const { offer } = now;
   const deciding = offer.can.confirm;
   return (
-    <div className={`mx-auto max-w-5xl px-4 py-4 ${besideRound}`}>
+    <div className={`mx-auto max-w-5xl px-4 pt-4 ${deciding ? 'lg:pb-8' : 'pb-4'} ${besideRound}`}>
       {back}
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{deciding ? 'Check your calendar' : 'Your offer'}</h1>
       <div className="mb-5"><When>{offer.date_text}, {offer.window_text}</When></div>
@@ -46,20 +46,21 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
         <div className="space-y-5">
           <StateCard tone={TONE[offer.status] ?? 'info'} title={offer.title} body={offer.text} />
           {(deciding || offer.status === 'pending') && <DayStrip date={offer.service_date} from={offer.window_start} to={offer.window_end} jobs={now.jobs} label="This trip" />}
-          {deciding && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open any more'} body={now.text} />}
-          <Problem>{problem}</Problem>
+          {deciding && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
+          {!deciding && <Problem>{problem}</Problem>}
+          {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
+        </div>
+        <div className="contents lg:sticky lg:top-20 lg:block lg:space-y-5">
+          <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
+          {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
+          {deciding && now.can_confirm && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
           {deciding && (
-            <div className="space-y-2.5">
-              {now.can_confirm && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
+            <div className={`${footBar} ${besidePlus} space-y-2.5`}>
+              <Problem>{problem}</Problem>
               {now.can_confirm && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>We&apos;re free. Open the day</Busy></button>}
               <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('no'); }}>We can&apos;t do it</button>
             </div>
           )}
-          {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
-        </div>
-        <div className="space-y-5">
-          <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
-          {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
         </div>
       </div>
       <BottomSheet open={sheet === 'no'} onClose={() => setSheet(null)} title="Tell them you can't do it">
