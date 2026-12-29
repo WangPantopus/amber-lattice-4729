@@ -53,8 +53,7 @@ fun CrewDayEditorScreen(
                         ui.editable != null ->
                             "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. " +
                                 "Homes that reserved keep their prices."
-                        viewModel.fill ->
-                                    "Offer nearby homes the time you have left that day. Your existing customer stays private."
+                        viewModel.fill -> "Offer nearby homes the time you have left that day. Your existing customer stays private."
                         else -> "One street, one date, one invitation. Homes see the offer; each one books privately."
                     },
                 )
