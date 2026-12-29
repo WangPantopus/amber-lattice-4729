@@ -454,6 +454,8 @@ extension LocalOfferDetailViewModel {
                 guard isForeground else { continue }
                 await reread()
                 if offer?.isRedeemed == true { return }
+                // With no signal to hear it from: past the offer's own end no code is any use.
+                if let ends = MailOffersFormat.date(offer?.expiresAt), ends < .now { return hideHeldCode() }
             }
         }
     }

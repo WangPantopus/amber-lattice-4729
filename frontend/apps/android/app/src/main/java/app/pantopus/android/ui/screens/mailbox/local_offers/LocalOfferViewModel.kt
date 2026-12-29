@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
 import javax.inject.Inject
 
 /** The corner mark of a paid read (tier E3). Null everywhere else: nothing about reading is ever shown. */
@@ -485,7 +487,17 @@ class LocalOfferViewModel
             qrClock =
                 viewModelScope.launch {
                     while (isActive && content()?.qr != null) {
-                        updateContent { it.copy(qrExpired = qrAge() >= it.qrDueMs() + QR_SPARE_MS) }
+                        // Past the offer's own end no code is any use, also with no signal to hear it from.
+                        updateContent {
+                            it.copy(
+                                qr =
+                                    it.qr.takeUnless {
+                                            _ ->
+                                        it.offer.hasEnded()
+                                    },
+                                qrExpired = qrAge() >= it.qrDueMs() + QR_SPARE_MS,
+                            )
+                        }
                         delay(QR_CLOCK_MS)
                     }
                 }
@@ -505,6 +517,8 @@ class LocalOfferViewModel
                     }
                 }
         }
+
+        private fun LocalOfferDto.hasEnded(): Boolean = commerceInstant(expiresAt)?.isBefore(Instant.now()) == true
 
         private fun qrAge(): Long = SystemClock.elapsedRealtime() - qrAskedAt
 
