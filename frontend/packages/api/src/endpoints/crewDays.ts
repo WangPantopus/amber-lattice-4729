@@ -83,7 +83,7 @@ export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by
 /** What a day cost the crew, by its own word: for whoever sees its money. */
 export interface CrewDayOwnCosts { work_cents: number | null; trip_cents: number | null; minutes: number | null; note: string | null }
 export interface CrewDayResult {
-  id: string; title: string; street_text: string; date: string; date_text: string; homes: number; homes_text: string; /** Nobody has paid yet. */ estimate: boolean; /** False while anything can still change. */ settled: boolean;
+  id: string; /** Whose day it is. */ business_user_id?: string; title: string; street_text: string; date: string; date_text: string; homes: number; homes_text: string; /** Nobody has paid yet. */ estimate: boolean; /** False while anything can still change. */ settled: boolean;
   net_cents: number; tax_cents: number; before_costs_cents: number; own_costs: CrewDayOwnCosts & { text: string }; /** Null without costs. */ left_cents: number | null; result_cents: number; result_text: string; result_line: string;
   crew_minutes: number | null; minutes_text: string | null; per_hour_cents: number | null; notes: string[];
 }

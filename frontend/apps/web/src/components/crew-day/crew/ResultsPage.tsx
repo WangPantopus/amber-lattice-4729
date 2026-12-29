@@ -111,7 +111,7 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
   const load = useCallback(async () => {
     try {
       const [list, day] = await Promise.all([crewDays.readResults(businessId),
-        wanted ? crewDays.readResult(wanted).then((r) => r.result, (error) => { if (apiError(error).status === 404 && !isServerBehind(error)) return null; throw error; }) : undefined]);
+        wanted ? crewDays.readResult(wanted).then((r) => (r.result.business_user_id && r.result.business_user_id !== businessId ? null : r.result), (error) => { if (apiError(error).status === 404 && !isServerBehind(error)) return null; throw error; }) : undefined]);
       setProblem(null);
       setWords(list.text);
       setOne(day ?? null);
