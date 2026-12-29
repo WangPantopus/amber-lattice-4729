@@ -106,6 +106,7 @@ public struct GigComposeWizardView: View {
         }
         // On a big screen wide enough, the task as helpers will see it, beside the step.
         .livePreview { draftPreview }
+        .disabled(viewModel.isUndoing || viewModel.isSubmitting)
         .onAppear {
             restoreIfNeeded()
             if let stepNumber = viewModel.number(of: viewModel.currentStep) {
@@ -1619,54 +1620,56 @@ private struct OptionFieldRow: View {
 
 private struct SuccessStep: View {
     @Bindable var viewModel: GigComposeViewModel
+    @ScaledMetric(relativeTo: .title) private var ringSize: CGFloat = 82
 
-    private var nextLine: String {
-        switch viewModel.priceStyle {
-        case .needNow: "We'll tell you as soon as someone accepts."
-        case .quotes:
-            viewModel.usesScope && viewModel.form.category?.isLicensedWork != true
-                ? "We'll tell you when bids come in." : "We'll tell you when quotes come in."
-        case .setPrice, .openBids: "We'll tell you when someone says yes."
+    var body: some View {
+        if viewModel.isUndoing {
+            ProgressView("Undoing your task…")
+                .frame(maxWidth: .infinity)
+        } else if viewModel.errorMessage != nil {
+            HeadlineBlock("Check your task")
+        } else if viewModel.createdGigId == nil {
+            // A restored form has no receipt. We cannot tell whether Undo went through.
+            HeadlineBlock("Check My Tasks", subtitle: "Look for this task before posting again.")
+        } else {
+            if viewModel.undoSecondsRemaining > 0 {
+                countdown(seconds: viewModel.undoSecondsRemaining)
+            } else {
+                SuccessHeroBlock(headline: "Task received", subcopy: "Open your task to check its status.")
+            }
+            GigInstructionsNote(viewModel: viewModel)
         }
     }
 
-    var body: some View {
-        SuccessHeroBlock(
-            headline: "Task posted",
-            subcopy: "Helpers can now see it on the Gigs feed. \(nextLine)"
-        )
-        GigInstructionsNote(viewModel: viewModel)
-        if viewModel.notifiedCount > 0 || viewModel.nearbyHelpers > 0 {
-            HStack(spacing: Spacing.s2) {
-                Icon(.bell, size: 15, strokeWidth: 2.2, color: Theme.Color.success)
-                Text("Notified \(viewModel.notifiedCount) nearby helper\(viewModel.notifiedCount == 1 ? "" : "s")")
-                    .font(.system(size: 13.5, weight: .semibold))
+    private func countdown(seconds: Int) -> some View {
+        VStack(spacing: Spacing.s4) {
+            ZStack {
+                Circle().stroke(Theme.Color.appBorder, lineWidth: 5)
+                Circle()
+                    .trim(from: 0, to: viewModel.undoProgress)
+                    .stroke(Theme.Color.primarySolid, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(seconds)")
+                    .scaledFont(30, weight: .bold)
+                    .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
             }
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("gigCompose.success.notified")
+            .frame(width: ringSize, height: ringSize)
+            .accessibilityHidden(true)
+            Text(seconds == 1 ? "1 second left to undo" : "\(seconds) seconds left to undo")
+                .pantopusTextStyle(.h2)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            GhostButton(title: "Undo") { await viewModel.undoPost() }
+                .accessibilityIdentifier("gigCompose.success.undo")
+                .accessibilityLabel("Undo posting")
+                .accessibilityValue(seconds == 1 ? "1 second left" : "\(seconds) seconds left")
+            Text("Leaving this screen won't undo your task.")
+                .pantopusTextStyle(.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        if viewModel.undoSecondsRemaining > 0 {
-            Button {
-                Task { await viewModel.undoPost() }
-            } label: {
-                HStack(spacing: Spacing.s1 + 2) {
-                    Icon(.undo2, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
-                    Text("Undo · \(viewModel.undoSecondsRemaining)s")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
-                .background(Theme.Color.appSurfaceSunken)
-                .clipShape(Capsule())
-                .pointerLift(cornerRadius: Radii.pill)
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("gigCompose.success.undo")
-            .accessibilityLabel("Undo posting, \(viewModel.undoSecondsRemaining) seconds left")
-        }
+        .multilineTextAlignment(.center)
+        .padding(.vertical, Spacing.s4)
     }
 }
 
