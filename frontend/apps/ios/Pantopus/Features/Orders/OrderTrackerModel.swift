@@ -23,6 +23,7 @@ final class OrderTrackerModel {
     private(set) var state: State
     private(set) var isCancelling = false
     private(set) var isOpeningChat = false
+    private(set) var isRenewingCode = false
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
@@ -150,6 +151,24 @@ final class OrderTrackerModel {
             } else {
                 toast = ToastMessage(text: "It moved on just now, so it can't be cancelled here.", kind: .neutral)
             }
+            await read()
+        } catch {}
+    }
+
+    /// A new pickup code: the one before stops working at once.
+    func renewCode() async {
+        guard !isRenewingCode else { return }
+        isRenewingCode = true
+        defer { isRenewingCode = false }
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.newPickupCode(orderId: orderId),
+                api: api
+            )
+            answered(answer.order)
+            toast = ToastMessage(text: "Your new code is ready. The one before no longer works.", kind: .success)
+        } catch let failure as StorefrontFailure {
+            toast = ToastMessage(text: failure.message(or: "Couldn't get a new code. Try again."), kind: .error)
             await read()
         } catch {}
     }
