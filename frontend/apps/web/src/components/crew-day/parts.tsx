@@ -124,23 +124,6 @@ export function Checks({ items }: { items: string[] }) {
   return <ul className="space-y-1.5">{items.map((item) => <li key={item} className="flex gap-2 text-sm leading-5 text-app-text-strong"><Check className="mt-0.5 h-4 w-4 flex-none text-app-success" aria-hidden />{item}</li>)}</ul>;
 }
 
-const DOTS: Record<crewDays.CrewDayStep['state'], [string, string]> = { done: ['border-app-success bg-app-success-solid', 'Done: '], now: ['border-primary-600 bg-app-surface', 'Now: '], next: ['border-app-border-strong bg-app-surface', 'Later: '] };
-
-/** What happened and what comes next, in order. */
-export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
-  return (
-    <ol>
-      {steps.map((step, i) => (
-        <li key={i} aria-current={step.state === 'now' ? 'step' : undefined} className="relative flex gap-3 pb-4 last:pb-0">
-          {i < steps.length - 1 && <span aria-hidden className={`absolute left-[0.6875rem] top-6 h-[calc(100%-1.5rem)] w-0.5 ${step.state === 'done' ? 'bg-app-success-solid' : 'bg-app-border'}`} />}
-          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${DOTS[step.state][0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
-          <span className="min-w-0"><span className="sr-only">{DOTS[step.state][1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span><span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span></span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /** One of a few short answers, as buttons. */
 export function Picks<T>({ legend, hint, name, options, value, onPick, crew = false }: { legend: string; hint?: ReactNode; name: string; options: { value: T; label: string }[]; value: T | undefined; onPick: (value: T) => void; crew?: boolean }) {
   const on = crew ? 'border-app-business bg-app-business-solid text-white' : 'border-primary-600 bg-primary-600 text-white';

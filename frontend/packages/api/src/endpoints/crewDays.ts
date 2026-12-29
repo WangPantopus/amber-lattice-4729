@@ -130,7 +130,6 @@ export interface CrewDayRequest {
   offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean;
   can?: { ask_others?: boolean; still_right?: boolean; renew?: boolean; show_neighbors?: boolean; withdraw?: boolean; leave?: boolean };
 }
-export interface CrewDayStep { title: string; text: string; state: 'done' | 'now' | 'next' }
 /** What a home says about itself, so a crew can price it. null: not sure. */
 export interface CrewDayFit { stories?: 1 | 2 | 3 | null; guards?: boolean | null; days?: 'any' | 'weekday' | 'weekend' }
 /** The terms of a crew's offer to a street: a day, its hours and prices. It books nobody and holds nobody's calendar. */
