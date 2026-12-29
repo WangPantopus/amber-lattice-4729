@@ -814,6 +814,7 @@ internal fun BusinessProfileLoadedFrame(
                 // No shield on the chip for an unverified business.
                 chipIcon = if (content.header.isVerified) PantopusIcon.ShieldCheck else null,
                 status = bannerStatus(content.status),
+                isShop = content.storefront != null,
             )
             StatStrip(stats = content.stats)
             Column(
@@ -958,6 +959,12 @@ private fun Sections(
     crewDays: (@Composable () -> Unit)? = null,
     markedId: String? = null,
 ) {
+    // Lead with the catalog on ordering profiles. It includes services as well.
+    content.storefront?.let { storefront ->
+        SectionHeader(title = "Order for pickup")
+        StorefrontMenu(storefront, storefrontActions, markedId = markedId)
+    }
+
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
     }
@@ -973,16 +980,9 @@ private fun Sections(
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
 
-    // Wave 1: its punch card, above the menu that fills it.
     content.punchCard?.let { program ->
         SectionHeader(title = "Punch card")
         PunchCard(program, program.viewerCard)
-    }
-
-    // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
-    content.storefront?.let { storefront ->
-        SectionHeader(title = "Order for pickup")
-        StorefrontMenu(storefront, storefrontActions, markedId = markedId)
     }
 
     // Only while gift cards are on for the person, and the business takes cards.
