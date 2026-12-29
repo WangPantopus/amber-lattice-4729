@@ -194,7 +194,7 @@ class CrewDayPhotoTray(
  * Reads what was picked or taken and makes each one an upload: a JPEG 1,600 px at most, without where it was taken. They
  * lie beside a post's camera photos, which the app clears at sign-out and at a later launch.
  */
-private suspend fun Context.crewDayFiles(uris: List<Uri>): List<File> =
+internal suspend fun Context.crewDayFiles(uris: List<Uri>): List<File> =
     withContext(Dispatchers.IO) {
         uris.mapNotNull { uri ->
             runCatching {
@@ -260,7 +260,7 @@ fun CrewDayPhotoPicker(
 
 /** Opens the phone's camera, asking to use it first where the person hasn't said yes. */
 @Composable
-private fun rememberCrewDayCamera(onTaken: (File) -> Unit): () -> Unit {
+internal fun rememberCrewDayCamera(onTaken: (File) -> Unit): () -> Unit {
     val context = LocalContext.current
     // Kept through the app being closed behind the camera.
     var waiting by rememberSaveable { mutableStateOf<String?>(null) }
@@ -334,7 +334,7 @@ private fun PickedPhoto(
 
 /** The × in a photo's corner: small to look at, 48 dp to touch. */
 @Composable
-private fun RemoveCorner(
+internal fun RemoveCorner(
     number: Int,
     enabled: Boolean,
     modifier: Modifier,
