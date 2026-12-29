@@ -546,7 +546,8 @@ export interface AdminCrewDayRoute {
 export interface AdminCrewDayPayoutWord { why: string; next_review: string; at_text: string; by_user_id: string | null; decision?: 'faster' | 'seven_days' }
 /** When a crew is paid out, and why. `setbacks`: why it is back at seven days after a review. */
 export interface AdminCrewDayPayouts {
-  business_id: string; name: string | null; wait_days: number; wait_text: string; routes_counted: number; routes_needed: number; needs_review: boolean; can_go_faster: boolean; setbacks: string[];
+  business_id: string; name: string | null; wait_days: number; wait_text: string; routes_counted: number; routes_needed: number; needs_review: boolean; can_go_faster: boolean; /** Why 48 hours can't be decided now. */ faster_blocked_text?: string | null; setbacks: string[];
+  /** Open ones: someone hurt, not safe, something damaged, the wrong home, or nobody came. */ serious_cases?: { booking_id: string; day_id: string; case_no: string; text: string }[];
   review: AdminCrewDayPayoutWord | null; hold: AdminCrewDayPayoutWord | null; routes: AdminCrewDayRoute[];
 }
 const payoutsOf = (businessId: string) => `${admin}/payouts/${id(businessId)}`;
