@@ -46,7 +46,7 @@ const STEPS = [
 
 const PRIVACY_ITEMS = [
   { title: 'Other homes never see yours.', text: 'Not your address, your price, your messages or that you booked.' },
-  { title: 'The crew sees your address when it needs it.', text: 'To price your home, then from 5 PM the evening before the visit until the day is over.' },
+  { title: 'The crew sees your address when it needs it.', text: 'Whoever plans the route from 48 hours before your visit, the people doing the work from 5 PM the evening before, until the work is done. For a private price, only if you share it.' },
   { title: 'A gate code goes when the work is done.', text: 'You add it after booking, only the crew on the route can read it, and you can take it back any time.' },
   { title: 'Invitations stay off search engines.', text: 'A street’s page opens from its link.' },
 ];

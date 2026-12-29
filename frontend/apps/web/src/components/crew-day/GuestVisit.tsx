@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { crewDays } from '@pantopus/api';
+import { crewDays, getAuthToken } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
+import PublicFrame from './PublicFrame';
 import VisitPage from './Visit';
+import { keepClaim } from './visitExtras';
 import { secondaryButton } from './parts';
 
 /** A visit opened by its private link (pantopus.com/crew-day/visit/<token>). */
@@ -17,9 +19,11 @@ export default function GuestVisit({ token }: { token: string }) {
   }, [token]);
   useEffect(load, [load]);
   const closed = useCallback(() => { setVisit(null); setGone('closed'); }, []);
+  // Known once the page runs in the browser; signing in from here brings the visit along.
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => setSignedIn(getAuthToken() !== null), []);
   return (
-    <main className="min-h-screen bg-app text-app-text">
-      <header className="border-b border-app-border bg-app-surface"><div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4"><Link href="/" className="text-lg font-bold tracking-tight">Pantopus</Link><span className="text-sm font-medium text-app-text-secondary">Your visit</span></div></header>
+    <PublicFrame signInTo={signedIn ? null : '/app/crew-days'} onSignIn={visit?.is_guest ? () => keepClaim(token) : undefined} crewName={visit ? visit.day.crew?.name ?? null : undefined}>
       {visit ? <VisitPage first={visit} who={token} onGone={closed} /> : (
         <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">
           {gone === null ? <p role="status" className="text-sm text-app-text-secondary">Opening your visit…</p> : gone === 'closed' ? (
@@ -27,6 +31,6 @@ export default function GuestVisit({ token }: { token: string }) {
           ) : <><p role="alert" className="text-sm leading-5 text-app-text">{gone}</p><button type="button" className={secondaryButton} onClick={load}>Try again</button></>}
         </div>
       )}
-    </main>
+    </PublicFrame>
   );
 }

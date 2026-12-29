@@ -135,6 +135,9 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   const refused = (reason, error) => ({ applied: false, reason, error, deliveryId });
   if (!viewer?.id) return refused('sign_in_required', 'Sign in to use a coupon.');
   if (paymentMode !== 'prepaid') return refused('prepaid_only', 'Coupons come off card orders. To use it at pickup, show it at the counter.');
+  // A coupon is kept for an order for an hour at most, and an order for a later time may wait for its answer overnight. Until it
+  // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
+  if (body.scheduled_for_at) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
   const coupons = require('../coupons/offerRedemptions');
   try {
     let id = redemptionId;
