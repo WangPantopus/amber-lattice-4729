@@ -5,7 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
-import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, dollars, primaryButton, quietButton, totalLabel } from './parts';
+import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, quietButton, totalLabel } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 
@@ -48,7 +48,7 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
   };
 
   return (
-    <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:max-w-5xl lg:pb-8 ${aboveFoot}`}>
+    <div className={`mx-auto max-w-xl px-4 pt-3 sm:pt-6 lg:max-w-5xl lg:pb-8 ${who ? '' : besideRound} ${aboveFoot}`}>
       <button type="button" className={`${quietButton} -ml-3`} onClick={() => onClose()}><ArrowLeft className="h-4 w-4" aria-hidden />Your price</button>
       <h1 ref={title} tabIndex={-1} className="mb-5 mt-1 text-2xl font-bold tracking-tight text-app-text outline-none">Review and reserve</h1>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10">
