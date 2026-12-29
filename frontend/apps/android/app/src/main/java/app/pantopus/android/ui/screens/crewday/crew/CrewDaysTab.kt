@@ -33,14 +33,19 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRowText
+import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRowCard
 import app.pantopus.android.ui.screens.crewday.mine.Section
 import app.pantopus.android.ui.screens.crewday.semibold
@@ -82,7 +87,26 @@ class CrewDaysTabViewModel
             }
         }
 
+        /** Before it is chosen, an offer can be taken back. */
+        fun withdrawOffer(offerId: String) =
+            step("$WITHDRAW$offerId", "Taken back.") {
+                when (val result = repository.withdrawOffer(offerId)) {
+                    is NetworkResult.Success -> repository.list(businessId)
+                    is NetworkResult.Failure -> result
+                }
+            }
+
+        fun deleteTemplate(service: String) =
+            step("$TEMPLATE$service", "Deleted.") {
+                when (val result = repository.deleteTemplate(businessId, service)) {
+                    is NetworkResult.Success -> repository.list(businessId)
+                    is NetworkResult.Failure -> result
+                }
+            }
+
         companion object {
+            const val WITHDRAW = "withdraw_offer"
+            const val TEMPLATE = "template"
             const val BUSINESS_ID_KEY = "businessId"
             const val DECLINE = "decline"
         }
@@ -95,6 +119,9 @@ data class CrewDaysTabActions(
     /** The business's page, to publish it. */
     val onPublish: (businessId: String) -> Unit,
     val onPayouts: (businessId: String) -> Unit,
+    val onOffer: (businessId: String, requestId: String) -> Unit,
+    /** The homes chose this crew's offer: it checks its calendar. */
+    val onCalendar: (businessId: String, offerId: String) -> Unit,
     /** A report that is only on this phone. */
     val onReport: (businessId: String, homeId: String) -> Unit,
 )
@@ -145,6 +172,15 @@ fun CrewDaysTab(
             Section("Streets that want a crew", list.requests) { request ->
                 AskingStreet(
                     request,
+                    offer = {
+                        MyOffer(
+                            request,
+                            busy,
+                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.readiness.ready && request.canOffer },
+                            onCalendar = { actions.onCalendar(businessId, it) },
+                            onWithdraw = viewModel::withdrawOffer,
+                        )
+                    },
                     onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.readiness.ready },
                     onDecline = {
                         viewModel.clearProblem()
@@ -159,6 +195,7 @@ fun CrewDaysTab(
             Section("Open", list.active) { DayRow(it, open) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
             Section("Past", list.past) { DayRow(it, open) }
+            Templates(list, busy, viewModel::deleteTemplate)
             if (canCreate && !empty) FillButton("Fill my remaining schedule", businessId, actions)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
@@ -218,6 +255,7 @@ private fun Readiness(
 @Composable
 private fun AskingStreet(
     request: CrewDayRequestDto,
+    offer: @Composable () -> Unit,
     onSetUp: (() -> Unit)?,
     onDecline: () -> Unit,
 ) {
@@ -229,8 +267,73 @@ private fun AskingStreet(
                 String::isNotBlank,
             )?.let { Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
+        request.homesText?.let { CrewDayIconLine(PantopusIcon.Home, "$it want this", style = PantopusTextStyle.small) }
+        offer()
         onSetUp?.let { CrewDayButton("Set up a day", it, style = CrewDayButtonStyle.Secondary) }
         CrewDayButton(if (request.anyCrew) "Not for us" else "Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
+    }
+}
+
+/** This crew's own offer for the street and where it stands, or the way to make one. */
+@Composable
+private fun MyOffer(
+    request: CrewDayRequestDto,
+    busy: String?,
+    onOffer: (() -> Unit)?,
+    onCalendar: (String) -> Unit,
+    onWithdraw: (String) -> Unit,
+) {
+    val offer = request.myOffer
+    if (request.askedAgain) CrewDayChip("They ask if you're still free", "warn")
+    if (offer != null) {
+        CrewDayStateCard(
+            if (offer.can.confirm) "warn" else "info",
+            offer.title ?: "Your offer for ${offer.dateText}",
+            offer.text,
+            deadline = if (offer.can.confirm) offer.confirmByText else offer.expiresText,
+        )
+        if (offer.can.confirm) {
+            CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
+        }
+        if (offer.can.withdraw) {
+            CrewDayButton(
+                "Take back my offer",
+                { onWithdraw(offer.id) },
+                Modifier.testTag("crewDays.offer.withdraw.${offer.id}"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDaysTabViewModel.WITHDRAW + offer.id,
+            )
+        }
+    }
+    onOffer?.let { CrewDayButton(if (offer == null) "Make an offer" else "Make a new offer", it, Modifier.testTag("crewDays.offer.make")) }
+}
+
+/** The crew's usual prices, by service. They change by saving them again from a new day's form. */
+@Composable
+private fun Templates(
+    list: CrewDayListDto,
+    busy: String?,
+    onDelete: (String) -> Unit,
+) {
+    val templates = list.templates.orEmpty()
+    if (templates.isEmpty() || !list.canEdit) return
+    CrewDayCard(title = "Your usual prices", modifier = Modifier.testTag("crewDays.templates")) {
+        templates.forEach { template ->
+            val name = list.services.firstOrNull { it.key == template.service }?.label ?: template.service
+            CrewDayHeading(name, style = semibold)
+            CrewDayRows(
+                template.priceOptions.map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") },
+                lined = true,
+            )
+            CrewDayButton(
+                "Delete these",
+                { onDelete(template.service) },
+                Modifier.testTag("crewDays.template.delete.${template.service}"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDaysTabViewModel.TEMPLATE + template.service,
+            )
+        }
+        CrewDayQuiet("Use or replace them in the prices of a new day.")
     }
 }
 

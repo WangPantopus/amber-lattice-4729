@@ -617,6 +617,10 @@ data class CrewDayRequestDto(
     val joined: Boolean = false,
     val offers: List<CrewDayCompareOfferDto> = emptyList(),
     val steps: List<CrewDayStepDto>? = null,
+    /** To a crew: its own offer for it, and whether it may make one. */
+    @Json(name = "my_offer") val myOffer: CrewDayMyOfferDto? = null,
+    @Json(name = "asked_again") val askedAgain: Boolean = false,
+    @Json(name = "can_offer") val canOffer: Boolean = false,
     /** Null from an older server, whose requests have no page of their own. */
     val can: CrewDayRequestCanDto? = null,
     /** To a crew: it asked for any local crew, not this one by name. */

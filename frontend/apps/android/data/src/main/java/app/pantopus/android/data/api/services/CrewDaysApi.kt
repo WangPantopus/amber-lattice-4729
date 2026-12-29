@@ -3,8 +3,11 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
@@ -21,6 +24,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
@@ -324,6 +328,50 @@ interface CrewDaysApi {
 
 /** Crew Day for the crew that runs it. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDayCrewApi {
+    /** Offers to come for a street that asked. Route backend/routes/crewDays.js, `requests/:id/offers` */
+    @POST("api/crew-days/requests/{id}/offers")
+    suspend fun makeOffer(
+        @Path("id") requestId: String,
+        @Body body: RequestBody,
+    ): CrewDayMyOfferResponse
+
+    @GET("api/crew-days/offers/{id}/calendar")
+    suspend fun checkCalendar(
+        @Path("id") offerId: String,
+    ): CrewDayCalendarCheckDto
+
+    /** Says yes to being chosen: the day opens with nobody booked. */
+    @POST("api/crew-days/offers/{id}/confirm")
+    suspend fun confirmOffer(
+        @Path("id") offerId: String,
+        @Body body: CrewDayConfirmOfferBody,
+    ): CrewDayConfirmOfferResponse
+
+    @POST("api/crew-days/offers/{id}/decline")
+    suspend fun declineOffer(
+        @Path("id") offerId: String,
+        @Body body: CrewDayNoteBody,
+    ): ResponseBody
+
+    @POST("api/crew-days/offers/{id}/withdraw")
+    suspend fun withdrawOffer(
+        @Path("id") offerId: String,
+    ): ResponseBody
+
+    /** Replaces the whole template of one service. */
+    @PUT("api/crew-days/business/{businessId}/templates/{service}")
+    suspend fun saveTemplate(
+        @Path("businessId") businessId: String,
+        @Path("service") service: String,
+        @Body body: RequestBody,
+    ): ResponseBody
+
+    @DELETE("api/crew-days/business/{businessId}/templates/{service}")
+    suspend fun deleteTemplate(
+        @Path("businessId") businessId: String,
+        @Path("service") service: String,
+    ): ResponseBody
+
     /** Route backend/routes/crewDays.js:133 */
     @GET("api/crew-days/business/{businessId}")
     suspend fun list(

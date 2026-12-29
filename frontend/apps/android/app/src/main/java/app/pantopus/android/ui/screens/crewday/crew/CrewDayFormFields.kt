@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
 import app.pantopus.android.data.crewday.crewKeepsCents
@@ -35,6 +37,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -75,7 +78,7 @@ private fun WorkAndTime(
     ui: CrewDayEditorUi,
     viewModel: CrewDayEditorViewModel,
 ) {
-    if (ui.can("service")) {
+    if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
         }
@@ -130,8 +133,13 @@ private fun PricesAndScope(
     ui: CrewDayEditorUi,
     viewModel: CrewDayEditorViewModel,
 ) {
+    Template(ui, viewModel)
     Prices(ui, viewModel)
     WhatToKnow(ui, viewModel)
+    if (viewModel.offering) {
+        OfferWords(viewModel)
+        return
+    }
     CrewDayCard(title = "Who can find it") {
         val found = ui.form.discoverable
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -157,39 +165,9 @@ private fun WhereAndWhen(
     viewModel: CrewDayEditorViewModel,
 ) {
     val form = ui.form
-    CrewDayCard(title = "Where and when") {
-        val suggestions = rememberAddressSuggestions()
-        val placed = form.center != null && form.center?.latitude != 0.0 && form.streetLabel.isNotBlank()
-        CrewDayField(
-            label = "Any address on the street",
-            value = ui.street,
-            onValue = { typed ->
-                if (typed != ui.street) {
-                    viewModel.typeStreet(typed)
-                    suggestions?.onTextChanged(typed)
-                }
-            },
-            placeholder = "1410 Maple Street",
-            hint =
-                if (placed) {
-                    "Homes will see \"${form.streetLabel}, ${form.city}\", never this address."
-                } else {
-                    "It sets the middle of the area. Homes see only the street and city. Pick it from the list."
-                },
-            max = 200,
-            testTag = "crewDay.editor.street",
-            keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-        )
-        AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
-            val line = picked.address.orEmpty()
-            val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
-            viewModel.typeStreet(line)
-            viewModel.change {
-                it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
-            }
-        }
-        val reach = REACH.takeIf { all -> all.any { it.first == form.radiusM } } ?: (REACH + (form.radiusM to "${form.radiusM} meters"))
-        CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
+    CrewDayCard(title = if (viewModel.offering) "When" else "Where and when") {
+        // An offer's street and area come from the homes that asked.
+        if (viewModel.offering) CrewDayQuiet("Near ${form.streetLabel}, ${form.city}.") else Street(ui, viewModel)
         CrewDayDateField(
             "Date",
             form.serviceDate,
@@ -219,6 +197,101 @@ private fun WhereAndWhen(
             multiple = true,
         )
         if (ui.otherWork) OtherWork(ui, viewModel)
+    }
+}
+
+@Composable
+private fun Street(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    val suggestions = rememberAddressSuggestions()
+    val placed = form.center != null && form.center?.latitude != 0.0 && form.streetLabel.isNotBlank()
+    CrewDayField(
+        label = "Any address on the street",
+        value = ui.street,
+        onValue = { typed ->
+            if (typed != ui.street) {
+                viewModel.typeStreet(typed)
+                suggestions?.onTextChanged(typed)
+            }
+        },
+        placeholder = "1410 Maple Street",
+        hint =
+            if (placed) {
+                "Homes will see \"${form.streetLabel}, ${form.city}\", never this address."
+            } else {
+                "It sets the middle of the area. Homes see only the street and city. Pick it from the list."
+            },
+        max = 200,
+        testTag = "crewDay.editor.street",
+        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+    )
+    AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
+        val line = picked.address.orEmpty()
+        val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
+        viewModel.typeStreet(line)
+        viewModel.change {
+            it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
+        }
+    }
+    val reach = REACH.takeIf { all -> all.any { it.first == form.radiusM } } ?: (REACH + (form.radiusM to "${form.radiusM} meters"))
+    CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
+}
+
+/** The crew's usual prices and work for this service: used with a tap, and kept only with a tap. */
+@Composable
+private fun Template(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val templates = ui.list.templates?.takeIf { ui.editable == null } ?: return
+    val mine = templates.firstOrNull { it.service == ui.form.service }
+    val saved by viewModel.templateSaved.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    CrewDayCard(title = "Your usual prices") {
+        if (mine != null) {
+            CrewDayButton(
+                "Use my saved prices and work",
+                { viewModel.useTemplate(mine) },
+                Modifier.testTag("crewDay.template.use"),
+                CrewDayButtonStyle.Secondary,
+            )
+        }
+        if (saved) {
+            CrewDayIconLine(PantopusIcon.CheckCircle, "Saved for your next days.", tint = PantopusColors.success)
+        } else {
+            CrewDayButton(
+                if (mine == null) "Save what's below as my usual" else "Replace them with what's below",
+                viewModel::saveTemplate,
+                Modifier.testTag("crewDay.template.save"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDayEditorViewModel.TEMPLATE,
+            )
+        }
+        CrewDayQuiet("Homes that already agreed keep their price and work.")
+    }
+}
+
+private val OFFER_HOURS = listOf(12, 18, 24)
+
+/** What the homes read beside the terms, and how long the offer stands. */
+@Composable
+private fun OfferWords(viewModel: CrewDayEditorViewModel) {
+    val note by viewModel.offerNote.collectAsStateWithLifecycle()
+    val hours by viewModel.offerHours.collectAsStateWithLifecycle()
+    CrewDayCard(title = "Your offer") {
+        CrewDayField(
+            "A word to the homes (optional)",
+            note,
+            viewModel::writeOfferNote,
+            hint = "Phone numbers and email addresses are taken out.",
+            lines = 2,
+            max = 300,
+            testTag = "crewDay.offer.note",
+        )
+        CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
     }
 }
 

@@ -10,6 +10,8 @@ import androidx.navigation.navArgument
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayCalendarScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayCalendarViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeScreen
@@ -47,6 +49,7 @@ object CrewDayRoutes {
     private const val REPEAT = CrewDayEditorViewModel.REPEAT_KEY
     private const val REQUEST = CrewDayEditorViewModel.REQUEST_KEY
     private const val FILL = CrewDayEditorViewModel.FILL_KEY
+    private const val OFFER = CrewDayEditorViewModel.OFFER_KEY
 
     /** An invitation, by its share code. */
     const val INVITATION = "crew-day/{$CODE}"
@@ -79,7 +82,12 @@ object CrewDayRoutes {
     const val CREW_REPORT = "businesses/{$BUSINESS}/crew-days/homes/{$HOME}/report"
 
     /** A new day (blank, a repeat, for a street that asked, or what is left of a day), or a saved one to change. */
-    const val EDITOR = "businesses/{$BUSINESS}/crew-days/edit?$DAY={$DAY}&$REPEAT={$REPEAT}&$REQUEST={$REQUEST}&$FILL={$FILL}"
+    const val EDITOR =
+        "businesses/{$BUSINESS}/crew-days/edit?$DAY={$DAY}&$REPEAT={$REPEAT}&$REQUEST={$REQUEST}&$FILL={$FILL}" +
+            "&$OFFER={$OFFER}"
+
+    /** The homes chose this crew: it checks its calendar before anything opens. */
+    const val CALENDAR = "businesses/{$BUSINESS}/crew-days/offers/{${CrewDayCalendarViewModel.OFFER_ID_KEY}}"
 
     fun invitation(code: String): String = "crew-day/${Uri.encode(code)}"
 
@@ -124,9 +132,15 @@ object CrewDayRoutes {
         repeat: String? = null,
         request: String? = null,
         fill: Boolean = false,
+        offer: Boolean = false,
     ): String =
         "businesses/${Uri.encode(businessId)}/crew-days/edit?$DAY=${Uri.encode(dayId.orEmpty())}&$REPEAT=${Uri.encode(repeat.orEmpty())}" +
-            "&$REQUEST=${Uri.encode(request.orEmpty())}&$FILL=$fill"
+            "&$REQUEST=${Uri.encode(request.orEmpty())}&$FILL=$fill&$OFFER=$offer"
+
+    fun calendar(
+        businessId: String,
+        offerId: String,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/offers/${Uri.encode(offerId)}"
 
     internal fun words(vararg keys: String) =
         keys.map { key ->
@@ -217,6 +231,8 @@ fun crewDaysTabActions(
     onPublish = external.openPublish,
     onPayouts = external.openPayouts,
     onReport = nav::openCrewDayReport,
+    onOffer = { businessId, request -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, offer = true)) },
+    onCalendar = { businessId, offer -> nav.navigate(CrewDayRoutes.calendar(businessId, offer)) },
 )
 
 private fun NavHostController.openCrewDayReport(
@@ -343,10 +359,20 @@ private fun NavGraphBuilder.crewPages(
             onRoute = { if (!nav.popBackStack(CrewDayRoutes.BOARD, inclusive = false)) nav.popBackStack() },
         )
     }
+    composable(CrewDayRoutes.CALENDAR, CrewDayRoutes.words(business, CrewDayCalendarViewModel.OFFER_ID_KEY)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewDayCalendarScreen(
+            onBack = back,
+            onOpened = { dayId ->
+                nav.popBackStack()
+                nav.navigate(CrewDayRoutes.board(businessId, dayId))
+            },
+        )
+    }
     composable(
         CrewDayRoutes.EDITOR,
         CrewDayRoutes.words(business, day, CrewDayEditorViewModel.REPEAT_KEY, CrewDayEditorViewModel.REQUEST_KEY) +
-            CrewDayRoutes.flag(CrewDayEditorViewModel.FILL_KEY),
+            CrewDayRoutes.flag(CrewDayEditorViewModel.FILL_KEY) + CrewDayRoutes.flag(CrewDayEditorViewModel.OFFER_KEY),
     ) { entry ->
         val businessId = entry.arguments?.getString(business).orEmpty()
         CrewDayEditorScreen(
@@ -354,6 +380,7 @@ private fun NavGraphBuilder.crewPages(
             onSaved = { dayId, preview ->
                 if (preview) nav.navigate(CrewDayRoutes.preview(businessId, dayId)) else nav.openBoard(businessId, dayId)
             },
+            onOffered = back,
         )
     }
 }
