@@ -436,7 +436,8 @@ function viewerFrom(user, guest, receipt) {
  * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would. Its own buyer is told which
  * one and how far it is, and a guest what opens it: whoever has the request id is the browser that made it.
  */
-async function earlierRequest(businessUserId, body, viewer, mode, want = null, token = null) {
+async function earlierRequest(ctx, body, viewer, mode, want = null, token = null) {
+  const businessUserId = ctx.business.id;
   const { data: order, error } = await supabaseAdmin.from('BusinessOrder').select('*')
     .eq('business_user_id', businessUserId).eq('client_request_id', String(body.client_request_id).toLowerCase()).maybeSingle();
   if (error) throw unavailable();
@@ -457,10 +458,13 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null, t
   const kept = lines.map((l) => key(l.catalog_item_id, l.quantity, (l.selected_modifiers || []).map((m) => m.option_id), l.item_note)).sort();
   const sameTotal = body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === order.total_cents;
   const sameTip = mode !== 'prepaid' || Number(body.tip_cents || 0) === (order.tip_cents || 0);
+  // Where it is picked up, as the request names it or as it is without a word, and the note the business reads.
+  const place = body.location_id ? String(body.location_id).toLowerCase() : (await pickupLocation(ctx, null))?.id || null;
+  const sameWords = String(order.customer_note || '').trim() === String(body.customer_note || '').trim();
   // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
-  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
+  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
   // The same reward and the same gift card, too: either would make it another order.
   if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw another();
   return order;
@@ -505,7 +509,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
 
   // The same request again (a lost answer, a second tap) answers the order it already made, before anything is
   // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
-  const earlier = await earlierRequest(businessUserId, body, viewer, mode, want, token);
+  const earlier = await earlierRequest(ctx, body, viewer, mode, want, token);
   if (earlier) {
     if (couponForLater(earlier)) {
       // Never its card form again. One whose money came in meanwhile is an order, and is answered as one.
@@ -584,7 +588,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
   } catch (err) {
     // Unless it went to this very request: another copy of it was placed since it was looked for above.
-    const made = attempt < 2 ? await earlierRequest(businessUserId, body, viewer, mode, want, token) : null;
+    const made = attempt < 2 ? await earlierRequest(ctx, body, viewer, mode, want, token) : null;
     if (made && !views.RELEASED.includes(made.status)) return create(businessUserId, body, user, { network, attempt: attempt + 1 });
     throw err;
   }

@@ -57,6 +57,8 @@ final class StorefrontCheckoutModel {
     var placed: StorefrontOrderDTO?
     /// The ended order they were told of whose money isn't back yet: another tap after that is their own choice.
     @ObservationIgnored var toldOf: String?
+    /// Whose bag it is: another person signing in meanwhile keeps theirs.
+    @ObservationIgnored let owner: String?
     /// "Schedule" is picked, with or without a time yet.
     var isScheduling = false
     /// Why the time they had is gone, said where the next one is chosen.
@@ -98,6 +100,7 @@ final class StorefrontCheckoutModel {
         times = PickupTimes(businessId: businessId, api: api)
         self.api = api
         self.bags = bags
+        owner = bags.account
         self.checkout = checkout
     }
 

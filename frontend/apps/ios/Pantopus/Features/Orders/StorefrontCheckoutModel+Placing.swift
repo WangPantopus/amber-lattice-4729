@@ -70,7 +70,7 @@ extension StorefrontCheckoutModel {
                 answer = try await send(request, as: attempt)
             }
         } catch let failure as StorefrontFailure {
-            await notPlaced(failure, wasOpen: wasOpen)
+            await notPlaced(failure, sentAs: attempt.requestId, wasOpen: wasOpen)
             return
         } catch {
             return
@@ -84,11 +84,7 @@ extension StorefrontCheckoutModel {
             finish(answer.order)
             return
         }
-        // Written down before the card is asked for: from here on the order can always be asked about.
-        var started = attempt
-        started.orderId = answer.order.id
-        started.contents = bag.contents
-        bags.setAttempt(started, businessId: businessId)
+        // Written down by now (`send`): from here on the order can always be asked about.
         await hold(payment, order: answer.order)
     }
 
@@ -113,7 +109,11 @@ extension StorefrontCheckoutModel {
         var sent = attempt
         sent.contents = bag?.contents
         bags.setAttempt(sent, businessId: businessId)
-        return try await StorefrontAPI.send(StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api)
+        let answer: StorefrontOrderPlacedResponse = try await StorefrontAPI.send(
+            StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api
+        )
+        bags.made(answer.order.id, by: attempt.requestId, businessId: businessId, account: owner)
+        return answer
     }
 
     /// An order on file may have gone in: its request id goes along whatever has changed in the bag since. The server answers
@@ -182,24 +182,25 @@ extension StorefrontCheckoutModel {
     /// The business has it: the bag it came from is done with. One that holds something else by now stays, and hears that the last
     /// order went through.
     func finish(_ order: StorefrontOrderDTO) {
-        if let started = bag?.attempt, let contents = started.contents, contents != bag?.contents {
-            if started.orderId == nil || started.orderId == order.id { bags.setAttempt(nil, businessId: businessId) }
-            NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
-            notice = Self.wentThrough
-            return
-        }
-        bags.empty(businessId)
         NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
+        if owner == bags.account, let started = bag?.attempt, started.orderId == order.id {
+            guard started.contents == nil || started.contents == bag?.contents else {
+                offFile(order.id)
+                notice = Self.wentThrough
+                return
+            }
+            bags.empty(businessId)
+        }
         OrderLiveActivityController.shared.follow(order)
         placed = order
     }
 
     /// `wasOpen`: an order from before this try may have gone through.
-    private func notPlaced(_ failure: StorefrontFailure, wasOpen: Bool) async {
+    private func notPlaced(_ failure: StorefrontFailure, sentAs requestId: String, wasOpen: Bool) async {
         // Without a plain no it may have gone through, a fault at the server included: it stays on file (`unknownOrder`).
         guard failure.isPlainNo, let refusal = failure.refusal else { return }
-        if failure.code == .requestReused { return await reused(refusal.details?.orderId) }
-        await wasRefused(firstTry: !wasOpen)
+        if failure.code == .requestReused { return await reused(refusal.details?.orderId, sentAs: requestId) }
+        await wasRefused(requestId, firstTry: !wasOpen)
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,

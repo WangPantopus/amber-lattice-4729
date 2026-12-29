@@ -246,7 +246,10 @@ class StorefrontCheckoutViewModel
 
         private val accountId: String get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
         private val subject: String get() = "order:$businessId"
-        private val last = LastOrder(orders, pending, { accountId }, { subject })
+
+        /** Whose bag came up: another person signing in meanwhile keeps theirs. */
+        private var owner = ""
+        private val last = LastOrder(orders, pending, { owner }, { subject })
 
         /** The bag came up: price it, offer the person's coupons, and finish what was started here before. */
         fun open(
@@ -259,6 +262,7 @@ class StorefrontCheckoutViewModel
             // What was chosen here before is kept for the same store only: two stores can share a name.
             val sameBusiness = this.businessId == businessId
             this.businessId = businessId
+            owner = accountId
             // A link asks once: the phone turned later doesn't bring its window back over the person's own choice.
             askedPickupAt = pickupAt?.takeIf { it != heardPickupAt && commerceInstant(it) != null }
             heardPickupAt = pickupAt
@@ -703,13 +707,14 @@ class StorefrontCheckoutViewModel
                 // out, it was let go): this tap is then an order of its own, unless that one still has their card.
                 val before = (sent as? NetworkResult.Success)?.data?.order?.takeIf(::cameToNothing)
                 if (before != null) {
+                    last.made(before.id, started.requestId)
                     last.whyNotAfter(before)?.let { return@launch refusedWith(it) }
                     started = PendingCheckout(amountCents = started.amountCents, memo = started.memo)
-                    withContext(Dispatchers.IO) { pending.save(accountId, subject, started) }
+                    withContext(Dispatchers.IO) { pending.save(owner, subject, started) }
                     sent = orders.create(businessId, body.copy(clientRequestId = started.requestId))
                 }
                 when (val result = sent) {
-                    is NetworkResult.Failure -> refused(result.error, firstTry = started.requestId != earlier)
+                    is NetworkResult.Failure -> refused(result.error, started.requestId, firstTry = started.requestId != earlier)
                     is NetworkResult.Success -> {
                         val order = result.data.order
                         val payment = result.data.payment
@@ -718,7 +723,7 @@ class StorefrontCheckoutViewModel
                             return@launch refusedWith("Couldn't start your order. Try again.")
                         }
                         val memo = started.memo.substringBefore(CONTENTS) + CONTENTS + ui.bag.contents
-                        withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = order.id, memo = memo)) }
+                        withContext(Dispatchers.IO) { pending.save(owner, subject, started.copy(invoiceId = order.id, memo = memo)) }
                         when {
                             order.status != OrderStatus.PENDING_PAYMENT -> finish(order)
                             payment?.clientSecret != null -> _ui.update { it.copy(sheet = payment) }
@@ -744,23 +749,18 @@ class StorefrontCheckoutViewModel
             // What the bag was suggested with, or found by, doesn't make it another order.
             val asked = previewOf(ui, ui.preview?.tipCents ?: 0).copy(seenTotalCents = null, wayIn = null)
             val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode() + CONTENTS + ui.bag.contents
-            val before = pending.read(accountId, subject)
-            // One whose answer never came may be in: its request goes along whatever changed since, and the server says which it is.
-            val same = before?.memo == cart && before.amountCents == totalCents
-            if (before != null && (same || before.invoiceId == null)) return before
-            before?.invoiceId?.let { last.inTheWay(it) }?.let {
-                refusedWith(it)
-                return null
-            }
-            return PendingCheckout(amountCents = totalCents, memo = cart).also { pending.save(accountId, subject, it) }
+            val (request, why) = last.requestFor(cart, totalCents)
+            why?.let { refusedWith(it) }
+            return request
         }
 
         private suspend fun refused(
             error: NetworkError,
+            requestId: String,
             firstTry: Boolean,
         ) {
             val problem = error.commerceProblem("That didn't go through. Try again.")
-            val unheard = last.unheard(error, problem, firstTry)
+            val unheard = last.unheard(error, problem, requestId, firstTry)
             when (problem.code) {
                 CommerceCode.PRICE_CHANGED -> refusedWith(problem.message, repriced = true)
                 CommerceCode.OUT_OF_STOCK -> {
@@ -791,7 +791,7 @@ class StorefrontCheckoutViewModel
                     // Its balance moved somewhere else: what is offered says the new one.
                     viewModelScope.launch { readGiftCards() }
                 }
-                CommerceCode.REQUEST_REUSED -> reused(problem.orderId)
+                CommerceCode.REQUEST_REUSED -> reused(problem.orderId, requestId)
                 CommerceCode.CANNOT_RECEIVE ->
                     refusedWith(
                         if (_ui.value.takesPickupPay) {
@@ -811,9 +811,13 @@ class StorefrontCheckoutViewModel
         }
 
         /** An order was made with another bag under this request: what became of that one comes first. */
-        private suspend fun reused(orderId: String?) {
+        private suspend fun reused(
+            orderId: String?,
+            requestId: String,
+        ) {
             // Without a word on which one, nobody knows: it stays on file.
             val made = orderId ?: last.read()?.invoiceId ?: return refusedWith(LastOrder.MAYBE_PLACED)
+            last.made(made, requestId)
             val why = last.inTheWay(made)
             refusedWith(why ?: "Your bag changed while the last order was starting. Place your order again.")
         }
@@ -849,14 +853,20 @@ class StorefrontCheckoutViewModel
             askFirst: Boolean,
         ) {
             viewModelScope.launch {
-                val orderId = withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId
+                val orderId = last.read()?.invoiceId
                 if (orderId != null && askFirst) {
-                    (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let { return@launch finish(it.data) }
+                    (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let {
+                        finish(it.data)
+                        return@launch
+                    }
                 }
                 // Only once the server says that the hold is gone is it said that nothing was charged. The order stays on file
                 // until the server has said what became of it: the next tap then finds it, and never makes a second one.
                 val order = orderId?.let { last.callOff(it) }
-                if (order?.became == Became.In) return@launch finish(order)
+                if (order?.became == Became.In) {
+                    finish(order)
+                    return@launch
+                }
                 refusedWith(if (order?.paymentState == "released") last.notCharged(message) else message, repriced = true)
             }
         }
@@ -864,11 +874,14 @@ class StorefrontCheckoutViewModel
         /** Asks the server whether the card went through; [sure] when the card sheet said it did. */
         private suspend fun settle(sure: Boolean) {
             val orderId =
-                withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId
+                last.read()?.invoiceId
                     ?: return refusedWith("Place your order again.")
             repeat(CONFIRM_TRIES) { attempt ->
                 when (val result = orders.confirmAuth(orderId)) {
-                    is NetworkResult.Success -> return finish(result.data)
+                    is NetworkResult.Success -> {
+                        finish(result.data)
+                        return
+                    }
                     is NetworkResult.Failure -> {
                         val problem = result.error.commerceProblem("")
                         if (problem.code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) return ended(orderId)
@@ -904,51 +917,45 @@ class StorefrontCheckoutViewModel
          * something else by now stays, and hears that the last order went through.
          */
         private suspend fun finishStarted(): Boolean {
-            val started = withContext(Dispatchers.IO) { pending.read(accountId, subject) } ?: return false
+            val started = last.read() ?: return false
             val orderId = started.invoiceId ?: return false
             return when (val result = orders.confirmAuth(orderId)) {
-                is NetworkResult.Success -> finishFor(started, result.data)
+                is NetworkResult.Success -> finish(result.data)
                 is NetworkResult.Failure -> {
                     val code = result.error.commerceProblem("").code
                     val over = code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound
                     val order = if (over) last.asItIs(orderId) else null
-                    if (order?.became == Became.In) finishFor(started, order) else false
+                    if (order?.became == Became.In) finish(order) else false
                 }
             }
         }
 
-        private suspend fun finishFor(
-            started: PendingCheckout,
-            order: BuyerOrderDto,
-        ): Boolean {
-            val sent = started.memo.substringAfter(CONTENTS, "")
-            if (sent.isEmpty() || sent == bags.bag(businessId).first().contents) {
-                finish(order)
-                return true
-            }
-            last.forget()
-            _ui.update { it.copy(notice = LastOrder.WENT_THROUGH) }
-            return false
-        }
-
-        /** Runs to its end even when [watch], which it stops, is what found the order. */
-        private suspend fun finish(order: BuyerOrderDto) =
+        /**
+         * The business has it: the bag it came from is done with, and its tracker opens. False for a bag that holds something else by
+         * now: that one stays, and hears that the last order went through.
+         */
+        private suspend fun finish(order: BuyerOrderDto): Boolean =
             withContext(NonCancellable) {
-                withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                watch?.cancel()
-                bags.clear(businessId)
+                // Another store's bag, or another person's, came up here meanwhile: this is nothing to them.
+                if (accountId != owner || order.business?.id?.let { it != businessId } == true) return@withContext false
+                val started = last.read()?.takeIf { it.invoiceId == order.id }
+                val sent = started?.memo?.substringAfter(CONTENTS, "").orEmpty()
+                val itsBag = started != null && (sent.isEmpty() || sent == bags.bag(businessId).first().contents)
+                last.forget(order.id)
+                if (started != null && !itsBag) {
+                    refusedWith(LastOrder.WENT_THROUGH)
+                    return@withContext false
+                }
+                if (itsBag) {
+                    watch?.cancel()
+                    bags.clear(businessId)
+                }
                 _ui.update {
-                    it.copy(
-                        placing = false,
-                        sheet = null,
-                        unheard = false,
-                        bag = StorefrontBag(),
-                        preview = null,
-                        pickup = PickupTimeUi(),
-                        giftCode = null,
-                    )
+                    val done = it.copy(placing = false, sheet = null, unheard = false)
+                    if (itsBag) done.copy(bag = StorefrontBag(), preview = null, pickup = PickupTimeUi(), giftCode = null) else done
                 }
                 _placed.emit(order.id)
+                true
             }
 
         private companion object {

@@ -30,12 +30,43 @@ internal class LastOrder(
 
     suspend fun read(): PendingCheckout? = withContext(Dispatchers.IO) { pending.read(account(), subject()) }
 
-    suspend fun forget() = withContext(Dispatchers.IO) { pending.clear(account(), subject()) }
+    /** That order is no longer on file here. Another one that was begun meanwhile stays. */
+    suspend fun forget(orderId: String) = forgetIf { it.invoiceId == orderId }
+
+    private suspend fun forgetIf(isIt: (PendingCheckout) -> Boolean) =
+        withContext(Dispatchers.IO) { if (pending.read(account(), subject())?.let(isIt) == true) pending.clear(account(), subject()) }
+
+    /** The server's answer to a request: the order it made. Only that request is told. */
+    suspend fun made(
+        orderId: String,
+        requestId: String,
+    ) = withContext(Dispatchers.IO) {
+        val kept = pending.read(account(), subject())
+        if (kept?.requestId == requestId) pending.save(account(), subject(), kept.copy(invoiceId = orderId))
+    }
+
+    /**
+     * The request to order with, written down: the one that is on file while it is for the same thing or nobody knows yet what the
+     * server made of it, else a new one. None, and why, while what was started before stands in the way.
+     */
+    suspend fun requestFor(
+        memo: String,
+        totalCents: Int,
+    ): Pair<PendingCheckout?, String?> {
+        val before = read()
+        // One whose answer never came may be in: its request goes along whatever changed since, and the server says which it is.
+        val same = before?.memo == memo && before.amountCents == totalCents
+        if (before != null && (same || before.invoiceId == null)) return before to null
+        before?.invoiceId?.let { inTheWay(it) }?.let { return null to it }
+        val fresh = PendingCheckout(amountCents = totalCents, memo = memo)
+        withContext(Dispatchers.IO) { pending.save(account(), subject(), fresh) }
+        return fresh to null
+    }
 
     /** The order as the server has it now; null while nobody knows. Off file once it is over for certain, and only then. */
     suspend fun asItIs(orderId: String): BuyerOrderDto? {
         val order = (orders.order(orderId) as? NetworkResult.Success)?.data
-        if (order?.became == Became.Over) forget()
+        if (order?.became == Became.Over) forget(orderId)
         return order
     }
 
@@ -43,12 +74,15 @@ internal class LastOrder(
      * The request was refused. On its first try nothing was made of it. A request that was sent before stays on file: that answer may
      * be the one that was lost, and a refusal can come before the server looks for it.
      */
-    private suspend fun wasRefused(firstTry: Boolean) {
-        val begun = read()?.invoiceId
+    private suspend fun wasRefused(
+        requestId: String,
+        firstTry: Boolean,
+    ) {
+        val begun = read()?.takeIf { it.requestId == requestId }?.invoiceId
         if (begun != null) {
             asItIs(begun)
         } else if (firstTry) {
-            forget()
+            forgetIf { it.requestId == requestId }
         }
     }
 
@@ -56,17 +90,18 @@ internal class LastOrder(
     suspend fun unheard(
         error: NetworkError,
         problem: CommerceProblem,
+        requestId: String,
         firstTry: Boolean,
     ): Boolean {
         val unheard = problem.mayPassLater || error is NetworkError.Decoding
-        if (!unheard && problem.code != CommerceCode.REQUEST_REUSED) wasRefused(firstTry)
+        if (!unheard && problem.code != CommerceCode.REQUEST_REUSED) wasRefused(requestId, firstTry)
         return unheard
     }
 
     /** Calls the order off and answers how it stands; null while nobody knows. */
     suspend fun callOff(orderId: String): BuyerOrderDto? {
         val order = (orders.cancel(orderId) as? NetworkResult.Success)?.data ?: return asItIs(orderId)
-        if (order.became == Became.Over) forget()
+        if (order.became == Became.Over) forget(orderId)
         return order
     }
 
@@ -74,7 +109,7 @@ internal class LastOrder(
     suspend fun whyNotAfter(order: BuyerOrderDto): String? {
         val charged = order.became == Became.Charged
         if (order.became == Became.Over || (charged && toldOf == order.id)) {
-            forget()
+            forget(order.id)
             return null
         }
         if (charged) toldOf = order.id
@@ -88,7 +123,7 @@ internal class LastOrder(
         val order = if (now?.became == Became.Open) callOff(orderId) else now
         return when (order?.became) {
             null, Became.Open -> MAYBE_PLACED.takeIf { read() != null }
-            Became.In -> WENT_THROUGH.also { forget() }
+            Became.In -> WENT_THROUGH.also { forget(orderId) }
             else -> whyNotAfter(order)
         }
     }
