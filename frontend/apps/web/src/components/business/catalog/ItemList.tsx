@@ -13,6 +13,7 @@ import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
+import ItemShare from './ItemShare';
 
 /** An item as the catalog lists it, with how it is booked online (serviceBooking.attachOwnerBooking). */
 export type ItemRow = CatalogItem & { booking?: { on: boolean; pay_text: string | null } | null };
@@ -38,7 +39,7 @@ function keptPlace(businessId: string): Place | null {
   try { return JSON.parse(sessionStorage.getItem(placeKey(businessId)) || 'null') as Place | null; } catch { return null; }
 }
 
-export default function ItemList({ businessId, items, categories, canEdit, canManage, archived, onChanged, onDuplicate, stock, booking }: {
+export default function ItemList({ businessId, items, categories, canEdit, canManage, archived, onChanged, onDuplicate, stock, booking, pageHref = null, ordering = false }: {
   businessId: string;
   items: ItemRow[];
   categories: CatalogCategory[];
@@ -51,7 +52,11 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   /** Null where nobody orders, or for someone who may not change it. */
   stock: { saving: string | null; toggle: (item: ItemRow, inStock: boolean) => void } | null;
   booking: { offered: (item: ItemRow) => boolean; open: (item: ItemRow) => void } | null;
+  /** The business's public page, once it is published, and whether people order there: an item's own link. */
+  pageHref?: string | null;
+  ordering?: boolean;
 }) {
+  const [sharing, setSharing] = useState<ItemRow | null>(null);
   const [place] = useState(() => keptPlace(businessId));
   const [words, setWords] = useState(place?.words ?? '');
   const [state, setState] = useState<Exclude<Shown, 'archived'>>(place?.state ?? 'all');
@@ -210,6 +215,9 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     {!picking && !archived.shown && booking?.offered(item) && (
                       <button type="button" onClick={() => booking.open(item)} data-testid={`service-booking-${item.id}`} className={LINK} aria-label={`Online booking for ${item.name}`}>Booking</button>
                     )}
+                    {!picking && !archived.shown && (
+                      <button type="button" onClick={() => setSharing(item)} className={LINK} aria-label={`Link and code for ${item.name}`}>Link</button>
+                    )}
                     {!picking && canEdit && !archived.shown && (
                       <>
                         <Link href={`/app/business/${businessId}/catalog/${item.id}/edit`} onClick={() => keepPlace(businessId, { words, state, category, limit, top: window.scrollY })}
@@ -231,6 +239,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
           })}
         </div>
       )}
+      {sharing && <ItemShare item={items.find((row) => row.id === sharing.id) ?? sharing} pageHref={pageHref} ordering={ordering} onClose={() => setSharing(null)} />}
       {shown.length > limit && (
         <button type="button" onClick={() => setLimit(limit + STEP)} className="w-full rounded-xl border border-app bg-surface py-3 text-sm font-semibold text-violet-600 hover:bg-surface-raised">
           Show more ({shown.length - limit} left)
