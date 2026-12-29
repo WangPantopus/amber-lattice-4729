@@ -134,11 +134,11 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('missed', past, async (b, day) => {
     const end = rules.localInstant(b.service_date, b.window_end, day.timezone);
     // Nobody tapped Start: the crew is asked once, an hour after. Only a day that is over makes it a missed visit.
-    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
+    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && !rules.skipped(b) && !rules.stopped(b) && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
     const over = b.cant_get_in_at ? end.plus({ hours: 4 }) : DateTime.max(end.plus({ hours: 4 }), DateTime.fromISO(b.service_date, { zone: day.timezone }).plus({ days: 1 }));
     if (DateTime.fromJSDate(now) < over || !day.confirmed_at) return false;
     if (b.started_at) {
-      if (now - Date.parse(b.started_at) > 12 * HOUR) await notices.reportWork(day, b).catch(() => {});
+      if (!rules.stopped(b) && now - Date.parse(b.started_at) > 12 * HOUR) await notices.reportWork(day, b).catch(() => {});
       return false;
     }
     if (!b.missed_at) {
@@ -152,6 +152,9 @@ async function runDeadlines({ now = new Date() } = {}) {
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;
     return endFor('missed')(b, day);
   });
+
+  // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
+  result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });
 
   // A day is over once its dates have passed and none of its homes waits for work, an answer or money.
   const live = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).lt('service_date', DateTime.fromJSDate(now).toISODate()), 'live_days');

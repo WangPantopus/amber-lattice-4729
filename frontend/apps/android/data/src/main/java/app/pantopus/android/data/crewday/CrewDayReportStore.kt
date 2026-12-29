@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -46,6 +47,8 @@ data class CrewDayReport(
     /** The person isn't on this route any more, or the home is gone: sending again won't help by itself. */
     val closed: Boolean = false,
     val begunAt: Long = 0,
+    /** Photos a report went out with whose answer never came: it may have arrived, and the first one stands. */
+    val posted: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean get() = photos.isEmpty() && ticked.isEmpty() && note.isBlank()
 
@@ -56,6 +59,9 @@ data class CrewDayReport(
                 done(),
                 note.trim(),
             ).filter(String::isNotEmpty).joinToString(" ").ifEmpty { "The agreed work is done." }.take(LONGEST)
+
+    /** When the last photo was taken, on this phone's clock. */
+    val capturedAt: String? get() = photos.maxOfOrNull { it.takenAt }?.let { Instant.ofEpochMilli(it).toString() }
 
     /** How long the note may be beside what was ticked. */
     val noteRoom: Int get() = LONGEST - done().let { if (it.isEmpty()) 0 else it.length + 1 }

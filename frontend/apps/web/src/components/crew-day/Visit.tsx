@@ -76,7 +76,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
       setSheet(null);
       if (done) toast.success(done);
     } catch (error) {
-      setProblem(apiError(error).message);
+      setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
     } finally { setBusy(''); }
   };
@@ -119,6 +119,14 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
     setBusy('');
   };
 
+  /** A report that didn't get through pauses nothing, and says so; with no answer at all, what is so is read again. */
+  const notPaused = (error: unknown) => {
+    const { message, status } = apiError(error);
+    if (visit.status !== 'done' || visit.problem?.status === 'open') return message;
+    if (status) return `${message} The charge isn't paused.`;
+    crewDays.readVisit(id, who).then((r) => { setVisit(r.booking); if (r.booking.problem?.status === 'open') setProblem(''); }).catch(() => {});
+    return "We couldn't confirm that the charge is paused. Check your connection and try again.";
+  };
   /** One press while the charge is near: the money waits first, and what is wrong is asked after. */
   const reportNow = async () => {
     if (visit.status !== 'done' || visit.problem?.status === 'open') { open('report'); return; }
@@ -127,7 +135,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
     setProblem('');
     try { setVisit((await crewDays.pauseForProblem(id, who)).booking); } catch (error) {
       // An older server wants the words first: the form asks for them, and pauses when it is sent.
-      if (apiError(error).code !== 'VALIDATION') { setProblem(apiError(error).message); setBusy(''); return; }
+      if (apiError(error).code !== 'VALIDATION') { setProblem(notPaused(error)); setBusy(''); return; }
     }
     setBusy('');
     setPressed(false);
@@ -235,8 +243,10 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
+          {visit.stop && <Card title="When they stopped" className="order-2"><p className="text-sm leading-5 text-app-text-strong">{visit.stop.at_text}{visit.problem?.offer || !visit.stop.reason_text || visit.state.body.includes(visit.stop.reason_text) ? '' : `. ${visit.stop.reason_text}`}</p>{visit.stop.hold_text && <p className="mt-1 text-sm leading-5 text-app-text-secondary">{visit.stop.hold_text}</p>}</Card>}
+          {visit.existing_damage && <Card title="Damage the crew found first" className="order-3"><div className="space-y-3"><p className="text-[0.8125rem] leading-5 text-app-text-secondary">Noted before they started. Something not right about it? Write to them below.</p><p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">{visit.existing_damage.note}</p><Photos photos={visit.existing_damage.photos} label="Photo of the damage" /></div></Card>}
           {visit.problem && (
-            <CaseReport title={visit.problem.note ? 'Your report' : 'Being looked at'} problem={visit.problem} photos={visit.problem.photos} className="order-2">
+            <CaseReport title={visit.problem.note ? 'Your report' : visit.stop ? 'What happens now' : 'Being looked at'} quiet={Boolean(visit.stop) && !visit.problem.note} problem={visit.problem} photos={visit.problem.photos} className="order-2">
               {visit.problem.money_text && <p className="mt-3 text-sm font-medium leading-5 text-app-text">{visit.problem.money_text}</p>}
               {can?.help && !offered && <button type="button" className={`${secondaryButton} mt-3`} disabled={Boolean(busy)} onClick={() => void run('help', () => crewDays.answerProblem(id, { answer: 'help' }, who), 'Pantopus support has it.')}><Busy on={busy === 'help'}>Ask Pantopus to step in</Busy></button>}
               {can?.withdraw && <button type="button" className={`${quietButton} mt-2 w-full`} disabled={Boolean(busy)} onClick={unpause}><Busy on={busy === 'unpause'}>It was a mistake. Unpause.</Busy></button>}
@@ -341,7 +351,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
           </div>
         )}
       </BottomSheet>
-      <BottomSheet open={sheet === 'report'} onClose={() => setSheet(null)} title={visit.problem?.status === 'open' && visit.problem.note ? 'Add to your report' : "What's wrong?"} subhead={visit.status === 'paid' ? 'Pantopus support takes it from here.' : visit.problem?.status === 'open' ? 'The charge is paused. Take your time with the details.' : 'The charge waits while Pantopus support looks into it. Only your home is paused.'} tall>
+      <BottomSheet open={sheet === 'report'} onClose={() => setSheet(null)} title={visit.problem?.status === 'open' && visit.problem.note ? 'Add to your report' : "What's wrong?"} subhead={visit.status === 'paid' ? 'Pantopus support takes it from here.' : visit.problem?.status === 'open' ? 'The charge is paused. Take your time with the details.' : visit.status === 'done' ? 'Sending this pauses the charge for your home.' : 'The crew and Pantopus support hear about it.'} tall>
         <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)); }}>
           {!(visit.problem?.status === 'open' && visit.problem.note) && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined}>{pressed && !choice && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
           <Field label="What happened?" error={pressed && !note.trim() ? 'Say what happened, so it can be put right.' : null} hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
