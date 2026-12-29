@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.business_profile.storefront
 
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.CommerceProblem
