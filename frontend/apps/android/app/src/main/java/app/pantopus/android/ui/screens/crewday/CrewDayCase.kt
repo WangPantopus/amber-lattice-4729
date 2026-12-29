@@ -34,6 +34,9 @@ internal fun CrewDaySettleOffer(
             CrewDayRows(
                 listOfNotNull(
                     original?.let { CrewDayRowText("First agreed", crewDollars(it)) },
+                    original?.let { it - total - (offer.backCents ?: 0) }?.takeIf { it > 0 }?.let {
+                        CrewDayRowText("Given back before", crewDollars(-it))
+                    },
                     offer.backCents?.let { CrewDayRowText("Taken off", crewDollars(-it)) },
                     CrewDayRowText("New total, tax included", crewDollars(total), strong = true),
                     offer.youKeepCents?.let { CrewDayRowText("You keep", crewDollars(it)) },

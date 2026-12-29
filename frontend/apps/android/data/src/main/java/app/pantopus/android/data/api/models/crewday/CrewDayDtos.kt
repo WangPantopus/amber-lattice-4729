@@ -376,6 +376,8 @@ data class CrewDayCaseCanDto(
     @Json(name = "finish_done") val finishDone: Boolean = false,
     /** Opened by mistake, and nothing was said yet: it can be taken back. */
     val withdraw: Boolean = false,
+    /** Coming back to put it right; null from an older server. */
+    val finish: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
