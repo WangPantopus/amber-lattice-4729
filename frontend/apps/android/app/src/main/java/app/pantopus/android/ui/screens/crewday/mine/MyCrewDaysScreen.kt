@@ -105,7 +105,7 @@ fun MyCrewDaysScreen(
             // The page everybody can reach from the menu, also when the app was opened without signal.
             CrewDayUnsentReports(actions.onReport)
             val unread by viewModel.unread.collectAsStateWithLifecycle()
-            CrewDayWithoutSignal(unread, actions.onReport)
+            CrewDayWithoutSignal(unread, actions.onReport, onAgain = viewModel::arrive)
         },
     ) { list ->
         CrewDayColumn {

@@ -113,6 +113,12 @@ class CrewDayReports
             keepMornings(listOfNotNull(home)) { it.homeId == homeId }
         }
 
+        /** The server has a stop or a report from here: without signal nothing more is offered there until it is read again. */
+        private suspend fun forgetMorning(homeId: String) {
+            val me = account() ?: return
+            ahead.keep(me, emptyList(), { account() == me }) { it.homeId == homeId }
+        }
+
         private suspend fun keepMornings(
             homes: List<CrewDayMorningHome>,
             replaced: (CrewDayMorningHome) -> Boolean,
@@ -423,7 +429,7 @@ class CrewDayReports
             if (stop.problem != null) return false
             _sending.update { it + stop.homeId }
             return try {
-                halts.send(stop)
+                halts.send(stop).also { if (it) forgetMorning(stop.homeId) }
             } finally {
                 _sending.update { it - stop.homeId }
             }
@@ -456,6 +462,7 @@ class CrewDayReports
                     val earlier = mine && stored.isNotEmpty() && !same
                     _sent.update { it + (now.homeId to CrewDaySentReport(done.data, another = !mine, earlier = earlier)) }
                     drop(now.homeId)
+                    forgetMorning(now.homeId)
                     Delivery.DONE
                 }
                 is NetworkResult.Failure -> {

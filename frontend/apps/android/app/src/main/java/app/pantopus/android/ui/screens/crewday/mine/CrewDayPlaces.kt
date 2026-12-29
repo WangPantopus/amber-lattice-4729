@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.routing.DeepLinkRouter
@@ -34,7 +33,6 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,15 +69,6 @@ class TodayCrewDaysViewModel
             }
         }
 
-        /** Reads again every half minute until there is an answer. */
-        fun tryAgain() =
-            viewModelScope.launch {
-                while (_unread.value) {
-                    delay(AGAIN_MS)
-                    load()
-                }
-            }
-
         /** "Not for me" hides that day for good. */
         fun dismiss(dayId: String) {
             _today.value = _today.value.copy(nearby = emptyList())
@@ -88,7 +77,6 @@ class TodayCrewDaysViewModel
 
         private companion object {
             const val SERVER_FAULT = 500
-            const val AGAIN_MS = 30_000L
         }
     }
 
@@ -129,16 +117,12 @@ private fun WorkingToday(
     modifier: Modifier,
 ) {
     val unread by viewModel.unread.collectAsStateWithLifecycle()
-    LifecycleStartEffect(unread) {
-        // Signal may come back while Today stays open.
-        val again = if (unread) viewModel.tryAgain() else null
-        onStopOrDispose { again?.cancel() }
-    }
     CrewDayUnsentReports({ _, _ -> }, withReports = false)
     CrewDayWithoutSignal(
         unread,
         onReport = null,
         onOpenDay = { DeepLinkRouter.handleOver("businesses/${it.businessId}/crew-days/d/${it.dayId}") },
+        onAgain = viewModel::load,
         modifier = modifier,
     )
 }
