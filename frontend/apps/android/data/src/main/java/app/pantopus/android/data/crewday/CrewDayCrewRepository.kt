@@ -17,6 +17,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
@@ -156,6 +158,21 @@ open class CrewDayCrewRepository
             body: CrewDayExtraNoteBody,
         ): NetworkResult<CrewDayHomeDto> = homeOf { api.noteExtra(homeId, body) }
 
+        open suspend fun answerProblem(
+            homeId: String,
+            body: CrewDayProblemAnswerBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.answerProblem(homeId, body) }
+
+        open suspend fun finishProblem(
+            homeId: String,
+            body: CrewDayProblemDoneBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.finishProblem(homeId, body) }
+
+        open suspend fun appealProblem(
+            homeId: String,
+            note: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.appealProblem(homeId, CrewDayNoteBody(note)) }
+
         open suspend fun withdrawExtra(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.withdrawExtra(homeId) }
 
         open suspend fun offerTime(
@@ -186,7 +203,7 @@ open class CrewDayCrewRepository
         open suspend fun uploadWorkPhoto(
             homeId: String,
             jpeg: ByteArray,
-            /** `done`, or `extra` for something found on the way. */
+            /** `done`, `extra` for something found on the way, or `answer` to a problem. */
             purpose: String = "done",
         ): NetworkResult<String> =
             crewDayCall { api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg)).path }

@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.ui.screens.crewday.CrewDayAppealSheet
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -36,6 +37,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -64,6 +66,7 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.Dates -> if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, onNoDate, onClose)
         CrewDayVisitSheet.NoDate -> if (proposal != null) LeaveSheet(visit, viewModel, busy, problem, onClose, fromDates = true)
         CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
         CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
     }
 }
@@ -260,6 +263,7 @@ private fun DatesSheet(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun ReportSheet(
     visit: CrewDayVisitDto,
     viewModel: CrewDayVisitViewModel,
@@ -267,7 +271,8 @@ private fun ReportSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
-    val open = visit.problem?.takeIf { it.isOpen }
+    val paused = visit.problem?.isBare == true
+    val open = visit.problem?.takeIf { it.isOpen && !it.isBare }
     val photos by viewModel.reportPhotos.photos.collectAsStateWithLifecycle()
     val reading by viewModel.reportPhotos.reading.collectAsStateWithLifecycle()
     var kind by rememberSaveable { mutableStateOf(open?.kind.orEmpty()) }
@@ -288,6 +293,8 @@ private fun ReportSheet(
         subhead =
             if (paid) {
                 "Pantopus support takes it from here."
+            } else if (paused) {
+                null
             } else {
                 "The charge waits while Pantopus support looks into it. Only your home is paused."
             },
@@ -296,7 +303,7 @@ private fun ReportSheet(
             CrewDayButton(
                 when {
                     open != null -> "Add to my report"
-                    paid -> "Send my report"
+                    paid || paused -> "Send my report"
                     else -> "Report and pause the charge"
                 },
                 {
@@ -308,6 +315,7 @@ private fun ReportSheet(
             )
         },
     ) {
+        if (paused) CrewDayStateCard("good", "Payment is paused", "It stays paused while we look. Take your time with the details.")
         if (open == null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("What happened?", style = smallBold)

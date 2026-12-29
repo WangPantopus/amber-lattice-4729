@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -215,10 +216,33 @@ class CrewDayVisitViewModel
 
         fun looksGood() = step("looks_good") { repository.looksGood(id) }
 
+        /** One press pauses the payment; what is wrong is asked after it. [then]: the form, also when the press didn't get through. */
+        fun pauseAndReport(then: () -> Unit) {
+            if (busy.value != null) return
+            working("report")
+            viewModelScope.launch {
+                val opened = repository.reportProblem(id, CrewDayReportBody())
+                if (opened is NetworkResult.Success) show(opened.data)
+                working(null)
+                then()
+            }
+        }
+
         fun report(
             kind: String,
             note: String,
         ) = step(REPORT) { repository.reportProblem(id, CrewDayReportBody(kind, note.trim(), reportPhotos.paths)) }
+
+        /** Yes or no to the crew's offer, for exactly the total on screen; or `help` from Pantopus. */
+        fun settle(answer: String) {
+            val offer = visit?.problem?.offer
+            if (offer == null && answer != HELP) return
+            step("$SETTLE$answer") {
+                repository.settleProblem(id, CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }))
+            }
+        }
+
+        fun appeal(note: String) = step(APPEAL, "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
 
         fun remind(on: Boolean) = step("remind") { repository.remindNextSeason(id, on) }
 
@@ -352,6 +376,10 @@ class CrewDayVisitViewModel
             const val REPORT = "report"
             const val LEAVE = "leave"
             const val NO_DATE = "cancel_dates"
+            const val APPEAL = "appeal"
+            const val SETTLE = "settle_"
+            const val ACCEPT = "accept"
+            const val HELP = "help"
             const val PRICE_PHOTOS = 3
             private const val SETUP = "crewDay.card.setup"
             private const val SAVED = "crewDay.card.saved"

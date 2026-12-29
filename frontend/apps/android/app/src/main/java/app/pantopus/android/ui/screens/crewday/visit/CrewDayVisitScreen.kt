@@ -76,7 +76,7 @@ data class CrewDayVisitActions(
 /** The steps that open a sheet; the others are done with the tap. */
 
 /** [NoDate]: none of the offered dates work, which cancels the visit. */
-enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Leave }
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, Leave }
 
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
@@ -150,7 +150,13 @@ fun CrewDayVisitScreen(
                 "fix_card" -> open(CrewDayVisitSheet.Card)
                 "access" -> open(CrewDayVisitSheet.Access)
                 "pick_date" -> open(CrewDayVisitSheet.Dates)
-                "report", "add_to_report" -> open(CrewDayVisitSheet.Report)
+                "report" ->
+                    if (page.status == "done") {
+                        viewModel.pauseAndReport { open(CrewDayVisitSheet.Report) }
+                    } else {
+                        open(CrewDayVisitSheet.Report)
+                    }
+                "add_to_report" -> open(CrewDayVisitSheet.Report)
                 "leave" -> open(CrewDayVisitSheet.Leave)
                 "cancel_dates" -> open(CrewDayVisitSheet.NoDate)
                 "gate_ready" -> viewModel.gateReady()
@@ -170,22 +176,23 @@ fun CrewDayVisitScreen(
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
                     }
                 }
+                val report: @Composable () -> Unit = { Report(page, busy, viewModel) { open(CrewDayVisitSheet.Appeal) } }
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
-                        FinishedWork(page, said, busy, onStep)
+                        FinishedWork(page, said, busy, onStep, report)
                         Conversation(page, viewModel, thread)
                         crew()
                     }
                     CrewDayVisitStage.Receipt -> {
-                        Receipt(page, said, busy, onStep, viewModel::remind)
+                        Receipt(page, said, busy, onStep, viewModel::remind, report)
                         Conversation(page, viewModel, thread)
                         crew()
                     }
                     CrewDayVisitStage.Before -> {
                         VisitHead(page)
                         Share(page)
-                        Report(page)
+                        report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
                         CrewDayProblem(said)
@@ -282,17 +289,6 @@ private fun Share(visit: CrewDayVisitDto) {
             icon = PantopusIcon.Share,
         )
         CrewDayQuiet("Only the public invitation is shared.", Modifier.fillMaxWidth(), TextAlign.Center)
-    }
-}
-
-@Composable
-internal fun Report(visit: CrewDayVisitDto) {
-    val report = visit.problem ?: return
-    CrewDayCard(title = "Your report") {
-        report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
-        report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-        CrewDayPhotos(report.photos, "Photo from your report")
-        report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
     }
 }
 

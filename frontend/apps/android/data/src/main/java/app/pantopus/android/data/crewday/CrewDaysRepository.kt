@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
@@ -130,6 +131,16 @@ open class CrewDaysRepository
             id: String,
             body: CrewDayReportBody,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.reportProblem(id, body) }
+
+        open suspend fun settleProblem(
+            id: String,
+            body: CrewDaySettleBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.settleProblem(id, body) }
+
+        open suspend fun appealProblem(
+            id: String,
+            note: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.appealProblem(id, CrewDayNoteBody(note)) }
 
         open suspend fun setPhotos(
             id: String,

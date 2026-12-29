@@ -24,12 +24,15 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
@@ -179,6 +182,20 @@ interface CrewDaysApi {
     suspend fun answerExtra(
         @Path("id") bookingId: String,
         @Body body: CrewDayExtraAnswerBody,
+    ): CrewDayVisitResponse
+
+    /** Answers the crew's offer, or asks Pantopus for help. Route backend/routes/crewDays.js, `problem-answer` */
+    @POST("api/crew-days/visits/{id}/problem-answer")
+    suspend fun settleProblem(
+        @Path("id") bookingId: String,
+        @Body body: CrewDaySettleBody,
+    ): CrewDayVisitResponse
+
+    /** Once support has decided. Route backend/routes/crewDays.js, `problem-appeal` */
+    @POST("api/crew-days/visits/{id}/problem-appeal")
+    suspend fun appealProblem(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayNoteBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:101 */
@@ -372,6 +389,27 @@ interface CrewDayCrewApi {
         @Body body: CrewDayExtraBody,
     ): CrewDayHomeResponse
 
+    /** How the crew would put a problem right. Route backend/routes/crewDays.js, `problem-answer` */
+    @POST("api/crew-days/homes/{id}/problem-answer")
+    suspend fun answerProblem(
+        @Path("id") homeId: String,
+        @Body body: CrewDayProblemAnswerBody,
+    ): CrewDayHomeResponse
+
+    /** The agreed return visit is finished. Route backend/routes/crewDays.js, `problem-done` */
+    @POST("api/crew-days/homes/{id}/problem-done")
+    suspend fun finishProblem(
+        @Path("id") homeId: String,
+        @Body body: CrewDayProblemDoneBody,
+    ): CrewDayHomeResponse
+
+    /** Route backend/routes/crewDays.js, `problem-appeal` */
+    @POST("api/crew-days/homes/{id}/problem-appeal")
+    suspend fun appealProblem(
+        @Path("id") homeId: String,
+        @Body body: CrewDayNoteBody,
+    ): CrewDayHomeResponse
+
     /** What someone without the right to price found. Route backend/routes/crewDays.js, `extra-note` */
     @POST("api/crew-days/homes/{id}/extra-note")
     suspend fun noteExtra(
@@ -419,7 +457,7 @@ interface CrewDayCrewApi {
         @Body body: CrewDayDoneBody,
     ): CrewDayHomeResponse
 
-    /** One photo, `purpose` `done` or `extra`. Route backend/routes/crewDays.js:171 */
+    /** One photo, `purpose` `done`, `extra` or `answer`. Route backend/routes/crewDays.js:171 */
     @Multipart
     @POST("api/crew-days/homes/{id}/uploads")
     suspend fun uploadWorkPhoto(

@@ -94,6 +94,16 @@ data class CrewDayJobsResponse(
 data class CrewDayHomeProblemDto(
     @Json(name = "kind_label") val kindLabel: String? = null,
     val note: String? = null,
+    /** The crew's answer, as it was sent; a new one replaces it. */
+    val offer: CrewDayOfferToSettleDto? = null,
+    /** The agreed return visit. */
+    @Json(name = "return") val comingBack: CrewDayReturnDto? = null,
+    val history: List<CrewDayCaseLineDto> = emptyList(),
+    val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
+    /** One line on where the money stands. */
+    @Json(name = "money_text") val moneyText: String? = null,
+    /** The agreement before anything was taken off. */
+    @Json(name = "original_total_cents") val originalTotalCents: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -317,6 +327,24 @@ data class CrewDayExtraBody(
     @Json(name = "amount_cents") val amountCents: Int,
     val minutes: Int? = null,
     @Json(name = "photo_paths") val photoPaths: List<String>? = null,
+)
+
+/** The crew's answer to a problem. */
+@JsonClass(generateAdapter = true)
+data class CrewDayProblemAnswerBody(
+    val kind: String,
+    val note: String,
+    val date: String? = null,
+    @Json(name = "window_start") val windowStart: String? = null,
+    @Json(name = "window_end") val windowEnd: String? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayProblemDoneBody(
+    val note: String,
+    @Json(name = "photo_paths") val photoPaths: List<String>,
 )
 
 @JsonClass(generateAdapter = true)
