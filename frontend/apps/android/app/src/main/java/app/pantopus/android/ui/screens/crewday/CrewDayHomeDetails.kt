@@ -1,16 +1,13 @@
 package app.pantopus.android.ui.screens.crewday
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -38,7 +35,6 @@ import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.rememberAddressSuggestions
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
-import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -307,7 +303,6 @@ fun CrewDayHomeDetailsForm(
             enabled = enabled,
             testTag = "crewDay.details.note",
         )
-        Total(ui, options)
     }
 }
 
@@ -380,37 +375,39 @@ private fun WhichHome(
     }
 }
 
+/** What these answers come to, kept beside [button] while the questions scroll; read out when it changes. */
 @Composable
-private fun Total(
+fun CrewDayDetailsFoot(
     ui: CrewDayHomeDetailsUi,
     options: List<CrewDayOptionDto>,
+    button: @Composable (Modifier) -> Unit,
 ) {
-    val answer = ui.answer?.takeIf { it.inArea } ?: return
-    if (options.none { it.id == ui.draft.optionId }) return
-    val price = answer.priceCents
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.xl))
-                .background(PantopusColors.appSurfaceSunken)
-                .padding(Spacing.s4)
-                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                .testTag("crewDay.details.total"),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                if (price == null) answer.message.orEmpty() else "Your total",
-                style = PantopusTextStyle.small,
-                color = PantopusColors.appTextStrong,
-            )
-            if (price != null) CrewDayTaxLine(answer.taxCents)
+    val answer = ui.answer?.takeIf { it.inArea && options.any { o -> o.id == ui.draft.optionId } }
+    val price = answer?.priceCents
+    val said = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("crewDay.details.total")
+    if (price == null) {
+        answer?.message?.let { CrewDayQuiet(it, said.fillMaxWidth()) }
+        button(Modifier)
+        return
+    }
+    val total: @Composable (Modifier) -> Unit = {
+        Column(modifier = it.then(said)) {
+            Text(crewDollars(price), style = PantopusTextStyle.h2, color = PantopusColors.appText)
+            CrewDayQuiet(if (answer.taxCents > 0) "with ${crewDollars(answer.taxCents)} tax" else "your total")
         }
-        price?.let { Text(crewDollars(it), style = PantopusTextStyle.h2, color = PantopusColors.appText) }
+    }
+    if (LocalDensity.current.fontScale >= LARGE_FOOT) {
+        total(Modifier)
+        button(Modifier)
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s4), verticalAlignment = Alignment.CenterVertically) {
+            total(Modifier)
+            button(Modifier.weight(1f))
+        }
     }
 }
+
+private const val LARGE_FOOT = 1.3f
 
 /** "Includes $14.09 sales tax", under a total that has some. */
 @Composable

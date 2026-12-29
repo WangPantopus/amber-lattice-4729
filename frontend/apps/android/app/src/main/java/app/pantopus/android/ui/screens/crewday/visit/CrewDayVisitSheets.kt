@@ -2,6 +2,9 @@ package app.pantopus.android.ui.screens.crewday.visit
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,25 +14,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayDetailsFoot
 import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetailsForm
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
+import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
-import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.sentences
+import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
@@ -77,21 +86,39 @@ private fun ReserveSheet(
     val agreed = agreedTo == terms
     val asked = askedFor == terms
     val button = "Reserve for ${crewDollars(quote.totalCents)}"
-    CrewDaySheet("Review your reservation", onClose, "crewDay.reserve") {
-        CrewDayRows(
-            listOfNotNull(
-                day.crew?.let { CrewDayRowText("Crew", it.name) },
-                visitAddress(visit)?.let { CrewDayRowText("Address", it) },
-                CrewDayRowText("Date", visit.visit.text),
-            ) + priceRows(quote),
-        )
-        CrewDayTaxLine(quote.taxCents)
+    CrewDaySheet(
+        "Review and reserve",
+        onClose,
+        "crewDay.reserve",
+        foot = {
+            quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
+            CrewDayProblem(
+                problem ?: "Tick the box to agree to the hold and the charge.".takeIf { asked && !agreed && quote.consentText != null },
+            )
+            CrewDayButton(
+                button,
+                { if (agreed || quote.consentText == null) viewModel.useCard(quote, button) else askedFor = terms },
+                Modifier.testTag("crewDay.reserve.button"),
+                busy = busy == CrewDayVisitViewModel.CARD,
+            )
+        },
+    ) {
+        CrewDayCard {
+            CrewDayRows(
+                listOfNotNull(
+                    day.crew?.let { CrewDayRowText("Crew", it.name) },
+                    visitAddress(visit)?.let { CrewDayRowText("Home", it) },
+                    CrewDayRowText("Arrives", visit.visit.text),
+                ) + priceRows(quote),
+                lined = true,
+            )
+            TaxInside(quote)
+        }
         quote.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayChecks(day.included)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             if (day.excluded.isNotEmpty()) CrewDayNamed("Extra", day.excluded.sentences())
             day.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }
-            quote.payText?.let { CrewDayNamed("Paying", it) }
             quote.cancelText?.let { CrewDayNamed("Cancelling", it) }
             quote.ifShortText?.let { CrewDayNamed("If it falls short", it) }
         }
@@ -105,15 +132,6 @@ private fun ReserveSheet(
                 modifier = Modifier.testTag("crewDay.consent"),
             )
         }
-        CrewDayProblem(
-            problem ?: "Tick the box to agree to the hold and the charge.".takeIf { asked && !agreed && quote.consentText != null },
-        )
-        CrewDayButton(
-            button,
-            { if (agreed || quote.consentText == null) viewModel.useCard(quote, button) else askedFor = terms },
-            Modifier.testTag("crewDay.reserve.button"),
-            busy = busy == CrewDayVisitViewModel.CARD,
-        )
     }
 }
 
@@ -159,15 +177,23 @@ private fun DetailsSheet(
     onClose: () -> Unit,
 ) {
     val details by viewModel.details.ui.collectAsStateWithLifecycle()
-    CrewDaySheet(if (visit.request != null) "Change my details" else "Check my price", onClose, "crewDay.details") {
+    CrewDaySheet(
+        if (visit.request != null) "Change my details" else "Check my price",
+        onClose,
+        "crewDay.details",
+        foot = {
+            CrewDayProblem(problem)
+            CrewDayDetailsFoot(details, visit.day.priceOptions) {
+                CrewDayButton(
+                    "Continue",
+                    viewModel::sendDetails,
+                    it.testTag("crewDay.details.send"),
+                    busy = busy == CrewDayVisitViewModel.DETAILS,
+                )
+            }
+        },
+    ) {
         CrewDayHomeDetailsForm(viewModel.details, details, visit.day.priceOptions, visit.day.addOns, enabled = busy == null)
-        CrewDayProblem(problem)
-        CrewDayButton(
-            "Continue",
-            viewModel::sendDetails,
-            Modifier.testTag("crewDay.details.send"),
-            busy = busy == CrewDayVisitViewModel.DETAILS,
-        )
     }
 }
 
@@ -232,6 +258,7 @@ private fun DatesSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReportSheet(
     visit: CrewDayVisitDto,
@@ -245,7 +272,15 @@ private fun ReportSheet(
     val reading by viewModel.reportPhotos.reading.collectAsStateWithLifecycle()
     var kind by rememberSaveable { mutableStateOf(open?.kind.orEmpty()) }
     var note by rememberSaveable { mutableStateOf("") }
+    var pressed by rememberSaveable { mutableStateOf(false) }
     val paid = visit.status == "paid"
+    val missing =
+        when {
+            kind.isEmpty() -> "Pick what happened."
+            note.isBlank() -> "Tell us a little more."
+            reading > 0 || photos.any { it.sending } -> "Your photos are still being added."
+            else -> null
+        }
     CrewDaySheet(
         title = if (open != null) "Add to your report" else "What's wrong?",
         onDismiss = onClose,
@@ -256,14 +291,37 @@ private fun ReportSheet(
             } else {
                 "The charge waits while Pantopus support looks into it. Only your home is paused."
             },
+        foot = {
+            CrewDayProblem(problem ?: missing.takeIf { pressed })
+            CrewDayButton(
+                when {
+                    open != null -> "Add to my report"
+                    paid -> "Send my report"
+                    else -> "Report and pause the charge"
+                },
+                {
+                    pressed = true
+                    if (missing == null) viewModel.report(kind, note)
+                },
+                Modifier.testTag("crewDay.report.send"),
+                busy = busy == CrewDayVisitViewModel.REPORT,
+            )
+        },
     ) {
         if (open == null) {
-            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                visit.problemKinds.forEach { CrewDayChoice(kind == it.key, { kind = it.key }, it.label) }
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                CrewDayHeading("What happened?", style = smallBold)
+                FlowRow(
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                ) {
+                    visit.problemKinds.forEach { CrewDayPill(it.label, kind == it.key, { kind = it.key }) }
+                }
             }
         }
         CrewDayField(
-            label = "What happened?",
+            label = "Tell us more",
             value = note,
             onValue = { note = it },
             hint = "${visit.day.crew?.name ?: "The crew"} sees this too, so they can put it right.",
@@ -272,19 +330,11 @@ private fun ReportSheet(
             enabled = busy == null,
             testTag = "crewDay.report.note",
         )
-        CrewDayPhotoPicker(photos, viewModel.reportPhotos, enabled = busy == null)
-        CrewDayProblem(problem)
-        CrewDayButton(
-            when {
-                open != null -> "Add to my report"
-                paid -> "Send my report"
-                else -> "Report and pause the charge"
-            },
-            { viewModel.report(kind, note) },
-            Modifier.testTag("crewDay.report.send"),
-            busy = busy == CrewDayVisitViewModel.REPORT,
-            enabled = note.isNotBlank() && kind.isNotEmpty() && reading == 0 && photos.none { it.sending },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            CrewDayHeading("Photos (optional)", style = smallBold)
+            CrewDayPhotoPicker(photos, viewModel.reportPhotos, enabled = busy == null)
+            CrewDayQuiet("Only from a safe place.")
+        }
     }
 }
 
