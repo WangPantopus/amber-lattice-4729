@@ -79,7 +79,9 @@ async function losses() {
   const payments = await rows(supabaseAdmin.from('Payment').select('id, refunded_amount, amount_to_payee, transfer_completed_at, dispute_status, metadata')
     .not('metadata->>crew_day_booking_id', 'is', null).or('refunded_amount.gt.0,dispute_status.eq.lost'), 'exposure_losses');
   const ids = payments.map((p) => p.id);
-  const recoveries = ids.length ? await rows(supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, debt_amount').in('payment_id', ids), 'exposure_recoveries') : [];
+  // In parts: a long list of ids doesn't fit into one request, and an answer that can't be read closes everything.
+  const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
+  const recoveries = (await Promise.all(parts.map((some) => rows(supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, debt_amount').in('payment_id', some), 'exposure_recoveries')))).flat();
   const debtOf = new Map(recoveries.map((r) => [r.payment_id, r.debt_amount]));
   return payments.reduce((sum, p) => sum + (p.dispute_status === 'lost' ? DISPUTE_FEE_CENTS + (Number(p.metadata.dispute_excess_cents) || 0) : 0)
     + (debtOf.get(p.id) ?? (p.transfer_completed_at ? Math.min(p.refunded_amount || 0, p.amount_to_payee) : 0)), 0);

@@ -12,25 +12,31 @@ const admin = require('../services/crewDay/admin');
 const days = require('../services/crewDay/days');
 const changes = require('../services/crewDay/changes');
 const problems = require('../services/crewDay/problems');
+const caseFile = require('../services/crewDay/caseFile');
 const requests = require('../services/crewDay/requests');
+const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
 
-router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'))));
+router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'), { userId: req.user.id, find: typeof req.query.find === 'string' && req.query.find.trim() ? req.query.find : null })));
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
 router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
+// One street's request: its homes as A, B, C and the crews that could be asked.
+router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {
+  const staff = { ask_crews: matching.askCrews, tell_homes: matching.tellHomes }[req.body?.action];
+  if (staff) return { request: await staff(req.params.id, req.user.id, req.body) };
   await requests.answer(req.params.id, req.user.id, req.body || {});
   return { answered: true };
 }));
 router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const booking = await problems.operatorAction(req.params.id, req.user.id, req.body || {});
   const people = await admin.households([booking]);
-  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id))) };
+  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
 }));
 router.get('/:id', answer('admin_day', (req) => admin.detail(req.params.id, req.user.id)));
 router.post('/:id/review', answer('admin_review', async (req) => {
