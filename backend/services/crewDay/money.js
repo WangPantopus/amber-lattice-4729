@@ -733,6 +733,9 @@ async function releaseStrays(now = new Date()) {
       if (stands(payment, await readBooking(payment.metadata.crew_day_booking_id))) return;
       await closeInvoice(payment.metadata.invoice_id);
       await rail().undoPayment(payment.id, 'void');
+      // A bank that doesn't answer is only written to the log there: such a hold still stands, and waits behind the rest.
+      const { data: now, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
+      if (error || now?.payment_status === 'authorized') throw error || new Error('the hold still stands');
       released += 1;
     }, { ms: STRAYS_MS, later: later.strays });
   } catch (err) {
