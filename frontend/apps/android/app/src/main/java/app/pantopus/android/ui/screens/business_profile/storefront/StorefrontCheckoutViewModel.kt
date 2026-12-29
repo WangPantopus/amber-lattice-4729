@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -716,7 +717,8 @@ class StorefrontCheckoutViewModel
                             last.whyNotAfter(order)
                             return@launch refusedWith("Couldn't start your order. Try again.")
                         }
-                        withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = order.id)) }
+                        val memo = started.memo.substringBefore(CONTENTS) + CONTENTS + ui.bag.contents
+                        withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = order.id, memo = memo)) }
                         when {
                             order.status != OrderStatus.PENDING_PAYMENT -> finish(order)
                             payment?.clientSecret != null -> _ui.update { it.copy(sheet = payment) }
@@ -741,7 +743,7 @@ class StorefrontCheckoutViewModel
         ): PendingCheckout? {
             // What the bag was suggested with, or found by, doesn't make it another order.
             val asked = previewOf(ui, ui.preview?.tipCents ?: 0).copy(seenTotalCents = null, wayIn = null)
-            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode()
+            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode() + CONTENTS + ui.bag.contents
             val before = pending.read(accountId, subject)
             // One whose answer never came may be in: its request goes along whatever changed since, and the server says which it is.
             val same = before?.memo == cart && before.amountCents == totalCents
@@ -885,7 +887,11 @@ class StorefrontCheckoutViewModel
         /** It isn't waiting for a card any more: the business has it, or it ended before it was sent. */
         private suspend fun ended(orderId: String) {
             val order = last.asItIs(orderId)
-            if (order?.became == Became.In) finish(order) else refusedWith(last.endedWords(order))
+            when (order?.became) {
+                null -> refusedWith(LastOrder.MAYBE_PLACED)
+                Became.In -> finish(order)
+                else -> refusedWith(last.endedWords(order))
+            }
         }
 
         fun checkAgain() {
@@ -893,23 +899,36 @@ class StorefrontCheckoutViewModel
             viewModelScope.launch { settle(sure = true) }
         }
 
-        /** True when what was started here last reached the business after all: its tracker opens instead of the bag. */
+        /**
+         * True when what was started here last reached the business after all: its tracker opens instead of the bag. A bag that holds
+         * something else by now stays, and hears that the last order went through.
+         */
         private suspend fun finishStarted(): Boolean {
             val started = withContext(Dispatchers.IO) { pending.read(accountId, subject) } ?: return false
             val orderId = started.invoiceId ?: return false
             return when (val result = orders.confirmAuth(orderId)) {
-                is NetworkResult.Success -> {
-                    finish(result.data)
-                    true
-                }
+                is NetworkResult.Success -> finishFor(started, result.data)
                 is NetworkResult.Failure -> {
                     val code = result.error.commerceProblem("").code
                     val over = code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound
                     val order = if (over) last.asItIs(orderId) else null
-                    if (order?.became == Became.In) finish(order)
-                    order?.became == Became.In
+                    if (order?.became == Became.In) finishFor(started, order) else false
                 }
             }
+        }
+
+        private suspend fun finishFor(
+            started: PendingCheckout,
+            order: BuyerOrderDto,
+        ): Boolean {
+            val sent = started.memo.substringAfter(CONTENTS, "")
+            if (sent.isEmpty() || sent == bags.bag(businessId).first().contents) {
+                finish(order)
+                return true
+            }
+            last.forget()
+            _ui.update { it.copy(notice = LastOrder.WENT_THROUGH) }
+            return false
         }
 
         /** Runs to its end even when [watch], which it stops, is what found the order. */
@@ -933,6 +952,8 @@ class StorefrontCheckoutViewModel
             }
 
         private companion object {
+            /** In what an order on file is kept with: after it, what was in the bag. */
+            const val CONTENTS = "#"
             const val SETTLE_MS = 350L
             const val TIP_ROUNDS = 2
             const val PERCENT = 100.0

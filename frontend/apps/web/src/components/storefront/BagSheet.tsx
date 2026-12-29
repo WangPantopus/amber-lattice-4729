@@ -24,9 +24,9 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/lib/guestPurchase';
 import { useMe } from '@/lib/me';
 import { asMyself, stillSignedIn } from './asMyself';
-import { agreeToTotal, countOnCoupon, emptyBag, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity } from './bag';
+import { agreeToTotal, bagOf, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
-import { asItIs, bagScopeOf, became, callOff, letGoOf, rememberCheckout, settleCheckout, unfinishedCheckout, type Known } from './lastCheckout';
+import { asItIs, bagScopeOf, became, callOff, finishBag, letGoOf, rememberCheckout, settleCheckout, unfinishedCheckout, type Known } from './lastCheckout';
 import Drawer from './Drawer';
 import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
@@ -44,6 +44,7 @@ const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6'
 const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
 
 const GUEST_ENDED = 'Your last order here ended. Open it and confirm your email to see how your card stands. Then you can order again.';
+const wentThrough = (guest: boolean) => `Your last order here went through: ${guest ? 'its receipt is in your email' : 'it’s in Orders, bookings & rewards'}. What’s in your bag now is another order.`;
 
 /** An order this bag made before that came to nothing: its card never started, its time ran out, or it was taken back. */
 const cameToNothing = (order: Known) => !['open', 'in'].includes(became(order));
@@ -201,8 +202,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
   // Each person's own, as another may sign in on this tab.
   const me = useMe({ enabled: signedIn === true });
-  const whoIsKnown = signedIn === false || Boolean(me.data) || me.isError;
-  const bagScope = bagScopeOf(businessId, signedIn ? me.data?.id ?? 'me' : null);
+  const whoIsKnown = signedIn === false || Boolean(me.data);
+  // (Until that is known nothing is ordered, so nothing is kept under another name.)
+  const bagScope = bagScopeOf(businessId, signedIn ? me.data?.id ?? 'unknown' : null);
   // An order can use a reward or a gift card's money, and calling it off gives them back: what the menu and the other
   // pages remember of them is read again.
   const queryClient = useQueryClient();
@@ -211,9 +213,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
   }, [queryClient]);
   const openOrder = useCallback((orderId: string) => {
-    emptyBag(businessId);
-    letGoOf(businessId, orderId, false);
+    const itsOwn = finishBag(businessId, orderId);
     rereadRewards();
+    // The bag is another one by now: it stays open, and says what became of the last.
+    if (!itsOwn) { setMessage({ tone: 'note', text: wentThrough(signedIn === false) }); return; }
     router.push(orderPage(orderId, signedIn === false));
   }, [businessId, rereadRewards, router, signedIn]);
 
@@ -226,7 +229,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!settling || signedIn === null || settledOnce.current) return;
     settledOnce.current = true;
-    void settleCheckout(businessId).then((placed) => { if (placed) openOrder(placed); else setSettling(false); });
+    void settleCheckout(businessId).then((placed) => { if (placed) openOrder(placed); setSettling(false); });
   }, [settling, signedIn, businessId, openOrder]);
 
   // Paying at pickup takes a verified phone or a verified home. Which is offered first depends on whether they have a home.
@@ -295,14 +298,14 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     const token = said?.guest_receipt_token ?? purchase.receiptToken ?? keptPurchase(`order:${made}`)?.receiptToken ?? null;
     if (keptPurchase(bagScope)?.requestId === purchase.requestId) keepPurchase(bagScope, { ...purchase, orderId: made, ...(token ? { receiptToken: token } : {}) });
     let order: Known | null = await asItIs(made, token)
-      ?? (said?.current_status ? { id: made, status: said.current_status as Known['status'], payment_mode: mode } : null);
+      ?? (said?.current_status ? { id: made, status: said.current_status as Known['status'], payment_mode: 'prepaid' } : null);
     // Nobody authorized a card for it: it is given up for the new one.
     if (order && became(order) === 'open') order = await callOff(made, token);
     if (!order || became(order) === 'open') return MAYBE_ORDERED;
     if (token && !keptPurchase(`order:${made}`)) keepPurchase(`order:${made}`, { requestId: purchase.requestId, what: made, email: '', name: '', receiptToken: token });
     if (became(order) === 'in') {
       letGoOf(businessId, made, false);
-      return `Your last order here went through: ${guest ? 'its receipt is in your email' : 'it’s in Orders, bookings & rewards'}. What’s in your bag now is another order.`;
+      return wentThrough(guest);
     }
     return whyNotAfter(order) ?? 'Your bag changed while the last order was starting. Place your order again.';
   };
@@ -325,7 +328,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // One whose answer never came, or whose card isn't settled, may be in: its request goes along whatever changed in the bag, or
     // in the email, since, and the server says which it is.
     let firstTry = !kept;
-    let purchase: GuestPurchase = kept ? { ...kept, what, email, name } : { requestId: requestId(), what, email, name };
+    const contents = contentsOf(bagOf(businessId));
+    let purchase: GuestPurchase = kept ? { ...kept, what, email, name, contents } : { requestId: requestId(), what, email, name, contents };
     const send = async () => {
       keepPurchase(bagScope, purchase);
       const answer = await asMyself(() => storefrontOrders.createOrder(businessId, {
@@ -337,7 +341,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
       purchase = { ...purchase, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
-      keepPurchase(bagScope, purchase);
+      // Unless another request took its place meanwhile (the bag open twice).
+      if (keptPurchase(bagScope)?.requestId === purchase.requestId) keepPurchase(bagScope, purchase);
       return answer;
     };
     try {
@@ -352,7 +357,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         if (!cameToNothing(stands)) { setMessage({ tone: 'error', text: MAYBE_ORDERED }); return; }
         const why = whyNotAfter(stands);
         if (why) { setMessage({ tone: 'error', text: why, ...(why === GUEST_ENDED ? { orderId: before } : {}) }); return; }
-        purchase = { requestId: requestId(), what, email, name };
+        purchase = { requestId: requestId(), what, email, name, contents };
         firstTry = true;
         made = await send();
       }
@@ -363,7 +368,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       }
       const token = made.guest_receipt_token;
       // What opens a guest's order stays in this tab, for its page and for a bank's page that comes back to it.
-      if (token) keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, receiptToken: token });
+      keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, ...(token ? { receiptToken: token } : {}), orderId: made.order.id, contents });
       if (made.payment) {
         rememberCheckout(businessId, made.order.id);
         setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text });
@@ -492,6 +497,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
   const button = wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
     : scheduling && !slot ? 'Choose a pickup time'
+    : signedIn && me.isError ? 'We couldn’t check your account'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
     : couponOut ? 'Review the new total to go on'
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
@@ -675,6 +681,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                     giftCard={priced.gift_card?.applied ? { last4: priced.gift_card.last4, appliedText: priced.gift_card.applied_text, dueLabel: 'Left to pay', dueText: priced.amount_due_text ?? priced.total_text } : null} />
                   {!guest && <EarnsLine loyalty={priced.loyalty} />}
                 </>
+              ) : signedIn && me.isError ? (
+                <button type="button" onClick={() => void me.refetch()} className="min-h-[44px] text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300" data-testid="bag-account-retry">We couldn’t check your account. Try again</button>
               ) : previewFailed ? (
                 <div role="alert" className="rounded-xl border border-app-border p-3 text-sm text-app-text">
                   <p>{orderProblem(preview.error).text}</p>

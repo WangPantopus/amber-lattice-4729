@@ -56,6 +56,8 @@ struct StorefrontBag: Codable, Hashable {
     struct Attempt: Codable, Hashable {
         let requestId: String
         var orderId: String?
+        /// What was in the bag it was sent with (`StorefrontBag.contents`): a bag that is another one by now isn't emptied for it.
+        var contents: String?
     }
 
     /// The time it will be picked up, when it isn't as soon as possible.
@@ -105,6 +107,11 @@ struct StorefrontBag: Codable, Hashable {
     mutating func takeCouponBack() {
         guard let setAside, coupon == nil else { return }
         (coupon, self.setAside) = (setAside, nil)
+    }
+
+    /// The things in it and how many of each, however they are ordered.
+    var contents: String {
+        lines.map { "\($0.quantity)x\($0.id)" }.sorted().joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.

@@ -124,7 +124,8 @@ final class StorefrontCheckoutModel {
         await settleAttempt()
         guard placed == nil else { return }
         await openTimes()
-        await price()
+        // What became of an order on file stays said.
+        await price(saying: notice)
         coupons = await saved
     }
 

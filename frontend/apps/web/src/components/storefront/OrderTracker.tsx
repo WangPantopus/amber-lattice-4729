@@ -23,8 +23,8 @@ import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import GuestOrderGate from './GuestOrderGate';
-import { emptyBag, reorder } from './bag';
-import { became, letGoOf, unfinishedCheckout } from './lastCheckout';
+import { reorder } from './bag';
+import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -148,8 +148,7 @@ export default function OrderTracker({ id }: { id: string }) {
     asked.current = true;
     setChecking(true);
     asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
-      emptyBag(businessId);
-      letGoOf(businessId, orderId, false);
+      finishBag(businessId, orderId);
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
@@ -163,8 +162,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const sent = Boolean(either?.placed_at);
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
-    emptyBag(businessId);
-    letGoOf(businessId, orderId, false);
+    finishBag(businessId, orderId);
   }, [sent, orderId, businessId]);
 
   // It ended with nothing left on a card, and they have seen so: the bag it was started from may begin another.

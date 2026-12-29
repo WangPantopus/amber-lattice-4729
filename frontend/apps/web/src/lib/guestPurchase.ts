@@ -21,6 +21,8 @@ export interface GuestPurchase {
   proofUntil?: number;
   /** What the server made of it, once it answered. */
   orderId?: string;
+  /** What was in the bag it was sent with: one that is another by now isn't emptied for it. */
+  contents?: string;
 }
 
 const key = (scope: string) => `pantopus.guest-purchase.${scope}`;
@@ -55,9 +57,9 @@ export async function leavingForBank<T>(scope: string | undefined, confirmCard: 
   if (!scope) return confirmCard();
   const purchase = keptPurchase(scope);
   if (purchase) {
-    const { requestId, what, receiptToken } = purchase;
+    const { requestId, what, receiptToken, orderId, contents } = purchase;
     try {
-      window.localStorage.setItem(RETURN_PREFIX + scope, JSON.stringify({ at: Date.now(), purchase: { requestId, what, receiptToken } }));
+      window.localStorage.setItem(RETURN_PREFIX + scope, JSON.stringify({ at: Date.now(), purchase: { requestId, what, receiptToken, orderId, contents } }));
     } catch { /* Only a bank's return in another tab needs it. */ }
   }
   try {
@@ -98,6 +100,7 @@ export function keptPurchase(scope: string): GuestPurchase | null {
       ...(typeof kept.receiptToken === 'string' && kept.receiptToken ? { receiptToken: kept.receiptToken } : {}),
       ...(typeof kept.proof === 'string' && kept.proof ? { proof: kept.proof, ...(typeof kept.proofUntil === 'number' ? { proofUntil: kept.proofUntil } : {}) } : {}),
       ...(typeof kept.orderId === 'string' && kept.orderId ? { orderId: kept.orderId } : {}),
+      ...(typeof kept.contents === 'string' ? { contents: kept.contents } : {}),
     };
   } catch {
     return null;

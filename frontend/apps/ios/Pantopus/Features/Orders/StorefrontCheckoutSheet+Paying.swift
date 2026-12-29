@@ -215,6 +215,9 @@ extension StorefrontCheckoutSheet {
 // MARK: - What stands in the way, the total, the button
 
 extension StorefrontCheckoutSheet {
+    static let noticeId = "checkout.notice"
+    static let problemId = "checkout.problem"
+
     @ViewBuilder var messages: some View {
         if let good = model.goodNews {
             StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
@@ -222,14 +225,16 @@ extension StorefrontCheckoutSheet {
         }
         if let notice = model.notice ?? model.unknownOrder {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
-                .accessibilityIdentifier("checkout.notice")
+                .accessibilityIdentifier(Self.noticeId)
+                .id(Self.noticeId)
         }
         if let problem = model.problem {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 StorefrontNotice(icon: .alertCircle, text: problem.text(for: model.proof), tone: .error)
-                    .accessibilityIdentifier("checkout.problem")
+                    .accessibilityIdentifier(Self.problemId)
                 if let fix = problem.fix { fixButton(fix) }
             }
+            .id(Self.problemId)
         }
         if let failed = model.pricingFailed {
             VStack(alignment: .leading, spacing: Spacing.s2) {
