@@ -129,10 +129,13 @@ async function runDeadlines({ now = new Date() } = {}) {
   const asking = await read(homes().in('status', ['waitlisted', 'price_pending']), 'still_asking');
   await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : 'price_not_ready')(b, day) : false));
 
-  // Visits the crew never made: the household hears the same evening, and the visit ends free if nobody moves it.
+  // Visits the crew never made: the household hears once the day is over, and the visit ends free if nobody moves it.
   const past = await read(homes().in('status', ['booked', 'on_the_way']).lte('service_date', DateTime.fromJSDate(now).toISODate()), 'missed');
   await step('missed', past, async (b, day) => {
-    const over = rules.localInstant(b.service_date, b.window_end, day.timezone).plus({ hours: 4 });
+    const end = rules.localInstant(b.service_date, b.window_end, day.timezone);
+    // Nobody tapped Start: the crew is asked once, an hour after. Only a day that is over makes it a missed visit.
+    if (day.confirmed_at && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && DateTime.fromJSDate(now) >= end.plus({ hours: 1 })) await notices.reportDue(day, b).catch(() => {});
+    const over = b.cant_get_in_at ? end.plus({ hours: 4 }) : DateTime.max(end.plus({ hours: 4 }), DateTime.fromISO(b.service_date, { zone: day.timezone }).plus({ days: 1 }));
     if (DateTime.fromJSDate(now) < over || !day.confirmed_at) return false;
     if (b.started_at) {
       if (now - Date.parse(b.started_at) > 12 * HOUR) await notices.reportWork(day, b).catch(() => {});

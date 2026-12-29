@@ -222,7 +222,17 @@ async function missed(day, booking) {
 // ── The work, the charge and problems ──────────────────────────
 
 async function workDone(day, booking) {
-  await household(day, booking, { type: visit('done'), title: `${await crewName(day)} reported your work done`, body: `${booking.done_note} See the photos. We'll charge ${m(booking.price_cents)} ${by(booking.charge_due_at, day)}, unless you say it looks good sooner or report a problem.`, button: 'Review the work' });
+  await household(day, booking, { type: visit('done'), title: `${await crewName(day)} reported your work done`, body: `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : `We'll charge ${m(booking.price_cents)} ${by(booking.charge_due_at, day)}, unless you say it looks good sooner or report a problem.`}`, button: 'Review the work' });
+}
+/** Reported after midnight with no start: its household looks, a person at Pantopus does too, and nothing is charged by itself. */
+async function workLate(day, booking) {
+  const name = await crewName(day);
+  await household(day, booking, { type: visit('done'), title: `${name} sent your work report late`, body: `${booking.done_note} It came after midnight, so Pantopus is checking it. Nothing is charged unless you say it looks good, or we've checked it with you. If something's wrong, or nobody came, tell us.`, button: 'Review the work' });
+  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` });
+}
+/** The visit's hours are over and nobody tapped Start: maybe the work is done and only the report is missing. Once. */
+async function reportDue(day, booking) {
+  await crew(day, { type: visit('report_work'), title: 'Did you finish this home?', body: `${day.title}: send your photos and a summary by midnight, or tell the household what happened.`, booking, key: `crew-day-report-due:${booking.id}:${booking.service_date}` });
 }
 /** The itemized receipt goes from the payment rail's own email (receipts/receiptEmails); this is the notice in the app. */
 async function charged(day, booking) {
@@ -445,5 +455,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, workDone, charged, chargeFailed, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
-  extraAnswered, dateAnswered, gateReady, reportWork, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  newDates, missed, workDone, workLate, reportDue, charged, chargeFailed, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
