@@ -557,17 +557,25 @@ class BusinessProfileViewModel
         private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
             BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
 
-        /** Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone. */
-        suspend fun findFurther(ids: List<String>) {
-            val now = page ?: return
-            val shown = now.publicResponse ?: return
+        /**
+         * Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone.
+         * True once it is known which of them the shop has: what isn't on the page then isn't sold now. False when that
+         * couldn't be read, or the page was read anew meanwhile: the answer is dropped, and nothing is known. Ask again.
+         */
+        suspend fun findFurther(ids: List<String>): Boolean {
+            val now = page ?: return false
+            val shown = now.publicResponse ?: return false
             val missing = ids.filter { id -> shown.catalog.none { it.id.equals(id, ignoreCase = true) } }
             val username = now.detail.business.username
-            if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return
-            val more = (businessPages.publicCatalogItems(username, missing) as? NetworkResult.Success)?.data?.items.orEmpty()
-            if (more.isEmpty()) return
-            page = BusinessProfilePage(now.detail, shown.copy(catalog = (shown.catalog + more).distinctBy { it.id }))
-            publish()
+            if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return true
+            val answer = businessPages.publicCatalogItems(username, missing)
+            if (answer !is NetworkResult.Success || page !== now) return false
+            val more = answer.data.items
+            if (more.isNotEmpty()) {
+                page = BusinessProfilePage(now.detail, shown.copy(catalog = (shown.catalog + more).distinctBy { it.id }))
+                publish()
+            }
+            return true
         }
 
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */

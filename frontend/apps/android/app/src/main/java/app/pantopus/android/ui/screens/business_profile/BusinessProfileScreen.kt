@@ -210,6 +210,7 @@ fun BusinessProfileScreen(
     var askedPickupAt by rememberSaveable { mutableStateOf<String?>(null) }
     var buysGiftCard by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf(false) }
+    var looksFor by rememberSaveable { mutableStateOf<String?>(null) }
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
@@ -286,8 +287,14 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
-        if (opening.suggested != null) viewModel.findFurther(opening.wantedIds())
+        val knowsMenu = opening.suggested == null || viewModel.findFurther(opening.wantedIds())
         opened = true
+        if (!knowsMenu) {
+            viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
+            withFrameNanos { }
+            menu.show(menuView)
+            return@LaunchedEffect
+        }
         if (opening.suggested != null) {
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
@@ -310,13 +317,8 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
-        opening.itemId?.let { viewModel.findFurther(listOf(it)) }
-        val item = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront?.item(opening.itemId)
-        if (opening.itemId != null && item == null && !loaded.storefront.isUnread) {
-            viewModel.showToast("That item isn't for sale right now. Here's what ${loaded.header.displayName} has.")
-        } else if (item != null && !item.inStock) {
-            viewModel.showToast("${item.name} is sold out right now.")
-        }
+        val item = loaded.storefront.item(opening.itemId)
+        if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
         val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
         // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
         if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
@@ -333,6 +335,27 @@ fun BusinessProfileScreen(
         if (opening.bag || opening.itemId != null) {
             withFrameNanos { }
             menu.show(menuView)
+        }
+        looksFor = opening.itemId.takeIf { item == null }
+    }
+    // A link's item that isn't on the page: from further down a long catalog, or gone. While that can't be read it is asked
+    // again, and nobody hears "not for sale" about something nobody could check.
+    LaunchedEffect(looksFor, storefront?.isUnread) {
+        val wanted = looksFor
+        if (wanted == null || storefront?.isUnread != false) return@LaunchedEffect
+        var pause = ASK_AGAIN_FIRST_MILLIS
+        while (!viewModel.findFurther(listOf(wanted))) {
+            delay(pause)
+            pause = (pause * 2).coerceAtMost(ASK_AGAIN_MOST_MILLIS)
+        }
+        looksFor = null
+        val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
+        val found = shown.storefront?.item(wanted)
+        when {
+            found == null -> viewModel.showToast("That item isn't for sale right now. Here's what ${shown.header.displayName} has.")
+            !found.inStock -> viewModel.showToast("${found.name} is sold out right now.")
+            // Never over something they opened meanwhile.
+            found.canAdd && !showsBag && choosing == null -> choosing = found.id
         }
     }
     LaunchedEffect(reviewCheck) {
@@ -594,7 +617,10 @@ fun BusinessProfileScreen(
                     onReplace = {
                         asksToReplace = false
                         scope.launch {
-                            viewModel.findFurther(opening.wantedIds())
+                            if (!viewModel.findFurther(opening.wantedIds())) {
+                                viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
+                                return@launch
+                            }
                             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
                             (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
                                 bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested))
@@ -908,6 +934,10 @@ private const val SERVICES_SHOWN = 5
 
 /** How much of the screen the menu takes when a link opens the page at it. */
 private const val MENU_VIEW = 0.7f
+
+/** How long until a link's item is asked for again after a read that failed, doubling up to the second. */
+private const val ASK_AGAIN_FIRST_MILLIS = 2_000L
+private const val ASK_AGAIN_MOST_MILLIS = 15_000L
 
 /** The Services list of a business that takes no orders. */
 @Composable
