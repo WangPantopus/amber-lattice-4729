@@ -437,7 +437,7 @@ async function letItGo(offer, attempt, why) {
     if (sale?.status === 'accepted' && !sale.ending && sale.handover?.received_at) await sales().lookAtUncharged(sale);
     return 'held';
   }
-  if (may.go) await stripeService.cancelAuthorization(attempt.payment_id);
+  if (may.go) await require('../../marketplace/holdWatchman').releaseSelected(attempt, may);
   await require('../../marketplace/holdWatchman').look(attempt.id);
   await tellGone(offer, attempt, why);
   return 'asked';
@@ -449,7 +449,7 @@ async function letGoChanged(attempt) {
   if (offer.ending || offer.status !== 'accepted' || !(await sales().isUnread(offer))) return false;
   const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'CHANGED' });
   if (!may.go) return false;
-  await stripeService.cancelAuthorization(attempt.payment_id);
+  await require('../../marketplace/holdWatchman').releaseSelected(attempt, may);
   await tellChanged(offer);
   return true;
 }
@@ -477,7 +477,7 @@ async function letGoOverMonth(attempt, now) {
   if (!over) return false;
   const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'OVER_MONTH', p_before: ids });
   if (!may.go) return false;
-  await stripeService.cancelAuthorization(attempt.payment_id);
+  await require('../../marketplace/holdWatchman').releaseSelected(attempt, may);
   await tellChanged(await offerOf(attempt), 'OVER_MONTH');
   return true;
 }
