@@ -15,9 +15,9 @@ const REASONS: [crewDays.CrewDayStopReason, string, string, boolean][] = [
   ['unsafe', "It isn't safe here", 'Support and your manager hear at once', true],
   ['we_broke', 'We broke something', 'Support and your manager hear at once', false],
   ['wrong_home', 'This is the wrong home', 'Support and your manager hear at once', true],
-  ['time', 'We ran out of time', 'Your manager hears', false],
-  ['weather', 'The weather stopped us', 'Your manager hears', false],
-  ['other', "We can't finish for another reason", 'Your manager hears', false],
+  ['time', 'We ran out of time', '', false],
+  ['weather', 'The weather stopped us', '', false],
+  ['other', "We can't finish for another reason", '', false],
 ];
 
 /**
@@ -32,10 +32,10 @@ export function StopForm({ home, busy, problem, onSend, onDamage, onStuck }: For
     <div className="space-y-4">
       <p className="flex items-start gap-2.5 rounded-xl bg-app-error-bg p-3 text-[0.9375rem] font-semibold leading-6 text-app-text"><Siren className="mt-0.5 h-5 w-5 flex-none text-app-error" aria-hidden />If anyone is hurt or in danger, call 911 first.</p>
       <fieldset className="space-y-2"><legend className="sr-only">What is the problem?</legend>
-        {REASONS.filter(([, , , early]) => started || early).map(([key, title, told]) => <Choice key={key} crew name="crew-day-stop" checked={reason === key} onChange={() => setReason(key)} title={title} detail={told} />)}</fieldset>
+        {REASONS.filter(([, , , early]) => started || early).map(([key, title, told]) => <Choice key={key} crew name="crew-day-stop" checked={reason === key} onChange={() => setReason(key)} title={title} detail={told || undefined} />)}</fieldset>
       {reason && <Field label="Anything they should know? (optional)" hint={reason === 'hurt' ? 'Only Pantopus support reads this.' : started ? 'Your manager and support read this.' : undefined}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
-      <Problem>{problem}</Problem>
-      <button type="button" className={`${crewButton} min-h-14 !bg-app-error-solid`} disabled={busy || !reason} onClick={() => { if (reason) onSend(() => crewDays.stopWork(home.id, { reason, ...(note.trim() ? { note: note.trim() } : {}) }), started ? 'Stopped. Nothing is charged for now.' : 'Sent. Nothing starts at this home.'); }}><Busy on={busy}>{!reason ? 'Pick what happened' : started ? 'Stop work here' : "Don't start here"}</Busy></button>
+      <div className="sticky bottom-0 z-10 -mx-4 space-y-2.5 bg-app-surface px-4 py-2.5"><Problem>{problem}</Problem>
+        <button type="button" className={`${crewButton} min-h-14 !bg-app-error-solid`} disabled={busy || !reason} onClick={() => { if (reason) onSend(() => crewDays.stopWork(home.id, { reason, ...(note.trim() ? { note: note.trim() } : {}) }), started ? 'Stopped. Nothing is charged for now.' : 'Sent. Nothing starts at this home.'); }}><Busy on={busy}>{!reason ? 'Pick what happened' : started ? 'Stop work here' : "Don't start here"}</Busy></button></div>
       <div className="border-t border-app-border pt-2">
         <button type="button" className={`${quietButton} w-full`} onClick={onDamage}>Note damage that was already here</button>
         {onStuck && <button type="button" className={`${quietButton} w-full`} onClick={onStuck}>We can&apos;t get in</button>}
