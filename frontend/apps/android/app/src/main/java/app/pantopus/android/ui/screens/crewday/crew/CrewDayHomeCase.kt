@@ -67,7 +67,9 @@ internal fun HomeCase(
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(home.problemPhotos, "Photo from the report")
         report.moneyText?.let { CrewDayQuiet(it) }
-        if (report.status == "open" && report.withSupport && !can.propose) CrewDayQuiet("Pantopus support has this. Message the household if you can put it right.")
+        if (report.status == "open" && report.withSupport && !can.propose) {
+            CrewDayQuiet("Pantopus support has this. Message the household if you can put it right.")
+        }
     }
     report.offer?.let { offer ->
         CrewDayCard(
