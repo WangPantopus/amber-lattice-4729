@@ -110,7 +110,8 @@ export default function TemplatesPage({ businessId }: { businessId: string }) {
       <p className="mb-5 max-w-2xl text-sm leading-5 text-app-text-secondary">{service ? 'New days and offers for this work start from here. Days that are already open don\'t change.' : 'Your prices and what\'s included, kept for each kind of work. New days and offers start from them.'}</p>
       {!list && (problem ? <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={load}>Try again</button></div> : <p role="status" className="text-sm text-app-text-secondary">Loading your templates…</p>)}
       {list && !list.can_edit && <p className="text-sm leading-5 text-app-text-secondary">Only owners and editors keep templates.</p>}
-      {list?.can_edit && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} onDone={() => { load(); show(null); }} /> : (
+      {list?.can_edit && !list.templates && <p className="text-sm leading-5 text-app-text-secondary">Templates aren&apos;t open yet. Try again in a while.</p>}
+      {list?.can_edit && list.templates && (service ? <TemplateForm key={service.key} businessId={businessId} service={service} list={list} onDone={() => { load(); show(null); }} /> : (
         <div className="space-y-3">
           <Problem>{problem}</Problem>
           {templates.map((kept) => (

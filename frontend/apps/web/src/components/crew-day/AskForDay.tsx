@@ -39,7 +39,9 @@ export default function AskForDay() {
     setProblem('');
     try {
       const { id } = await crewDays.askForDay({ service, ...(named ? { business_id: named } : {}), home_id: chosen, months: months.length ? months : ['any'], fit: { days: 'any', ...fit }, ...(!named && !mustSay ? { neighbors } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
-      router.push(`/app/crew-days?request=${id}`);
+      // A server from before requests had a page of their own: the list says where it stands.
+      const made = await crewDays.mine().then((now) => now.requests.find((one) => one.id === id)).catch(() => undefined);
+      router.push(made && !made.steps ? '/app/crew-days' : `/app/crew-days?request=${id}`);
     } catch (error) { setProblem(apiError(error).message); setBusy(false); }
   };
   const who = named ? crewName ?? 'this crew' : 'a local crew';
