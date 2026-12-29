@@ -39,6 +39,7 @@ const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
 const TAKEN = new Set([...invoicePayments.PAID_STATES, PAYMENT_STATES.REFUNDED_FULL, PAYMENT_STATES.DISPUTED]);
+const KEPT = new Set([PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.TRANSFER_SCHEDULED, PAYMENT_STATES.TRANSFER_PENDING, PAYMENT_STATES.TRANSFERRED]);
 const RELEASED_ORDER = ['declined', 'cancelled', 'expired'];
 const CHECKOUT_COUPON_MINUTES = 30;
 const AUTO_REFUND_ATTEMPTS = 3;
@@ -164,6 +165,8 @@ async function capture(order, { stillPlaced }) {
 }
 
 const wasTaken = (status) => TAKEN.has(status);
+/** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
+const isKept = (status) => KEPT.has(status);
 
 /**
  * What follows the charge of an accepted order, each step safe to repeat: the card fee's share, the coupon used up,
@@ -432,6 +435,6 @@ async function releasable(payment, nowMs = Date.now()) {
 }
 
 module.exports = {
-  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, afterCaptured,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isKept, afterCaptured,
   settleClosed, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };
