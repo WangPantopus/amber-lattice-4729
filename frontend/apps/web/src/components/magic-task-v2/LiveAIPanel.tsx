@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import * as api from '@pantopus/api';
 import type { MagicDraftResponse, MagicTaskDraft, ScheduleType } from '@pantopus/types';
 import { PRO_CATEGORIES } from '@pantopus/types';
@@ -78,7 +78,7 @@ function computeDeliveryRoute(draft: MagicTaskDraft): { pickup?: string; dropoff
 
 interface LiveAIPanelProps {
   text: string;
-  onDraftReady: (response: MagicDraftResponse) => void;
+  onDraftReady: (source: string, response: MagicDraftResponse) => void;
   onPost: () => void;
   onEditDetails: () => void;
   draft: MagicDraftResponse | null;
@@ -97,52 +97,35 @@ export default function LiveAIPanel({
   isPosting,
   canPost,
 }: LiveAIPanelProps) {
-  const [state, setState] = useState<PanelState>('empty');
+  const [phase, setState] = useState<PanelState>('empty');
   const [error, setError] = useState('');
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastTextRef = useRef('');
+  const trimmed = text.trim();
+  const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
 
-  const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-
-  // Live draft updates as user types
+  // A response for earlier wording cannot replace the current preview or enable posting.
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-
-    if (wordCount < MIN_WORDS) {
-      if (state !== 'empty' && !draft) setState('empty');
-      return;
-    }
-
-    const trimmed = text.trim();
-    if (trimmed === lastTextRef.current) return;
-
-    debounceRef.current = setTimeout(async () => {
-      lastTextRef.current = trimmed;
+    if (wordCount < MIN_WORDS) return;
+    let current = true;
+    const timer = setTimeout(async () => {
       setState('loading');
-      setError('');
       try {
         const response = await api.magicTask.getMagicDraft({ text: trimmed });
-        onDraftReady(response);
+        if (!current) return;
+        onDraftReady(trimmed, response);
         setState('ready');
       } catch {
-        setError('AI unavailable \u2014 you can still post manually');
+        if (!current) return;
+        setError('We couldn’t prepare a preview. You can start a task manually.');
         setState('error');
       }
     }, DEBOUNCE_MS);
-
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      current = false;
+      clearTimeout(timer);
     };
-  }, [text, wordCount]);
+  }, [trimmed, wordCount, onDraftReady]);
 
-  // Reset when text is cleared
-  useEffect(() => {
-    if (text.trim().length === 0) {
-      setState('empty');
-      lastTextRef.current = '';
-    }
-  }, [text]);
-
+  const state = wordCount < MIN_WORDS ? 'empty' : phase;
   const engagement = draft
     ? inferEngagement(draft.draft.category, draft.draft.schedule_type)
     : null;
@@ -280,9 +263,9 @@ export default function LiveAIPanel({
         <button
           className="ai-edit-btn"
           onClick={onEditDetails}
-          disabled={wordCount < MIN_WORDS}
+          disabled={isPosting}
         >
-          Edit details →
+          {draft ? 'Edit details →' : 'Start manually →'}
         </button>
       </div>
 

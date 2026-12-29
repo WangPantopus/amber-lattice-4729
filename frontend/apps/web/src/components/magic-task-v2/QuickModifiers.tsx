@@ -144,7 +144,8 @@ export default function QuickModifiers({
   onScheduledDateChange,
 }: QuickModifiersProps) {
   // ── Location state ──
-  const [locationTab, setLocationTab] = useState<LocationTab>(() => initialTabFor(selectedLocation));
+  const [chosenTab, setLocationTab] = useState<LocationTab>();
+  const locationTab = chosenTab ?? initialTabFor(selectedLocation);
   const homeCenter = useMyHomeCenter();
   const [homes, setHomes] = useState<Home[]>([]);
   const [primaryHome, setPrimaryHome] = useState<Home | null>(null);

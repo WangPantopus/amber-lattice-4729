@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { codeOf, isRefusal, wordsIn } from '@/components/deals/words';
+import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import type {
@@ -18,7 +20,8 @@ import QuickModifiers, { type SelectedLocation } from './QuickModifiers';
 import InspirationPrompts from './InspirationPrompts';
 import PostConfirmation from './PostConfirmation';
 
-type ComposerPhase = 'compose' | 'posted';
+// No ID means the request may have gone through but we haven't received a usable receipt.
+type Receipt = { gig: MagicPostResponse['gig'] | null; sentAt: number };
 
 interface MagicTaskComposerV2Props {
   isOpen: boolean;
@@ -30,21 +33,28 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
   // ── Core state ──────────────────────────────────────────
   const [text, setText] = useState('');
-  const [phase, setPhase] = useState<ComposerPhase>('compose');
-  const [draft, setDraft] = useState<MagicDraftResponse | null>(null);
-  const [postResult, setPostResult] = useState<MagicPostResponse | null>(null);
-  const [isPosting, setIsPosting] = useState(false);
+  const [preview, setPreview] = useState<{ source: string; response: MagicDraftResponse } | null>(null);
+  const draft = preview?.source === text.trim() ? preview.response : null;
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const close = () => { if (!busy && !sending.current) onClose(); };
+  const dialog = useDialogFocusTrap<HTMLDivElement>(close, null, isOpen);
 
   // ── Modifier state ──────────────────────────────────────
   const [scheduleType, setScheduleType] = useState<ScheduleType>('asap');
-  const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
+  // An explicit choice, even a location still being resolved, takes precedence over the preview.
+  const [chosenLocation, setSelectedLocation] = useState<SelectedLocation | null>();
+  const selectedLocation: SelectedLocation | null = chosenLocation !== undefined
+    ? chosenLocation
+    : draft?.draft.task_archetype === 'remote_task' ? { mode: 'remote' } : null;
   const [priceOption, setPriceOption] = useState<'ai' | 'custom'>('ai');
   const [customPrice, setCustomPrice] = useState('');
   const [scheduledDate, setScheduledDate] = useState('');
 
   // ── Derived state ───────────────────────────────────────
   const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-  const canPost = wordCount >= 3 && !isPosting && !!selectedLocation;
+  const canPost = wordCount >= 3 && !!draft && !!selectedLocation && !busy && !receipt;
   const showInspiration = text.trim().length === 0;
 
   // ── Reset on close ──────────────────────────────────────
@@ -53,12 +63,11 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
       // Delay reset so animation completes
       const t = setTimeout(() => {
         setText('');
-        setPhase('compose');
-        setDraft(null);
-        setPostResult(null);
-        setIsPosting(false);
+        setPreview(null);
+        setReceipt(null);
+        setBusy(false);
         setScheduleType('asap');
-        setSelectedLocation(null);
+        setSelectedLocation(undefined);
         setPriceOption('ai');
         setCustomPrice('');
         setScheduledDate('');
@@ -67,41 +76,13 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     }
   }, [isOpen]);
 
-  // ── Escape key closes modal ─────────────────────────────
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
-
-  // ── Auto-select Remote for remote-task archetypes ───────
-  // When the AI classifies the task as remote_task and the user hasn't picked a location
-  // themselves, default the Where group to "Remote" so the Post button is enabled without
-  // making them click through.
-  useEffect(() => {
-    if (!draft) return;
-    if (selectedLocation) return; // user already picked something
-    if (draft.draft.task_archetype === 'remote_task') {
-      setSelectedLocation({ mode: 'remote' });
-    }
-  }, [draft, selectedLocation]);
-
   // ── Handlers ────────────────────────────────────────────
-  const handleDraftReady = useCallback((response: MagicDraftResponse) => {
-    setDraft(response);
+  const handleDraftReady = useCallback((source: string, response: MagicDraftResponse) => {
+    setPreview({ source, response });
   }, []);
 
   const handlePost = useCallback(async () => {
-    if (!draft || isPosting) return;
-    if (!selectedLocation) {
-      // Should be unreachable because the Post button is gated on canPost which requires a location
-      // (or the Remote sentinel), but guard anyway.
-      return;
-    }
-    setIsPosting(true);
+    if (!draft || !selectedLocation || !canPost || sending.current) return;
 
     // Build location payload. Remote tasks have no physical location, so we send null and the
     // backend skips all geo processing. For physical tasks, backend's normalizeMagicPostLocation()
@@ -126,38 +107,61 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     finalDraft.schedule_type = scheduleType;
     // Only attach a specific time window when the user actually picked a scheduled slot.
     // Otherwise, 'asap'/'today' should leave time_window_start empty.
-    if (scheduleType === 'scheduled' && scheduledDate) {
-      finalDraft.time_window_start = new Date(scheduledDate).toISOString();
+    if (scheduleType === 'scheduled') {
+      const start = new Date(scheduledDate);
+      if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+        toast.error('Check the day and time before posting.');
+        return;
+      }
+      finalDraft.time_window_start = start.toISOString();
     } else {
       finalDraft.time_window_start = null;
     }
-    if (priceOption === 'custom' && customPrice) {
+    if (priceOption === 'custom') {
+      if (!customPrice.trim() || !Number.isFinite(Number(customPrice)) || Number(customPrice) <= 0) {
+        toast.error('Enter your price before posting.');
+        return;
+      }
       finalDraft.pay_type = 'fixed';
-      finalDraft.budget_fixed = parseFloat(customPrice);
+      finalDraft.budget_fixed = Number(customPrice);
     }
 
+    sending.current = true;
+    setBusy(true);
+    let sentAt = 0;
     try {
-      const result = await askingAdult(() => api.magicTask.magicPost({
-        text: text.trim(),
-        draft: finalDraft,
-        location,
-        // A Remote task has no place; say so, as the iOS and Android composers do.
-        ...(selectedLocation.mode === 'remote' ? { task_format: 'remote' as const } : {}),
-        source_flow: 'magic',
-        ai_confidence: draft.confidence,
-        ai_draft_json: draft.draft as unknown as Record<string, any>,
-      }));
-      setPostResult(result);
-      setPhase('posted');
+      const result = await askingAdult(() => {
+        // The age confirmation can delay the actual submission.
+        sentAt = Date.now();
+        return api.magicTask.magicPost({
+          text: text.trim(),
+          draft: finalDraft,
+          location,
+          ...(selectedLocation.mode === 'remote' ? { task_format: 'remote' as const } : {}),
+          source_flow: 'magic',
+          ai_confidence: draft.confidence,
+          ai_draft_json: draft.draft as unknown as Record<string, unknown>,
+        });
+      });
+      const gig = result?.gig;
+      setReceipt({ gig: typeof gig?.id === 'string' && gig.id.trim() ? gig : null, sentAt });
     } catch (err: unknown) {
-      // Keep the compose phase so the user can retry, and say why the post failed.
-      toast.error((err as { message?: string } | null)?.message || 'Failed to post task. Please try again.');
-      setIsPosting(false);
+      if (codeOf(err) === 'AUTH_SESSION_CHANGED') onClose();
+      else if (isRefusal(err)) toast.error(wordsIn(err));
+      else setReceipt({ gig: null, sentAt });
+    } finally {
+      sending.current = false;
+      setBusy(false);
     }
-  }, [draft, text, isPosting, scheduleType, selectedLocation, priceOption, customPrice, scheduledDate]);
+  }, [draft, text, canPost, scheduleType, selectedLocation, priceOption, customPrice, scheduledDate, onClose]);
 
   const handleEditDetails = useCallback(() => {
-    if (!draft) return;
+    if (sending.current) return;
+    if (!draft) {
+      router.push('/app/gigs/new');
+      onClose();
+      return;
+    }
 
     // Resolve the price the user effectively chose:
     //   1. Custom override → that value
@@ -194,7 +198,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     const physical = selectedLocation && selectedLocation.mode !== 'remote' ? selectedLocation : null;
 
     // The destination page reads a single `prefill` query param containing JSON.
-    const prefill: Record<string, any> = {
+    const prefill: Record<string, unknown> = {
       title: draft.draft.title,
       description: draft.draft.description,
       category: draft.draft.category,
@@ -222,12 +226,6 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     onClose();
   }, [draft, router, onClose, priceOption, customPrice, scheduleType, scheduledDate, selectedLocation]);
 
-  const handleUndo = useCallback(() => {
-    setPostResult(null);
-    setPhase('compose');
-    setIsPosting(false);
-  }, []);
-
   const handleInspirationSelect = useCallback((prompt: string) => {
     setText(prompt);
   }, []);
@@ -235,21 +233,22 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
   if (!isOpen) return null;
 
   return (
-    <div className="v2-overlay" onClick={onClose}>
-      <div className="v2-modal" onClick={(e) => e.stopPropagation()}>
-        {/* Close button */}
-        <button className="v2-close" onClick={onClose}>
-          <X size={20} />
+    <div className="v2-overlay" onClick={close}>
+      <div ref={dialog} className="v2-modal" role="dialog" aria-modal="true" aria-label={receipt ? 'Your task' : 'Post a task'}
+        aria-busy={busy} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <button type="button" aria-label="Close" className="v2-close" disabled={busy} onClick={close}>
+          <X size={20} aria-hidden />
         </button>
 
-        {phase === 'compose' && (
+        {/* Keep the preview mounted so editing after Undo does not generate a different draft. */}
+        <div hidden={!!receipt} className="h-full" inert={busy || !!receipt}>
           <div className="v2-compose-layout">
             {/* Left side — input area */}
             <div className="v2-left">
               <HeroInput
                 value={text}
                 onChange={setText}
-                disabled={isPosting}
+                disabled={busy}
               />
 
               <QuickModifiers
@@ -279,18 +278,21 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
                 onPost={handlePost}
                 onEditDetails={handleEditDetails}
                 draft={draft}
-                isPosting={isPosting}
+                isPosting={busy}
                 canPost={canPost}
               />
             </div>
           </div>
-        )}
+        </div>
 
-        {phase === 'posted' && postResult && (
+        {receipt && (
           <PostConfirmation
-            result={postResult}
+            gig={receipt.gig}
+            sentAt={receipt.sentAt}
+            draftTitle={draft?.draft.title}
             onClose={onClose}
-            onUndo={handleUndo}
+            onEdit={() => setReceipt(null)}
+            onUndoingChange={setBusy}
           />
         )}
       </div>
@@ -333,8 +335,8 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           top: 16px;
           right: 16px;
           z-index: 10;
-          width: 36px;
-          height: 36px;
+          width: 44px;
+          height: 44px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -373,16 +375,18 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           .v2-modal {
             width: 100vw;
             height: 100vh;
+            height: 100dvh;
             max-width: none;
             max-height: none;
             border-radius: 0;
           }
           .v2-compose-layout {
             flex-direction: column;
+            overflow-y: auto;
           }
           .v2-left {
             flex: none;
-            padding: 32px 20px 16px;
+            padding: 64px 20px 16px;
           }
           .v2-right {
             flex: 1;
