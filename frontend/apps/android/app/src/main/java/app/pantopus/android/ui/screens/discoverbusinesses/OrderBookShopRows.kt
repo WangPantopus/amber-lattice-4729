@@ -184,7 +184,8 @@ private fun ItemSearchHitDto.facts(): List<String> {
     val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
     // The shop's own page says it of an old count too.
     val unsure = listOfNotNull("May have run out".takeIf { stockUnsure == true })
-    val lines = if (business.location?.name == null) listOf(shop + rest, unsure) else listOf(shop, rest, unsure)
+    val known = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    val lines = known + listOf(listOfNotNull(readyText), unsure)
     return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
 }
 

@@ -123,9 +123,11 @@ extension OrderBookShopView {
         }
         let miles = shop.distanceMiles.map { String(format: "%.1f mi", $0) }
         // The shop's own page says it of an old count too.
-        let unsure = item.stockUnsure ? "\nMay have run out" : ""
-        guard let place = shop.placeName else { return joined([shop.name, item.match.priceText, miles]) + unsure }
-        return joined([shop.name, place]) + "\n" + joined([item.match.priceText, miles]) + unsure
+        let last = [item.readyText, item.stockUnsure ? "May have run out" : nil].compactMap(\.self)
+        guard let place = shop.placeName else {
+            return ([joined([shop.name, item.match.priceText, miles])] + last).joined(separator: "\n")
+        }
+        return ([joined([shop.name, place]), joined([item.match.priceText, miles])] + last).joined(separator: "\n")
     }
 
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
@@ -134,7 +136,7 @@ extension OrderBookShopView {
                 title: item.match.name,
                 subtitle: facts(item),
                 // A long name and place take two lines, and never the price's.
-                lines: (item.business.placeName == nil ? 2 : 3) + (item.stockUnsure ? 1 : 0),
+                lines: (item.business.placeName == nil ? 2 : 3) + (item.stockUnsure ? 1 : 0) + (item.readyText == nil ? 0 : 1),
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )
