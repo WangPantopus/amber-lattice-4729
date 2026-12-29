@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDaySentReport
@@ -40,7 +41,11 @@ internal fun CrewDayHomeDto.agreedWork(
     val work = if (own.isEmpty() || dayIncludes.all { it.trimEnd('.') in own }) dayIncludes else listOf(own)
     // The server names them in one line ("One story, gutter guards check").
     val taken = addOns.orEmpty().map { it.label }.filter { it.isNotBlank() && details.orEmpty().contains(", $it", ignoreCase = true) }
-    return (work + taken).distinct()
+    // Approved extra work is agreed work; what was let go isn't.
+    val approved =
+        extras.orEmpty().filter { it.state != "released" && it.label.isNotBlank() }.groupBy { it.label }
+            .map { (label, same) -> if (same.size > 1) "$label (${same.size})" else label }
+    return (work + taken + approved).distinct()
 }
 
 /** A report on this phone, or one that arrived. */
@@ -198,7 +203,24 @@ class CrewDayUnsentReportsViewModel
         val unsent: Flow<List<CrewDayReport>> =
             reports.reports.map { all -> all.values.filterNot { it.isEmpty }.sortedBy { it.begunAt } }
 
+        /** Stops nobody is known to have heard of, the oldest first. */
+        val stops: Flow<List<CrewDayKeptStop>> = reports.stops.map { all -> all.values.sortedBy { it.pressedAt } }
+        val sending: StateFlow<Set<String>> = reports.sending
+
         init {
             viewModelScope.launch { reports.load() }
         }
+
+        fun addToStop(
+            homeId: String,
+            note: String,
+        ) = reports.addToStop(homeId, note)
+
+        fun trySendingStop(homeId: String) = reports.trySendingStop(homeId)
+
+        fun takeBackStop(homeId: String) = reports.takeBackStop(homeId)
+
+        val heard: StateFlow<Map<String, String>> = reports.heardStops
+
+        fun readStop(homeId: String) = reports.readStop(homeId)
     }
