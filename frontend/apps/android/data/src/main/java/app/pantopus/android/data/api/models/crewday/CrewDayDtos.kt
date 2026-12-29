@@ -290,6 +290,8 @@ data class CrewDayDatesDto(
     val id: String = "",
     val note: String? = null,
     @Json(name = "deadline_text") val deadlineText: String? = null,
+    /** That the card is held again before the new date: picking one is the yes. */
+    @Json(name = "card_text") val cardText: String? = null,
     val dates: List<CrewDayDateDto> = emptyList(),
     val accepted: Int = 0,
     val waiting: Int = 0,
@@ -357,9 +359,37 @@ data class CrewDayOfferToSettleDto(
     @Json(name = "answer_by_text") val answerByText: String? = null,
     /** To the crew, with the right to see money. */
     @Json(name = "you_keep_cents") val youKeepCents: Int? = null,
+    /** To the household: the sum and the card a yes pays with; null when the hold that stands can be taken. */
+    val pay: CrewDayPayDto? = null,
 ) {
     val isOpen: Boolean get() = status == "open"
 }
+
+/** A sum and a card the household says yes to: [text] stands beside the tap, and only then is the yes sent. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPayDto(
+    /** The tap it belongs to: `pay`, `looks_good` or `answer`; null on an offer, which has its own. */
+    val with: String? = null,
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "card_last4") val cardLast4: String? = null,
+    val button: String = "",
+    val text: String = "",
+) {
+    fun yes() = CrewDayChargeOkDto(totalCents, cardLast4)
+}
+
+/** This person read this sum and this card. */
+@JsonClass(generateAdapter = true)
+data class CrewDayChargeOkDto(
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "card_last4") val cardLast4: String?,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayPayBody(
+    /** Left out: nothing is charged that the hold doesn't cover, and the payment waits. */
+    @Json(name = "charge_ok") val chargeOk: CrewDayChargeOkDto? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class CrewDayReturnDto(
@@ -497,6 +527,8 @@ data class CrewDayVisitDto(
     @Json(name = "can_message") val canMessage: Boolean = false,
     val calendar: CrewDayCalendarDto? = null,
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
+    /** What stands beside a tap that pays; null while the hold that stands can be taken. */
+    val pay: CrewDayPayDto? = null,
 )
 
 /** A visit in a list: Your Crew Days and Today. */
@@ -850,6 +882,7 @@ data class CrewDaySettleBody(
     val answer: String,
     @Json(name = "offer_id") val offerId: String? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "charge_ok") val chargeOk: CrewDayChargeOkDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

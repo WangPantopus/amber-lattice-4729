@@ -8,7 +8,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
@@ -59,10 +61,23 @@ internal fun FinishedWork(
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
+    onPay: (CrewDayPayDto) -> Unit,
     report: @Composable () -> Unit,
 ) {
     CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
+    visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
+        CrewDayCard {
+            PayWords(pay)
+            CrewDayButton(
+                pay.button,
+                { onPay(pay) },
+                Modifier.testTag("crewDay.pay"),
+                busy = busy == CrewDayVisitViewModel.PAY,
+                enabled = busy == null,
+            )
+        }
+    }
     report()
     Steps(visit, visit.pageSteps(), busy, onStep)
     CrewDayDamageNoted(visit.existingDamage)

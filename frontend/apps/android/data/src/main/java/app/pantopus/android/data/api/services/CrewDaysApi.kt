@@ -29,6 +29,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -241,6 +242,14 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/looks-good")
     suspend fun looksGood(
         @Path("id") bookingId: String,
+        @Body body: CrewDayPayBody,
+    ): CrewDayVisitResponse
+
+    /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
+    @POST("api/crew-days/visits/{id}/pay")
+    suspend fun pay(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayPayBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:105 */

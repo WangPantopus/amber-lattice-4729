@@ -25,6 +25,7 @@ const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const dayTime = require('./dayTime');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const PRICE_MINUTES = 15;
@@ -34,7 +35,7 @@ const LEFT_ALONE_MS = 90 * 1000;
 const KEEP_TRIES = 6;
 const LAST_ON_ROUTE = 2000000;
 const SPARE_MOST = 120;
-const SWITCH_TEXT = 'Neighbors who scan your code today can join if a visit still fits. They\'re held right away and you get their address at once.';
+const SWITCH_TEXT = 'Neighbors who scan your code on the day can join if a visit still fits. Their card is held right away and you get their address at once.';
 
 const bookings = () => require('./bookings');
 const days = () => require('./days');
@@ -128,7 +129,7 @@ async function mustTake(day, { exceptId = null, optionId = null } = {}) {
   if (!found) bookings().mustBeTaking(day);
   if (!found.open) throw new CrewDayError(409, 'NO_TIME_TODAY', REFUSED[found.reason], { reason: found.reason });
   if (optionId && (day.price_options || []).find((one) => one.id === optionId)?.needs_look) throw new CrewDayError(409, 'NEEDS_LOOK', 'The crew has to look at this one first, so it can\'t join today. Ask for another day.');
-  if (!(await require('./paidRoutes').view('household')).open) bookings().mustBeTaking(day);
+  if (!pilot.within(await require('./paidRoutes').view('household'), 'household', day).open) bookings().mustBeTaking(day);
   return true;
 }
 /** A walk-up's price stands for a quarter of an hour, and never past the day. */
@@ -162,16 +163,20 @@ async function before(booking, day) {
 }
 const joinedTitle = (ahead) => (ahead ? 'You\'re on today\'s route' : 'You\'re next');
 
+/** The time it was told when it joined holds until its crew runs late, says another time or moves the visit: those are told in the visit's own words. */
+const asJoined = (booking, day) => booking.service_date === day.service_date && rules.hhmm(booking.window_start) === rules.hhmm(day.window_start) && rules.hhmm(booking.window_end) === rules.hhmm(day.window_end) && !booking.eta_start;
+
 /** On the household's page: beside its price, while its card is asked, and once it has joined. */
 async function homeView(booking, day) {
   const own = mark(booking);
   if (own) {
     const waits = rules.asking(booking);
-    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), arrives_text: own.arrives_text, done_by_text: own.done_by_text, text: waits ? askingWords(booking)[1] : 'The crew has your address now. These times are its estimate.' };
+    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at && booking.service_date === day.service_date ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), ...(asJoined(booking, day) ? { arrives_text: own.arrives_text, done_by_text: own.done_by_text } : { arrives_text: null, done_by_text: null }), text: waits ? askingWords(booking)[1] : 'The crew has your address now. These times are its estimate.' };
   }
   if (booking.status !== 'price_offered' || bookings().isTaking(day)) return null;
   const found = await look(day, { exceptId: booking.id });
-  if (!found) return null;
+  // Switched off, or the day's hours are over, with this price still in hand.
+  if (!found) return day.service_date === rules.todayIn(day.timezone) ? { state: 'closed', title: 'No more visits today', arrives_text: null, done_by_text: null, text: applies({ ...day, pilot: { ...day.pilot, walk_ups: { on: true, date: day.service_date } } }) ? 'The crew isn\'t taking more homes today.' : REFUSED.late } : null;
   return found.open ? { state: 'price', title: 'A visit still fits today', ...arrival(found, day), text: `We check the time once more, then hold ${rules.formatReceipt(booking.price_cents)}.`,
     consent_text: consentText(booking) }
     : { state: 'closed', title: 'No visit fits today any more', arrives_text: null, done_by_text: null, text: REFUSED[found.reason] };
