@@ -676,6 +676,14 @@ async function useCard(bookingId, who, body = {}) {
   return result;
 }
 
+/** POST /visits/:id/pay { charge_ok: { total_cents, card_last4 } }: a payment that waits, approved on the card that is saved. */
+async function payAgain(bookingId, who, body = {}) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  const result = await money.payAgain(booking, day, body.charge_ok);
+  await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'payment_approved', visibleTo: 'operator' });
+  return result;
+}
+
 /** POST /:id/dismiss: "Not for me" on the Today card hides that day for good. */
 async function dismiss(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
@@ -688,6 +696,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

@@ -13,6 +13,7 @@ const rules = require('./rules');
 const store = require('./store');
 const bookings = require('./bookings');
 const money = require('./money');
+const again = require('./again');
 const notices = require('./notices');
 
 const HOUR = 60 * 60 * 1000;
@@ -96,6 +97,32 @@ async function runDeadlines({ now = new Date() } = {}) {
       return true;
     });
 
+  // An open case whose hold ends within a day, weekends too: support hears once, while there is time to answer.
+  const cases = await read(homes().eq('problem_status', 'open').eq('hold_state', 'placed').gt('hold_expires_at', at).lte('hold_expires_at', new Date(now.getTime() + 24 * HOUR).toISOString()), 'cases_holds');
+  await step('holds_ending', cases.filter((b) => b.proposal?.case?.hold_told !== b.hold_expires_at), async (b, day) => {
+    const told = await money.patch(b.id, { proposal: { ...(b.proposal || {}), case: { ...(b.proposal?.case || {}), hold_told: b.hold_expires_at } } }, (q) => q.eq('updated_at', b.updated_at));
+    if (!told) return false;
+    await notices.holdEnding(day, told, b.hold_expires_at).catch(() => {});
+    return true;
+  });
+  // A payment that waits: its household is reminded once, the morning after it was asked. Support hears after a day, and every day.
+  const unpaid = (await read(homes().eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)), 'payments_waiting')).filter((b) => b.problem_status !== 'open' && again.payOf(b)?.asked_at);
+  const marked = async (b, fields) => money.patch(b.id, { proposal: again.withPay(b, fields) }, (q) => q.eq('updated_at', b.updated_at).eq('status', 'payment_failed'));
+  const since = (iso) => now.getTime() - Date.parse(iso);
+  await step('payments_reminded', unpaid.filter((b) => !again.payOf(b).reminded_at), async (b, day) => {
+    const [here, asked] = [DateTime.fromJSDate(now), DateTime.fromISO(again.payOf(b).asked_at)].map((one) => one.setZone(day.timezone));
+    if (here.hour < 9 || here.toISODate() <= asked.toISODate() || since(again.payOf(b).asked_at) < 12 * HOUR) return false;
+    const mine = await marked(b, { reminded_at: at });
+    if (!mine) return false;
+    await notices.paymentStillWaits(day, mine).catch(() => {});
+    return true;
+  });
+  await step('payments_unanswered', unpaid.filter((b) => since(again.payOf(b).asked_at) >= 24 * HOUR && !(since(again.payOf(b).support_at) < 24 * HOUR)), async (b, day) => {
+    const mine = await marked(await money.readBooking(b.id), { support_at: at });
+    if (!mine || !again.waits(mine)) return false;
+    await notices.paymentUnanswered(day, mine).catch(() => {});
+    return true;
+  });
   // A day called off whose homes weren't all told (the server stopped halfway): the rest end now.
   const calledOff = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'cancelled')
     .gte('cancelled_at', new Date(now.getTime() - 30 * 24 * HOUR).toISOString()).lte('cancelled_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'called_off');
