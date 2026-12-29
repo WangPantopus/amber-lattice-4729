@@ -389,4 +389,4 @@ async function view(booking, day, side, events, reader = {}) {
   };
 }
 
-module.exports = { propose, returned, answer, agreed, withdraw, lateCase, acceptLate, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };

@@ -196,13 +196,7 @@ struct CrewDayPageView: View {
                 if CrewDayOfferPreview.Offer(day).feePct != nil {
                     CrewDayPanel(title: "Only you see this") { CrewDayKeeps(offer: .init(day)) }
                 }
-                PrimaryButton(
-                    title: day.status == "awaiting_crew" ? "Approve and open" : "Open for booking",
-                    isLoading: model.busy == "open"
-                ) {
-                    await model.run("open", CrewDayCrewEndpoints.open(day: day.id)) { _ in "Your Crew Day is open. Share the link." }
-                }
-                .accessibilityIdentifier("crewDay.day.open")
+                CrewDayOpening(day: day, model: model)
             }
             if day.can.confirmEarly {
                 PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
@@ -245,7 +239,10 @@ struct CrewDayPageView: View {
     }
 
     private func facts(_ day: CrewDayDetailDTO) -> some View {
-        CrewDayPanel(title: "This day") { CrewDayRows(rows: factRows(day)) }
+        CrewDayPanel(title: "This day") {
+            CrewDayRows(rows: factRows(day))
+            if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
+        }
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
@@ -259,6 +256,51 @@ struct CrewDayPageView: View {
         rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
         rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))
         return rows
+    }
+}
+
+/// Opening a day for booking. One that somebody else prepared can still be without a word about its tax: the crew says it here.
+private struct CrewDayOpening: View {
+    let day: CrewDayDetailDTO
+    let model: CrewDayPageModel
+    @State private var isNotTaxed = false
+    @State private var pressed = false
+
+    /// Only a server that asks for it sends the word at all.
+    private var asks: Bool {
+        day.form.notTaxed == false && day.form.taxRateBp == 0
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s3) {
+            if asks {
+                CrewDayChoice(
+                    title: "This work isn't taxed",
+                    detail: day.form.taxText,
+                    isBox: true,
+                    isMissing: pressed && !isNotTaxed,
+                    isOn: isNotTaxed
+                ) { isNotTaxed.toggle() }
+                    .accessibilityIdentifier("crewDay.day.notTaxed")
+                if pressed, !isNotTaxed {
+                    CrewDayProblemNote(text: "Tick that this work isn't taxed, or edit the day to enter the sales tax inside your prices.")
+                }
+            } else if let tax = day.form.taxText {
+                CrewDayWords(text: tax, isQuiet: true)
+            }
+            PrimaryButton(
+                title: day.status == "awaiting_crew" ? "Approve and open" : "Open for booking",
+                isLoading: model.busy == "open"
+            ) {
+                pressed = true
+                guard !asks || isNotTaxed else { return }
+                await model.run("open", CrewDayCrewEndpoints.open(day: day.id, notTaxed: asks)) { _ in
+                    "Your Crew Day is open. Share the link."
+                }
+            }
+            .accessibilityIdentifier("crewDay.day.open")
+        }
+        .environment(\.mainButtonKind, .business)
     }
 }
 
