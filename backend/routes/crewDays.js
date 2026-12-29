@@ -23,6 +23,7 @@ const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
+const statement = require('../services/crewDay/statement');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -209,6 +210,13 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
   return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
 });
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
+// Every dollar of the day by home, for whoever may see money there, and the same as a file.
+router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
+router.get('/:id/statement.csv', verifyToken, answer('crew_statement_file', async (req, res) => {
+  const file = statement.csvOf(await statement.read(req.params.id, req.user.id));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.name}"`, 'Cache-Control': 'no-store' });
+  res.send(file.text);
+}));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
 router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
 router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
