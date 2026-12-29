@@ -72,7 +72,8 @@ const invoicesOf = (b) => [b.invoice_id, ...rules.extraHolds(b).map((h) => h.inv
 async function paymentsOf(rows) {
   const ids = rows.flatMap(invoicesOf);
   if (!ids.length) return new Map();
-  const { data: invoices, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(*)').in('id', ids);
+  // In parts: a crew's whole history doesn't fit into one address.
+  const { data: invoices, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(*)').in('id', some));
   if (error) throw store.unavailable('money_payments', error);
   const paymentOf = new Map((invoices || []).map((i) => [i.id, i.payment]));
   return new Map(rows.map((b) => [String(b.id), invoicesOf(b).map((id) => paymentOf.get(id)).filter(Boolean)]));
@@ -683,7 +684,13 @@ async function chargeExtra(day, booking, hold, mayAsk) {
   return null;
 }
 
-const extraPaid = (bookingId, invoiceId) => patchExtra(bookingId, (extra) => ({ ...extra, holds: (extra.holds || []).map((h) => (h.invoice_id === invoiceId ? { ...h, paid: true } : h)) }));
+async function extraPaid(bookingId, invoiceId) {
+  const booking = await patchExtra(bookingId, (extra) => ({ ...extra, holds: (extra.holds || []).map((h) => (h.invoice_id === invoiceId ? { ...h, paid: true } : h)) }));
+  if (booking) await waitWritten(booking, await store.getDay(booking.crew_day_id));
+  return booking;
+}
+/** When it goes out is written with the payment. Missed here, the clock does it, and nothing goes out before (./payouts.js). */
+const waitWritten = (booking, day) => require('./payouts').writeWait(booking, day).catch((err) => logger.warn('crewDay.payout_wait_later', { bookingId: booking.id, error: err.message }));
 
 // A charge that fails for something other than the card: this many tries ten minutes apart, then a person hears of it.
 const QUIET_TRIES = 3;
@@ -795,6 +802,7 @@ async function onInvoicePaid(invoice) {
   }
   if (paid.problem_status === 'open') await pausePayout(paid);
   const day = await store.getDay(paid.crew_day_id);
+  await waitWritten(paid, day);
   await store.addEvent({ day, booking: paid, actorRole: 'system', kind: 'charged', data: { amount_cents: paid.price_cents }, visibleTo: 'both' });
   await notices.charged(day, paid).catch(() => {});
   return paid;
@@ -855,16 +863,22 @@ async function pausePayout(booking) {
 /** Asked just before a crew is paid for a home: never while its household's report is open. */
 async function payable(bookingId) {
   const booking = await readBooking(bookingId);
-  return Boolean(booking) && booking.problem_status !== 'open';
+  return Boolean(booking) && booking.problem_status !== 'open' && require('./payouts').ready(booking);
 }
 
 async function resumePayout(booking) {
   // A disputed payment is never paid out whatever this says; once it is won, the payout goes on.
-  const ids = ((await paymentsOf([booking])).get(String(booking.id)) || []).filter((p) => p.payout_after === 'infinity').map((p) => p.id);
-  if (!ids.length) return;
-  const { error } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString() })
-    .in('id', ids).eq('payout_after', 'infinity').is('transfer_completed_at', null);
-  if (error) throw store.unavailable('payout_resume', error);
+  const held = ((await paymentsOf([booking])).get(String(booking.id)) || []).filter((p) => p.payout_after === 'infinity');
+  const usual = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+  for (const payment of held) {
+    /* eslint-disable no-await-in-loop -- one or two */
+    const at = await require('./payouts').afterCase(booking, payment, usual);
+    // All of this crew's new payments are held: this one goes on with them.
+    if (!at) continue; // eslint-disable-line no-continue
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: at }).eq('id', payment.id).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+    if (error) throw store.unavailable('payout_resume', error);
+    /* eslint-enable no-await-in-loop */
+  }
 }
 
 // ── The clock ──────────────────────────────────────────────────

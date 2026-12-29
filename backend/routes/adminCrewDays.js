@@ -17,14 +17,22 @@ const requests = require('../services/crewDay/requests');
 const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
+const payouts = require('../services/crewDay/payouts');
+const { CrewDayError } = require('../services/crewDay/rules');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
+const crewId = (req) => { if (!/^[0-9a-f-]{36}$/i.test(req.params.businessId)) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that crew.'); return req.params.businessId.toLowerCase(); };
 
 router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'), { userId: req.user.id, find: typeof req.query.find === 'string' && req.query.find.trim() ? req.query.find : null })));
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
 router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
+// When each crew is paid out: its routes and why each counts or doesn't, and what a person decided.
+router.get('/payouts', answer('admin_payouts', () => payouts.list()));
+router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => ({ crew: await payouts.pageOf(crewId(req)) })));
+router.post('/payouts/:businessId/review', answer('admin_payouts_review', async (req) => ({ crew: await payouts.review(crewId(req), req.user.id, req.body || {}) })));
+router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req) => ({ crew: await payouts.hold(crewId(req), req.user.id, req.body || {}) })));
 // One street's request: its homes as A, B, C and the crews that could be asked.
 router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {
