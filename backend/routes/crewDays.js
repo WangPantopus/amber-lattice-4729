@@ -26,6 +26,7 @@ const season = require('../services/crewDay/season');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
 const statement = require('../services/crewDay/statement');
+const results = require('../services/crewDay/results');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -212,6 +213,7 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 // ── The crew ───────────────────────────────────────────────────
 
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
 router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date)));
 router.get('/business/:businessId/templates', verifyToken, answer('templates', async (req) => ({ templates: await days.templatesOf(req.params.businessId, req.user.id) })));
 router.put('/business/:businessId/templates/:service', verifyToken, answer('template_save', async (req) => ({ template: await days.saveTemplate(req.params.businessId, req.user.id, req.params.service, req.body || {}) })));
@@ -225,6 +227,9 @@ const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
 router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) => hearAgain.list(req.params.id, req.user.id)));
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 // Every dollar of the day by home, for whoever may see money there, and the same as a file.
+// How a day went, with what it cost the crew: its own word, for the crew alone.
+router.get('/:id/result', verifyToken, answer('crew_result', (req) => results.ofDay(req.params.id, req.user.id)));
+router.put('/:id/own-costs', verifyToken, answer('own_costs', async (req) => results.ofDay(await results.setCosts(req.params.id, req.user.id, req.body || {}), req.user.id)));
 router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
 router.get('/:id/statement.csv', verifyToken, answer('crew_statement_file', async (req, res) => {
   const file = statement.csvOf(await statement.read(req.params.id, req.user.id));
