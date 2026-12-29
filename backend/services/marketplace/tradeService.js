@@ -62,11 +62,11 @@ async function tradesWith(listingIds, statuses) {
   return data || [];
 }
 
-/** Which of these listings somebody else holds: the buyer of an accepted offer, or another trade that was accepted later than this one. */
+/** Which of these listings somebody else holds: the buyer of an accepted offer (also while their card is being charged), or another trade that was accepted later than this one. */
 async function heldForOthers(trade) {
   const ids = listingIdsOf(trade);
   const [{ data: offers, error }, trades] = await Promise.all([
-    supabaseAdmin.from('ListingOffer').select('listing_id').in('listing_id', ids).eq('status', 'accepted').is('ending', null).limit(1000),
+    supabaseAdmin.from('ListingOffer').select('listing_id').in('listing_id', ids).eq('status', 'accepted').or('ending.is.null,ending.eq.charging').limit(1000),
     tradesWith(ids, ['accepted']),
   ]);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
@@ -113,7 +113,7 @@ async function tellCalledOff(trade, byUserId, sold = null) {
 
 /**
  * Before the owner of a listing puts it back on sale, puts it away, marks it sold or deletes it: an accepted trade that it is part of ends here first, so that
- * its other side can't complete it later, over whoever has the item then. Refused when the trade was completed a moment ago: they tapped before they could know.
+ * its other side can't complete it later, over whoever has the item then. Should the step after this one fail, the owner's next tap finds no trade and goes on from there. Refused when the trade was completed a moment ago: they tapped before they could know.
  */
 async function endTradesOf(listing, to) {
   const trades = await tradesWith([listing.id], ['accepted', 'completed']);
@@ -378,6 +378,9 @@ async function completeTrade({ tradeId, userId }) {
     if (!soldErr) throw over();
     throw new Error(`Failed to mark the trade's listings sold: ${soldErr.message}`);
   }
+
+  // Nobody else who had begun to pay for one of them can have it now, as with every other sale.
+  for (const id of tradedIds) await require('./listingOfferService').releaseCheckouts(id);
 
   // Notify both parties (non-blocking)
   const otherUserId = userId === trade.proposer_id ? trade.target_user_id : trade.proposer_id;
