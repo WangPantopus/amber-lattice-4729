@@ -6,8 +6,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayMessage
-import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,22 +26,11 @@ class CrewDayHomeViewModel
     @Inject
     constructor(
         private val repository: CrewDayCrewRepository,
-        private val kept: SavedStateHandle,
+        private val reports: CrewDayReports,
+        kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
-        private val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
-
-        /** The report of the work while it is written: its photos and words outlive the app being closed behind the camera. */
-        val photos = CrewDayPhotoTray(viewModelScope, kept, "crewDay.work.photos", max = 8) { repository.uploadWorkPhoto(id, it) }
-        val summary: StateFlow<String> = kept.getStateFlow(SUMMARY, "")
-
-        fun writeSummary(words: String) {
-            kept[SUMMARY] = words
-        }
-
-        override fun onCleared() {
-            photos.clear()
-            super.onCleared()
-        }
+        val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
+        val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
@@ -86,17 +75,16 @@ class CrewDayHomeViewModel
 
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
-        fun reportDone() =
-            step(DONE, "Reported. The household has 24 hours to look.") { repository.reportDone(id, photos.paths, summary.value.trim()) }
+        /** The report opens on this phone, whether or not there is signal by then. */
+        suspend fun beginReport(home: CrewDayHomeDto) = reports.begin(home, businessId, home.agreedWork(home.included))
 
         companion object {
             const val HOME_ID_KEY = "homeId"
 
-            /** Opened on a step: [DONE] from "Next stop". */
+            /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
             const val DONE = "done"
             const val TOLD = "They know when to expect you."
-            private const val SUMMARY = "crewDay.work.summary"
         }
     }
 

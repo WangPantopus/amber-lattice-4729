@@ -15,6 +15,7 @@ import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayPreviewScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayReportScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
@@ -68,6 +69,9 @@ object CrewDayRoutes {
     /** One home of a day; `step` opens one of its steps. */
     const val CREW_HOME = "businesses/{$BUSINESS}/crew-days/homes/{$HOME}?$STEP={$STEP}"
 
+    /** The report of one home's finished work. */
+    const val CREW_REPORT = "businesses/{$BUSINESS}/crew-days/homes/{$HOME}/report"
+
     /** A new day (blank, a repeat, for a street that asked, or what is left of a day), or a saved one to change. */
     const val EDITOR = "businesses/{$BUSINESS}/crew-days/edit?$DAY={$DAY}&$REPEAT={$REPEAT}&$REQUEST={$REQUEST}&$FILL={$FILL}"
 
@@ -100,6 +104,11 @@ object CrewDayRoutes {
         homeId: String,
         step: String? = null,
     ): String = "businesses/${Uri.encode(businessId)}/crew-days/homes/${Uri.encode(homeId)}?$STEP=${Uri.encode(step.orEmpty())}"
+
+    fun crewReport(
+        businessId: String,
+        homeId: String,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/homes/${Uri.encode(homeId)}/report"
 
     fun editor(
         businessId: String,
@@ -199,7 +208,13 @@ fun crewDaysTabActions(
     onCreate = { businessId, request, fill -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, fill = fill)) },
     onPublish = external.openPublish,
     onPayouts = external.openPayouts,
+    onReport = nav::openCrewDayReport,
 )
+
+private fun NavHostController.openCrewDayReport(
+    businessId: String,
+    homeId: String,
+) = navigate(CrewDayRoutes.crewReport(businessId, homeId)) { launchSingleTop = true }
 
 /** Registers every Crew Day page. Call inside the root `NavHost`. */
 fun NavGraphBuilder.crewDayRoutes(
@@ -274,6 +289,7 @@ private fun NavGraphBuilder.crewPages(
             CrewDayBoardActions(
                 onBack = back,
                 onOpenHome = { homeId, step -> nav.navigate(CrewDayRoutes.crewHome(businessId, homeId, step)) },
+                onReport = nav::openCrewDayReport,
                 onEdit = { nav.navigate(CrewDayRoutes.editor(businessId, dayId = dayId)) },
                 onRepeat = { nav.navigate(CrewDayRoutes.editor(businessId, repeat = dayId)) },
                 onPreview = { nav.navigate(CrewDayRoutes.preview(businessId, dayId)) },
@@ -303,7 +319,17 @@ private fun NavGraphBuilder.crewPages(
         CrewDayRoutes.CREW_HOME,
         CrewDayRoutes.words(business, CrewDayHomeViewModel.HOME_ID_KEY, CrewDayHomeViewModel.STEP_KEY),
     ) { entry ->
-        CrewDayHomeScreen(onBack = back, step = entry.arguments?.getString(CrewDayHomeViewModel.STEP_KEY)?.takeIf { it.isNotBlank() })
+        CrewDayHomeScreen(
+            onBack = back,
+            step = entry.arguments?.getString(CrewDayHomeViewModel.STEP_KEY)?.takeIf { it.isNotBlank() },
+            onReport = nav::openCrewDayReport,
+        )
+    }
+    composable(CrewDayRoutes.CREW_REPORT, CrewDayRoutes.words(business, CrewDayHomeViewModel.HOME_ID_KEY)) {
+        CrewDayReportScreen(
+            onBack = back,
+            onRoute = { if (!nav.popBackStack(CrewDayRoutes.BOARD, inclusive = false)) nav.popBackStack() },
+        )
     }
     composable(
         CrewDayRoutes.EDITOR,
