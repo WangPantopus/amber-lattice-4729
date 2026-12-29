@@ -27,6 +27,7 @@ const takeHome = require('./takeHome');
 const words = require('./words');
 const badges = require('./badge');
 const verified = require('./verified');
+const { verificationPolicy } = require('../../utils/verificationAge');
 const work = require('./work');
 const packet = require('./talk/packet');
 const talks = require('./talk/talks');
@@ -138,7 +139,11 @@ async function fellThrough(sent, since) {
 const STOPS = ['STOPPED', 'FULL'];
 /** Asks the database to write it. Answers { bid } when it is new, else { error }. */
 async function send(row, gig, updatedAt, bid, thread = null) {
-  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', { p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt, p_bid: bid, p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null });
+  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', {
+    p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt,
+    p_bid: { ...bid, home_policy: verificationPolicy() },
+    p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null,
+  });
   if (error) throw new Error(`Automatic bid failed: ${error.message}`);
   if (data.error) logger.info('deals.auto_work_refused', { ruleId: row.id, gigId: gig.id, kind: data.error });
   return data.reused ? { error: 'REUSED' } : data;
