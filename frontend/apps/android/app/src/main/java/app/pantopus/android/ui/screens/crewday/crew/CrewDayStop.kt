@@ -57,10 +57,15 @@ data class CrewDayStopPlace(
 /** The steps of the day itself, one after the other. */
 internal val DAY_STEPS = setOf("on_the_way", "start", "done")
 
-/** The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only. */
+/**
+ * The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only.
+ * After the day it is the first report that is still missing.
+ */
 internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
     stops.firstNotNullOfOrNull { home ->
         home.actions.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }?.let { home to it }
+    } ?: stops.firstNotNullOfOrNull { home ->
+        home.actions.firstOrNull { home.reportLate && it.key == CrewDayHomeViewModel.DONE }?.let { home to it }
     }
 
 internal fun CrewDayHomeDto.has(step: String): Boolean = actions.any { it.key == step }
@@ -118,6 +123,8 @@ internal fun StopCard(
             CrewDayHeading(home.address?.line ?: home.label, style = PantopusTextStyle.h2)
             CrewDayQuiet(listOfNotNull(home.label.takeIf { home.address != null }, home.details).joinToString(", "))
         }
+        home.startedText?.let { CrewDayQuiet(it) }
+        ReportBy(home)
         home.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
@@ -138,6 +145,13 @@ internal fun StopCard(
 }
 
 internal const val BLOCKED = "cant_get_in"
+
+/** By when this home's report is due, or that a late one still counts. */
+@Composable
+internal fun ReportBy(home: CrewDayHomeDto) {
+    val text = home.reportByText ?: return
+    if (home.reportLate) CrewDayCaution(text, icon = PantopusIcon.Clock) else CrewDayIconLine(PantopusIcon.Clock, text, style = smallBold)
+}
 
 /** The way there, and what to do when it can't be done now: beside each other, each only when there is one. */
 @Composable
@@ -186,7 +200,7 @@ private const val BY_RULE = "The address and access instructions open to the peo
 @Composable
 internal fun HowToGetIn(home: CrewDayHomeDto) {
     val access = home.accessNote
-    val waits = home.state.group in ON_ROUTE_GROUPS
+    val waits = home.state.group in ON_ROUTE_GROUPS && !home.reportLate
     if (home.address == null && waits) {
         CrewDayIconLine(
             PantopusIcon.MapPin,

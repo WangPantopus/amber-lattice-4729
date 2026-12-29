@@ -80,7 +80,7 @@ internal fun CrewDayWorkerRoute(
             Ahead(day, route)
         }
         Others(route, next?.first, busy, actions, viewModel)
-        if (next != null) {
+        if (next != null && !next.first.reportLate) {
             CrewDayButton("Running late", onLate, style = CrewDayButtonStyle.Secondary, icon = PantopusIcon.Clock)
         }
     }
@@ -128,6 +128,8 @@ private fun Ahead(
     AgreedWork("At each home", day.included, day.excluded)
 }
 
+private val ASIDE = setOf("extra_note", "extra", "withdraw_extra", "new_time")
+
 /** When this stop can't be done as planned. */
 @Composable
 private fun NotNow(
@@ -158,19 +160,15 @@ private fun NotNow(
             CrewDayButtonStyle.Secondary,
             PantopusIcon.MessageCircle,
         )
-        if (home.has("new_time")) {
-            CrewDayButton(
-                "Offer another time",
-                { open("new_time") },
-                Modifier.testTag("crewDay.stop.newTime"),
-                CrewDayButtonStyle.Secondary,
-                PantopusIcon.CalendarClock,
-            )
+        home.actions.filter { it.key in ASIDE }.forEach { step ->
+            CrewDayButton(step.label, { open(step.key) }, Modifier.testTag("crewDay.stop.${step.key}"), CrewDayButtonStyle.Secondary)
         }
         // Someone who forgot to tap Start still sends what they did.
-        if (home.has("start")) {
+        val offered = home.actions.firstOrNull { it.key == CrewDayHomeViewModel.DONE && it.key != now && it.style != "primary" }
+        val late = offered?.label ?: "Already done here? Report it".takeIf { home.has("start") }
+        if (late != null) {
             CrewDayButton(
-                "Already done here? Report it",
+                late,
                 { onStep(CrewDayHomeViewModel.DONE) },
                 Modifier.testTag("crewDay.stop.report"),
                 CrewDayButtonStyle.Quiet,
