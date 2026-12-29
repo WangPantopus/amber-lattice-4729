@@ -119,11 +119,11 @@ async function proposeDates(dayId, userId, body = {}) {
   const alone = Boolean(rain) && Array.isArray(body.dates) && body.dates.length === 1 && body.dates[0]?.date === rain.date;
   // In the pilot a day moves for rain to its own rain date and to no other, and each home says yes to it by itself.
   if (!alone) throw new CrewDayError(409, 'PILOT_HOURS', rain ? `In the pilot, rain moves a day to its rain date alone, ${rules.formatDay(rain.date)}.` : 'In the pilot, rain moves a day only to a rain date it had from the start, and this one has none. You can offer each home another day, or cancel. Nobody pays.');
-  const [clash] = await days().rainClashes(day);
-  if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. Pick another time.`);
   const asked = { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] };
   const dates = parseDates(day, asked, 1);
   pilot.mustFit(dates[0], { rain: true, field: 'dates.0.date' });
+  const [clash] = await days().rainClashes(day, dates[0]);
+  if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. Free that time first, or offer each home another day.`);
   const proposal = proposalOf(day, dates, body, 'rain');
   // A home that has another date by now, by its own wish or because it took the rain date, isn't in this rain.
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.service_date === day.service_date && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
