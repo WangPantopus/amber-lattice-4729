@@ -80,6 +80,7 @@ fun CrewDayReportScreen(
         tag = "crewDay.report.page",
         toast = toast,
         crew = true,
+        saysOffline = state.loaded is CrewDayReportPage.Kept,
     ) { page ->
         when (page) {
             is CrewDayReportPage.Arrived -> Arrived(page.report, onRoute)
@@ -231,14 +232,15 @@ private fun Waiting(
     online: Boolean,
     viewModel: CrewDayReportViewModel,
 ) = CrewDayColumn(stands = "${report.stage}$sending") {
+    val unsure = report.posted.isNotEmpty()
     Where(report)
     if (sending) {
         CrewDayStateCard("info", "Sending your report", "Keep the app open if you can. If it stops, it goes on by itself.")
     } else {
         CrewDayStateCard(
             "warn",
-            "Saved on this phone. Not sent yet",
-            "The household hasn't received it. " +
+            if (unsure) "We don't know yet if it arrived" else "Saved on this phone. Not sent yet",
+            (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
                 if (online) {
                     "We couldn't get through, and keep trying."
                 } else {
@@ -303,7 +305,7 @@ private fun ColumnScope.InThisReport(
         CrewDayRows(
             listOfNotNull(
                 report.photos.maxOfOrNull { it.takenAt }?.let { CrewDayRowText("Last photo added", clock(it)) },
-                CrewDayRowText("Received by Pantopus", "Not yet"),
+                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty()) "Not yet" else "Not known yet"),
             ),
         )
     }
@@ -318,11 +320,15 @@ private fun Arrived(
     CrewDayQuiet(listOfNotNull(home.label, home.details).filter(String::isNotBlank).joinToString(", "))
     CrewDayStateCard(
         "good",
-        if (sent.another) "This home was reported already" else "Sent and received",
-        if (sent.another) {
-            "Someone else on the route reported it first. Theirs is the one the household sees."
-        } else {
-            "The household can look at it now. ${home.state.line.orEmpty()}".trim()
+        when {
+            sent.another -> "This home was reported already"
+            sent.earlier -> "Your first report arrived"
+            else -> "Sent and received"
+        },
+        when {
+            sent.another -> "Someone else on the route reported it first. Theirs is the one the household sees."
+            sent.earlier -> "The household sees that one. What you changed after it wasn't sent. Message them if it matters."
+            else -> "The household can look at it now. ${home.state.line.orEmpty()}".trim()
         },
     ) {
         CrewDayButton("Back to the route", onRoute, Modifier.testTag("crewDay.report.route"))

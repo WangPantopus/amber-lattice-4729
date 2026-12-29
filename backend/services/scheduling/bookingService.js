@@ -66,13 +66,20 @@ async function getPageById(id) {
 }
 
 /**
- * The event type to look for a booking's new time with: a business's visit keeps its own length, which a quote set or
- * the service has changed since.
+ * A move keeps the length already booked, including a non-default choice or a quoted visit.
+ * Use that length for both the slot picker and the final availability check.
  */
 function eventTypeFor(booking, eventType) {
-  if (!eventType || booking.owner_type !== 'business') return eventType;
+  if (!eventType) return eventType;
   const minutes = Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / MIN_MS);
-  return { ...eventType, default_duration: minutes, durations: [minutes] };
+  if (!Number.isFinite(minutes) || minutes <= 0) return eventType;
+  // A move retains the buffers written on the booking. Respect any larger
+  // current minimum too, even when the appointment length was retired.
+  return {
+    ...eventType, default_duration: minutes, durations: [minutes],
+    buffer_before_min: Math.max(booking.buffer_before_min || 0, eventType.buffer_before_min || 0),
+    buffer_after_min: Math.max(booking.buffer_after_min || 0, eventType.buffer_after_min || 0),
+  };
 }
 
 /**
@@ -217,7 +224,7 @@ async function assertEmailInviteeDailyCap(invitee = {}, recurrenceGroupId = null
   }
 }
 
-async function assertBookingLimits(eventType, startMs, invitee = {}, recurrenceGroupId = null) {
+async function assertBookingLimits(eventType, startMs, invitee = {}, { recurrenceGroupId = null, excludeBookingId = null } = {}) {
   await assertEmailInviteeDailyCap(invitee, recurrenceGroupId);
   const dailyCap = eventType.daily_cap || 0;
   const bookerCap = eventType.per_booker_cap || 0;
@@ -225,7 +232,7 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, recurrenceG
   const dayStartIso = new Date(Math.floor(startMs / DAY_MS) * DAY_MS).toISOString();
   const dayEndIso = new Date(Math.floor(startMs / DAY_MS) * DAY_MS + DAY_MS).toISOString();
   if (dailyCap > 0) {
-    const { count } = await supabaseAdmin
+    let dayQuery = supabaseAdmin
       .from('Booking')
       .select('id', { count: 'exact', head: true })
       .eq('event_type_id', eventType.id)
@@ -233,6 +240,9 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, recurrenceG
       .is('cohost_of_booking_id', null) // co-host shadows are the same meeting, not extra bookings
       .gte('start_at', dayStartIso)
       .lt('start_at', dayEndIso);
+    // A move updates the existing row. Match the availability grid and booking_enforce_daily_cap.
+    if (excludeBookingId) dayQuery = dayQuery.neq('id', excludeBookingId);
+    const { count } = await dayQuery;
     if ((count || 0) >= dailyCap) {
       throw new BookingError('This day is fully booked for this event type.', 409, 'DAILY_CAP_REACHED');
     }
@@ -466,7 +476,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     throw new BookingError('That time is no longer available.', 409, 'SLOT_UNAVAILABLE');
   }
 
-  await assertBookingLimits(eventType, startMs, invitee, recurrenceGroupId);
+  await assertBookingLimits(eventType, startMs, invitee, { recurrenceGroupId });
 
   // Resolve host + attendees by assignment mode.
   // The host is the person whose time the booking takes, never the business: the overlap guard and everyone's busy
@@ -551,6 +561,10 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     }
     if (/GROUP_SLOT_FULL/.test(error.message || '')) {
       throw new BookingError('This time is fully booked.', 409, 'SLOT_FULL');
+    }
+    // Another booking can take the day's last place between the availability check and the insert.
+    if (/DAILY_CAP_REACHED/.test(error.message || '')) {
+      throw new BookingError('This day is fully booked for this event type.', 409, 'DAILY_CAP_REACHED');
     }
     logger.error('[bookingService] insert failed', { error: error.message, errorCode: error.code });
     throw new BookingError('Could not create the booking.', 500, 'CREATE_FAILED');
@@ -1620,7 +1634,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
 
   // Moving into a different day must respect that day's cap (the trigger backstops this).
-  await assertBookingLimits(eventType, newStartMs, {});
+  await assertBookingLimits(eventType, newStartMs, {}, { excludeBookingId: booking.id });
 
   // A paid booking the guest moves after its free cancellation ended keeps that end: a later cancel is refunded under
   // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
