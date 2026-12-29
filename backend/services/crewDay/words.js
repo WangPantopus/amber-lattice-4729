@@ -237,8 +237,8 @@ function crewActions(b, day, { canEdit, today }) {
       if (rules.skipped(b)) out.push(act('access_restored', 'There\'s a way in now', 'primary'));
       else if (!b.started_at) out.push(act('on_the_way', b.status === 'on_the_way' ? 'Change arrival time' : 'On our way', b.status === 'on_the_way' ? 'secondary' : 'primary'), act('start', 'Start work', b.status === 'on_the_way' ? 'primary' : 'secondary'), ...(b.status === 'on_the_way' && !b.proposal?.route?.here_at ? [act('here', 'We\'re here')] : []), act('cant_get_in', 'Can\'t get in'), ...(b.cant_get_in_at ? [act('skip', 'Skip for now')] : []));
       if (b.started_at) out.push(act('done', 'Add photos and report done', 'primary'));
-      // Start was never tapped: the work can be reported all the same.
-      else if (rules.localInstant(b.service_date, b.window_start, day.timezone) <= DateTime.now()) out.push(act('done', 'Report finished work', 'quiet'));
+      // Start was never tapped: the work can be reported all the same, but not at a home the crew skipped until there is a way in.
+      else if (!rules.skipped(b) && rules.localInstant(b.service_date, b.window_start, day.timezone) <= DateTime.now()) out.push(act('done', 'Report finished work', 'quiet'));
     }
     if ((today || b.started_at) && !b.missed_at) out.push(act('stop', b.started_at ? 'Stop work' : 'Report a problem', 'quiet'));
     if (!b.started_at && day.confirmed_at && b.service_date < rules.todayIn(day.timezone)) out.push(act('done', 'Send a late report', 'secondary'));

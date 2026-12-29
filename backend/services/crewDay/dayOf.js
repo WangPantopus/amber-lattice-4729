@@ -225,6 +225,7 @@ function reportBy(booking, day, now = new Date()) {
   if (!ON_ROUTE.includes(booking.status) || booking.started_at || !day.confirmed_at || booking.service_date > rules.todayIn(day.timezone, now)) return { at: null, text: null, late: false };
   const midnight = DateTime.fromISO(booking.service_date, { zone: day.timezone }).plus({ days: 1 });
   const late = DateTime.fromJSDate(now) >= midnight;
+  if (!late && rules.skipped(booking)) return { at: null, text: null, late: false };
   return { at: midnight.toUTC().toISO(), late, text: late ? 'This report is late. You can still send it: Pantopus looks at it before anyone is charged.' : 'Send your report by midnight tonight.' };
 }
 
@@ -237,6 +238,8 @@ async function markDone(bookingId, userId, body = {}) {
   const now = await bookings.crewBooking(bookingId, userId);
   if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
   const late = ON_ROUTE.includes(now.booking.status) && !now.booking.started_at && !rules.stopped(now.booking) && now.booking.service_date < rules.todayIn(now.day.timezone) && Boolean(now.day.confirmed_at);
+  // A report starts the household's 24 hours. At a home nobody could get into, the way in comes first; after midnight a case opens instead.
+  if (!late && rules.skipped(now.booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
   const { booking, day } = late ? now : await onItsDay(bookingId, userId, { late: true });
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
