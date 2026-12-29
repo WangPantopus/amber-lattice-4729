@@ -44,7 +44,7 @@ export interface CrewDayOffer {
 /** Whether a visit still fits while the crew is on the street (`open`), and for which homes. */
 export interface CrewDayToday { open: boolean; title: string; text: string; until_text: string; option_ids: string[] }
 /** A home joining on the day itself. No hold, no visit: `asking` has its card asked, and the crew sees nothing of it yet. */
-export interface CrewDayWalkUp { state: 'price' | 'asking' | 'joined' | 'closed'; /** Said of its place once it has joined. */ title?: string | null; arrives_text: string | null; done_by_text: string | null; text: string; consent_text?: string | null }
+export interface CrewDayWalkUp { state: 'price' | 'asking' | 'joined' | 'closed'; /** Once it has joined: whether anybody is before it. */ title?: string | null; total_cents?: number | null; card_text?: string | null; arrives_text: string | null; done_by_text: string | null; text: string; consent_text?: string | null }
 /** Whether homes may join on the day itself. `why`: what the crew has to do first. */
 export interface CrewDayWalkUps { on: boolean; spare_minutes: number; can_change: boolean; title: string; text: string; why: string | null }
 export interface CrewDayInvitation extends CrewDayOffer {
@@ -250,7 +250,7 @@ type CardChoice = { setup_intent_id: string } | { payment_method_id: string };
 const BANK_MS = 60_000;
 type CardResult = Page & { approve?: CrewDayApprove | null };
 export const reserve = (bookingId: string, data: { quote_no: number; total_cents: number; consent: boolean; may_arrange?: boolean } & CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/reserve`, data, { ...as(who), timeout: BANK_MS });
-export const changeCard = (bookingId: string, data: CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/card`, data, as(who));
+export const changeCard = (bookingId: string, data: CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/card`, data, { ...as(who), timeout: BANK_MS });
 export const checkCard = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/card-check`, {}, { ...as(who), timeout: BANK_MS });
 export const leave = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/leave`, {}, as(who));
 export const setAccess = (bookingId: string, note: string, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/access`, { note }, as(who));

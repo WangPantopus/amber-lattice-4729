@@ -7,6 +7,9 @@ const lower = (text: string) => `${text.charAt(0).toLowerCase()}${text.slice(1)}
 /** Said while the bank asks the home itself, on the way to a visit today. The server gives up after about five minutes. */
 export const APPROVE_SOON = "There's no visit until your card is held. We stop after about 5 minutes.";
 
+/** A bank can show a hold for a while after it was let go. */
+export const HOLD_GOES = "If your bank still shows a hold, it's being let go.";
+
 /** Whether there is something to reserve: the ordinary way, or joining on the day while it still fits. */
 export const canReserve = (visit: Visit) => Boolean(visit.quote) && visit.paid_routes?.open !== false && (visit.walk_up ? visit.walk_up.state === 'price' : visit.actions.some((action) => action.key === 'reserve'));
 
@@ -18,7 +21,7 @@ export default function WalkUpState({ walk, visit, crewName }: { walk: crewDays.
   const when = walk.arrives_text && !moved ? `${crewName} arrives ${lower(walk.arrives_text)}${walk.done_by_text ? ` and is done by ${lower(walk.done_by_text)}` : ''}. ` : '';
   if (walk.state === 'price') return <StateCard tone="good" title={quote ? `A visit fits today for ${dollars(quote.total_cents)}` : state.title} body={`${when}There's no visit until your card is held.`} deadline={state.deadline_line} />;
   if (walk.state === 'closed') return <NothingToReserve title={walk.text.replace(/\.$/, '')} />;
-  if (walk.state === 'asking') return <StateCard tone="warn" title="There's no visit yet" body="Your card isn't held. If your bank asked you to approve it, do that now, or use another card. We stop after about 5 minutes. Nothing was charged." />;
+  if (walk.state === 'asking') return <StateCard tone="warn" title={state.title} body={`${state.body} We stop after about 5 minutes. Nothing was charged.`} />;
   return <StateCard tone="good" title={walk.title ?? "You're on today's route"} body={`${when}${state.body}`}><p className="text-sm leading-5 text-app-text-strong">{moved ? 'The crew has your address now.' : walk.text}</p></StateCard>;
 }
 

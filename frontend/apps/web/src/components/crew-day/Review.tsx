@@ -5,11 +5,10 @@ import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
-import { APPROVE_SOON, canReserve } from './WalkUp';
+import { APPROVE_SOON, HOLD_GOES, canReserve } from './WalkUp';
 import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, quietButton, totalLabel } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
-const HOLD_GOES = "If your bank still shows a hold, it's being let go.";
 
 /**
  * Everything a household agrees to, together, and the one press that reserves. What went wrong is said here while the
@@ -61,7 +60,6 @@ export default function Review({ visit, who, onVisit, onClose }: { visit: Visit 
       return await crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, ...(quote.permission_text ? { may_arrange: true } : {}), setup_intent_id: setupId }, who);
     } catch (error) {
       const { status, message: said, code } = apiError(error);
-      // A bank can show a hold for a while after it was let go.
       const message = code === 'TIME_TAKEN' ? `${said} ${HOLD_GOES}` : said;
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
       if (now?.agreement) return { booking: now };
