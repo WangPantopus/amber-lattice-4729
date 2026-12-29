@@ -42,6 +42,8 @@ struct CrewDaysMineView: View {
     @State private var model = CrewDaysMineModel()
     /// Being taken back or removed: asked first, since it can't be undone.
     @State private var leaving: CrewDayRequestDTO?
+    /// A crew's report, written where its route can't be read.
+    @State private var writing: CrewDayWork?
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
 
@@ -58,11 +60,15 @@ struct CrewDaysMineView: View {
             if let list = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
-                CrewDayPhaseNote(phase: model.phase, gone: "Nothing here") { await model.load() }
+                // Also the way in for somebody who works a route: it is in the menu when a business can't be opened.
+                CrewDayUnreadPage(phase: model.phase, gone: "Nothing here") { writing = $0 } retry: { await model.load() }
             }
         }
         .readsAgain(every: .seconds(60)) { await model.load() }
         .crewDayToast($model.toast)
+        .sheet(item: $writing) { work in
+            CrewDayFinishSheet(work: work) { writing = nil }
+        }
         .alert(
             leaving?.status == "requested" ? "Take back this request?" : "Remove this from your list?",
             isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),

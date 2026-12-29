@@ -12,6 +12,7 @@ import UserNotifications
 
 enum CrewDayReportFiles {
     private static let words = "report.json"
+    private static let routesFile = "routes.json"
 
     private static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -31,7 +32,7 @@ enum CrewDayReportFiles {
     /// can't be read goes by its own date: before the phone's first unlock even a new report can't be read.
     static func all(since oldest: Date) -> [CrewDayReport] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return folders.compactMap { folder in
+        return folders.filter { $0.lastPathComponent != routesFile }.compactMap { folder in
             let report = (try? Data(contentsOf: folder.appendingPathComponent(words)))
                 .flatMap { try? JSONDecoder().decode(CrewDayReport.self, from: $0) }
             let changed = report?.changedAt
@@ -43,6 +44,24 @@ enum CrewDayReportFiles {
             return report
         }
     }
+
+    // MARK: Today's stops
+
+    static func routes() -> [CrewDayKeptRoute] {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent(routesFile)) else { return [] }
+        return (try? JSONDecoder().decode([CrewDayKeptRoute].self, from: data)) ?? []
+    }
+
+    static func write(_ routes: [CrewDayKeptRoute]) {
+        let file = root.appendingPathComponent(routesFile)
+        if routes.isEmpty {
+            try? FileManager.default.removeItem(at: file)
+        } else if let data = try? JSONEncoder().encode(routes) {
+            _ = write(data, to: file)
+        }
+    }
+
+    // MARK: Reports
 
     static func write(_ report: CrewDayReport) -> Bool {
         guard let data = try? JSONEncoder().encode(report) else { return false }

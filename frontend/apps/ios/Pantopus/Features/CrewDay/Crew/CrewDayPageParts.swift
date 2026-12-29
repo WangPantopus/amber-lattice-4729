@@ -11,9 +11,10 @@ import SwiftUI
 /// The home to go to next: how to get there and in, and the one step it is waiting for.
 struct CrewDayNextStop: View {
     let home: CrewDayHomeDTO
+    var title = "Next stop"
     let model: CrewDayPageModel
-    /// Opens the home; true for its "Report done".
-    let onOpen: @MainActor (Bool) -> Void
+    /// Opens the home, for one of its steps or on its own.
+    let onOpen: @MainActor (CrewDayHomeOpening?) -> Void
     @State private var minutes = 20
 
     /// One large step that changes as the visit goes: on our way, start, report.
@@ -24,7 +25,7 @@ struct CrewDayNextStop: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayBeside {
-                Text("Next stop")
+                Text(title)
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,8 +55,9 @@ struct CrewDayNextStop: View {
                             .accessibilityIdentifier("crewDay.next.directions")
                     }
                 }
-                CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(false) }
+                CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
+                CrewDayProblemButton { model.problemHome = home }
             }
         }
         .padding(Spacing.s4)
@@ -70,7 +72,7 @@ struct CrewDayNextStop: View {
         switch next.key {
         case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
         case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
-        default: onOpen(true)
+        default: onOpen(.report)
         }
     }
 }
@@ -143,6 +145,8 @@ struct CrewDayHomeRow: View {
     let home: CrewDayHomeDTO
     var isChosen = false
     var number: Int?
+    /// For somebody who works the route and doesn't run it.
+    var hidesMoney = false
     var up: (@MainActor () -> Void)?
     var down: (@MainActor () -> Void)?
     let onOpen: @MainActor () -> Void
@@ -150,7 +154,7 @@ struct CrewDayHomeRow: View {
 
     /// Its price, unless the line under it already says it.
     private var facts: String {
-        let price = home.priceCents.map(CrewDayMoney.text).flatMap { home.state.line?.contains($0) == true ? nil : $0 }
+        let price = hidesMoney ? nil : home.priceCents.map(CrewDayMoney.text).flatMap { home.state.line?.contains($0) == true ? nil : $0 }
         return [home.details, price].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -172,7 +176,8 @@ struct CrewDayHomeRow: View {
                             VStack(alignment: .leading, spacing: Spacing.s1) { names }
                         }
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
-                        if let line = home.state.line { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                        if let line = home.state.line,
+                           !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -231,6 +236,29 @@ struct CrewDayHomeRow: View {
         .buttonStyle(.plain)
         .disabled(perform == nil)
         .accessibilityLabel("Move \(home.shownName) \(way)")
+    }
+}
+
+/// Red words on white, for what can't wait.
+struct CrewDayProblemButton: View {
+    let perform: @MainActor () -> Void
+
+    var body: some View {
+        Button(action: perform) {
+            HStack(spacing: Spacing.s2) {
+                Icon(.alertTriangle, size: 17, color: Theme.Color.error)
+                Text("Problem").scaledFont(15, weight: .semibold).foregroundStyle(Theme.Color.error)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.error, lineWidth: 1))
+            .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("crewDay.next.problem")
     }
 }
 

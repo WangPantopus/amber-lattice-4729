@@ -20,20 +20,31 @@ final class CrewDayHomeModel {
         }
     }
 
+    /// What lies over the page.
+    enum Sheet: Hashable, Identifiable {
+        case step(Step)
+        /// "Report the work done". What it makes is kept on this phone and sent from there (`CrewDayReports`).
+        case finish
+        /// "What's the problem?"
+        case problem
+
+        var id: Self {
+            self
+        }
+    }
+
     let homeId: String
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
     var problem: String?
     var toast: ToastMessage?
-    var step: Step?
-    /// "Report the work done" is open. What it makes is kept on this phone and sent from there (`CrewDayReports`).
-    var isFinishing = false
-    /// "Report done" opens by itself once, where the route's next stop asked for it.
-    private var opensReport: Bool
+    var sheet: Sheet?
+    /// What the page was opened for comes up by itself, once.
+    private var opening: CrewDayHomeOpening?
 
-    init(homeId: String, reports: Bool) {
+    init(homeId: String, opens: CrewDayHomeOpening?) {
         self.homeId = homeId
-        opensReport = reports
+        opening = opens
     }
 
     var page: CrewDayHomePageDTO? {
@@ -44,25 +55,43 @@ final class CrewDayHomeModel {
         guard busy == nil else { return }
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
-            if busy == nil { phase = .loaded(answer.home) }
+            guard busy == nil else { return }
+            let before = page?.home.state
+            phase = .loaded(answer.home)
+            // The household answered: the route beside this page reads again too.
+            if let before, before != answer.home.home.state {
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            }
         } catch is CancellationError {
             return
         } catch {
+            switch error as? APIError {
+            case .forbidden, .notFound: CrewDayReports.shared.closeAddresses { [homeId] in $0.homeId == homeId }
+            default: break
+            }
             phase = .after(error, showing: phase)
         }
-        if opensReport, let page {
-            opensReport = false
-            if page.home.actions.contains(where: { $0.key == "done" }) { isFinishing = true }
+        if let asked = opening, let page {
+            opening = nil
+            start(asked, on: page)
         }
+    }
+
+    /// Only what the server still offers for this home.
+    func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
+        let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .extra: "extra"]
+        sheet = nil
+        guard let key = steps[asked], page.home.actions.contains(where: { $0.key == key }) else { return }
+        perform(key)?()
     }
 
     func open(_ next: Step) {
         problem = nil
-        step = next
+        sheet = .step(next)
     }
 
     func close() {
-        step = nil
+        sheet = nil
     }
 
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async {
@@ -73,7 +102,7 @@ final class CrewDayHomeModel {
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
             phase = .loaded(answer.home)
-            step = nil
+            sheet = nil
             if let done { toast = ToastMessage(text: done, kind: .success) }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
@@ -101,7 +130,7 @@ final class CrewDayHomeModel {
     func perform(_ key: String) -> (@MainActor () -> Void)? {
         if let step = Step(rawValue: key) { return { self.open(step) } }
         switch key {
-        case "done": return { self.isFinishing = true }
+        case "done": return { self.sheet = .finish }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
         default: return nil

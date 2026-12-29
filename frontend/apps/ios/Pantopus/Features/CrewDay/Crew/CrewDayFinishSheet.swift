@@ -9,7 +9,10 @@
 import SwiftUI
 
 struct CrewDayFinishSheet: View {
-    let page: CrewDayHomePageDTO
+    let work: CrewDayWork
+    /// Something is left: the household hears it from the worker, and nothing is reported done. Nil where no conversation
+    /// can be opened.
+    let onUnfinished: (@MainActor () -> Void)?
     let onClose: @MainActor () -> Void
     private let reports = CrewDayReports.shared
     @State private var report: CrewDayReport?
@@ -19,11 +22,17 @@ struct CrewDayFinishSheet: View {
     @State private var problem: String?
     /// It was finished before: closing the form after a change finishes it again.
     @State private var wasFinished: Bool
+    @State private var isUnfinished = false
 
-    init(page: CrewDayHomePageDTO, onClose: @escaping @MainActor () -> Void) {
-        self.page = page
+    init(
+        work: CrewDayWork,
+        onUnfinished: (@MainActor () -> Void)? = nil,
+        onClose: @escaping @MainActor () -> Void
+    ) {
+        self.work = work
+        self.onUnfinished = onUnfinished
         self.onClose = onClose
-        let started = CrewDayReports.shared.started(homeId: page.id, dayId: page.day.id, place: page.home.shownName)
+        let started = CrewDayReports.shared.started(homeId: work.homeId, dayId: work.dayId, place: work.place)
         _report = State(initialValue: started)
         _wasFinished = State(initialValue: started.map { [.waiting, .needsYou].contains($0.stage) } ?? false)
         _tray = State(initialValue: Self.tray(of: started))
@@ -42,7 +51,7 @@ struct CrewDayFinishSheet: View {
     }
 
     private var homeId: String {
-        page.id
+        work.homeId
     }
 
     private var isOnline: Bool {
@@ -50,13 +59,13 @@ struct CrewDayFinishSheet: View {
     }
 
     private var asked: [String] {
-        page.included
+        work.asked
     }
 
     var body: some View {
         CrewDaySheet(
             title: "Report the work done",
-            line: page.home.shownName,
+            line: work.place,
             closes: "Close",
             isBusy: tray.isBusy,
             detents: [.large],
@@ -71,6 +80,11 @@ struct CrewDayFinishSheet: View {
             }
             photos
             if !asked.isEmpty { ticks }
+            if let onUnfinished {
+                CrewDayQuietButton(title: "We couldn't finish", icon: .messageCircle, fills: false) { leaveUnfinished(onUnfinished) }
+                    .accessibilityHint("Closes this and opens your messages with the home")
+                    .accessibilityIdentifier("crewDay.finish.unfinished")
+            }
             CrewDayTextBox(
                 label: asked.isEmpty ? "What you did here" : "Note for the home",
                 text: note,
@@ -121,7 +135,7 @@ struct CrewDayFinishSheet: View {
     private var ticks: some View {
         CrewDayField(
             label: "What was done?",
-            problem: pressed && !isAllDone ? "Tick what you did. If something's left, don't report it done yet." : nil,
+            problem: pressed && !isAllDone ? tickHint : nil,
             isGroup: true
         ) {
             VStack(spacing: Spacing.s2) {
@@ -143,6 +157,11 @@ struct CrewDayFinishSheet: View {
 
     private var note: Binding<String> {
         Binding(get: { report?.note ?? "" }, set: { words in change { $0.note = words } })
+    }
+
+    private var tickHint: String {
+        let rest = onUnfinished == nil ? "tell the home once you're online." : "use \"We couldn't finish\"."
+        return "Tick what you did. If something's left, \(rest)"
     }
 
     private var isAllDone: Bool {
@@ -180,12 +199,19 @@ struct CrewDayFinishSheet: View {
         if reports.finish(report) { onClose() } else { problem = "This device couldn't keep the report. Free some space, then try again." }
     }
 
+    /// Something is left after all: nothing of it goes as done.
+    private func leaveUnfinished(_ then: @MainActor () -> Void) {
+        isUnfinished = true
+        if wasFinished { change { _ in } }
+        then()
+    }
+
     /// However it was closed. What was made stays; an empty one leaves nothing behind; one that was finished before and still
     /// has all it needs is finished again, since nobody would think of it as a draft.
     private func settle() {
         if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty {
             reports.remove(report)
-        } else if wasFinished, let report, report.stage == .draft, missing == nil {
+        } else if wasFinished, !isUnfinished, let report, report.stage == .draft, missing == nil {
             _ = reports.finish(report)
         }
         reports.stopChanging(homeId)

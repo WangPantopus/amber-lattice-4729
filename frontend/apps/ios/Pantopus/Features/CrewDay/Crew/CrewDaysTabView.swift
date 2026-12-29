@@ -51,6 +51,8 @@ final class CrewDaysTabModel {
 struct CrewDaysTabView: View {
     @State private var model: CrewDaysTabModel
     @State private var declining: CrewDayListDTO.Street?
+    /// A report written where the route can't be read.
+    @State private var writing: CrewDayWork?
     private let open: CrewDayOpen
 
     init(businessId: String, open: @escaping CrewDayOpen) {
@@ -63,9 +65,7 @@ struct CrewDaysTabView: View {
             if let list = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
-                VStack(spacing: Spacing.s0) {
-                    CrewDayKeptReports().padding(Spacing.s4)
-                    CrewDayPhaseNote(phase: model.phase, gone: "Crew Days aren't available here") { await model.load() }
+                CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") { writing = $0 } retry: { await model.load()
                 }
             }
         }
@@ -74,6 +74,9 @@ struct CrewDaysTabView: View {
         .crewDayToast($model.toast)
         .sheet(item: $declining) { street in
             CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
+        }
+        .sheet(item: $writing) { work in
+            CrewDayFinishSheet(work: work) { writing = nil }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)

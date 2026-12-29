@@ -26,6 +26,10 @@ final class CrewDayPageModel {
     var problem: String?
     var toast: ToastMessage?
     var sheet: Sheet?
+    /// The stop whose "Problem" was pressed.
+    var problemHome: CrewDayHomeDTO?
+    /// The stop whose report is being written.
+    var writing: CrewDayWriting?
     /// The date of the route on screen, where there are several.
     var routeDate: String?
     /// The team, for who works this route; nil until it is read.
@@ -45,9 +49,14 @@ final class CrewDayPageModel {
         do {
             let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
             if busy == nil { phase = .loaded(day) }
+            CrewDayReports.shared.keepRoute(of: day)
         } catch is CancellationError {
             return
         } catch {
+            switch error as? APIError {
+            case .forbidden, .notFound: CrewDayReports.shared.forgetRoute(of: dayId)
+            default: break
+            }
             phase = .after(error, showing: phase)
         }
     }

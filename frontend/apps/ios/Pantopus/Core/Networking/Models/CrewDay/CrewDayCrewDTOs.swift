@@ -167,6 +167,14 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var accessNote: String?
     @Kept var hasAccessNote: Bool
     @KeptPart var problem: Problem?
+    /// When its address, and how to get in, open for this reader; nil once open, or when they won't.
+    @KeptPart var addressOpensText: String?
+    @KeptPart var accessOpensText: String?
+
+    /// When it opens for this reader, in the server's words.
+    var opensText: String? {
+        addressOpensText ?? accessOpensText
+    }
 
     /// Its address while the server opens it, else "Home A".
     var shownName: String {
@@ -179,6 +187,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case visitText = "visit_text"
         case accessNote = "access_note"
         case hasAccessNote = "has_access_note"
+        case addressOpensText = "address_opens_text"
+        case accessOpensText = "access_opens_text"
     }
 }
 
@@ -363,6 +373,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var capacity: Int
     @Kept var discoverable: Bool
     @Kept var canEdit: Bool
+    /// The reader works this route; nil from a server that doesn't say.
+    @KeptPart var onRoute: Bool?
     @Kept var editableFields: [String]
     @Kept var assignedUserIds: [String]
     @KeptPart var money: CrewDayMoneyDTO?
@@ -383,6 +395,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case status, capacity, discoverable, money, groups, routes, rain, can
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
+        case onRoute = "on_route"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
         case assignedUserIds = "assigned_user_ids"
@@ -400,6 +413,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _capacity = try container.decode(Kept<Int>.self, forKey: .capacity)
         _discoverable = try container.decode(Kept<Bool>.self, forKey: .discoverable)
         _canEdit = try container.decode(Kept<Bool>.self, forKey: .canEdit)
+        _onRoute = try container.decode(KeptPart<Bool>.self, forKey: .onRoute)
         _editableFields = try container.decode(Kept<[String]>.self, forKey: .editableFields)
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)

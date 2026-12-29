@@ -49,6 +49,8 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     var finishedAt: Date?
     var changedAt = Date()
 
+    static let closedPlace = "A stop on your old route"
+
     var id: String {
         homeId
     }
@@ -70,6 +72,8 @@ final class CrewDayReports {
 
     /// Everybody's on this phone.
     private var all: [CrewDayReport]
+    /// Today's stops, for a report where the route itself can't be read.
+    private var routes: [CrewDayKeptRoute]
     /// The one on its way now.
     private(set) var sending: String?
     /// Sent since the app was opened: the page of the stop says so, and closes.
@@ -89,6 +93,7 @@ final class CrewDayReports {
 
     init() {
         all = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
+        routes = CrewDayReportFiles.routes()
         opening = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -120,6 +125,11 @@ final class CrewDayReports {
     func keep(_ report: CrewDayReport) -> Bool {
         var report = report
         report.changedAt = Date()
+        return replace(report)
+    }
+
+    @discardableResult
+    private func replace(_ report: CrewDayReport) -> Bool {
         all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
         all.append(report)
         return CrewDayReportFiles.write(report)
@@ -280,7 +290,7 @@ final class CrewDayReports {
         report.stage = stage
         report.said = said
         // The address closed with the route: it doesn't stay on this phone.
-        if stage == .offRoute { report.place = "A stop on your old route" }
+        if stage == .offRoute { report.place = CrewDayReport.closedPlace }
         keep(report)
         CrewDayReportReminder.set(for: mine)
         return true
@@ -330,10 +340,56 @@ final class CrewDayReports {
     }
 
     private func stay(_ stays: (String) -> Bool) {
+        keepRoutes(routes.filter { stays($0.account) })
         let gone = all.filter { !stays($0.account) }
         guard !gone.isEmpty else { return }
         gone.forEach(CrewDayReportFiles.remove)
         all.removeAll { !stays($0.account) }
         CrewDayReportReminder.set(for: mine)
+    }
+}
+
+// MARK: - Today's stops
+
+extension CrewDayReports {
+    /// The signed-in worker's stops of today that still need a report.
+    var workToday: [CrewDayWork] {
+        guard let account else { return [] }
+        let today = CrewDayClock.day(Date())
+        let stops = routes.filter { $0.account == account && $0.date == today }.flatMap(\.stops)
+        // One that is only started still has to be finished.
+        return stops.filter { stop in
+            let stage = report(of: stop.homeId)?.stage
+            return (stage == nil || stage == .draft) && !sent.contains(stop.homeId)
+        }
+    }
+
+    /// What was just read of a day, for later without signal. A day that isn't today's, or isn't theirs any more, leaves none.
+    func keepRoute(of day: CrewDayDetailDTO) {
+        guard let account else { return }
+        if day.onRoute == false { closeAddresses { $0.dayId == day.id } }
+        keepRoutes(routes.filter { $0.dayId != day.id } + [CrewDayKeptRoute(day, account: account)].compactMap { $0 })
+    }
+
+    /// The server doesn't open this day to them any more.
+    func forgetRoute(of dayId: String) {
+        closeAddresses { $0.dayId == dayId }
+        keepRoutes(routes.filter { $0.dayId != dayId })
+    }
+
+    /// The route went to somebody else: what is kept here loses its address, whether it was ever sent or not.
+    func closeAddresses(where isClosed: (CrewDayReport) -> Bool) {
+        for var report in mine where isClosed(report) && report.place != CrewDayReport.closedPlace {
+            report.place = CrewDayReport.closedPlace
+            replace(report)
+        }
+    }
+
+    private func keepRoutes(_ next: [CrewDayKeptRoute]) {
+        let today = CrewDayClock.day(Date())
+        let next = next.filter { $0.date == today }.sorted { $0.dayId < $1.dayId }
+        guard next != routes else { return }
+        routes = next
+        CrewDayReportFiles.write(next)
     }
 }
