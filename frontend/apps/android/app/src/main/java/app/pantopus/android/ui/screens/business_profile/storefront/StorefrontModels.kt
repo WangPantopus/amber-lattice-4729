@@ -69,6 +69,24 @@ data class StorefrontItem(
     val onlyChoices: Set<String>
         get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
 
+    /** What is picked when its sheet opens: over a bag ([before]), what was chosen and is still there. */
+    fun startsWith(
+        before: BagLine?,
+        suggested: Boolean,
+    ): Set<String> =
+        when {
+            before != null -> stillThere(before.optionIds)
+            suggested -> onlyChoices
+            else -> startingChoices
+        }
+
+    /** Of what was chosen before, what each group still has and still takes. */
+    private fun stillThere(optionIds: List<String>): Set<String> =
+        choices
+            .flatMap { group ->
+                group.options.orEmpty().map { it.id }.filter { it in optionIds }.take((group.maxSelect ?: 1).coerceAtLeast(1))
+            }.toSet()
+
     /** The first group still owed a choice, or null when the item can go in the bag. */
     fun missing(optionIds: Set<String>): CatalogModifierGroupDto? =
         choices.firstOrNull { group -> group.required == true && group.options.orEmpty().none { it.id in optionIds } }
