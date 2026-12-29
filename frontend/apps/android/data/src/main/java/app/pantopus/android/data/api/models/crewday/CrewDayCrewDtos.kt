@@ -55,6 +55,23 @@ data class CrewDayLimitsDto(
     @Json(name = "horizon_days") val horizonDays: Int = 120,
 )
 
+/** What the first paid days keep to, so a form can say it before anybody taps. Weekdays: 1 is Monday. Hours as "10:00". */
+@JsonClass(generateAdapter = true)
+data class CrewDayPilotDto(
+    val on: Boolean = false,
+    /** Whether this crew is one of the first. */
+    @Json(name = "takes_part") val takesPart: Boolean = false,
+    val services: List<String> = emptyList(),
+    val days: List<Int> = emptyList(),
+    @Json(name = "days_text") val daysText: String = "",
+    val from: String = "",
+    val to: String = "",
+    @Json(name = "hours_text") val hoursText: String = "",
+    @Json(name = "rain_days") val rainDays: List<Int> = emptyList(),
+    @Json(name = "rain_text") val rainText: String? = null,
+    @Json(name = "max_radius_m") val maxRadiusM: Int = Int.MAX_VALUE,
+)
+
 /** `GET /api/crew-days/business/:id`. */
 @JsonClass(generateAdapter = true)
 data class CrewDayListDto(
@@ -74,6 +91,8 @@ data class CrewDayListDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
     /** Null from a server without templates. */
     val templates: List<CrewDayTemplateDto>? = null,
+    /** Null from a server without the pilot's limits. */
+    val pilot: CrewDayPilotDto? = null,
 )
 
 /** Whether the crew's calendar is free on the rain date, read now. */
