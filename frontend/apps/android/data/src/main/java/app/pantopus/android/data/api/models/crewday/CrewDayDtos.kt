@@ -154,6 +154,43 @@ data class CrewDayExtraDto(
     @Json(name = "total_cents") val totalCents: Int = 0,
     /** What approving does to the card, said under the button before the tap. */
     @Json(name = "hold_text") val holdText: String? = null,
+    /** How much longer the crew stays for it. */
+    val minutes: Int? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    /** What the card is asked for beside its first hold: the extra alone, tax inside. */
+    @Json(name = "additional_cents") val additionalCents: Int? = null,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    /** "Answer by 10:42 AM". */
+    @Json(name = "expires_text") val expiresText: String? = null,
+    /** The server's clock as it answered: what is left is counted from it, never from the phone's. */
+    @Json(name = "server_now") val serverNow: String? = null,
+)
+
+/** How the last extra ended, in the server's words. */
+@JsonClass(generateAdapter = true)
+data class CrewDayExtraLastDto(
+    val id: String = "",
+    /** `approved`, `declined`, `withdrawn` or `expired`. */
+    val status: String = "",
+    val description: String = "",
+    val text: String? = null,
+)
+
+/** What someone on the route found and can't price; only the crew reads it. */
+@JsonClass(generateAdapter = true)
+data class CrewDayExtraNoteDto(
+    val description: String = "",
+    val minutes: Int? = null,
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "by_name") val byName: String? = null,
+)
+
+/** One hold on the card: the visit's own, and each extra's. */
+@JsonClass(generateAdapter = true)
+data class CrewDayHoldDto(
+    val label: String = "",
+    @Json(name = "amount_cents") val amountCents: Int = 0,
+    @Json(name = "state_text") val stateText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -192,6 +229,7 @@ data class CrewDayTermsDto(
     @Json(name = "card_status") val cardStatus: String? = null,
     /** What another card does at this moment, as a whole sentence. */
     @Json(name = "card_change_text") val cardChangeText: String? = null,
+    val holds: List<CrewDayHoldDto> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)
@@ -292,6 +330,7 @@ data class CrewDayVisitDto(
     val quote: CrewDayTermsDto? = null,
     val agreement: CrewDayTermsDto? = null,
     val extra: CrewDayExtraDto? = null,
+    @Json(name = "extra_last") val extraLast: CrewDayExtraLastDto? = null,
     val proposal: CrewDayDatesDto? = null,
     val access: CrewDayAccessDto? = null,
     val work: CrewDayWorkDto? = null,
@@ -483,6 +522,8 @@ data class CrewDayExtraAnswerBody(
     val id: String,
     val approve: Boolean,
     @Json(name = "total_cents") val totalCents: Int,
+    /** Another card, for the extra alone. */
+    @Json(name = "setup_intent_id") val setupIntentId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

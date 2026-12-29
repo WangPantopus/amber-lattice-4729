@@ -187,11 +187,30 @@ class CrewDayVisitViewModel
             step(NO_DATE) { repository.pickDate(id, proposal.id, "cancel") }
         }
 
+        private val _extraCard = MutableStateFlow(false)
+
+        /** The card wasn't good for the extra; while there is time, another one can be. */
+        val extraCard: StateFlow<Boolean> = _extraCard.asStateFlow()
+
         fun answerExtra(approve: Boolean) {
             val extra = visit?.extra ?: return
             step(if (approve) "approve_extra" else "decline_extra") {
-                repository.answerExtra(id, CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents))
+                repository.answerExtra(id, CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents)).also(::extraAnswered)
             }
+        }
+
+        private fun extraAnswered(result: NetworkResult<*>) {
+            _extraCard.value = (result as? NetworkResult.Failure)?.error?.crewDayCode == EXTRA_CARD_FAILED
+        }
+
+        /** Stripe's form for another card, for this extra alone and exactly the total on screen. */
+        fun useCardForExtra() {
+            val extra = visit?.extra ?: return
+            if (busy.value != null) return
+            forgetCard()
+            kept[EXTRA] = extra.id
+            kept[TOTAL] = extra.totalCents
+            openForm("Use this card")
         }
 
         fun looksGood() = step("looks_good") { repository.looksGood(id) }
@@ -213,6 +232,10 @@ class CrewDayVisitViewModel
             if (busy.value != null) return
             kept[QUOTE_NO] = quote?.no
             kept[TOTAL] = quote?.totalCents
+            openForm(button)
+        }
+
+        private fun openForm(button: String) {
             clearProblem()
             working(CARD)
             viewModelScope.launch {
@@ -251,6 +274,14 @@ class CrewDayVisitViewModel
 
         private suspend fun sendCard() {
             val setup = kept.get<String>(SETUP) ?: return working(null)
+            val extra = kept.get<String>(EXTRA)
+            if (extra != null) {
+                val answer = CrewDayExtraAnswerBody(extra, approve = true, kept.get<Int>(TOTAL) ?: 0, setup)
+                forgetCard()
+                working(null)
+                step("approve_extra") { repository.answerExtra(id, answer).also(::extraAnswered) }
+                return
+            }
             val quoteNo = kept.get<Int>(QUOTE_NO)
             val result =
                 if (quoteNo != null) {
@@ -308,7 +339,7 @@ class CrewDayVisitViewModel
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
-            listOf(SETUP, SAVED, QUOTE_NO, TOTAL).forEach { kept.remove<Any>(it) }
+            listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA).forEach { kept.remove<Any>(it) }
         }
 
         companion object {
@@ -326,6 +357,8 @@ class CrewDayVisitViewModel
             private const val SAVED = "crewDay.card.saved"
             private const val QUOTE_NO = "crewDay.card.quote"
             private const val TOTAL = "crewDay.card.total"
+            private const val EXTRA = "crewDay.card.extra"
+            private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"
             private const val SERVER_FAULT = 500

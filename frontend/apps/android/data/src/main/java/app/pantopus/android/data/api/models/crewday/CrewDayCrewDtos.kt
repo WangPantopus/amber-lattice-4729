@@ -124,6 +124,13 @@ data class CrewDayHomeDto(
     @Json(name = "address_opens_text") val addressOpensText: String? = null,
     @Json(name = "access_opens_text") val accessOpensText: String? = null,
     val problem: CrewDayHomeProblemDto? = null,
+    val extra: CrewDayExtraDto? = null,
+    @Json(name = "extra_last") val extraLast: CrewDayExtraLastDto? = null,
+    @Json(name = "extra_note") val extraNote: CrewDayExtraNoteDto? = null,
+    /** To someone who reads no amounts: an extra the household is still deciding on. */
+    @Json(name = "extra_waiting") val extraWaiting: CrewDayExtraDto? = null,
+    /** Whether this reader sees amounts; null from an older server. */
+    @Json(name = "sees_money") val seesMoney: Boolean? = null,
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
@@ -306,6 +313,15 @@ data class CrewDayPriceBody(
 data class CrewDayExtraBody(
     val description: String,
     @Json(name = "amount_cents") val amountCents: Int,
+    val minutes: Int? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayExtraNoteBody(
+    val description: String,
+    val minutes: Int? = null,
+    @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)
