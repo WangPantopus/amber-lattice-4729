@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, ClipboardList, MessageCircle } from 'lucide-react';
@@ -43,7 +43,23 @@ export default function QuotesTab({ businessId, canReply, canQuote = false }: {
   const queryClient = useQueryClient();
   // Changing a quote sends a new one, and a bill moves one along: the lists are read again.
   const readAgain = () => { void queryClient.invalidateQueries({ queryKey: quotesKey(businessId) }); };
-  const connected = useSyncExternalStore(subscribeConnectivity, isOnline, () => true);
+  // Returning from an interruption needs a new read. The connection can come
+  // back a frame before React Query starts refetching the previous pages.
+  const [view, setView] = useState({ active: true, revision: 0 });
+  useEffect(() => {
+    const check = () => {
+      const active = isOnline() && !document.hidden;
+      setView((last) => last.active === active ? last : { active, revision: last.revision + 1 });
+    };
+    const unsubscribe = subscribeConnectivity(check);
+    document.addEventListener('visibilitychange', check);
+    check();
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+
   const router = useRouter();
   const searchParams = useSearchParams();
   const wanted = searchParams.get('status');
@@ -51,7 +67,8 @@ export default function QuotesTab({ businessId, canReply, canQuote = false }: {
   const { openChat, opening } = useOpenCustomerChat(businessId);
 
   const list = useInfiniteQuery({
-    queryKey: [...quotesKey(businessId), filter.key],
+    queryKey: [...quotesKey(businessId), filter.key, view.revision],
+    enabled: view.active,
     queryFn: ({ pageParam }) => api.businessQuotes.listQuotes(businessId, {
       ...(filter.status ? { status: filter.status } : {}), ...(pageParam ? { cursor: pageParam } : {}),
     }),
@@ -60,13 +77,12 @@ export default function QuotesTab({ businessId, canReply, canQuote = false }: {
     // Quotes move while nobody is looking (an accept, a deposit, a last day): coming back to the tab reads them again.
     staleTime: 0,
     gcTime: 0,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    refetchOnReconnect: false,
     retry: false,
   });
   // A failed refresh may still have the old pages. Only a successful read can show customer details.
   const pending = list.isPending || (list.isRefetching && !list.isFetchingNextPage);
-  const visible = connected && !list.isPaused && !pending && !list.isError;
+  const visible = view.active && !list.isPaused && !pending && !list.isError;
   const denied = [401, 403, 404].includes(apiError(list.error).status ?? 0);
   const quotes = list.data?.pages.flatMap((page) => page.quotes) || [];
 
@@ -89,7 +105,7 @@ export default function QuotesTab({ businessId, canReply, canQuote = false }: {
         ))}
       </div>
 
-      {!connected || list.isPaused ? (
+      {!view.active || list.isPaused ? (
         <p role="status" className="py-16 text-center text-sm text-app-text-secondary">Reconnect to check your quotes.</p>
       ) : pending ? (
         <div className="flex items-center justify-center py-16" role="status" aria-label="Loading quotes">
