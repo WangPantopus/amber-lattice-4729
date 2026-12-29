@@ -78,7 +78,13 @@ function ordinaryTaskOnly(req, res, next) {
   const body = req.body || {};
   const words = [body.text, body.label, ...taskWords(body.draft), ...taskWords(body.template), ...taskWords(body.ai_draft_json)]
     .filter((word) => typeof word === 'string' && word.trim());
-  const message = clinicalDirectoryMessage(words.join(' '));
+  // Also check fields separately. The end of one field and the start of
+  // another can accidentally form a product name exempted by the policy.
+  let message = clinicalDirectoryMessage(words.join(' '));
+  for (const word of words) {
+    if (message) break;
+    message = clinicalDirectoryMessage(word);
+  }
   if (!message) return next();
   res.set('Cache-Control', 'private, no-store');
   return res.status(422).json({ code: 'DIRECTORY_ONLY', error: message });

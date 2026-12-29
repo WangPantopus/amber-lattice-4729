@@ -43,8 +43,10 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     ? { ...preview.response, draft: { ...preview.response.draft, ...wording } }
     : null;
   // Check locally before mounting the preview, including any corrected public wording.
-  const notice = clinicalDirectoryMessage(text)
-    ?? clinicalDirectoryMessage(draft?.draft.title ?? wording.title, draft?.draft.description ?? wording.description);
+  const title = draft?.draft.title ?? wording.title;
+  const description = draft?.draft.description ?? wording.description;
+  const notice = clinicalDirectoryMessage(text) ?? clinicalDirectoryMessage(title, description)
+    ?? clinicalDirectoryMessage(title) ?? clinicalDirectoryMessage(description);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
