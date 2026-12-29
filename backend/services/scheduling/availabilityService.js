@@ -114,7 +114,8 @@ function intervalsCover(intervals, s, e) {
 /**
  * Expand a recurrence_rule into busy instances overlapping [fromMs, toMs].
  * `anchorMs`/`durationMs` describe the series' first occurrence. Falls back to the single
- * stored interval if the rule is absent or unparseable (so we never drop busy).
+ * stored interval if the rule is absent or unparseable. Matching requires
+ * complete expansion and declines to suggest work if the calendar is uncertain.
  *
  * `timezone` (optional, from the row's stored zone) makes the expansion WALL-CLOCK correct
  * across DST: rrule iterates naive (UTC-labeled) timestamps, so a series expanded on bare
@@ -123,12 +124,13 @@ function intervalsCover(intervals, s, e) {
  * wall clock back to a real instant in the zone. With zone=UTC (legacy rows: no stored
  * timezone) this degrades to exactly the previous behavior.
  */
-function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone) {
+function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, requireComplete = false) {
   if (!rule || typeof rule !== 'string' || !rule.trim()) {
     return [{ start: anchorMs, end: anchorMs + durationMs }];
   }
   try {
     const zone = timezone && DateTime.fromMillis(anchorMs, { zone: timezone }).isValid ? timezone : 'UTC';
+    if (requireComplete && timezone && zone !== timezone) throw new Error('Invalid recurrence zone');
     const anchorWall = DateTime.fromMillis(anchorMs, { zone });
     const dtstart = new Date(Date.UTC(
       anchorWall.year, anchorWall.month - 1, anchorWall.day,
@@ -140,9 +142,12 @@ function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone) {
     // wall-clock offset (at most ±14h) since `after`/`before` compare fake-UTC stamps.
     const after = new Date(Math.max(0, fromMs - durationMs - DAY_MS));
     const before = new Date(toMs + DAY_MS);
-    const occurrences = ruleObj.between(after, before, true).slice(0, MAX_RECURRENCE_INSTANCES);
+    const occurrences = ruleObj.between(after, before, true, (_, count) => count < MAX_RECURRENCE_INSTANCES + 1);
+    if (requireComplete && occurrences.length > MAX_RECURRENCE_INSTANCES) {
+      throw new Error('Incomplete calendar series');
+    }
     const out = [];
-    for (const occ of occurrences) {
+    for (const occ of occurrences.slice(0, MAX_RECURRENCE_INSTANCES)) {
       // Fake-UTC wall clock -> real instant in the series' zone (nonexistent spring-forward
       // times shift forward; ambiguous fall-back times take the earlier offset).
       const s = DateTime.fromObject(
@@ -162,6 +167,7 @@ function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone) {
     }
     return mergeIntervals(out);
   } catch (err) {
+    if (requireComplete) throw new Error('Calendar series unavailable');
     logger.warn('[availabilityService] recurrence parse failed; treating as single occurrence', {
       rule,
       error: err.message,
@@ -653,7 +659,7 @@ async function taskIntervals(memberIds, fromMs, toMs) {
  *   Bookings on any OTHER event type still occupy the host normally.
  * @returns {Promise<{ busy: Object<string, Array<{start,end}>>, groupSeatCounts: Map<number, number> }>}
  */
-async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, excludeBookingId, groupEventTypeId = null }) {
+async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, excludeBookingId, groupEventTypeId = null, requireComplete = false }) {
   const busy = {};
   const groupSeatCounts = new Map();
   const groupTimes = groupEventTypeId ? [] : null;
@@ -730,7 +736,7 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   for (const blk of blocksRec || []) {
     if (!busy[blk.user_id]) continue;
     const startMs = Date.parse(blk.start_at);
-    busy[blk.user_id].push(...expandRecurrence(blk.recurrence_rule, startMs, Date.parse(blk.end_at) - startMs, fromMs, toMs, blk.timezone));
+    busy[blk.user_id].push(...expandRecurrence(blk.recurrence_rule, startMs, Date.parse(blk.end_at) - startMs, fromMs, toMs, blk.timezone, requireComplete));
   }
 
   // 3. Home shared calendar — busy for whole-home (assigned_to null) or assigned members.
@@ -764,6 +770,25 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   }
 
   return { busy, groupSeatCounts, groupTimes };
+}
+
+/**
+ * A helper's occupied time across workplaces. Give matching only intervals,
+ * never the customer, employer, event, block title or reason. Read through
+ * the largest booking buffer on each side, then keep half-open overlaps.
+ */
+async function providerBusyIntervals(userId, fromMs, toMs) {
+  if (!userId || !Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) {
+    throw new Error('Invalid provider time range');
+  }
+  const padding = 720 * MIN_MS;
+  const { busy } = await fetchBusyByMember({
+    memberIds: [userId], ownerType: 'user', ownerId: userId,
+    fromMs: fromMs - padding, toMs: toMs + padding, requireComplete: true,
+  });
+  return mergeIntervals(busy[userId])
+    .filter(({ start, end }) => start < toMs && fromMs < end)
+    .map(({ start, end }) => ({ from: start, to: end }));
 }
 
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -914,6 +939,7 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
 }
 
 module.exports = {
+  providerBusyIntervals,
   computeSlots,
   isSlotAvailable,
   businessHosts,
