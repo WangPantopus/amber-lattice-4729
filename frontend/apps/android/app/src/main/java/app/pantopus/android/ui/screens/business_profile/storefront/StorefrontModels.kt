@@ -29,6 +29,8 @@ data class StorefrontItem(
     val quotable: Boolean,
     /** "Only at Downtown, Camas", for what isn't sold at every location. */
     val onlyAt: String? = null,
+    /** What it takes to make, where that isn't the shop's usual. */
+    val prepMinutes: Int? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -68,6 +70,24 @@ data class StorefrontItem(
     /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
     val onlyChoices: Set<String>
         get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
+
+    /** What is picked when its sheet opens: over a bag ([before]), what was chosen and is still there. */
+    fun startsWith(
+        before: BagLine?,
+        suggested: Boolean,
+    ): Set<String> =
+        when {
+            before != null -> stillThere(before.optionIds)
+            suggested -> onlyChoices
+            else -> startingChoices
+        }
+
+    /** Of what was chosen before, what each group still has and still takes. */
+    private fun stillThere(optionIds: List<String>): Set<String> =
+        choices
+            .flatMap { group ->
+                group.options.orEmpty().map { it.id }.filter { it in optionIds }.take((group.maxSelect ?: 1).coerceAtLeast(1))
+            }.toSet()
 
     /** The first group still owed a choice, or null when the item can go in the bag. */
     fun missing(optionIds: Set<String>): CatalogModifierGroupDto? =
@@ -115,6 +135,7 @@ data class StorefrontItem(
             booking = booking,
             quotable = quotable,
             onlyAt = onlyAt,
+            prepMinutes = dto.prepMinutes,
         )
     }
 }

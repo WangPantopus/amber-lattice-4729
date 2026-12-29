@@ -11,6 +11,10 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const blockService = require('../blockService');
 const rules = require('./rules');
+const linkEnd = require('./linkEnd');
+const hearAgain = require('./hearAgain');
+const season = require('./season');
+const dayTime = require('./dayTime');
 const again = require('./again');
 const store = require('./store');
 const words = require('./words');
@@ -228,7 +232,7 @@ async function householdPage(booking, given = null) {
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
-      can_change_email: !['cancelled', 'declined'].includes(booking.status), email_change: await links.pending(booking, day) },
+      can_change_email: !['cancelled', 'declined'].includes(booking.status), email_change: await links.pending(booking, day), link_text: await linkEnd.text(booking, day) },
     day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open'].includes(day.status) && taking,
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
       card: forming ? commitmentCard(day, committedIn(rowsOf.get(String(day.id)) || [])) : null },
@@ -258,7 +262,7 @@ async function householdPage(booking, given = null) {
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
     pay: payView(booking),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
-    receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season,
+    receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season, reminder: await season.view(booking, day), hear_again: await hearAgain.view(booking, day, crewName),
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
     calendar: reserved && booking.status !== 'new_dates' && !rules.workDone(booking) ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
@@ -420,10 +424,13 @@ async function accessFor(day, userId) {
 const GROUPS = [['needs_reply', 'Needs a reply'], ['waiting', 'Waiting for resident'], ['ready', 'Ready for visit'], ['reserved', 'Reserved'], ['reported', 'Work reported'], ['waitlist', 'Waitlist'], ['ended', 'Closed']];
 
 /** The route on one date: its stops in order, and the homes kept off it. */
-function routeOn(date, rows, homeOf) {
+async function routeOn(date, rows, homeOf, day) {
   const here = rows.filter((b) => b.service_date === date && (rules.ON_ROUTE.includes(b.status) || rules.workDone(b)) && !b.missed_at).sort(byRoute);
   const active = here.filter((b) => b.hold_state !== 'failed' || rules.workDone(b));
-  return { date, date_text: rules.formatDay(date, { long: true }), stops: active.map((b) => homeOf.get(b.id)), off_route: here.filter((b) => !active.includes(b)).map((b) => homeOf.get(b.id)),
+  // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
+  const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
+  const { time, homes } = dayTime.routeTime(date, active, day, { taking: bookings.isTaking(day), places: Math.max(0, day.capacity - committedIn(rows)), shortText: next ? await extras.shortText(next, day) : null });
+  return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: here.filter((b) => !active.includes(b)).map((b) => homeOf.get(b.id)),
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }
 
@@ -454,14 +461,14 @@ async function crewDay(dayId, userId) {
     assigned_user_ids: day.assigned_user_ids, price_options: day.price_options, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => h.state.group === key) })).filter((g) => g.homes.length),
-    routes: dates.map((date) => routeOn(date, rows, homeOf)).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
+    routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
     can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && paid.open && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
       move: reader.canEdit && Boolean(day.confirmed_at) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
     cancel_text: words.callOff(day, rows), paid_routes: paid, rain_check: reader.canEdit ? await rainCheck(day) : null,
-    past_customers: reader.canEdit && bookings.isTaking(day) ? (await require('./changes').pastCustomers(day)).length : 0,
+    past_customers: reader.canEdit ? await hearAgain.count(day) : 0,
     invitations_opened: count || 0,
   };
 }

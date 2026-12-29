@@ -551,5 +551,5 @@ async function purchaseOf(payment) {
 module.exports = {
   escapeText, isClaimed, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
   KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
-  guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
+  guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256, keys,
 };
