@@ -95,6 +95,8 @@ function ShopRow({ shop, words }: { shop: NearbyShop; words: string }) {
   );
 }
 
+/** A phone types ’ where a computer types ': one watch, as it is to the server (watchPlaces.js). */
+const plain = (words?: string | null) => sameText(words).replace(/[’‘ʼ`´]/g, "'");
 const endsOn = (watch: SavedSearch) => Date.parse(watch.created_at) + WATCH_DAYS * DAY;
 const shortDay = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
@@ -107,7 +109,7 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
   const watches = useQuery({ queryKey: WATCHES_KEY, queryFn: async () => (await listings.getSavedSearches({ shops: 1 })).searches, refetchOnMount: 'always' });
   // Without a point there is nothing to watch around.
   if (!point || q.length < 2) return null;
-  const watch = watches.data?.find((one) => sameText(one.query) === sameText(q) && endsOn(one) > Date.now()) ?? null;
+  const watch = watches.data?.find((one) => plain(one.query) === plain(q) && endsOn(one) > Date.now()) ?? null;
   // One around another area looks there, not here; watching here moves it.
   const elsewhere = watch?.latitude != null && watch.longitude != null && metresBetween(watch.latitude, watch.longitude, point.lat, point.lng) > METRES_A_MILE;
   const change = async (run: () => Promise<unknown>) => {

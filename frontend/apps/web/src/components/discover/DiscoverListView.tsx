@@ -21,6 +21,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import ItemResults, { ItemResult, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
 import FewFound, { useNearbyShops } from '@/components/storefront/FewFound';
 import { sameText } from '@/components/saved/SaveSearchDialog';
+import { plainText } from '@/lib/searchText';
 import ChangeLocationModal from '@/components/hub/ChangeLocationModal';
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { closestNearLine } from '@/components/businessMap/format';
@@ -186,8 +187,9 @@ export default function DiscoverListView({
   const firstItems = thing.items.filter((item) => itemFitsIntent(item, intent) && (!filters.openNow || item.business.open_now === true)).slice(0, FIRST_ITEMS);
   // Little to buy near there: a few shops to try and "Watch for this" (storefront/FewFound). What it names isn't listed again.
   // Not for words that ask for businesses, a kind of them or one by its name: the lists here answer those.
-  const asked = sameText(debouncedQuery);
-  const byName = [...results, ...nearby.places].some(({ name }) => sameText(name) === asked || (asked.includes(' ') && sameText(name).startsWith(asked)));
+  // However it was typed: "Tany's" is "TANY’S".
+  const asked = plainText(sameText(debouncedQuery));
+  const byName = [...results, ...nearby.places].map(({ name }) => plainText(sameText(name))).some((name) => name === asked || (asked.includes(' ') && name.startsWith(asked)));
   const few = !showLoading && !error && thing.few && !thing.namesBusiness && !byName && !intent && filterCount === 0 && !filters.openNow;
   const shops = useNearbyShops({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, few);
   const places = nearby.places.filter((place) => !shops.shops.some((shop) => shop.id === place.id));
