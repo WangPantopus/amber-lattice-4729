@@ -702,15 +702,19 @@ router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_
   try {
     const { businessId } = req.params;
     if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const acting = await actingFor(req, res, 'finance.manage');
+    if (!acting) return;
     if (req.body.tips_on && !(await isFeatureEnabled('business_invoice_tips', String(businessId)))) {
       return res.status(422).json({ error: "Tips aren't available for this business yet.", code: 'TIPS_UNAVAILABLE' });
     }
     const { error } = await supabaseAdmin.from('BusinessProfile').update({ counter_qr_tips_on: req.body.tips_on }).eq('business_user_id', businessId);
     if (error) throw error;
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.counter_qr_tips', metadata: { tips_on: req.body.tips_on } });
-    // The same shape as GET, so the apps don't read it again.
-    res.json((await counterQrView(businessId)) || { tips_on: req.body.tips_on });
+    // The setting was saved. Only return the full GET response if this actor
+    // can also read Money. A failed permission refresh leaves just the receipt.
+    const mayRead = await seesMoney(acting, businessId).catch(() => false);
+    const view = mayRead ? await counterQrView(businessId) : null;
+    res.json(view || { tips_on: req.body.tips_on });
   } catch (err) {
     sendError(res, err, 'Failed to change the counter QR', 'Counter QR change error');
   }
