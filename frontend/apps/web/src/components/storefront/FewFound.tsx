@@ -7,11 +7,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellRing, ExternalLink, MapPin, Navigation } from 'lucide-react';
+import { Bell, BellRing, ExternalLink, MapPin, Navigation, Phone } from 'lucide-react';
 import { businesses, listings, type NearbyShop, type SavedSearch } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import { groupOf } from '@/components/businessMap/groups';
-import { metresBetween, monthYear, websiteHref } from '@/components/businessMap/format';
+import { metresBetween, monthYear, phoneDisplay, websiteHref } from '@/components/businessMap/format';
 import { sameText } from '@/components/saved/SaveSearchDialog';
 import { savedChanged, savedHref } from '@/components/saved/saved';
 import { listingMapHref } from '@/lib/doorway';
@@ -58,8 +58,8 @@ function ShopRow({ shop, words }: { shop: NearbyShop; words: string }) {
   const kind = groupOf(shop.group);
   const Icon = kind.icon;
   const site = shop.website ? websiteHref(shop.website) : null;
-  // An older listing says how old it is: the shop may have changed since.
-  const listed = shop.listed_on && Date.now() - Date.parse(shop.listed_on) > 365 * DAY ? monthYear(shop.listed_on) : null;
+  // How old what is said here is: the shop may have changed since.
+  const listed = monthYear(shop.listed_on);
   const facts = [shop.category, `${shop.distance_miles < 0.1 ? 'Under 0.1' : shop.distance_miles} mi`,
     shop.open_now === true ? 'Open now' : shop.open_now === false ? 'Closed now' : null].filter(Boolean).join(' · ');
   return (
@@ -79,6 +79,12 @@ function ShopRow({ shop, words }: { shop: NearbyShop; words: string }) {
         {site && (
           <a href={site} target="_blank" rel="noopener noreferrer" className={quiet} aria-label={`${shop.name}’s website (opens in a new tab)`}>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Website
+          </a>
+        )}
+        {/* Without a website, the one other way to ask them. */}
+        {!site && shop.phone_e164 && (
+          <a href={`tel:${shop.phone_e164}`} className={quiet} aria-label={`Call ${shop.name}, ${phoneDisplay(shop.phone_e164)}`}>
+            <Phone className="h-3.5 w-3.5" aria-hidden="true" /> Call
           </a>
         )}
         <MapsButton place={{ latitude: shop.lat, longitude: shop.lng, name: shop.name }} className={quiet} label={`Directions to ${shop.name}`}>
