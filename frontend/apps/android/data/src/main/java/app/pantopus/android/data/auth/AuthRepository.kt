@@ -1382,6 +1382,9 @@ class AuthRepository
         private fun shouldEraseReports(reason: SessionEndReason?): Boolean =
             reason == null || reason.code in ERASE_REASONS || reason.discardsReports
 
+        private fun accountRemovalPending(generation: Long): Boolean =
+            lockdownGeneration == generation || deletionGeneration == generation
+
         private suspend fun stopReports(erase: Boolean) {
             // A failure cleaning local files must not strand the session or skip other device cleanup.
             runCatching {
@@ -1421,8 +1424,7 @@ class AuthRepository
                             val refresh = tokenStorage.refreshToken()
                             val userId = (_state.value as? State.SignedIn)?.user?.id ?: tokenStorage.userId()
                             // Settle outgoing work before its credentials can be replaced or removed.
-                            val erase = shouldEraseReports(reason) || lockdownGeneration == generation || deletionGeneration == generation
-                            stopReports(erase)
+                            stopReports(shouldEraseReports(reason) || accountRemovalPending(generation))
                             socketManager.disconnect()
                             tokenStorage.clear()
                             sessionGeneration++

@@ -92,16 +92,8 @@ class TokenAuthenticator
                     when (val outcome = runBlocking { authRepositoryProvider.get().refreshTokens() }) {
                         is AuthRepository.RefreshOutcome.Rotated ->
                             return response.request.withBearer(outcome.accessToken)
-                        is AuthRepository.RefreshOutcome.AuthRejected -> {
-                            val original = SessionEndReason.fromCode(peekErrorCode(response))
-                            // Either response can be the one that ends access to saved work.
-                            when {
-                                original.discardsReports != outcome.reason.discardsReports ->
-                                    if (original.discardsReports) original else outcome.reason
-                                original.isSecurity && !outcome.reason.isSecurity -> original
-                                else -> outcome.reason
-                            }
-                        }
+                        is AuthRepository.RefreshOutcome.AuthRejected ->
+                            signOutReason(SessionEndReason.fromCode(peekErrorCode(response)), outcome.reason)
                         AuthRepository.RefreshOutcome.Transient ->
                             // Offline/timeout/5xx — do NOT sign out. Surface the
                             // failure as a NON-RETRIABLE network error so callers /
@@ -118,6 +110,17 @@ class TokenAuthenticator
             }
             return null
         }
+
+        // Either response can be the one that ends access to saved work.
+        private fun signOutReason(
+            original: SessionEndReason,
+            refresh: SessionEndReason,
+        ): SessionEndReason =
+            when {
+                original.discardsReports != refresh.discardsReports -> if (original.discardsReports) original else refresh
+                original.isSecurity && !refresh.isSecurity -> original
+                else -> refresh
+            }
 
         private fun Request.withBearer(token: String): Request? {
             val guard = tag(AuthenticatedDispatchGuard::class.java) ?: return newBuilder().header("Authorization", "Bearer $token").build()
