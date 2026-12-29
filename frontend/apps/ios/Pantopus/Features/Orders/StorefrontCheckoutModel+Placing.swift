@@ -81,7 +81,8 @@ extension StorefrontCheckoutModel {
             return
         }
         guard let payment = answer.payment else {
-            finish(answer.order)
+            // Not sent yet, with no card to ask for: it stays on file with its bag, and the same tap goes on with it (`unknownOrder`).
+            if answer.order.became == .in { finish(answer.order) }
             return
         }
         // Written down by now (`send`): from here on the order can always be asked about.
@@ -109,7 +110,8 @@ extension StorefrontCheckoutModel {
         let contents = bag?.contents
         var sent = attempt
         if sent.orderId == nil {
-            sent.contents = sent.contents == nil || sent.contents == contents ? contents : StorefrontBag.Attempt.unsure
+            let wentOut = bag?.attempt?.requestId == attempt.requestId
+            sent.contents = wentOut && sent.contents != contents ? StorefrontBag.Attempt.unsure : contents
         }
         bags.setAttempt(sent, businessId: businessId)
         let answer: StorefrontOrderPlacedResponse = try await StorefrontAPI.send(
@@ -187,7 +189,8 @@ extension StorefrontCheckoutModel {
     func finish(_ order: StorefrontOrderDTO) {
         NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
         if owner == bags.account, let started = bag?.attempt, started.orderId == order.id {
-            guard started.contents == nil || started.contents == bag?.contents else {
+            // One begun by an app from before this says nothing of its bag: that one may have changed since, and stays.
+            guard started.contents == bag?.contents else {
                 offFile(order.id)
                 notice = Self.wentThrough
                 return
