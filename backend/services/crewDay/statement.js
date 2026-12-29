@@ -106,7 +106,7 @@ function statementOf(day, homes) {
     title: day.title, visit_text: rules.formatDay(day.service_date, { long: true }), state: { key, title: nobodyPaid ? 'Estimated payout' : 'Your payout', amount_cents: net, text: when },
     lines: [...lines, { key: 'net', label: nobodyPaid ? 'You\'d get' : 'You get', amount_cents: net }],
     tax: taxed.length ? { amount_cents: add(taxed, 'tax_cents'), text: `${m(add(taxed, 'tax_cents'))} of sales tax is inside this. You report and pay it.${counted.some((one) => one.refunded_cents > 0) ? ' Homes that got money back aren\'t in it.' : ''}` } : null,
-    delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${waitsFor(late)}. ${counted.length > late.length ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
+    delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${waitsFor(late)}. ${counted.length > late.length && !late.some((one) => one.payout.text === LOOKED_AT) ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
     open: open.length ? { homes: open.length, amount_cents: add(open, 'paid_cents'), text: `${homesText(open.length)} ${open.length === 1 ? 'hasn\'t' : 'haven\'t'} paid yet, and ${open.length === 1 ? 'isn\'t' : 'aren\'t'} counted here.` } : null,
     homes,
   };

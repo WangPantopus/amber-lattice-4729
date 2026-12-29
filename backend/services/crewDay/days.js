@@ -21,6 +21,7 @@ const rules = require('./rules');
 const store = require('./store');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const RAIN_WITHIN_DAYS = 14;
@@ -392,6 +393,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
+  pilot.mustTake('crew', day);
   parseForm({}, day); // still ahead, with booking open long enough
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
   const now = new Date().toISOString();
@@ -434,9 +436,12 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
     // Said for the day it repeats, about the same work: it still holds.
     if (previous.pilot?.not_taxed && previous.service === form.service && !form.tax_rate_bp && body.not_taxed === undefined) form.pilot.not_taxed = true;
   }
-  // While paid routes are closed the day stays the draft it is.
-  const opens = Boolean(body.open) && !operatorId && (await paidRoutes.view('crew')).open;
-  if (opens) mustSayTax(form, 'day');
+  // While paid routes are closed, or closed for this crew, the day stays the draft it is.
+  const opens = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  if (opens) {
+    pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
+    mustSayTax(form, 'day');
+  }
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });

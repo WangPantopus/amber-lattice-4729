@@ -19,6 +19,7 @@ const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
 const { CrewDayError } = require('../services/crewDay/rules');
+const pilot = require('../services/crewDay/pilot');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -27,7 +28,7 @@ const crewId = (req) => { if (!/^[0-9a-f-]{36}$/i.test(req.params.businessId)) t
 router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'), { userId: req.user.id, find: typeof req.query.find === 'string' && req.query.find.trim() ? req.query.find : null })));
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
-router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
+router.get('/exposure', answer('admin_exposure', async () => ({ ...await paidRoutes.exposure(), pilot: pilot.configured() })));
 // When each crew is paid out: its routes and why each counts or doesn't, and what a person decided.
 router.get('/payouts', answer('admin_payouts', () => payouts.list()));
 router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => ({ crew: await payouts.pageOf(crewId(req)) })));
