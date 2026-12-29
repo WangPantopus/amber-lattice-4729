@@ -350,9 +350,10 @@ final class CrewDayReports {
     /// safety's sake take it with them: somebody else may hold this device.
     private var leavesNothing: Bool {
         if AuthManager.shared.didSignOutDeliberately { return true }
+        // Only an ordinary end keeps it: a refused proof, a removed device and any reason this list doesn't name clear it.
         switch AuthManager.shared.sessionEndReason {
-        case .tokenReuse, .deviceMismatch, .deviceRevoked, .sessionRevoked, .accountDeletionUnconfirmed: return true
-        case .sessionExpiredInactive, .expired, .dpopRequired, .dpopInvalid, .dpopReplay, .resumeGrantInvalid, nil: return false
+        case .expired, .sessionExpiredInactive, .resumeGrantInvalid, nil: return false
+        default: return true
         }
     }
 
