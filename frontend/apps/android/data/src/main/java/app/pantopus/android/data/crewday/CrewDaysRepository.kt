@@ -4,6 +4,7 @@ package app.pantopus.android.data.crewday
 
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
@@ -11,6 +12,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
 import app.pantopus.android.data.api.models.crewday.CrewDayQuestionDto
@@ -166,7 +168,15 @@ open class CrewDaysRepository
             body: CrewDayExtraAnswerBody,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerExtra(id, body) }
 
-        open suspend fun looksGood(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id) }
+        open suspend fun looksGood(
+            id: String,
+            yes: CrewDayChargeOkDto? = null,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id, CrewDayPayBody(yes)) }
+
+        open suspend fun pay(
+            id: String,
+            yes: CrewDayChargeOkDto,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.pay(id, CrewDayPayBody(yes)) }
 
         open suspend fun reportProblem(
             id: String,
