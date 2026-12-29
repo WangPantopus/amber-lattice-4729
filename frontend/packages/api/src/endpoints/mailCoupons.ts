@@ -61,7 +61,7 @@ export interface OfferRedemptionView {
   /** Pass this as `offer_redemption_id` to a business checkout. */
   id: string;
   status: 'clipped' | 'reserved' | 'redeemed' | 'expired' | 'cancelled';
-  /** While a checkout holds it (ten minutes); null otherwise. */
+  /** Until when a checkout holds it. Null when nothing does, and while an order that was sent has it: then nobody knows until when. */
   reserved_until: string | null;
   redeemed_at: string | null;
   discount_applied_cents: number | null;
