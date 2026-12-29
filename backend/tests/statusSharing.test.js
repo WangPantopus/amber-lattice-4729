@@ -132,9 +132,9 @@ describe('GET /status/:token', () => {
       title: 'Walk my dog',
       status: 'assigned',
       helper_eta_minutes: 12,
-      urgent_details: { current_fulfillment_status: 'on_the_way', fulfillment_status_updated_at: '2026-03-06T09:59:00Z' },
-      helper_location_updated_at: '2026-03-06T10:00:00Z',
-      updated_at: '2026-03-06T10:00:00Z',
+      urgent_details: { current_fulfillment_status: 'on_the_way', fulfillment_status_updated_at: new Date(Date.now() - 60000).toISOString() },
+      helper_location_updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
       status_share_token: token,
       status_share_expires_at: new Date(Date.now() + 86400000).toISOString(), // 24h from now
       accepted_by: 'helper-1',

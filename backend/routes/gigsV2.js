@@ -330,8 +330,10 @@ router.get('/status/:token', async (req, res) => {
     }
     const departure = currentDeparture(current);
     const located = timestampMicros(current.helper_location_updated_at);
+    // Match the shared page's five-minute window, including on older clients.
+    const nowMicros = BigInt(Date.now()) * 1000n;
     const hasCurrentEstimate = departure && located != null && located >= departure.departed
-      && located <= BigInt(Date.now()) * 1000n && current.helper_eta_minutes != null;
+      && located <= nowMicros && nowMicros - located < 300_000_000n && current.helper_eta_minutes != null;
     // Limited shared status: excludes IDs, addresses, exact coordinates and payment details.
     return res.status(200).json({
       title: current.title,
