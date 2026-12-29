@@ -123,8 +123,9 @@ function suggestsAbsence(text) {
   const words = text.toLowerCase().replace(/[\p{Cf}]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\b(?:haul|take|carry|throw|cart)(?: it| them)? away\b/g, ' ');
   return /\b(?:away|out of (?:town|the country)|house ?sit\w*|(?:on|during|for) (?:our |my |a )?(?:vacation|holiday|trip))\b/.test(words)
-    || /\b(?:we|i)(?: re| m| are| am| ll be| will be) (?:gone|not home)\b/.test(words)
-    || /\b(?:no ?(?:one|body)|none of us)(?: is| s| will be)? (?:home|there|in)\b/.test(words)
+    || /\b(?:we|i)(?: re| m| are| am| ll be| will be) (?:gone|not (?:at )?home|not there)\b/.test(words)
+    || /\b(?:won ?t|will not|can ?t|cannot) be (?:at home|home|there)\b/.test(words)
+    || /\b(?:no ?(?:one|body)|none of us)(?: is| s| will be| is going to be)? (?:at home|home|there|in)\b/.test(words)
     || /\b(?:(?:vacant|empty|unoccupied) (?:house|home|apartment)|(?:house|home|apartment) (?:is|will be|s) (?:vacant|empty|unoccupied))\b/.test(words);
 }
 
