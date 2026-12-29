@@ -9,13 +9,12 @@
  *  - A standard home gets the crew's listed price at once. Anything the crew marked for its own look goes to it, with a
  *    time to answer by.
  *  - Every quote is kept as it was sent (the 'quote_sent' events), with when it was accepted. A message never changes a
- *    price: extra work stands as a proposal until the household approves its new total and the card covers it.
+ *    price: extra work is a proposal of its own (./extras.js).
  *  - Leaving is free until the crew starts the work, and nobody else's price moves.
  *
  * `who` is whoever is asking for the household: { userId } signed in, or { token } by the private link.
  */
 
-const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -622,59 +621,6 @@ async function offerSpots(dayId) {
   return offered;
 }
 
-// ── Extra work ─────────────────────────────────────────────────
-
-/** POST /bookings/:id/extra { description, amount_cents }: more work, as a proposal. The agreement stands until it is approved. */
-async function proposeExtra(bookingId, userId, body = {}) {
-  const { booking, day } = await crewBooking(bookingId, userId);
-  if (!rules.ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
-  if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
-  const description = text(body.description, 200);
-  if (!description) throw invalid('Say what the extra work is.', 'description');
-  const amount = Number(body.amount_cents);
-  if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  const extra = { id: crypto.randomUUID(), description, amount_cents: amount, total_cents: booking.price_cents + amount, status: 'open', sent_at: nowIso() };
-  const updated = await transition(booking, rules.ON_ROUTE, { extra }, (q) => q.eq('price_cents', booking.price_cents));
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: extra, visibleTo: 'both' });
-  await notices.extraProposed(day, updated).catch(() => {});
-  return updated;
-}
-
-/** DELETE /bookings/:id/extra: the crew takes its proposal back. */
-async function withdrawExtra(bookingId, userId) {
-  const { booking, day } = await crewBooking(bookingId, userId);
-  if (booking.extra?.status !== 'open') return booking;
-  const updated = await transition(booking, [booking.status], { extra: { ...booking.extra, status: 'withdrawn', answered_at: nowIso() } }, (q) => q.eq('extra->>id', booking.extra.id).eq('extra->>status', 'open'));
-  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_withdrawn', data: { id: booking.extra.id }, visibleTo: 'both' });
-  return updated;
-}
-
-/** POST /bookings/:id/extra-answer { id, approve, total_cents }: the household's own yes, for exactly the total it saw. */
-async function answerExtra(bookingId, who, body = {}) {
-  const { booking, day } = await householdBooking(bookingId, who);
-  const { extra } = booking;
-  if (typeof body.approve !== 'boolean') throw invalid('Approve or keep the original.', 'approve');
-  if (extra && extra.id === body.id && extra.status === (body.approve ? 'approved' : 'declined')) return booking;
-  if (!extra || extra.id !== body.id || extra.status !== 'open' || !rules.ON_ROUTE.includes(booking.status)) {
-    throw new CrewDayError(409, 'CHANGED', 'This proposal is no longer open. Refresh to see where it stands.');
-  }
-  const answered = { ...extra, status: body.approve ? 'approved' : 'declined', answered_at: nowIso() };
-  let updated;
-  if (body.approve) {
-    if (Number(body.total_cents) !== extra.total_cents) throw new CrewDayError(409, 'QUOTE_CHANGED', 'The new total changed. Check it and approve again.');
-    updated = await money.changeTotal(booking, day, { price_cents: extra.total_cents, tax_cents: rules.taxInside(extra.total_cents, day.tax_rate_bp), extra: answered,
-      line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
-      consent_text: cards.extraConsent(day, booking, extra), consent_at: nowIso() });
-    if (!updated) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
-  } else {
-    updated = await transition(booking, rules.ON_ROUTE, { extra: answered }, (q) => q.eq('extra->>id', extra.id).eq('extra->>status', 'open'));
-  }
-  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.approve ? 'extra_approved' : 'extra_declined',
-    data: { id: extra.id, total_cents: updated.price_cents }, visibleTo: 'both' });
-  await notices.extraAnswered(day, updated).catch(() => {});
-  return updated;
-}
-
 // ── After it is reserved ───────────────────────────────────────
 
 /** PUT /bookings/:id/access { note }: gate codes and the like, asked for only after booking; an empty note takes them back. */
@@ -719,6 +665,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, proposeExtra, withdrawExtra, answerExtra, access: setAccess, shareAddress, remindNextSeason, useCard,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, remindNextSeason, useCard,
   dismiss, detailsLabel, text,
 };

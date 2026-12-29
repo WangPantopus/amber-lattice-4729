@@ -73,11 +73,20 @@ async function settle(booking, day, operatorId, resolution, note, fields = {}) {
 
 /** Money back, after the charge: all of it, or part (the crew's share is priced again for what is left). */
 async function refundPaid(booking, amount, operatorId) {
-  const payment = (await money.paymentsOf([booking])).get(String(booking.id));
-  if (!payment) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
-  const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: amount >= payment.amount_total - (payment.refunded_amount || 0) ? null : amount,
-    reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true, requestId: crypto.randomUUID(), description: 'Crew Day support refund' });
-  if (!result?.success) throw new CrewDayError(502, 'REFUND_FAILED', "The refund didn't go through. Check the payment and try again.");
+  // The latest extra first, the visit's own payment last.
+  const payments = [...((await money.paymentsOf([booking])).get(String(booking.id)) || [])].reverse();
+  if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
+  let left = amount;
+  for (const payment of payments) {
+    const kept = payment.amount_total - (payment.refunded_amount || 0);
+    const part = Math.min(left, kept);
+    if (part <= 0) continue;
+    // eslint-disable-next-line no-await-in-loop -- a payment or two
+    const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === kept ? null : part,
+      reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true, requestId: crypto.randomUUID(), description: 'Crew Day support refund' });
+    if (!result?.success) throw new CrewDayError(502, 'REFUND_FAILED', "The refund didn't go through. Check the payment and try again.");
+    left -= part;
+  }
 }
 
 /** POST /api/admin/crew-days/bookings/:id/problem { action: note|release|refund|resolve, amount_cents?, note } */
@@ -132,6 +141,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (total < 50) throw invalid('A card can\'t be charged less than $0.50. Take a little less off, or cancel the whole charge.', 'amount_cents');
   const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), charge_due_at: nowIso(),
     line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });
+  // Its holds were for more: they are let go, the extras' with them, and what is left is one charge.
   await money.letGo(lowered);
   const after = await money.charge(await bookings.loadBooking(lowered.id), { reason: 'lowered' });
   await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` We charged ${rules.formatReceipt(total)} to ${cards.label(after)}.` : ''}`);
