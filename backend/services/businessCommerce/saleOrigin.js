@@ -29,10 +29,16 @@ const mac = (key, text) => crypto.createHmac('sha256', key).update(`${PURPOSE}${
 /** The person in a mark: enough to tell them from another, and not their id. */
 const personIn = (key, userId) => mac(key, `person:${String(userId).toLowerCase()}`).slice(0, 22);
 
-/** A mark for one shop shown to one signed-in person; null where there is nobody to bind it to. */
+/** A mark for one shop shown to one signed-in person; null where there is nobody to bind it to, or no key: a search answers all the same. */
 function markFor({ businessId, channel, userId, locationId = null, now = Date.now() }) {
   if (!businessId || !userId || !CHANNELS.has(channel)) return null;
-  const [key] = guestCheckout.keys();
+  let key;
+  try {
+    [key] = guestCheckout.keys();
+  } catch (err) {
+    logger.warn('saleOrigin.no_mark', { error: err.message });
+    return null;
+  }
   const body = Buffer.from(JSON.stringify({ b: String(businessId).toLowerCase(), c: channel, u: personIn(key, userId), t: now,
     ...(locationId ? { l: String(locationId).toLowerCase() } : {}) })).toString('base64url');
   return `${body}.${mac(key, body)}`;
