@@ -389,13 +389,35 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
 
 // A failed calendar read is not evidence that someone is free. Also refuse
 // incomplete result sets if the database API capped a busy interval query.
+function scheduleUnavailable() {
+  return Object.assign(new Error('We couldn’t check this schedule. Please try again.'), {
+    statusCode: 503, code: 'SCHEDULE_UNAVAILABLE',
+  });
+}
+
 function checked({ data, error, count }) {
-  if (error || (count != null && count !== data?.length)) {
-    throw Object.assign(new Error('We couldn’t check this schedule. Please try again.'), {
-      statusCode: 503, code: 'SCHEDULE_UNAVAILABLE',
-    });
-  }
+  if (error || (count != null && count !== data?.length)) throw scheduleUnavailable();
   return data;
+}
+
+// A whole team can have more active assignments or shift rules than one
+// database response permits. Page by stable id, not offset. If a read fails
+// or the remaining count changes, never offer a partial calendar.
+async function calendarRows(query) {
+  const rows = [];
+  let total;
+  do {
+    let page = query().order('id');
+    if (rows.length) page = page.gt('id', rows[rows.length - 1].id);
+    const { data, count, error } = await page;
+    if (total === undefined) total = count;
+    if (error || !Array.isArray(data) || !Number.isSafeInteger(count)
+      || count !== total - rows.length || data.length > count || (count > 0 && !data.length)) {
+      throw scheduleUnavailable();
+    }
+    rows.push(...data);
+  } while (rows.length < total);
+  return rows;
 }
 
 // Match only calendar dates that could affect the requested window. Leave a
@@ -499,15 +521,15 @@ async function schedulesSetBy(userIds, dates) {
   const byId = new Map(schedules.map(schedule => [schedule.id, { ...schedule, rules: [], overrides: [] }]));
   const ids = [...byId.keys()];
   const [rules, overrides] = await Promise.all([
-    supabaseAdmin.from('AvailabilityRule')
-      .select('schedule_id, weekday, start_time, end_time, created_at', { count: 'exact' }).in('schedule_id', ids),
+    calendarRows(() => supabaseAdmin.from('AvailabilityRule')
+      .select('id, schedule_id, weekday, start_time, end_time, created_at', { count: 'exact' }).in('schedule_id', ids)),
     // Service setup only asks whether schedules exist, without querying a slot range.
-    dates ? supabaseAdmin.from('AvailabilityOverride')
-      .select('schedule_id, date, is_unavailable, start_time, end_time', { count: 'exact' })
-      .in('schedule_id', ids).gte('date', dates.first).lte('date', dates.last) : { data: [] },
+    dates ? calendarRows(() => supabaseAdmin.from('AvailabilityOverride')
+      .select('id, schedule_id, date, is_unavailable, start_time, end_time', { count: 'exact' })
+      .in('schedule_id', ids).gte('date', dates.first).lte('date', dates.last)) : [],
   ]);
-  for (const rule of checked(rules)) byId.get(rule.schedule_id).rules.push(rule);
-  for (const day of checked(overrides)) byId.get(day.schedule_id).overrides.push(day);
+  for (const rule of rules) byId.get(rule.schedule_id).rules.push(rule);
+  for (const day of overrides) byId.get(day.schedule_id).overrides.push(day);
   const set = [...byId.values()].filter(schedule => schedule.edits?.length || !isUntouchedSchedule(schedule));
   return new Map(set.map(schedule => [schedule.user_id, schedule]));
 }
@@ -591,12 +613,12 @@ async function taskIntervals(memberIds, fromMs, toMs) {
   // Read unresolved payments first. If one becomes an assignment between
   // reads we can see it twice, but cannot lose it between those two states.
   // Expiry alone does not settle a payment, including while canceling.
-  const held = checked(await supabaseAdmin.from('GigPaymentAcceptance')
-    .select(`payee_id, gig_id, gig:Gig!inner(${TASK_TIME}), bid:GigBid!inner(gig_id, user_id, starts_at, ends_at)`, { count: 'exact' })
+  const held = await calendarRows(() => supabaseAdmin.from('GigPaymentAcceptance')
+    .select(`id, payee_id, gig_id, gig:Gig!inner(${TASK_TIME}), bid:GigBid!inner(gig_id, user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('payee_id', memberIds).in('state', ['initializing', 'pending', 'canceling'])
     .eq('gig.status', 'open').eq('bid.status', 'pending_payment'));
-  const assigned = checked(await supabaseAdmin.from('Gig')
-    .select(`accepted_by, ${TASK_TIME}, bids:GigBid(user_id, starts_at, ends_at)`, { count: 'exact' })
+  const assigned = await calendarRows(() => supabaseAdmin.from('Gig')
+    .select(`id, accepted_by, ${TASK_TIME}, bids:GigBid(user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('accepted_by', memberIds).in('status', ['assigned', 'in_progress'])
     .in('bids.user_id', memberIds).in('bids.status', ['accepted', 'assigned']));
   const intervals = [];
