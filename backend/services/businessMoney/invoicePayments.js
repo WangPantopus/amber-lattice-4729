@@ -362,9 +362,9 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         if (intent.amount === priced.total_cents && (existing.tip_cents || 0) === tip && intent.client_secret
           && couponOf(existing) === (coupon?.redemption.id || null) && (!crewDayBasis || existing.fee_basis === crewDayBasis)) {
           if (guest) await guestCheckout.correctPayment(existing.id, guest);
-          // The same sheet again: its hold on the coupon starts over.
-          await holdCoupon(coupon, { paymentId: existing.id, paymentIntentId: existing.stripe_payment_intent_id }, invoice, viewer, { letGo: false });
-          return sheetFor(existing, intent.client_secret, priced, invoice);
+          // Reopening a sheet keeps its original coupon deadline and version.
+          const version = await holdCoupon(coupon, { paymentId: existing.id, paymentIntentId: existing.stripe_payment_intent_id }, invoice, viewer, { letGo: false });
+          return sheetFor(existing, intent.client_secret, priced, invoice, version);
         }
         // Another total or rate: this intent is let go at Stripe before another is made, or nothing is made.
         try {
@@ -458,20 +458,20 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     // The same tap twice at once gets the same intent (one idempotency key): the one that claimed it is this one too.
     const now = claimError ? null : await readInvoice(invoice.id);
     if (now && now.payment_id === made.paymentId && now.stripe_payment_intent_id === made.paymentIntentId) {
-      await holdCoupon(coupon, made, invoice, viewer);
-      return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, now);
+      const version = await holdCoupon(coupon, made, invoice, viewer);
+      return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, now, version);
     }
     await svc.cancelAuthorization(made.paymentId).catch((err) => logger.warn('invoicePayments.raced_intent_not_released', {
       invoiceId: invoice.id, paymentId: made.paymentId, error: err.message,
     }));
     throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment changed while it was starting. Try again.');
   }
-  await holdCoupon(coupon, made, invoice, viewer);
-  return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, invoice);
+  const version = await holdCoupon(coupon, made, invoice, viewer);
+  return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, invoice, version);
 }
 
 /**
- * Holds the coupon for this checkout's PaymentIntent (ten minutes; the same intent asking again starts its hold over).
+ * Holds the coupon for this checkout's PaymentIntent (ten minutes; replaying a live hold keeps the original deadline).
  * Another checkout got it first: this payment is let go at Stripe (unless `letGo` is false: a sheet already open
  * keeps its payment) and the payer is told. One coupon, one checkout.
  */
@@ -480,7 +480,7 @@ async function holdCoupon(coupon, made, invoice, _viewer, { letGo = true } = {})
   const kept = await coupons().reserve({
     redemptionId: coupon.redemption.id, paymentIntentId: made.paymentIntentId, attach: { business_invoice_id: invoice.id },
   });
-  if (kept.ok) return;
+  if (kept.ok) return kept.reservation_version;
   if (letGo) {
     await stripeService().cancelAuthorization(made.paymentId).catch((err) => logger.warn('invoicePayments.couponless_intent_not_released', {
       invoiceId: invoice.id, paymentId: made.paymentId, error: err.message,
@@ -514,7 +514,7 @@ async function checkStreetOpen(invoice) {
   }
 }
 
-async function sheetFor(payment, clientSecret, priced, invoice) {
+async function sheetFor(payment, clientSecret, priced, invoice, couponVersion) {
   let ephemeral = null;
   // A guest's sheet has no customer: there are no saved cards to show, and none is saved.
   if (payment.is_guest) payment = { ...payment, stripe_customer_id: null };
@@ -523,6 +523,7 @@ async function sheetFor(payment, clientSecret, priced, invoice) {
   }
   return {
     client_secret: clientSecret,
+    ...(couponVersion ? { coupon_reservation_version: couponVersion } : {}),
     payment_intent_id: payment.stripe_payment_intent_id || null,
     payment_id: payment.id,
     amount_cents: priced.total_cents,

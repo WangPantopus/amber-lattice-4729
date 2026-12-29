@@ -14,13 +14,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
-import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
@@ -71,7 +69,6 @@ internal fun CrewDayHomeSheet(
         "extra" -> ExtraSheet(home, working, problem, onClose, viewModel::proposeExtra)
         "on_the_way" -> ArrivingSheet(home.address?.line ?: home.label, working, problem, onClose, viewModel::onTheWay)
         "cant_get_in" -> BlockedSheet(working, problem, onClose, viewModel::cantGetIn)
-        "done" -> DoneSheet(viewModel, working, problem, onClose)
         "new_time" ->
             CrewDaySheet("Offer another time", onClose, "crewDay.newTime") {
                 CrewDayDatesForm(
@@ -232,49 +229,5 @@ private fun BlockedSheet(
         )
         CrewDayProblem(problem)
         CrewDayButton("Ask the household", { onSend(note) }, busy = working)
-    }
-}
-
-/** Photos and a summary of the finished work. The summary starts empty: the household reads what was done at its home. */
-@Composable
-private fun DoneSheet(
-    viewModel: CrewDayHomeViewModel,
-    working: Boolean,
-    problem: String?,
-    onClose: () -> Unit,
-) {
-    val photos by viewModel.photos.photos.collectAsStateWithLifecycle()
-    val reading by viewModel.photos.reading.collectAsStateWithLifecycle()
-    val summary by viewModel.summary.collectAsStateWithLifecycle()
-    var pressed by rememberSaveable { mutableStateOf(false) }
-    val missing =
-        when {
-            reading > 0 || photos.any { it.sending } -> "Your photos are still being added."
-            photos.none { it.path != null } -> "Add one to eight photos of the finished work."
-            summary.isBlank() -> "Write a short summary of the work."
-            else -> null
-        }
-    CrewDaySheet("Report the work done", onClose, "crewDay.done", subhead = "They see the first photo large, then the rest.") {
-        CrewDayPhotoPicker(photos, viewModel.photos, enabled = !working)
-        CrewDayField(
-            label = "What you did here",
-            value = summary,
-            onValue = viewModel::writeSummary,
-            placeholder = "Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.",
-            hint = "They see this and the photos, and have 24 hours to look before the charge.",
-            lines = 3,
-            enabled = !working,
-            testTag = "crewDay.done.summary",
-        )
-        CrewDayProblem(problem ?: missing.takeIf { pressed })
-        CrewDayButton(
-            "Report done",
-            {
-                pressed = true
-                if (missing == null) viewModel.reportDone()
-            },
-            Modifier.testTag("crewDay.done.send"),
-            busy = working,
-        )
     }
 }

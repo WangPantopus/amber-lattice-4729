@@ -114,11 +114,11 @@ export default function AdminCrewDaysPage() {
   return (
     <div className="min-h-screen bg-app-surface">
       <div className="flex items-center gap-3 px-4 py-3 border-b border-app-border bg-app-surface">
-        <button onClick={() => router.back()} className="p-1.5 hover:bg-app-hover rounded-lg transition" aria-label="Back"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
+        <button onClick={() => router.back()} className="grid h-11 w-11 flex-none place-items-center hover:bg-app-hover rounded-lg transition" aria-label="Back"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
         <h1 className="text-xl font-bold text-app-text flex-1">Crew Days</h1>
       </div>
 
-      <div className="max-w-3xl mx-auto p-4 pb-40 space-y-6">
+      <div className="max-w-3xl mx-auto p-4 pb-40 space-y-6 lg:max-w-6xl lg:pr-24">
         {denied ? (
           <div className="flex flex-col items-center justify-center py-24 text-center" data-testid="admin-crew-days-denied">
             <ShieldAlert className="w-14 h-14 text-app-text-muted mb-4" />
@@ -141,13 +141,13 @@ export default function AdminCrewDaysPage() {
                   placeholder="Business username"
                   aria-label="Business username"
                   autoCapitalize="none"
-                  className="flex-1 min-w-0 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text"
+                  className="min-h-11 flex-1 min-w-0 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text"
                   data-testid="admin-crew-days-crew"
                 />
                 <button
                   type="submit"
                   disabled={busy || !cleanUsername(username)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50 transition"
+                  className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50 transition"
                 >
                   <Search className="w-4 h-4" />Find
                 </button>
