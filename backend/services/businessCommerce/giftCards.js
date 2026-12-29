@@ -399,6 +399,9 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
   const pricing = require('./pricing');
   const wayIn = pricing.wayInOf(body.way_in);
   const basis = await shared.feeBasisFor({ businessUserId, customerUserId: viewer.id || null, discovered: pricing.DISCOVERED.has(wayIn) });
+  // Noted beside the sale, as for an order (saleOrigin), and used for nothing yet.
+  void require('./saleOrigin').observe({ kind: 'gift_card', saleId: card.id, at: card.created_at, businessId: businessUserId, userId: viewer.id || null,
+    wayIn, discovered: pricing.DISCOVERED.has(wayIn), mark: body.origin_mark });
   let made;
   try {
     made = await stripeService().createPaymentIntentForGig({

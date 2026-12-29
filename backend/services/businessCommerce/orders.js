@@ -661,6 +661,9 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // The database answered an order this request id made before (two sends that crossed). It compares less than is compared above, so
   // that is done for this one too, before anything is set aside or asked of a card.
   if (placed.replayed) order = await earlierRequest(ctx, body, viewer, mode, want, token) || order;
+  // What shows that Pantopus brought them, noted beside the order and used for nothing yet. Nobody waits for it.
+  void require('./saleOrigin').observe({ kind: 'order', saleId: order.id, at: order.created_at, businessId: businessUserId, userId: viewer.id || null,
+    locationId: order.location_id, wayIn: priced.wayIn, discovered: pricing.DISCOVERED.has(priced.wayIn), mark: body.origin_mark, coupon: priced.coupon });
   if (slot && !order.scheduled_for_at) {
     // The pickup time was not kept: never an order for now by mistake.
     await transition(order.id, ['pending_payment', 'placed'], 'cancelled', {}).catch(() => null);
