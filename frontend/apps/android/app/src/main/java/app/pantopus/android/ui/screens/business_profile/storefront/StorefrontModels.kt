@@ -31,8 +31,6 @@ data class StorefrontItem(
     val onlyAt: String? = null,
     /** What it takes to make, where that isn't the shop's usual. */
     val prepMinutes: Int? = null,
-    /** The shop counted it by hand a while ago, and it may have run out since. */
-    val stockUnsure: Boolean = false,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -138,7 +136,6 @@ data class StorefrontItem(
             quotable = quotable,
             onlyAt = onlyAt,
             prepMinutes = dto.prepMinutes,
-            stockUnsure = dto.stockUnsure == true,
         )
     }
 }
@@ -165,9 +162,6 @@ data class StorefrontContent(
     val items: List<StorefrontItem>,
     val places: StorefrontPlaces = StorefrontPlaces(),
 ) {
-    /** What can be ordered couldn't be read this time: its items may stand here, and nothing can be bought. */
-    val isUnread: Boolean get() = commerce.catalogUnread == true
-
     /** Its categories in the order its items name them. */
     val categories: List<String> get() = items.mapNotNull { it.category }.distinct()
 
@@ -177,7 +171,6 @@ data class StorefrontContent(
     val closedText: String?
         get() =
             when {
-                isUnread -> null
                 commerce.pausedUntil != null ->
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
@@ -187,5 +180,5 @@ data class StorefrontContent(
             }
 
     val readyText: String?
-        get() = commerce.defaultPrepMinutes?.takeIf { closedText == null && !isUnread }?.let { "Open now · ready in about $it min" }
+        get() = commerce.defaultPrepMinutes?.takeIf { closedText == null }?.let { "Open now · ready in about $it min" }
 }

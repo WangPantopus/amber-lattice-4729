@@ -310,13 +310,7 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
-        opening.itemId?.let { viewModel.findFurther(listOf(it)) }
-        val item = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront?.item(opening.itemId)
-        if (opening.itemId != null && item == null && !loaded.storefront.isUnread) {
-            viewModel.showToast("That item isn't for sale right now. Here's what ${loaded.header.displayName} has.")
-        } else if (item != null && !item.inStock) {
-            viewModel.showToast("${item.name} is sold out right now.")
-        }
+        val item = loaded.storefront.item(opening.itemId)
         val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
         // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
         if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
@@ -484,7 +478,6 @@ fun BusinessProfileScreen(
                             StorefrontActions(
                                 bag = bag,
                                 menu = menu,
-                                onReload = viewModel::load,
                                 onAdd = { item ->
                                     bagViewModel.add(item.line(emptySet()), orderWayIn, storefront?.placeFor(item, opening))
                                     viewModel.showToast("Added ${item.name}")

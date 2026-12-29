@@ -30,8 +30,6 @@ import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileUiState
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileViewModel
-import app.pantopus.android.ui.screens.orders.CommerceBanner
-import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -131,13 +129,6 @@ internal fun StorefrontHowToGet(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         modifier = Modifier.testTag("storefront.itemSheet.howToGet"),
     ) {
-        if (item.stockUnsure) {
-            CommerceBanner(
-                "${shop.name} counted this a while ago, so it may have run out since.",
-                CommerceTone.Wait,
-                modifier = Modifier.testTag("storefront.itemSheet.unsure"),
-            )
-        }
         Text(
             "How you can get it",
             color = palette.text,

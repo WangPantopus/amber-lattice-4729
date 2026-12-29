@@ -73,34 +73,7 @@ data class StorefrontActions(
     val onBook: (BusinessServiceBooking) -> Unit,
     val onAskForQuote: (itemId: String) -> Unit,
     val menu: StorefrontMenuPlace? = null,
-    /** Reads the page again, after what it sells couldn't be read. */
-    val onReload: (() -> Unit)? = null,
 )
-
-/** What can be ordered couldn't be read: its items where at least they could be, and never a shop with nothing to sell. */
-@Composable
-private fun StorefrontUnread(
-    storefront: StorefrontContent,
-    onReload: (() -> Unit)?,
-) {
-    val words =
-        if (storefront.items.isEmpty()) {
-            "We couldn't load what they sell."
-        } else {
-            "We couldn't check what is in stock, so nothing can be ordered at the moment."
-        }
-    CommerceBanner(words, CommerceTone.Wait, modifier = Modifier.testTag("storefront.unread")) {
-        onReload?.let {
-            CommerceButton(
-                title = "Try again",
-                onClick = it,
-                style = CommerceButtonStyle.Outline,
-                minHeight = 44.dp,
-                modifier = Modifier.testTag("storefront.reload"),
-            )
-        }
-    }
-}
 
 /** Where the menu is on its page, so a link that came here to order opens at it and not at the top. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -142,8 +115,6 @@ internal fun StorefrontMenu(
                 .testTag("storefront.menu"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        if (storefront.isUnread) StorefrontUnread(storefront, actions?.onReload)
-        if (storefront.items.isEmpty()) return@Column
         storefront.closedText?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("storefront.closed")) }
         storefront.readyText?.let {
             Text(
