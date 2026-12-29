@@ -142,7 +142,9 @@ private fun AgreeSheet(
             end = to
         }
         CrewDayField("A short note (optional)", note, { note = it }, lines = 2, max = MOST)
-        CrewDayQuiet("On a day and at a time they named, the visit can move at once. Otherwise they say yes first, and it stays until then.")
+        CrewDayQuiet(
+            "On a day and at a time they named, the visit can move at once. Otherwise they say yes first, and it stays until then.",
+        )
         CrewDayProblem(problem)
         CrewDayButton(
             "Agree to ${dayWords(date).ifEmpty { "this day" }}",
