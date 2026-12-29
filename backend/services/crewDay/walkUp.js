@@ -10,10 +10,13 @@
  *    money is held (`rules.asking`).
  *  - The database counts places, not minutes. So the last stretch is given away in one write on the day itself: of two homes
  *    whose cards hold, on however many servers, one is kept and the other's hold is let go.
+ *  - Each attempt has a mark of its own, and only it ends or finishes itself. While the bank hasn't said what became of one, no
+ *    other card is asked for that visit: never two holds, and never a new one in place of one nobody knows of.
  *  - What was left in the middle, by a page that closed, a bank that never answered or a server that stopped, is finished or
  *    undone by the clock within minutes (`run`).
  */
 
+const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -166,13 +169,21 @@ const arrival = (found, day) => ({ arrives_text: about(found.at, day), done_by_t
 // ── The card, and the place ────────────────────────────────────
 
 /** What a reservation of a walk-up writes with it: its place, while its card is asked. */
-const asked = (booking) => ({ ...(booking.proposal || {}), walk_up: { state: 'asking', since: nowIso(), arrives_text: null, done_by_text: null } });
+const asked = (booking) => ({ ...(booking.proposal || {}), walk_up: { state: 'asking', try: crypto.randomUUID(), since: nowIso(), arrives_text: null, done_by_text: null } });
 
-/** Back to its price, as if nothing had been tapped. Its hold is let go first or, when the bank is away, by the sweep. */
-async function undo(booking, { ended = null } = {}) {
-  const { walk_up: _gone, ...proposal } = booking.proposal || {};
+/** Only the attempt it was read with: another one that began since is none of its business. */
+const thisTry = (booking) => (q) => {
+  const asks = q.eq('status', 'booked').eq('proposal->walk_up->>state', 'asking');
+  return mark(booking).try ? asks.eq('proposal->walk_up->>try', mark(booking).try) : asks.is('proposal->walk_up->>try', null);
+};
+
+/** Back to its price, as if nothing had been tapped. `unsure`: the bank hasn't said what became of its card. */
+async function undo(booking, { ended = null, unsure = false } = {}) {
+  if (!mark(booking)) return false;
+  const { walk_up: _gone, ...rest } = booking.proposal || {};
+  const proposal = unsure ? { ...rest, walk_unsure: { since: nowIso() } } : rest;
   const fields = ended ? { status: 'cancelled', cancelled_by: 'system', cancelled_at: nowIso(), cancel_reason: ended, access_note: null } : { status: 'price_offered', quote_accepted_at: null, consent_at: null, payment_method_id: null, card_brand: null, card_last4: null };
-  const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, (q) => q.eq('status', 'booked').eq('proposal->walk_up->>state', 'asking'));
+  const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, thisTry(booking));
   if (!back) return false;
   if (booking.invoice_id) await money.closeInvoice(booking.invoice_id).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message }));
   return back;
@@ -195,7 +206,7 @@ async function keep(booking, now = Date.now()) {
   });
   if (!day || !place) return { taken: true };
   const held = await money.patch(booking.id, { route_position: LAST_ON_ROUTE, proposal: { ...(booking.proposal || {}), walk_up: { ...mark(booking), state: 'joined', held_at: nowIso(), ...arrival({ at: place.at }, day) } } },
-    (q) => q.eq('status', 'booked').eq('hold_state', 'placed').eq('proposal->walk_up->>state', 'asking'));
+    (q) => thisTry(booking)(q).eq('hold_state', 'placed').eq('invoice_id', booking.invoice_id));
   if (held) return { booking: held, day };
   const current = await money.readBooking(booking.id);
   return current.status === 'booked' && mark(current)?.state === 'joined' ? { booking: current, day, before: true } : { gone: true };
@@ -210,6 +221,22 @@ async function tell(day, booking, who = {}) {
 }
 
 const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t reach your bank. There\'s no visit yet, and nothing was charged. Try again in a moment.');
+
+/**
+ * Before a card is asked: the bank has answered for every earlier attempt of this home today, or none is asked. It counts a visit
+ * that ended because its card wasn't held in time as well, since the same person may have scanned again.
+ */
+async function mustBeKnown(booking) {
+  const same = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', booking.crew_day_id).eq('cancel_reason', 'walk_up_not_held');
+  const { data, error } = await (booking.household_user_id ? same.eq('household_user_id', booking.household_user_id) : same.is('household_user_id', null).eq('contact_email', booking.contact_email)).limit(20);
+  if (error) throw store.unavailable('walk_up_known', error);
+  for (const one of [booking, ...(data || [])]) if (!await money.allKnown(one)) throw UNSURE(); // eslint-disable-line no-await-in-loop
+  if (booking.proposal?.walk_unsure) await cleared(booking);
+}
+const cleared = (booking) => {
+  const { walk_unsure: _known, ...proposal } = booking.proposal;
+  return money.patch(booking.id, { proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('proposal->walk_unsure->>since', booking.proposal.walk_unsure.since));
+};
 const TAKEN = () => new CrewDayError(409, 'TIME_TAKEN', 'Another home just took the last opening today. Nothing was charged.');
 
 /** The rest of a reservation, from its place to its hold: { booking, approve }. Every way out leaves both or neither. */
@@ -218,7 +245,8 @@ async function finish(reserved, day, who) {
     logger.warn('crewDay.walk_up_bank', { bookingId: reserved.id, error: err.message });
     return null;
   });
-  if (held && held.status !== 'booked') throw UNSURE();
+  // Ended, or begun anew, while the bank was asked: whatever it answered isn't this attempt's any more.
+  if (held && (held.status !== 'booked' || mark(held)?.try !== mark(reserved).try)) throw UNSURE();
   if (held?.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
     const opened = await money.approval(held, day).catch(() => null);
     if (opened) return opened;
@@ -227,7 +255,7 @@ async function finish(reserved, day, who) {
     throw new CrewDayError(402, 'CARD_DECLINED', `${require('./cards').label(reserved)} was declined. There's no visit yet and nothing is held. Try another card.`);
   }
   if (held?.hold_state !== 'placed') {
-    await undo(held || await money.readBooking(reserved.id));
+    await undo(held || reserved, { unsure: true });
     throw UNSURE();
   }
   return { booking: await settle(held, who), approve: null };
@@ -254,12 +282,13 @@ async function checked(booking, who) {
 
 /** Every minute: homes left in the middle. One whose bank said yes joins after all; any other is undone, and hears so. */
 async function run({ now = Date.now() } = {}) {
-  const result = { joined: 0, undone: 0 };
+  const result = { joined: 0, undone: 0, known: 0 };
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'booked').eq('proposal->walk_up->>state', 'asking').order('created_at').limit(100);
   if (error) throw store.unavailable('walk_ups', error);
   for (const booking of data || []) {
     const age = now - Date.parse(mark(booking).since);
-    if (age < LEFT_ALONE_MS || money.claimLive(booking.hold_claimed_at)) continue; // eslint-disable-line no-continue
+    // A bank that is still being asked has its time, but not more than the home has.
+    if (age < LEFT_ALONE_MS || (age < APPROVE_MINUTES * 60 * 1000 && money.claimLive(booking.hold_claimed_at))) continue; // eslint-disable-line no-continue
     /* eslint-disable no-await-in-loop -- few */
     try {
       const current = await checked(booking, {});
@@ -275,7 +304,11 @@ async function run({ now = Date.now() } = {}) {
     }
     /* eslint-enable no-await-in-loop */
   }
+  // Attempts the bank never answered for: asked again until it does, so the home can go on.
+  const { data: open, error: unread } = await supabaseAdmin.from('CrewDayBooking').select('*').not('proposal->walk_unsure', 'is', null).order('created_at').limit(100);
+  if (unread) throw store.unavailable('walk_ups_unsure', unread);
+  for (const booking of open || []) if (await money.allKnown(booking).catch(() => false)) { await cleared(booking); result.known += 1; } // eslint-disable-line no-await-in-loop
   return result;
 }
 
-module.exports = { applies, crewView, setSwitch, look, mustTake, priceUntil, invitationView, homeView, asked, finish, checked, run };
+module.exports = { applies, crewView, setSwitch, look, mustTake, priceUntil, invitationView, homeView, mustBeKnown, asked, finish, checked, run };

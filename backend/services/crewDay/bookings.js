@@ -531,6 +531,7 @@ async function reserve(bookingId, who, body = {}) {
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
   // An app made before this was asked sends nothing, and nothing is kept as said.
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
+  if (walking) await walkUp().mustBeKnown(booking);
   const card = await cards.chosen(booking, body);
   // Its place under the limit is taken first, where every other reservation being made sees it; only then is there room or not.
   const claimed = await transition(booking, ['price_offered'], { consent_at: nowIso() }, (q) => q.eq('quote_no', booking.quote_no));
