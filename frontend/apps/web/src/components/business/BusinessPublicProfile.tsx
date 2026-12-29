@@ -17,7 +17,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  *   - Tab content with published blocks rendered
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
 import { chatFromHere } from '@/lib/chatReturn';
@@ -470,7 +470,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       <div className={shop ? 'contents' : 'bg-app-surface border-b border-app-border'}>
         <div className={shop ? 'contents' : 'max-w-4xl mx-auto px-4 sm:px-6 py-8'}>
           <div className={shop ? 'contents' : 'flex flex-col sm:flex-row gap-5'}>
-            <div className={shop ? 'flex min-w-0 flex-col items-start gap-3 pt-4 lg:col-start-1' : 'contents'}>
+            <div className={shop ? 'flex min-w-0 flex-col items-start gap-2 pt-4 lg:col-start-1' : 'contents'}>
             {/* Logo / Avatar */}
             <div className={cover ? 'relative -mt-12 shrink-0' : 'shrink-0'}>
               {business.profile_picture_url ? (
@@ -492,7 +492,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
             {/* Info */}
             <div className="flex-1 min-w-0">
-              <h1 className={shop ? 'break-words text-[26px] leading-8 font-bold text-app-text' : 'text-2xl sm:text-3xl font-bold text-app-text'}>{business.name}</h1>
+              <h1 className={shop ? 'break-words text-[26px] leading-8 tracking-[-0.015em] font-bold text-app-text' : 'text-2xl sm:text-3xl font-bold text-app-text'}>{business.name}</h1>
+              <div className={shop ? 'mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm' : 'contents'}>
               {(claimOn || trustKeysSent) && (verifiedBadge === 'verified' || verifiedBadge === 'gov_verified') && (
                 <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-medium text-violet-700 dark:text-violet-300" data-testid="business-verified-mark">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -502,7 +503,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Categories */}
               {profile.categories && profile.categories.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-1.5">
+                <div className={shop ? 'hidden sm:order-last sm:flex sm:w-full sm:flex-wrap sm:gap-1.5' : 'mt-1 flex flex-wrap gap-1.5'}>
                   {profile.categories.map((cat: string, i: number) => (
                     <span
                       key={i}
@@ -516,9 +517,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Rating */}
               {displayReviewCount > 0 && (
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-yellow-500">
-                    {'★'.repeat(Math.round(displayRating))}{'☆'.repeat(5 - Math.round(displayRating))}
+                <div className={shop ? 'flex items-center gap-1' : 'mt-2 flex items-center gap-2'}>
+                  <span className="text-yellow-500" aria-hidden>
+                    {shop ? '★' : '★'.repeat(Math.round(displayRating)) + '☆'.repeat(5 - Math.round(displayRating))}
                   </span>
                   <span className="text-sm text-app-text-secondary">
                     {displayRating.toFixed(1)} ({displayReviewCount} review{displayReviewCount !== 1 ? 's' : ''})
@@ -528,7 +529,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Location */}
               {primaryLocation && (
-                <div className="mt-2 text-sm text-app-text-secondary flex items-center gap-1">
+                <div className={shop ? 'flex items-center gap-1 text-app-text-secondary' : 'mt-2 text-sm text-app-text-secondary flex items-center gap-1'}>
                   <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -540,6 +541,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 </div>
               )}
 
+              </div>
               {ordering && <OrderingLine commerce={commerce} />}
               {ordering && orderCheckFailed && (
                 <p role="status" className="mt-1 text-xs text-app-text-secondary">
@@ -551,14 +553,14 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
               {/* Tagline */}
               {business.tagline && (
-                <p className="mt-2 text-sm text-app-text-secondary italic">{business.tagline}</p>
+                <p className={shop ? 'mt-2 hidden text-sm italic text-app-text-secondary sm:block' : 'mt-2 text-sm text-app-text-secondary italic'}>{business.tagline}</p>
               )}
               {!shop && <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />}
             </div>
             </div>
 
             {/* Keep contact, booking and other business actions alongside the shop on wide screens. */}
-            <div className={shop ? 'mt-3 flex min-w-0 items-center gap-2 overflow-x-auto py-1 max-lg:[&>*]:w-auto max-lg:[&>*]:shrink-0 max-lg:[&>*]:whitespace-nowrap lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex-col lg:items-stretch lg:overflow-visible lg:rounded-2xl lg:border lg:border-app-border lg:bg-app-surface lg:p-4' : 'flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0'}>
+            <div className={shop ? 'mt-2 flex min-w-0 items-center gap-2 overflow-x-auto py-1 max-lg:[&>*]:w-auto max-lg:[&>*]:shrink-0 max-lg:[&>*]:whitespace-nowrap lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex-col lg:items-stretch lg:overflow-visible lg:rounded-2xl lg:border lg:border-app-border lg:bg-app-surface lg:p-4' : 'flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0'}>
               {shop && <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />}
               {/* The main button: the menu where people order, Book where a service books online, otherwise Ask for a quote (as on Android). */}
               {ordering && !shop && orderViewerReady && !isTeam && (
@@ -638,7 +640,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
           </div>
 
           {/* Tab bar */}
-          <div role="tablist" aria-label="Business page" className={shop ? 'mt-3 flex min-w-0 gap-1 overflow-x-auto lg:col-start-1 [&>button]:px-2 [&>button]:min-h-11' : 'mt-6 -mb-px flex gap-1 overflow-x-auto'}>
+          <div role="tablist" aria-label="Business page" className={shop ? 'mt-1 flex min-w-0 gap-1 overflow-x-auto lg:col-start-1 [&>button]:px-2 [&>button]:min-h-11' : 'mt-6 -mb-px flex gap-1 overflow-x-auto'}>
             {tabs.map((t) => (
               <button
                 key={t.key}
@@ -929,6 +931,15 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
 
 /* ─── Catalog Tab ──────────────────────────── */
 
+// The phone drawing puts the first item above the filters. Move the actual
+// card so touch, Tab and screen readers all encounter a single Add control.
+const PHONE_MENU = '(width < 40rem)';
+function watchPhoneMenu(change: () => void) {
+  const query = window.matchMedia(PHONE_MENU);
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+}
+
 function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: PublicCatalogItem[]; locations: BusinessLocation[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -952,13 +963,16 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
   // By the business's own groups (Breads, Coffee…) when it has them, otherwise by kind.
   const byCategory = menu.categories.length > 0;
   const shop = !!store && store.catalog.some((item) => item.is_orderable);
+  const phone = useSyncExternalStore(watchPhoneMenu, () => window.matchMedia(PHONE_MENU).matches, () => false);
   const available = menu.shown.filter((item) => item.is_orderable && item.in_stock !== false);
   const lead = available.find((item) => item.is_featured) ?? available[0];
+  const first = phone && shop && !menu.words && !menu.category ? lead : null;
   const grouped: Record<string, CatalogItem[]> = Object.create(null);
   // Keep keyboard and screen-reader order aligned with the first visible product.
   const shown = shop && lead ? [lead, ...menu.shown.filter((item) => item !== lead)] : menu.shown;
   const groupOf = (item: CatalogItem) => byCategory ? item.category_name?.trim() || '' : item.kind || 'other';
   for (const item of shown) {
+    if (item === first) continue;
     const k = groupOf(item);
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(item);
@@ -978,8 +992,66 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
     other: 'Other',
   };
 
+  const renderItem = (item: CatalogItem) => {
+    const featured = shop && item === lead;
+    const photo = shop ? `${featured ? 'h-[210px]' : 'h-32'} sm:h-[150px]` : 'h-36';
+    const Art = item.kind === 'menu_item' ? Utensils : item.kind === 'service' ? BriefcaseBusiness : Package;
+    const openItem = store && item.is_orderable && item.in_stock !== false;
+    const picture = item.image_url ? (
+      <Image src={item.image_url} alt="" className={`w-full object-cover ${photo}`} width={480} height={240}
+        sizes={featured ? '(max-width: 639px) 100vw, 280px' : '(max-width: 639px) 50vw, 300px'} quality={80} />
+    ) : shop ? (
+      <div aria-hidden className={`${photo} flex items-center justify-center bg-gradient-to-br from-violet-100 to-orange-100 text-violet-700 dark:from-violet-950 dark:to-app-surface-sunken dark:text-violet-300`}>
+        <Art className="size-16 -rotate-6" strokeWidth={1.4} />
+      </div>
+    ) : (
+      <div className="w-full h-20 bg-app-surface-sunken flex items-center justify-center">
+        <span className="text-2xl">{item.kind === 'menu_item' ? '🍽️' : item.kind === 'product' ? '📦' : item.kind === 'service' ? '⚡' : '📋'}</span>
+      </div>
+    );
+    return (
+      <div
+        key={item.id}
+        ref={item.id === linkedItemId ? linkedItem : undefined}
+        className={`${featured ? 'col-span-2 sm:col-span-1' : ''} relative flex min-w-0 flex-col rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
+      >
+        <SaveProductButton item={item} />
+        {openItem ? (
+          <button type="button" onClick={() => store.openItem(item)} aria-label={`View ${item.name}`}
+            className="block w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-600">
+            {picture}
+          </button>
+        ) : picture}
+        <div className={shop ? 'flex flex-1 flex-col break-words p-3' : 'p-4'}>
+          <div className={shop ? 'flex flex-wrap items-start justify-between gap-x-2 gap-y-1' : 'flex items-start justify-between gap-2'}>
+            <h4 className={featured ? 'text-base font-bold text-app-text' : 'text-sm font-semibold text-app-text'}>{item.name}</h4>
+            {item.price_cents != null && (
+              <span className="text-sm font-bold text-app-text whitespace-nowrap">
+                {shop && item.is_orderable && item.currency === 'USD' && !item.price_max_cents && (!item.price_unit || ['fixed', 'each', 'flat'].includes(item.price_unit))
+                  ? formatCents(item.price_cents)
+                  : priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
+              </span>
+            )}
+          </div>
+          {item.description && (
+            <p className="text-xs text-app-text-secondary mt-1 line-clamp-2">{item.description}</p>
+          )}
+          {item.duration_minutes && (
+            <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
+          )}
+          <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
+          <div className={shop ? 'mt-auto [&>div]:flex-wrap [&>button]:min-h-11' : 'contents'}>
+            <OrderButton item={item} />
+          </div>
+          <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-6">
+    <div className={shop ? 'space-y-4' : 'space-y-6'}>
+      {first && renderItem(first)}
       <MenuFilters menu={menu} />
       {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
       {/* What has no group of its own comes after those that have one. */}
@@ -990,62 +1062,7 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
         <div key={group}>
           {showGroups && <h3 className="text-lg font-semibold text-app-text mb-3">{byCategory ? group || 'Other' : kindLabels[group] || group}</h3>}
           <div className={shop ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'}>
-            {items.map((item: CatalogItem) => {
-              const featured = shop && item === lead;
-              const photo = shop ? `${featured ? 'h-[210px]' : 'h-32'} sm:h-[150px]` : 'h-36';
-              const Art = item.kind === 'menu_item' ? Utensils : item.kind === 'service' ? BriefcaseBusiness : Package;
-              const openItem = store && item.is_orderable && item.in_stock !== false;
-              const picture = item.image_url ? (
-                <Image src={item.image_url} alt="" className={`w-full object-cover ${photo}`} width={480} height={240}
-                  sizes={featured ? '(max-width: 639px) 100vw, 280px' : '(max-width: 639px) 50vw, 300px'} quality={80} />
-              ) : shop ? (
-                <div aria-hidden className={`${photo} flex items-center justify-center bg-gradient-to-br from-violet-100 to-orange-100 text-violet-700 dark:from-violet-950 dark:to-app-surface-sunken dark:text-violet-300`}>
-                  <Art className="size-16 -rotate-6" strokeWidth={1.4} />
-                </div>
-              ) : (
-                <div className="w-full h-20 bg-app-surface-sunken flex items-center justify-center">
-                  <span className="text-2xl">{item.kind === 'menu_item' ? '🍽️' : item.kind === 'product' ? '📦' : item.kind === 'service' ? '⚡' : '📋'}</span>
-                </div>
-              );
-              return (
-                <div
-                  key={item.id}
-                  ref={item.id === linkedItemId ? linkedItem : undefined}
-                  className={`${featured ? 'col-span-2 sm:col-span-1' : ''} relative flex min-w-0 flex-col rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
-                >
-                  <SaveProductButton item={item} />
-                  {openItem ? (
-                    <button type="button" onClick={() => store.openItem(item)} aria-label={`View ${item.name}`}
-                      className="block w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-600">
-                      {picture}
-                    </button>
-                  ) : picture}
-                  <div className={shop ? 'flex flex-1 flex-col break-words p-3' : 'p-4'}>
-                    <div className={shop ? 'flex flex-wrap items-start justify-between gap-x-2 gap-y-1' : 'flex items-start justify-between gap-2'}>
-                      <h4 className={featured ? 'text-base font-bold text-app-text' : 'text-sm font-semibold text-app-text'}>{item.name}</h4>
-                      {item.price_cents != null && (
-                        <span className="text-sm font-bold text-app-text whitespace-nowrap">
-                          {shop && item.is_orderable && item.currency === 'USD' && !item.price_max_cents && (!item.price_unit || ['fixed', 'each', 'flat'].includes(item.price_unit))
-                            ? formatCents(item.price_cents)
-                            : priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
-                        </span>
-                      )}
-                    </div>
-                    {item.description && (
-                      <p className="text-xs text-app-text-secondary mt-1 line-clamp-2">{item.description}</p>
-                    )}
-                    {item.duration_minutes && (
-                      <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
-                    )}
-                    <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
-                    <div className={shop ? 'mt-auto [&>div]:flex-wrap [&>button]:min-h-11' : 'contents'}>
-                      <OrderButton item={item} />
-                    </div>
-                    <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
-                  </div>
-                </div>
-              );
-            })}
+            {items.map(renderItem)}
           </div>
         </div>
       ))}
