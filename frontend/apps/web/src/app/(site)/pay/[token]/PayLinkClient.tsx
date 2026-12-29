@@ -71,6 +71,7 @@ export default function PayLinkClient({ token }: { token: string }) {
 
   // "Try again" on a street that isn't taking payments: its box stays until the server has answered, and goes only when
   // the answer is that the street is open. No answer, or none in time, changes nothing on the page.
+  // A paid screen in the answer is another house's: whoever presses this has one in hand that isn't paid.
   const checkStreet = async () => {
     if (checking) return;
     setChecking(true);
@@ -81,7 +82,6 @@ export default function PayLinkClient({ token }: { token: string }) {
       setPreview(view);
       setQuote(view.pay || null);
       setClosed(view.crew_day?.closed_text ?? '');
-      if (view.paid_screen) setPaid(view.paid_screen);
     } catch { setUnchecked(true); }
     clearTimeout(late);
     setChecking(false);
