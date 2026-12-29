@@ -83,6 +83,8 @@ fun <T> CrewDayPage(
     action: ContentDetailTopBarAction? = null,
     secondaryAction: ContentDetailTopBarAction? = null,
     connection: CrewDayConnectionViewModel = hiltViewModel(),
+    /** The page itself says what no signal means here, so the strip doesn't say it again. */
+    saysOffline: Boolean = false,
     /** Stays over the page whatever it shows: also while it can't be read. */
     above: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
@@ -91,7 +93,7 @@ fun <T> CrewDayPage(
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(tag)) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = title, onBack = onBack, action = action, secondaryAction = secondaryAction)
-            OfflineBannerHost(isOffline = !online) {
+            OfflineBannerHost(isOffline = !online && !saysOffline) {
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
                     above?.invoke()
                     when (state) {
