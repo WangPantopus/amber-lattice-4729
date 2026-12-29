@@ -17,6 +17,7 @@ const { getBusinessPrimaryOwnerId, getActiveMembership, getTeamMembersWithPermis
 const rules = require('./rules');
 const store = require('./store');
 const guests = require('./guests');
+const linkEnd = require('./linkEnd');
 const words = require('./words');
 const cards = require('./cards');
 const again = require('./again');
@@ -147,8 +148,11 @@ async function linkForGuest(day, booking) {
 /** The private link once more, to the address it belongs to. A visit that is in an account opens there. */
 async function linkAgain(day, booking) {
   const inAccount = Boolean(booking.household_user_id);
+  const next = booking.link_version + 1;
+  if (!inAccount) await linkEnd.noteSent(booking, next);
+  const lasts = inAccount ? null : await linkEnd.mailText(booking, day, next);
   return queueEmail(() => email(booking.contact_email, { subject: inAccount ? 'Your visit is in your account' : 'Your private link', facts: [day.title, words.visitText(booking)], link: guests.pagePath(inAccount ? booking : guests.withNext(booking)),
-    lead: inAccount ? 'You asked for a new link. This visit moved into a Pantopus account, so sign in to open it.' : 'You asked for your link again. This is a new one: once you open it, the link in your earlier emails no longer works.', button: inAccount ? 'Sign in to open it' : 'Open your visit',
+    lead: inAccount ? 'You asked for a new link. This visit moved into a Pantopus account, so sign in to open it.' : `${lasts || 'You asked for your link again. This is a new one.'} Once you open it, the link in your earlier emails no longer works.`, button: inAccount ? 'Sign in to open it' : 'Open your visit',
     footer: inAccount ? 'You got this because somebody asked for a link with this email address. If that wasn\'t you, you can ignore it.' : `${GUEST_FOOTER} If you didn't ask for it, you can ignore this email, and nothing changes.` }));
 }
 /** A code to an address that isn't used yet. Answers whether it went out. */
