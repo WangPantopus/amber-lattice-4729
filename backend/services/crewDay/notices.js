@@ -336,6 +336,24 @@ async function reportWork(day, booking) {
 async function problemReported(day, booking) {
   await crew(day, { type: visit('problem'), title: 'A household reported a problem', body: 'Pantopus support has it. Payment is paused for that home only.', booking, mail: true, button: 'See the report' });
 }
+/** Work stopped. The household hears it calmly, the people who set prices hear why, and support when it is urgent. */
+async function workStopped(day, booking, { reason, quiet, byUserId }) {
+  const editors = (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String).filter((id) => id !== String(byUserId));
+  const secret = booking.proposal.stop.reason === 'hurt';
+  if (editors.length) await crew(day, { type: visit('stopped_crew'), title: 'A crew stopped work', body: `${secret ? 'For safety' : reason.crew}. Nothing is charged for that home until a price for what was done is agreed.${reason.urgent ? ' Pantopus support was told.' : ''}`, booking, to: editors, mail: true, button: 'See what happened' });
+  if (reason.urgent) await team(`Urgent: a crew stopped (${reason.crew.toLowerCase()})`, day, { type: visit('problem_opened'), body: `${day.title}. Answer the crew now. Work there waits for your yes, and nothing is charged.` });
+  if (!quiet) await household(day, booking, { type: visit('stopped'), title: booking.started_at ? 'The crew stopped before finishing' : 'The crew can\'t start yet', body: `${reason.home} Nothing is charged until you agree on what was done.` });
+}
+async function stopReported(day, booking, byUserId) {
+  const editors = (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String).filter((id) => id !== String(byUserId));
+  if (editors.length) await crew(day, { type: visit('stop_report'), title: 'What was done before the stop', body: `${day.title}: look, and offer the household a price for it.`, booking, to: editors, button: 'Offer a price' });
+}
+async function workResumed(day, booking) {
+  await household(day, booking, { type: visit('resumed'), title: `${await crewName(day)} is back at work`, body: 'They go on with what you agreed. You\'ll get photos when it\'s done.', mail: false });
+}
+async function stopCleared(day, booking, note) {
+  await crew(day, { type: visit('stop_cleared'), title: 'You may go on', body: `${day.title}: ${note}`, booking, mail: true });
+}
 async function problemWithdrawn(day, booking) {
   await crew(day, { type: visit('problem_withdrawn'), title: 'A household took its report back', body: `${day.title}: it was a mistake. Payment for that home goes on as before.`, booking, push: false });
 }
@@ -488,4 +506,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, crewHere, skipped, workDone, workLate, reportDue, charged, chargeFailed, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  newDates, missed, crewHere, skipped, workDone, workLate, reportDue, charged, chargeFailed, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, gateReady, reportWork, workStopped, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

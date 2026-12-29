@@ -57,6 +57,7 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   if (!ON_ROUTE.includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
   }
+  if (rules.stopped(booking)) throw new CrewDayError(409, 'STOPPED', 'Work is stopped at this home. Go on first, or agree with the household on what was done.');
   const today = rules.todayIn(day.timezone);
   if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
@@ -92,6 +93,8 @@ const LAST = 2000000;
 /** What the day itself says about a home (we're here, skipped, a way in again), beside anything else kept there. */
 const onRoute = (booking, fields) => ({ proposal: { ...(booking.proposal || {}), route: { ...(booking.proposal?.route || {}), ...fields } } });
 const asRead = (booking) => (q) => q.eq('updated_at', booking.updated_at);
+// Asked in the write itself: a stop sent in the same moment always wins over starting and finishing.
+const notStopped = (q) => q.is('proposal->stop', null);
 function notStarted(booking) {
   if (booking.started_at) throw new CrewDayError(409, 'ALREADY_STARTED', 'The work has already started here.');
 }
@@ -142,7 +145,7 @@ async function startWork(bookingId, userId) {
   const { booking, day } = await onItsDay(bookingId, userId);
   if (booking.started_at) return booking;
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null });
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, notStopped);
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
   return updated;
@@ -233,7 +236,7 @@ function reportBy(booking, day, now = new Date()) {
 async function markDone(bookingId, userId, body = {}) {
   const now = await bookings.crewBooking(bookingId, userId);
   if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
-  const late = ON_ROUTE.includes(now.booking.status) && !now.booking.started_at && now.booking.service_date < rules.todayIn(now.day.timezone) && Boolean(now.day.confirmed_at);
+  const late = ON_ROUTE.includes(now.booking.status) && !now.booking.started_at && !rules.stopped(now.booking) && now.booking.service_date < rules.todayIn(now.day.timezone) && Boolean(now.day.confirmed_at);
   const { booking, day } = late ? now : await onItsDay(bookingId, userId, { late: true });
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
@@ -245,7 +248,7 @@ async function markDone(bookingId, userId, body = {}) {
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: late ? null : booking.started_at || doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
     done_note: summary, photo_paths: paths, charge_due_at: doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO(), access_note: null, cant_get_in_at: null },
-  (q) => q.eq('price_cents', booking.price_cents));
+  (q) => notStopped(q).eq('price_cents', booking.price_cents));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, charge_due_at: updated.charge_due_at, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {

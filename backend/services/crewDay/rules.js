@@ -62,6 +62,8 @@ const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
 const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
+/** Stopped before it was finished (./stops.js), and not yet on its way to another price. */
+const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.proposal?.stop);
 /** Passed over for now, before any work: it waits at the end of today's route until there is a way in. */
 const skipped = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && Boolean(b.proposal?.route?.skipped_at) && !b.proposal.route.restored_at;
 /** Reported after midnight without a tap on Start: a person looks before any money moves, unless its household says it is fine. */
@@ -300,6 +302,7 @@ module.exports = {
   workDone,
   lateReport,
   skipped,
+  stopped,
   LIVE_DAY_STATUSES,
   CAPACITY,
   RADIUS_M,

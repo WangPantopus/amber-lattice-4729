@@ -69,7 +69,10 @@ async function list(tab) {
     waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
     problems: async () => {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
-      return Promise.all(troubled.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return { ...visit(b, day, people.get(String(b.household_user_id))), case: await caseFor(b, day) }; }));
+      const stops = require('./stops');
+      // Due soonest first as read, the urgent ones before all others.
+      const queue = [...troubled].sort((a, b) => Number(stops.urgent(b)) - Number(stops.urgent(a)));
+      return Promise.all(queue.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return { ...visit(b, day, people.get(String(b.household_user_id))), urgent: stops.urgent(b), stop: await stops.crewView(b, day, { operator: true }), case: await caseFor(b, day) }; }));
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));

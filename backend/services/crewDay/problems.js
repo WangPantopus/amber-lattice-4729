@@ -35,7 +35,7 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
 }
 
 /** What a case is called: one opened by a late report says so until its household adds words of its own. */
-const labelOf = (booking) => (booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
+const labelOf = (booking) => ((booking.proposal?.case?.stopped || booking.proposal?.case?.incident) && !booking.problem_note ? 'Work stopped' : booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
   && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
 
@@ -129,7 +129,7 @@ async function refundPaid(booking, amount, operatorId, { key, description = 'Cre
 /** POST /api/admin/crew-days/bookings/:id/problem { action: note|release|refund|resolve, amount_cents?, note } */
 async function operatorAction(bookingId, operatorId, body = {}) {
   // A charge that already went through is seen first, so nothing below asks the card again or "cancels" money taken.
-  const booking = await money.settled(await bookings.loadBooking(bookingId));
+  let booking = await money.settled(await bookings.loadBooking(bookingId));
   if (!booking || booking.status === 'unverified') throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that visit.");
   const day = await store.getDay(booking.crew_day_id);
   const note = bookings.text(body.note, 1000);
@@ -146,6 +146,13 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (open && accepting?.kind === 'lower_price' && accepting.status === 'accepted' && Date.parse(accepting.answered_at) > Date.now() - ACCEPTING_MS) {
     throw new CrewDayError(409, 'CHANGED', 'The household just accepted the crew\'s offer. Refresh to see how it settled.');
   }
+  if (body.action === 'clear') {
+    if (!note) throw invalid('Write a note for the crew.', 'note');
+    return require('./stops').clear(booking, day, operatorId, note);
+  }
+  if (['release', 'resolve'].includes(body.action) && booking.proposal?.case?.stopped && (rules.stopped(booking) || (booking.status === 'done' && booking.price_cents === booking.proposal.case.original_total_cents))) {
+    throw new CrewDayError(409, 'STOPPED_WORK', 'This work was stopped, so its full price can\'t be charged. Take off what wasn\'t done, or all of it.');
+  }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
     // A late report that support accepts is charged when its household's 24 hours are over, never sooner.
@@ -157,7 +164,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
     return after;
   }
-  if (body.action !== 'refund') throw invalid('Pick note, release, refund or resolve.', 'action');
+  if (body.action !== 'refund') throw invalid('Pick note, clear, release, refund or resolve.', 'action');
   const left = (booking.price_cents || 0) - (booking.refunded_cents || 0);
   const amount = body.amount_cents == null ? left : Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount <= 0 || amount > left) throw invalid(`Give back from $0.01 to ${rules.formatReceipt(left)}.`, 'amount_cents');
@@ -178,6 +185,8 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     await tell(settled, `We refunded ${rules.formatReceipt(amount)} to ${cards.label(settled)}. Your bank can take a few days to show it.`);
     return settled;
   }
+  // Stopped work nobody priced: support decides on it as if it had been reported.
+  if (rules.stopped(booking) && booking.started_at) booking = await require('./stops').asReported(booking, operatorId);
   if (!['done', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOTHING_TO_REFUND', 'Nothing has been charged for this visit.');
   if (booking.charge_claimed_at && Date.parse(booking.charge_claimed_at) > Date.now() - 15 * 60 * 1000) {
     throw new CrewDayError(409, 'CHANGED', 'A charge may be going through right now. Refresh in a minute and try again.');
