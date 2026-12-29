@@ -46,9 +46,9 @@ function refusal(answer) {
 const epochOf = (order) => order.guest_proof?.epoch || 0;
 const codeHash = (orderId, code) => sign(keys()[0], `pantopus:guest-order-code:v1:${orderId}:${code}`);
 
-async function move(order, action, hash = null) {
+async function move(order, action, hash = null, email = null) {
   const { data, error } = await supabaseAdmin.rpc('guest_order_proof', {
-    p_order_id: order.id, p_token_hash: order.guest_token_hash, p_action: action, p_code_hash: hash,
+    p_order_id: order.id, p_token_hash: order.guest_token_hash, p_action: action, p_code_hash: hash, ...(email ? { p_email: email } : {}),
   });
   if (error || !data) {
     logger.error('guestProof.failed', { orderId: order.id, action, error: error?.message });
@@ -107,7 +107,13 @@ const emailProven = (order) => Boolean(order.guest_proof?.proven_at);
 /** Ends every proof of this order made so far. */
 const revoke = (order) => move(order, 'revoke');
 
+/** A mistyped address put right: `email` takes its place and every proof and save link made with the old one ends, in one change. */
+async function correct(order, email) {
+  const done = await move(order, 'correct', null, email);
+  if (!done.ok) throw refusal(done);
+}
+
 /** What someone is told who has the link and not the proof. */
 const needed = () => fail(403, 'PROVE_EMAIL', "Confirm the email you ordered with first. We'll send you six digits.");
 
-module.exports = { send, check, proven, grantOf, epochOf, emailProven, revoke, needed };
+module.exports = { send, check, proven, grantOf, epochOf, emailProven, revoke, correct, needed };
