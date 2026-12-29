@@ -8,7 +8,7 @@ import { keeps } from './DayForm';
 export interface PreviewOffer {
   service_label: string; street_label: string; city: string; service_date: string; window_start: string; window_end: string; date_text: string | null; window_text: string | null; crew_name: string | null;
   commitment: string; min_homes: number | null; decide_by_text: string | null; included: string[]; excluded: string[]; prep_note: string | null; outside_only: boolean; tax_rate_bp: number;
-  price_options: crewDays.CrewDayPriceInput[]; add_ons: crewDays.CrewDayPriceInput[];
+  price_options: crewDays.CrewDayPriceInput[]; add_ons: crewDays.CrewDayPriceInput[]; rain_date?: crewDays.CrewDayForm['rain_date'];
 }
 
 export const clock = (time: string) => new Date(`2026-01-01T${time}:00`).toLocaleTimeString('en-US', { hour: 'numeric', ...(time.endsWith(':00') ? {} : { minute: '2-digit' }) });
@@ -28,6 +28,7 @@ export default function OfferPreview({ offer, feePct, picture = false }: { offer
       <Checks items={offer.included.filter((line) => line.trim())} />
       {offer.excluded.some((line) => line.trim()) && <Term name="Extra">{offer.excluded.filter((line) => line.trim()).join('. ')}.</Term>}
       {offer.prep_note && <Term name="Before the visit">{offer.prep_note}</Term>}
+      {offer.rain_date?.date && <Term name="Rain date">{new Date(`${offer.rain_date.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}{offer.rain_date.window_start && offer.rain_date.window_end ? `, ${clock(offer.rain_date.window_start)} to ${clock(offer.rain_date.window_end)}` : ''}. Each home chooses it or cancels free.</Term>}
       {offer.outside_only && <p className="text-sm leading-5 text-app-text-secondary">Outside only. Homes don&apos;t need to be there.</p>}
     </div>
   );

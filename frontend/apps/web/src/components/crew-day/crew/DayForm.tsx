@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Eye, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Clock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
@@ -19,7 +19,7 @@ const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.sl
 
 export const blankForm = (service: string, included: string[]): Form => ({
   service, street_label: '', city: '', state: '', center: { latitude: 0, longitude: 0 }, radius_m: 400, service_date: '', window_start: '08:00', window_end: '14:00', capacity: 5, commitment: 'guaranteed', min_homes: 3,
-  show_count: true, discoverable: false, minutes_per_home: null, busy: [], reply_hours: 24, tax_rate_bp: 0, included, excluded: ['Repairs need separate approval'], outside_only: true, prep_note: '',
+  show_count: true, discoverable: false, minutes_per_home: null, busy: [], reply_hours: 24, tax_rate_bp: 0, included, excluded: ['Repairs need separate approval'], outside_only: true, prep_note: '', rain_date: null,
   price_options: [{ label: 'One story', price_cents: null, needs_look: false }, { label: 'Two stories', price_cents: null, needs_look: true }], add_ons: [],
 });
 
@@ -60,6 +60,37 @@ function PriceRow({ price, usual, onChange, onRemove, kind, index, keep }: { kee
 
 type StepKey = 'work' | 'prices' | 'preview';
 const STEPS: [StepKey, string, string][] = [['work', 'Work and time', ''], ['prices', 'Prices', '#prices'], ['preview', 'Preview', '#preview']];
+
+/** The date to offer if it rains: never held, so what else is on the calendar that day is said here. */
+function RainDate({ businessId, form, onChange }: { businessId: string; form: Form; onChange: (rain: Form['rain_date']) => void }) {
+  const rain = form.rain_date ?? null;
+  const after = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const [jobs, setJobs] = useState<{ date: string; what: string[] } | null>(null);
+  const [from, to] = [rain?.window_start ?? form.window_start, rain?.window_end ?? form.window_end];
+  const rainOn = rain?.date ?? '';
+  useEffect(() => {
+    if (!businessId || !/^\d{4}-\d{2}-\d{2}$/.test(rainOn)) return undefined;
+    let live = true;
+    crewDays.crewJobs(businessId, rainOn).then((r) => { if (live) setJobs({ date: rainOn, what: r.jobs.filter((job) => job.start < to && job.end > from).map((job) => `${job.what}, ${job.time_text}`) }); }).catch(() => {});
+    return () => { live = false; };
+  }, [businessId, rainOn, from, to]);
+  const known = jobs?.date === rainOn ? jobs.what : null;
+  return (
+    <Card title="Rain date"><div className="space-y-4">
+      <Choice crew type="checkbox" checked={Boolean(rain)} disabled={!form.service_date} onChange={() => onChange(rain ? null : { date: after(form.service_date, 1), window_start: form.window_start, window_end: form.window_end })} title="Offer a rain date" detail={form.service_date ? 'Each home chooses it or cancels free.' : 'Pick the date of the day first.'} />
+      {rain && (
+        <>
+          <Field label="Rain date">{(p) => <TextInput {...p} type="date" min={after(form.service_date, 1)} max={after(form.service_date, 14)} value={rain.date} onChange={(e) => onChange({ ...rain, date: e.target.value })} />}</Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Rain date, from">{(p) => <TextInput {...p} type="time" step={900} value={from} onChange={(e) => onChange({ ...rain, window_start: e.target.value })} />}</Field>
+            <Field label="Rain date, until">{(p) => <TextInput {...p} type="time" step={900} value={to} onChange={(e) => onChange({ ...rain, window_end: e.target.value })} />}</Field>
+          </div>
+          {businessId && known && <p role="status" className={`flex gap-2 rounded-xl p-3 text-sm leading-5 text-app-text ${known.length ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}><Clock className={`mt-0.5 h-4 w-4 flex-none ${known.length ? 'text-app-warning' : 'text-app-text-secondary'}`} aria-hidden />{known.length ? `You have other work then: ${[...new Set(known)].join('; ')}.` : "Nothing is on your calendar then, but the time isn't held for you. We check again before you offer it."}</p>}
+        </>
+      )}
+    </div></Card>
+  );
+}
 
 /** One of a few numbers, as buttons. */
 function Pills({ legend, hint, name, values, value, onPick }: { legend: string; hint?: ReactNode; name: string; values: number[]; value: number; onPick: (value: number) => void }) {
@@ -167,6 +198,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
       if (noStreet) return 'Pick an address on the street from the list, so homes nearby can find their price.';
       if (!form.service_date) return 'Pick the date.';
       if (form.window_end <= form.window_start) return 'The day has to end after it starts.';
+      if (form.rain_date && !form.rain_date.date) return 'Pick the rain date, or leave it out.';
       return null;
     }
     if (noPrice) return 'Set at least one price.';
@@ -234,7 +266,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
           </Field></div>
           <Field label="How far you'll go">{(p) => <select {...p} className={inputClass} value={form.radius_m} onChange={(e) => set({ radius_m: Number(e.target.value) })}>{REACH.map(([m, label]) => <option key={m} value={m}>{label}</option>)}{!REACH.some(([m]) => m === form.radius_m) && <option value={form.radius_m}>{form.radius_m} meters</option>}</select>}</Field>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Date" error={pressed && !form.service_date ? 'Pick the date.' : null}>{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={dayFromNow(list.limits.horizon_days)} value={form.service_date} onChange={(e) => set({ service_date: e.target.value, busy: [], decide_by: null, booking_closes_at: null })} />}</Field>
+            <Field label="Date" error={pressed && !form.service_date ? 'Pick the date.' : null}>{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={dayFromNow(list.limits.horizon_days)} value={form.service_date} onChange={(e) => set({ service_date: e.target.value, busy: [], decide_by: null, booking_closes_at: null, rain_date: null })} />}</Field>
             <Field label="From">{(p) => <TextInput {...p} type="time" step={900} value={form.window_start} onChange={(e) => set({ window_start: e.target.value, decide_by: null, booking_closes_at: null })} />}</Field>
             <Field label="Until">{(p) => <TextInput {...p} type="time" step={900} value={form.window_end} onChange={(e) => set({ window_end: e.target.value })} />}</Field>
           </div>
@@ -272,6 +304,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => set({ capacity: n })}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
+  const rain = can('rain_date') && <RainDate businessId={businessId} form={form} onChange={(next) => set({ rain_date: next })} />;
   const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. Pantopus keeps {list.fee_pct}% of the price before tax, card processing included. The price stays the same if someone cancels.</p>;
   const priceRows = (
     <>
@@ -313,6 +346,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
         {can('service_date') && <Card title="Where and when"><div className="space-y-4">{tripFields}</div></Card>}
         {commitment}
         {minimum}
+        {rain}
         {capacity && <Card>{capacity}</Card>}
         <Card title="Prices"><div className="space-y-4">{priceIntro}{priceRows}{taxAndReply}</div></Card>
         <Card title="What homes should know"><div className="space-y-5">{know}</div></Card>
@@ -354,7 +388,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
               </Card>
             )}
           </div>
-          <div className={side}>{commitment}{minimum}{foot('Next: prices')}</div>
+          <div className={side}>{commitment}{minimum}{rain}{foot('Next: prices')}</div>
         </div>
       )}
       {step === 'prices' && (

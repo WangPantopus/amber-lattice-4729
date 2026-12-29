@@ -16,6 +16,7 @@ const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayF
   capacity: day.capacity, commitment: day.commitment, min_homes: day.min_homes ?? 3, show_count: day.show_count || day.commitment === 'guaranteed', discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: repeat ? [] : day.busy,
   reply_hours: day.reply_hours, tax_rate_bp: day.tax_rate_bp, included: day.included, excluded: day.excluded, outside_only: day.outside_only, prep_note: day.prep_note ?? '',
   price_options: day.price_options.map((o) => (repeat ? { ...o, id: undefined } : o)), add_ons: day.add_ons.map((o) => (repeat ? { ...o, id: undefined } : o)),
+  rain_date: repeat || !day.rain_date ? null : { date: day.rain_date.date, window_start: day.rain_date.window_start, window_end: day.rain_date.window_end },
   ...(repeat ? {} : { decide_by: day.decide_by, booking_closes_at: day.booking_closes_at }),
 });
 
