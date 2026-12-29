@@ -155,7 +155,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
               {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
-              <Offers offers={offers} waiting={Boolean(checking)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
+              <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}
                 onAskAgain={(offer) => void run(`again${offer.id}`, () => crewDays.askOfferAgain(offer.id), 'Asked. A fresh offer would show here.')} />
