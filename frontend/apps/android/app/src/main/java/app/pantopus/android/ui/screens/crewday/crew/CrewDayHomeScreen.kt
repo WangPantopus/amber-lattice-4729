@@ -126,6 +126,7 @@ fun CrewDayHomeScreen(
             HowToGetIn(home)
             home.timeText?.let { CrewDayCaution(it, icon = PantopusIcon.Clock) }
             if (home.state.group in AGREED_GROUPS) ExtraNow(home)
+            HomeAsks(home, busy, viewModel::endAsk) { open(it) }
             // Stopped on this phone and not sent yet: nothing here asks to go on.
             if (home.id !in held) {
                 HomeSteps(home, busy, viewModel::onTheWay) { key ->
@@ -133,6 +134,7 @@ fun CrewDayHomeScreen(
                         "start" -> viewModel.startWork()
                         CrewDayHomeViewModel.DONE -> report(home)
                         "withdraw_extra" -> viewModel.withdrawExtra()
+                        ASK_ADDRESS -> viewModel.askHome(ASK_ADDRESS)
                         in SIMPLE_STEPS -> viewModel.simple(key)
                         else -> open(key)
                     }
@@ -175,9 +177,10 @@ private fun HomeHead(home: CrewDayHomeDto) {
 
 /** The steps this build knows; a new one from the server is left out. */
 internal val CREW_SHEETS =
-    setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") + CASE_SHEETS + STOP_SHEETS
+    setOf("quote", "decline", "release", "extra", "extra_note", "new_time", "on_the_way", "cant_get_in") +
+        CASE_SHEETS + STOP_SHEETS + ASK_SHEETS
 private val AGREED_GROUPS = setOf("ready", "reserved", "reported")
-private val CREW_STEPS = CREW_SHEETS + SIMPLE_STEPS.keys + setOf("start", "withdraw_extra", "done")
+private val CREW_STEPS = CREW_SHEETS + SIMPLE_STEPS.keys + setOf("start", "withdraw_extra", "done", ASK_ADDRESS)
 
 /** They stand with the way there, not in the list. */
 private val TOOLS = setOf(BLOCKED, STOP)

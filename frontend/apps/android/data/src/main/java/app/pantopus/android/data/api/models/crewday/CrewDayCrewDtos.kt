@@ -313,6 +313,8 @@ data class CrewDayHomeDto(
     @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
     /** For whoever is on the route of a day that goes ahead; null otherwise. */
     @Json(name = "on_day") val onDay: CrewDayOnDayDto? = null,
+    /** What was asked as a step of its own, the open ones first. */
+    val asks: List<CrewDayAskDto> = emptyList(),
     // Its own page only.
     val day: CrewDayHomeDayDto? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
@@ -487,6 +489,24 @@ data class CrewDayStopSentDto(
 data class CrewDayStopResponse(
     val home: CrewDayHomeDto? = null,
     @Json(name = "stop_sent") val stopSent: CrewDayStopSentDto? = null,
+)
+
+/** Asks a home for one more `photo` or its `address` while its price is worked out. */
+@JsonClass(generateAdapter = true)
+data class CrewDayAskHomeBody(
+    val kind: String,
+    val note: String? = null,
+)
+
+/** A day and a time for a home that asked for another day, or [no]. */
+@JsonClass(generateAdapter = true)
+data class CrewDayAskedDateAnswerBody(
+    val id: String,
+    val date: String? = null,
+    @Json(name = "window_start") val windowStart: String? = null,
+    @Json(name = "window_end") val windowEnd: String? = null,
+    val no: Boolean? = null,
+    val note: String? = null,
 )
 
 /** Every step on a home answers that home. */
