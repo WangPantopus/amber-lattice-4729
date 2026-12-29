@@ -297,6 +297,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (await shared.isBusinessInsider(invoice.business_user_id, viewer.id)) {
     throw fail(shared.OWN_BUSINESS.status, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   }
+  if (isCrewDay(invoice)) await checkStreetOpen(invoice);
   // A single-use pay-link is paid only by whoever holds its checkout (claim_pay_link_invoice), while they hold it.
   const holdOnly = Boolean(invoice.pay_link_token) && !invoice.recipient_user_id;
   const guest = viewer.guest || null;
@@ -491,6 +492,23 @@ async function holdCoupon(coupon, made, invoice, _viewer, { letGo = true } = {})
   throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in another checkout right now.', { reserved_until: kept.reserved_until || null });
 }
 
+/**
+ * A house on a Crew Day's link pays only while the street takes payments. While it doesn't, a payment prepared earlier is
+ * settled first: recorded when it had gone through after all, else let go, so that nothing is charged.
+ */
+async function checkStreetOpen(invoice) {
+  try {
+    await require('./crewDayLinks').mustTakePayments(invoice.total_cents);
+  } catch (err) {
+    if (err.code !== 'PAID_ROUTES_PAUSED' || !invoice.payment_id) throw err;
+    const { outcome, paymentStatus } = await finalize(invoice.id, { paymentId: invoice.payment_id, source: 'pay' });
+    if (outcome === 'paid') throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
+    if (paymentStatus === PAYMENT_STATES.CAPTURE_PENDING) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
+    if (outcome === 'not_paid') await undoPayment(invoice.payment_id, 'refused');
+    throw err;
+  }
+}
+
 async function sheetFor(payment, clientSecret, priced, invoice) {
   let ephemeral = null;
   // A guest's sheet has no customer: there are no saved cards to show, and none is saved.
@@ -580,9 +598,10 @@ async function captureAndSettle(paymentId, options = {}) {
 
 /**
  * What must hold before a payment for `invoice` is captured: a person's totals (money between people), a deposit's quote
- * still open, a street day's work done and reviewed; else nothing.
+ * still open, a street day's work done and reviewed, a street's link still taking payments; else nothing.
  */
 function captureGate(invoice) {
+  if (isCrewDay(invoice)) return () => require('./crewDayLinks').mayCapture(invoice);
   if (isCrewDayVisit(invoice)) return () => require('../crewDay/money').mayCapture(invoice);
   if (isDeposit(invoice)) return () => quotes().checkDepositCapture(invoice);
   if (isPersonWay(invoice)) return () => require('../moneyRequests').reserveForCapture(invoice);
@@ -751,7 +770,8 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     return { outcome: 'refused', invoice, error: err };
   }
   if (!wasTaken(status)) {
-    const gone = !isDeposit(invoice) ? await letGoForCoupon(pid)
+    const gone = isCrewDay(invoice) ? (status === PAYMENT_STATES.CANCELED ? await require('./crewDayLinks').whyLetGo() : null)
+      : !isDeposit(invoice) ? await letGoForCoupon(pid)
       : status === PAYMENT_STATES.CANCELED ? await quotes().letGoForVisit(invoice) : null;
     return gone ? { outcome: 'refused', invoice, error: gone } : { outcome: 'not_paid', invoice, paymentStatus: status };
   }

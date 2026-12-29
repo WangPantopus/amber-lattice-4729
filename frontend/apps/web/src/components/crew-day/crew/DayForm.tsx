@@ -410,7 +410,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
           </Card>
           <div className={side}>
             {blocked && <StateCard tone="warn" title="Not ready to open yet" body={`${list.readiness?.missing.includes('publish_page') ? 'Publish your page' : ''}${(list.readiness?.missing.length ?? 0) > 1 ? ' and set up payouts' : list.readiness?.missing.includes('set_up_payouts') ? 'Set up payouts' : ''} first. Keep this as a draft and open it then.`} />}
-            {!blocked && paused && <StateCard tone="neutral" title="Opening is paused" body={paused} />}
+            {!blocked && paused && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={paused} />}
             {!blocked && !paused && list.readiness?.documents_verified === false && <StateCard tone="info" title="Pantopus looks at it first" body="We check a crew's first days until its documents are verified. Homes can book once we've opened it." />}
             {priced.length > 0 && <Card title="Only you see this"><Rows rows={priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0)) }))} /><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">After Pantopus&apos;s {list.fee_pct}%, card processing included. Tax inside the price is yours to report and pay. Your other jobs are never on the invitation.</p></Card>}
             <Card title="This day"><Rows rows={[{ label: 'Goes ahead', value: form.commitment === 'guaranteed' ? 'Whoever books' : `With ${form.min_homes} homes` }, { label: 'Maximum homes', value: form.capacity }, { label: 'Found by', value: form.discoverable ? 'Link and people nearby' : 'Link only' }]} /></Card>
