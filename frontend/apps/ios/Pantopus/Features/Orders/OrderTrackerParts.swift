@@ -95,6 +95,7 @@ struct StorefrontPaymentChip: View {
         case .partiallyRefunded: return "Partly refunded"
         case .refunded: return "Refunded"
         case .released: return "Not charged"
+        case .releasing: return "Card hold being released"
         case .dueAtPickup: return "Pay at pickup"
         case .collectedAtPickup: return "Paid at pickup"
         case .notCollected: return "Not paid"
@@ -107,7 +108,7 @@ struct StorefrontPaymentChip: View {
         return switch order.paymentState {
         case .authorized, .paid, .collectedAtPickup: .success
         case .dueAtPickup, .unpaid: .warning
-        case .partiallyRefunded, .refunded, .released, .notCollected, .other: .neutral
+        case .partiallyRefunded, .refunded, .released, .releasing, .notCollected, .other: .neutral
         }
     }
 }

@@ -24,6 +24,7 @@ const { dayAndTime, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
+const { oldCount } = require('../businessCommerce/storefront');
 const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
 const { gridBox, metersBetween, whereWords } = require('./where');
@@ -51,7 +52,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order, section:category_id(name)';
+  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, updated_at, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
@@ -207,7 +208,7 @@ function stillInTime({ shop, place, slot }, { mode, prep }, { now, by }) {
 }
 
 /**
- * In order: how well it fits the words, how far it is, then the shop's own order of its menu, which starts somewhere else each
+ * In order: how well it fits the words, what may have run out last, how far it is, then the shop's own order of its menu, which starts somewhere else each
  * day, so that shops and dishes take turns.
  */
 function inOrder(found, words, now) {
@@ -220,7 +221,7 @@ function inOrder(found, words, now) {
     menu.forEach((one, i) => { one.turn = (i - first + menu.length) % menu.length; });
   }
   const rank = (one) => (words ? storefrontItems.textRank(one.item, words) : 0);
-  return found.sort((a, b) => rank(b) - rank(a) || groupAt(a.place.distance_m) - groupAt(b.place.distance_m) || a.turn - b.turn
+  return found.sort((a, b) => rank(b) - rank(a) || Number(oldCount(a.item)) - Number(oldCount(b.item)) || groupAt(a.place.distance_m) - groupAt(b.place.distance_m) || a.turn - b.turn
     || shuffle(day, a.shop.id).localeCompare(shuffle(day, b.shop.id)));
 }
 
@@ -295,6 +296,8 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   const deadline = slot && inZone(answerBy, now.zoneName);
   const minutes = slot ? Math.round((deadline.toMillis() - now.toMillis()) / MINUTE_MS) : settings.accept_timeout_minutes;
   const answers = minutes > 60 ? `They have until ${daysFrom(deadline, now) === 0 ? fullClock(deadline) : dayAndTime(deadline, now)} to answer.` : `They have ${minutes} minutes to answer.`;
+  // The shop's own page says the same of a count nobody touched for a while.
+  const unsure = oldCount(item) ? ` ${shop.name} counted this a while ago, so it may have run out since.` : '';
   // Until when the checkout still takes that pickup time.
   const slotGoes = slot && slotTimes[0].minus({ minutes: Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + answer.estimated_prep_minutes) });
   const at = `location=${place.id}`;
@@ -317,7 +320,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
       total_note: [withTax && 'With tax.', card && `You can add a tip ${choice.asks ? 'before you pay' : 'on the next page'}.`].filter(Boolean).join(' ') || null,
       ready_line: ready, by_line: by ? "We can't tell how long the way takes." : null,
       // One line about paying. What can be canceled, and when, is on the checkout.
-      answer_line: atOnce ? `You're charged when you order. ${shop.name} accepts card orders right away.` : `${card ? "You're charged only if they say yes." : 'You pay at pickup.'} ${answers}`,
+      answer_line: `${atOnce ? `You're charged when you order. ${shop.name} accepts card orders right away.` : `${card ? "You're charged only if they say yes." : 'You pay at pickup.'} ${answers}`}${unsure}`,
       // Apps from before read these two as lines of their own.
       pay_line: null, cancel_line: null,
       // Also where somebody named something they avoid, whatever the shop calls itself. It says what was done, never that it is safe.
