@@ -359,6 +359,9 @@ router.get('/resolve', verifyToken, async (req, res) => {
       }
     }
 
+    // Without a home, the area they chose holds until they choose another: no saved address takes its place after a day.
+    if (!homeRows?.length && validPoint(vlRow)) return res.json({ viewingLocation: formatVL(vlRow) });
+
     // A private saved address is a valid fallback; a profile city label without
     // coordinates is not a map center. Keep the established selected/home order.
     const { data: places, error: placesError } = await supabaseAdmin.from('SavedPlace')

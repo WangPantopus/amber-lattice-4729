@@ -20,6 +20,7 @@ import { isSearchScopeAvailable, searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
 import ItemResults, { ItemResult, ItemsUnread, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
 import FewFound, { useNearbyShops } from '@/components/storefront/FewFound';
+import AreaLine from '@/components/storefront/AreaLine';
 import { sameText } from '@/components/saved/SaveSearchDialog';
 import { plainText } from '@/lib/searchText';
 import ChangeLocationModal from '@/components/hub/ChangeLocationModal';
@@ -194,7 +195,7 @@ export default function DiscoverListView({
   const shops = useNearbyShops({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, few);
   const places = nearby.places.filter((place) => !shops.shops.some((shop) => shop.id === place.id));
   const [choosingArea, setChoosingArea] = useState(false);
-  const area = { label: !center || areaLabel === 'Set area' ? null : areaLabel === 'Current location' ? 'where you are' : areaLabel, change: () => setChoosingArea(true) };
+  const area = { label: !center ? null : areaLabel === 'Set area' || areaLabel === 'Current location' ? 'where you are' : areaLabel, change: () => setChoosingArea(true) };
   const reading = showLoading || (thing.waiting && !error);
   // Nothing near holds the words: the closest that do, and a line that says so.
   const closest = !reading && !error && results.length === 0 && firstItems.length === 0 ? nearby.closest : null;
@@ -361,6 +362,7 @@ export default function DiscoverListView({
 
           {/* No Home Banner */}
           {!homeLoading && !hasHome && !noLocation && <NoHomeBanner />}
+          {!homeLoading && !hasHome && showBusinessUI && <AreaLine area={area} />}
 
           {/* Worked Nearby Banner */}
           {banner && <WorkedNearbyBanner />}
