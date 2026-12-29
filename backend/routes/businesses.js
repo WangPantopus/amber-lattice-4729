@@ -2434,7 +2434,12 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
       logger.warn('Items of a deleted location unread', { businessId, error: err.message });
       return 0;
     });
-    res.json({ message: 'Location deleted', items_sold_nowhere: unsold });
+    // Orders waiting there keep that address: their buyers still go there, so the shop is told.
+    const openOrders = await soldAt.openOrdersAt(businessId, locationId).catch((err) => {
+      logger.warn('Open orders of a deleted location unread', { businessId, error: err.message });
+      return 0;
+    });
+    res.json({ message: 'Location deleted', items_sold_nowhere: unsold, open_orders: openOrders });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
     res.status(500).json({ error: 'Failed to delete location' });
