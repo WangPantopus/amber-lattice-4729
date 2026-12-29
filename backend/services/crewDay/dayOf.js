@@ -164,7 +164,7 @@ async function markDone(bookingId, userId, body = {}) {
   const now = await bookings.crewBooking(bookingId, userId);
   if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
   const { booking, day } = await onItsDay(bookingId, userId, { late: true });
-  if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
+  if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
   if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');
   const summary = bookings.text(body.summary, 500);
@@ -179,7 +179,7 @@ async function markDone(bookingId, userId, body = {}) {
   return updated;
 }
 
-/** Stores a photo: the crew's finished work, or the household's for a price or a problem. Answers its path. */
+/** Stores a photo: the crew's finished work or extra work it found, or the household's for a price or a problem. Answers its path. */
 async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   const { booking } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
   if (!buffer?.length) throw invalid('Add a photo.', 'photo');
