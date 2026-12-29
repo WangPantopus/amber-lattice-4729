@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, CalendarPlus, ChevronRight, Clock, FileText, Plus } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
+import { dayFromNow } from './DayForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { Busy, Card, Chip, Field, Problem, Progress, StateCard, TextArea, crewButton, quietButton, secondaryButton } from '../parts';
 
@@ -13,9 +14,10 @@ const dayHref = (businessId: string, dayId: string) => `/app/businesses/${busine
 
 function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDayCard }) {
   return (
-    <Link href={dayHref(businessId, day.id)} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
+    <Link href={dayHref(businessId, day.id)} className="block p-4 first:rounded-t-2xl last:rounded-b-2xl hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-business">
       <span className="flex items-start gap-3">
-        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span><Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
+        {day.status === 'draft' ? <Pencil className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden /> : <Truck className="mt-0.5 h-5 w-5 flex-none text-app-business" aria-hidden />}
+        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span>{day.service_date === dayFromNow(0) && <Chip tone="info">Today</Chip>}<Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
           <span className="block text-sm leading-5 text-app-text-secondary">{day.title}, {day.window_text}</span>
           <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
@@ -66,7 +68,13 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
   useEffect(load, [load]);
   if (!list) return problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card> : <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading Crew Days…</p>;
-  const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</section>;
+  const rows = (days: crewDays.CrewDayCard[]) => <div className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</div>;
+  // Today, and what an earlier day still has open, stand apart from what is only coming.
+  const now = dayFromNow(0);
+  const today = list.active.filter((day) => day.service_date === now);
+  const before = list.active.filter((day) => day.service_date < now);
+  const later = list.active.filter((day) => day.service_date > now);
+  const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{rows(days)}</section>;
   // Homes that chose this crew wait for its answer, so they come before everything else.
   const chosen = list.requests.filter((request) => request.my_offer?.status === 'chosen');
   const looking = list.requests.filter((request) => request.my_offer?.status !== 'chosen');
@@ -93,6 +101,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         <div className="-mx-3 !mt-2 flex flex-wrap">
           <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
           {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
+          <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
         </div>
       )}
       {!list.readiness.ready && list.can_edit && (
@@ -102,8 +111,10 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </StateCard>
       )}
       {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={list.paid_routes.text} />}
-      {(list.needs_you.length > 0 || chosen.length > 0) && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Needs you</h3>{chosen.map(street)}{list.needs_you.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</section>}
-      {group('Coming up', list.active)}
+      {(list.needs_you.length > 0 || chosen.length > 0) && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Needs you</h3>{chosen.map(street)}{list.needs_you.length > 0 && rows([...list.needs_you].sort((a, b) => Number(b.service_date === now) - Number(a.service_date === now)))}</section>}
+      {group('Today', today)}
+      {group('Still open from before', before)}
+      {group('Coming up', later)}
       {looking.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>{looking.map(street)}</section>}
       {list.requests_note && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{list.requests_note}</p>}
       {group('Drafts', list.drafts)}
