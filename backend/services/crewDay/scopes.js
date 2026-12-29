@@ -2,8 +2,9 @@
 
 /**
  * What a home has to say for each kind of work, which of a crew's packages then fits it, and how long that takes on the route.
- * Rules only: nothing here reads or writes anything, and no price or tax is ever worked out. Prepared for when these services
- * open; until then days go on with the crew's own options, as they do now.
+ * Rules only: nothing here reads or writes anything, and no price or tax is ever worked out. A home answers the questions when it
+ * asks for a day or joins a street's request; the packages are prepared for when these services open, and until then days go on
+ * with the crew's own options, as they do now.
  *
  *  - Two packages, `standard` and `extended`, each with bounds that are the same for every crew. A crew offers one or both, and
  *    says how long each takes: Pantopus never supplies the minutes.
@@ -63,8 +64,61 @@ const SCOPES = {
 };
 const PREPARED = Object.keys(SCOPES);
 
-/** What a home is asked for this work, in order. Empty for a service that is always estimated. */
-const questions = (service) => Object.entries(SCOPES[service] || {}).map(([key, one]) => ({ key, ask: one.ask, values: one.values }));
+// Each answer: what a home taps, and what a crew reads of it (left out where it says nothing). In the order of its values.
+const YES = 'Yes'; const NO = 'No';
+const ANSWERS = {
+  gutter_cleaning: {
+    stories: [['One', 'one story'], ['Two', 'two stories'], ['Three or more', 'three stories']],
+    size: [['Up to 2,000 sq ft', 'up to 2,000 sq ft'], ['2,001 to 2,800 sq ft', '2,001 to 2,800 sq ft'], ['More than 2,800 sq ft', 'more than 2,800 sq ft']],
+    guards: [[YES, 'gutter guards'], [NO, 'no gutter guards']],
+    access: [[YES, null], ['Not everywhere', 'a ladder can\'t get all the way around'], [NO, 'no way in for a ladder']],
+    damage: [[YES, 'a gutter is loose or broken'], [NO, null]],
+  },
+  pressure_washing: {
+    size: [['Up to 600 sq ft', 'up to 600 sq ft'], ['601 to 1,200 sq ft', '601 to 1,200 sq ft'], ['More than 1,200 sq ft', 'more than 1,200 sq ft']],
+    surface: [['Concrete', 'concrete'], ['Asphalt', 'asphalt'], ['Pavers', 'pavers'], ['Something else', 'another surface']],
+    access: [[YES, null], ['Close by', 'a van can park close by'], [NO, 'no way in for a van']],
+    water: [[YES, 'an outside tap'], [NO, 'no outside tap']],
+    damage: [[YES, 'the surface is cracked or lifting'], [NO, null]],
+  },
+  window_washing: {
+    panes: [['Up to 15', 'up to 15 panes'], ['16 to 30', '16 to 30 panes'], ['More than 30', 'more than 30 panes']],
+    stories: [['One', 'one story'], ['Two', 'two stories'], ['Three or more', 'three stories']],
+    screens: [['There are none', 'no screens'], ['I do', 'the home takes the screens off'], ['The crew, please', 'the crew takes the screens off']],
+    access: [[YES, null], ['Not every side', 'one side is hard to get to'], [NO, 'no way to get to the windows']],
+    damage: [[YES, 'some glass is cracked or loose'], [NO, null]],
+  },
+  leaf_cleanup: {
+    volume: [['Up to 5', 'up to 5 bags'], ['6 to 12', '6 to 12 bags'], ['More than 12', 'more than 12 bags']],
+    haul: [[YES, 'the bags have to go'], [NO, 'the bags can stay']],
+    access: [[YES, null], ['It is tight', 'a tight way into the yard'], [NO, 'no way into the yard']],
+    unusual: [[YES, 'more than leaves'], [NO, null]],
+  },
+};
+
+/** What a home is asked for this work, in order: [{ key, ask, options: [{ value, label }] }]. "Not sure" is null and always fine. Empty for a service that is always estimated. */
+const questions = (service) => Object.entries(SCOPES[service] || {}).map(([key, one]) => ({ key, ask: one.ask, options: one.values.map((value, i) => ({ value, label: ANSWERS[service][key][i][0] })) }));
+
+/** Whether this is an answer to this question. "Not sure" is one. */
+const isAnswer = (service, key, value) => value === UNSURE || Boolean(SCOPES[service]?.[key]?.values.includes(value));
+/** One answer in a crew's words, or null where it says nothing. */
+function words(service, key, value) {
+  const at = SCOPES[service]?.[key]?.values.indexOf(value) ?? -1;
+  return at < 0 ? null : ANSWERS[service][key][at][1];
+}
+/**
+ * What several homes answered, for a crew: every question once, in order, never how many said what. One home among others with
+ * something the rest don't have reads "on some".
+ */
+function together(service, homes, skip = []) {
+  return Object.entries(SCOPES[service] || {}).filter(([key]) => !skip.includes(key)).flatMap(([key, one]) => {
+    const said = one.values.filter((value) => homes.some((home) => home?.[key] === value));
+    if (!said.length) return [];
+    const texts = said.map((value) => words(service, key, value)).filter(Boolean);
+    if (typeof one.values[0] === 'boolean' && said.length === 2) return [`${words(service, key, true) || words(service, key, false)} on some`];
+    return texts.length ? [`${texts.join(' and ')}${texts.length < said.length ? ' on some' : ''}`] : [];
+  });
+}
 
 /** What the crew can do here, as it said itself. */
 const can = (crew, key) => crew.can?.[key] === true;
@@ -116,4 +170,4 @@ function fitInto(freeMinutes, crew) {
   return TIERS.filter((tier) => { const needs = occupied(crew.tiers?.[tier], crew.between); return needs !== null && needs <= freeMinutes; });
 }
 
-module.exports = { TIERS, UNSURE, PREPARED, questions, assess, estimated, fitInto };
+module.exports = { TIERS, UNSURE, PREPARED, questions, isAnswer, words, together, assess, estimated, fitInto };
