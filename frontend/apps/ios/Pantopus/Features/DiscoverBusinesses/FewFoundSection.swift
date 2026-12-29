@@ -248,8 +248,9 @@ private struct FewFoundCard: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
         content
-            .background(isOn ? Theme.Color.appSurface : .clear, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(isOn ? Theme.Color.appBorder : .clear, lineWidth: 1))
+            .background(isOn ? Theme.Color.appSurface : .clear, in: shape)
+            .overlay(shape.stroke(isOn ? Theme.Color.appBorder : .clear, lineWidth: 1))
     }
 }
