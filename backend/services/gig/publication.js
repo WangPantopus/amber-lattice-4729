@@ -92,6 +92,26 @@ function authored(gig) {
   return words.filter(text => typeof text === 'string' && text.trim());
 }
 
+async function ordinaryWork(gig, clinicalDirectoryOnly, question) {
+  const words = authored(gig);
+  if (question !== undefined) {
+    if (typeof question !== 'string' || !question.trim() || tellsTooMuch(question.normalize('NFKC'))) return false;
+    words.push(question);
+  }
+  if (await clinicalDirectoryOnly(...words) !== false
+    || tellsTooMuch([gig.title, gig.description, gig.scope_description].join(' '))) return false;
+  // Separate fields can accidentally form an exempt phrase when joined.
+  // A title ending in "haul" must not mask "Away for two weeks" in the description.
+  for (const word of words) {
+    if (suggestsAbsence(word) || await clinicalDirectoryOnly(word) !== false) return false;
+  }
+  const work = words.join(' ').normalize('NFKC');
+  if (suggestsAbsence(work) || needsOtherLicenseReview(work)) return false;
+  if (/\b(?:baby[\s-]*sit\w*|nann(?:y|ies)|(?:child|elder|senior|patient|personal|respite)[\s-]*care|care[\s-]*giv\w*)\b/i.test(work)
+    || /\b(?:(?:home|house|property)[\s-]*inspect\w*|inspect\w* (?:my |our |this |a |the )?(?:home|house|property))\b/i.test(work)) return false;
+  return work;
+}
+
 async function authorized(gig, recipientId) {
   const owner = gig.user_id;
   const actor = gig.created_by;
@@ -108,6 +128,11 @@ async function authorized(gig, recipientId) {
       || await hasPermission(owner, actor, 'gigs.post', { throwOnError: true }) !== true
       || await getActiveMembership(owner, recipientId, { throwOnError: true }) !== null) return false;
   }
+  return permittedPoster(gig);
+}
+
+async function permittedPoster(gig) {
+  const actor = gig.created_by;
   if (gig.origin_home_id !== null) {
     if (!isUuid(gig.origin_home_id)) return false;
     const home = await db.from('Home').select('id, home_status').eq('id', gig.origin_home_id).maybeSingle();
@@ -133,23 +158,65 @@ function suggestsAbsence(text) {
     || /\b(?:(?:vacant|empty|unoccupied) (?:house|home|apartment)|(?:house|home|apartment) (?:is|will be|s) (?:vacant|empty|unoccupied))\b/.test(words);
 }
 
+function intakeChecks(gigId) {
+  return [
+    // Suppress outreach as soon as an offer or checkout can be in flight. Do not
+    // infer expiry, rejection or release from an open Task alone.
+    db.from('GigBid').select('id').eq('gig_id', gigId)
+      .in('status', ['pending', 'countered', 'pending_payment', 'accepted']).limit(1),
+    db.from('GigPaymentAcceptance').select('id').eq('gig_id', gigId)
+      .in('state', ['initializing', 'pending', 'canceling']).limit(1),
+    // A Home conversion has a receipt even when origin_home_id is null. It needs its own release rules.
+    db.from('HomeTaskGigReceipt').select('gig_id').eq('gig_id', gigId).limit(1),
+  ];
+}
+
+// The current poster may ask a business about an ordinary Task. Keep the
+// loaded snapshot inside the service. It contains private fields.
+async function inquiryTask(gigId, actorId, version, question) {
+  if (isLaunchFeatureEnabled('open_gigs') !== true || !isUuid(gigId) || !isUuid(actorId)) return null;
+  const { data: row, error } = await db.from('Gig').select('scope_version, undo_expires_at')
+    .eq('id', gigId).eq('user_id', actorId).eq('created_by', actorId).eq('status', 'open').maybeSingle();
+  if (error) throw error;
+  if (!row || !Number.isSafeInteger(row.scope_version) || row.scope_version < 1
+    || (version != null && row.scope_version !== version)) return null;
+
+  const key = { gigId, scopeVersion: row.scope_version, expectedCutoff: row.undo_expires_at };
+  const gig = await released(key);
+  if (!gig || !gig.updated_at || gig.user_id !== actorId || gig.created_by !== actorId
+    || (gig.beneficiary_user_id !== null && gig.beneficiary_user_id !== actorId) || !ordinary(gig)) return null;
+  const { data: actor, error: unread } = await db.from('User').select('id').eq('id', actorId)
+    .eq('account_type', 'individual').maybeSingle();
+  if (unread) throw unread;
+  if (!actor || !(await permittedPoster(gig)) || !(await openForQuestions(gigId))) return null;
+  const work = await ordinaryWork(gig, require('../../utils/clinicalDirectory').clinicalDirectoryOnly, question);
+  if (!work) return null;
+  return {
+    category: gig.category, title: gig.title, description: gig.description, work,
+    scopeVersion: key.scopeVersion, updatedAt: gig.updated_at, licences: eligibility.licencesNeeded(gig),
+    point: gigShownPoint(parsePoint(gig.exact_location), gig),
+    excludes: businessId => excluded(gig, businessId, false),
+    current: async () => isDeepStrictEqual(gig, await released(key)) && await openForQuestions(gigId)
+      && isLaunchFeatureEnabled('open_gigs') === true,
+  };
+}
+
+async function openForQuestions(gigId) {
+  const reads = await Promise.all(intakeChecks(gigId));
+  if (reads.some(({ error, data }) => error || !Array.isArray(data))) throw new Error('Task availability unavailable');
+  return reads.every(({ data }) => data.length === 0);
+}
+
 // Query the two parties directly. A cached or truncated block list cannot prove absence.
-async function excluded(gig, recipientId) {
+async function excluded(gig, recipientId, checkIntake = true) {
   const posters = [...new Set([gig.user_id, gig.created_by])];
   const reads = await Promise.all([
     db.from('UserBlock').select('id').eq('blocker_user_id', recipientId).in('blocked_user_id', posters).limit(1),
     db.from('UserBlock').select('id').in('blocker_user_id', posters).eq('blocked_user_id', recipientId).limit(1),
     db.from('dismissed_gigs').select('gig_id').eq('gig_id', gig.id).eq('user_id', recipientId).limit(1),
-    // Suppress outreach as soon as an offer or checkout can be in flight. Do not
-    // infer expiry, rejection or release from an open Task alone.
-    db.from('GigBid').select('id').eq('gig_id', gig.id)
-      .in('status', ['pending', 'countered', 'pending_payment', 'accepted']).limit(1),
     db.from('GigBid').select('id').eq('gig_id', gig.id).eq('user_id', recipientId)
       .eq('status', 'withdrawn').gte('withdrawn_at', new Date(Date.now() - 5 * 60_000).toISOString()).limit(1),
-    db.from('GigPaymentAcceptance').select('id').eq('gig_id', gig.id)
-      .in('state', ['initializing', 'pending', 'canceling']).limit(1),
-    // A Home conversion has a receipt even when origin_home_id is null. It needs its own release rules.
-    db.from('HomeTaskGigReceipt').select('gig_id').eq('gig_id', gig.id).limit(1),
+    ...(checkIntake ? intakeChecks(gig.id) : []),
   ]);
   if (reads.some(({ data, error }) => error || !Array.isArray(data) || data.length !== 0)) return true;
   const { data, error, count } = await db.from('user_hidden_categories')
@@ -170,18 +237,8 @@ async function mayAlert(input) {
     const recipient = recipientId.toLowerCase();
     const gig = await released(key);
     if (!gig || !ordinary(gig)) return false;
-    const words = authored(gig);
-    if (await clinicalDirectoryOnly(...words) !== false
-      || tellsTooMuch([gig.title, gig.description, gig.scope_description].join(' '))) return false;
-    // Separate fields can accidentally form an exempt phrase when joined.
-    // A title ending in "haul" must not mask "Away for two weeks" in the description.
-    for (const word of words) {
-      if (suggestsAbsence(word) || await clinicalDirectoryOnly(word) !== false) return false;
-    }
-    const work = words.join(' ').normalize('NFKC');
-    if (suggestsAbsence(work) || needsOtherLicenseReview(work)) return false;
-    if (/\b(?:baby[\s-]*sit\w*|nann(?:y|ies)|(?:child|elder|senior|patient|personal|respite)[\s-]*care|care[\s-]*giv\w*)\b/i.test(work)
-      || /\b(?:(?:home|house|property)[\s-]*inspect\w*|inspect\w* (?:my |our |this |a |the )?(?:home|house|property))\b/i.test(work)) return false;
+    const work = await ordinaryWork(gig, clinicalDirectoryOnly);
+    if (!work) return false;
     if (!(await authorized(gig, recipient)) || await excluded(gig, recipient)) return false;
     const trade = { id: gig.id, category: gig.category, title: gig.title, description: work,
       requires_license: gig.requires_license, license_type: gig.license_type };
@@ -196,4 +253,4 @@ async function mayAlert(input) {
   }
 }
 
-module.exports = { mayAlert };
+module.exports = { mayAlert, inquiryTask };
