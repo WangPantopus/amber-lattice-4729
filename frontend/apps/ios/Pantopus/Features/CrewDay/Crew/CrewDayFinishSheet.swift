@@ -17,12 +17,15 @@ struct CrewDayFinishSheet: View {
     @State private var isUnsafe = false
     @State private var pressed = false
     @State private var problem: String?
+    /// It was finished before: closing the form after a change finishes it again.
+    @State private var wasFinished: Bool
 
     init(page: CrewDayHomePageDTO, onClose: @escaping @MainActor () -> Void) {
         self.page = page
         self.onClose = onClose
         let started = CrewDayReports.shared.started(homeId: page.id, dayId: page.day.id, place: page.home.shownName)
         _report = State(initialValue: started)
+        _wasFinished = State(initialValue: started.map { [.waiting, .needsYou].contains($0.stage) } ?? false)
         _tray = State(initialValue: Self.tray(of: started))
     }
 
@@ -36,6 +39,10 @@ struct CrewDayFinishSheet: View {
             guard let report, let photo = reports.add(jpeg, to: report) else { throw CrewDayPhotoTray.NoRoom() }
             return photo.id
         }
+    }
+
+    private var homeId: String {
+        page.id
     }
 
     private var isOnline: Bool {
@@ -53,7 +60,7 @@ struct CrewDayFinishSheet: View {
             closes: "Close",
             isBusy: tray.isBusy,
             detents: [.large],
-            onClose: close
+            onClose: onClose
         ) {
             if !isOnline {
                 CrewDayStateCard(
@@ -81,6 +88,8 @@ struct CrewDayFinishSheet: View {
         .environment(\.mainButtonKind, .business)
         // Written down as it is made: closing the app, or losing it, loses nothing.
         .onChange(of: tray.paths) { _, paths in take(paths) }
+        .onAppear { reports.startChanging(homeId) }
+        .onDisappear { settle() }
     }
 
     // MARK: Its parts
@@ -171,9 +180,14 @@ struct CrewDayFinishSheet: View {
         if reports.finish(report) { onClose() } else { problem = "This device couldn't keep the report. Free some space, then try again." }
     }
 
-    /// Closing keeps what was made; an empty one leaves nothing behind.
-    private func close() {
-        if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty { reports.remove(report) }
-        onClose()
+    /// However it was closed. What was made stays; an empty one leaves nothing behind; one that was finished before and still
+    /// has all it needs is finished again, since nobody would think of it as a draft.
+    private func settle() {
+        if let report, report.photos.isEmpty, report.done.isEmpty, report.note.isEmpty {
+            reports.remove(report)
+        } else if wasFinished, let report, report.stage == .draft, missing == nil {
+            _ = reports.finish(report)
+        }
+        reports.stopChanging(homeId)
     }
 }

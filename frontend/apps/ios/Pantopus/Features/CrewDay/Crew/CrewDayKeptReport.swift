@@ -19,13 +19,14 @@ struct CrewDayKeptReports: View {
         CrewDayReports.shared.mine.filter { (dayId == nil || $0.dayId == dayId) && (homeId == nil || $0.homeId == homeId) }
     }
 
+    /// Also while one is being read: it may go meanwhile, and its sheet then says so.
     static func any(dayId: String? = nil) -> Bool {
-        !kept(dayId, nil).isEmpty
+        !kept(dayId, nil).isEmpty || CrewDayReports.shared.reading != nil
     }
 
     var body: some View {
         let kept = Self.kept(dayId, homeId)
-        if !kept.isEmpty {
+        if !kept.isEmpty || opened != nil {
             VStack(spacing: Spacing.s2) {
                 ForEach(kept) { report in
                     let state = CrewDayReportWords(report)
@@ -36,6 +37,8 @@ struct CrewDayKeptReports: View {
                 }
             }
             .environment(\.mainButtonKind, .business)
+            .onChange(of: opened) { _, report in CrewDayReports.shared.reading = report?.homeId }
+            .onDisappear { if opened != nil { CrewDayReports.shared.reading = nil } }
             .sheet(item: $opened) { report in
                 CrewDayKeptReportSheet(homeId: report.homeId) { opened = nil }
             }
@@ -142,7 +145,7 @@ struct CrewDayKeptReportSheet: View {
                     title: reports.reportedByOthers.contains(homeId) ? "Already reported" : "Sent and received",
                     words: reports.reportedByOthers.contains(homeId)
                         ? "Someone on your team had reported this stop. The household sees their report."
-                        : "The household has it, and its time to look has started."
+                        : "The household can see it now."
                 )
                 .accessibilityIdentifier("crewDay.report.sent")
                 PrimaryButton(title: "Done") { onClose() }

@@ -91,7 +91,8 @@ enum CrewDayReportReminder {
     static func set(for reports: [CrewDayReport]) {
         asks += 1
         let ask = asks
-        let count = reports.filter { [.waiting, .needsYou].contains($0.stage) }.count
+        // One reopened to change it was finished too, and is easily taken for sent.
+        let count = reports.filter { [.waiting, .needsYou].contains($0.stage) || ($0.stage == .draft && $0.finishedAt != nil) }.count
         NotificationLine.ask { $0.removePendingNotificationRequests(withIdentifiers: [identifier]) }
         guard count > 0 else { return }
         Task {

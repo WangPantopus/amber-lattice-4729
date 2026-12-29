@@ -77,6 +77,11 @@ final class CrewDayReports {
     /// A stop somebody else on the team had already reported: theirs is what the household sees.
     private(set) var reportedByOthers: Set<String> = []
 
+    /// Whose form is open now.
+    @ObservationIgnored private var changing: Set<String> = []
+    /// The report read in its sheet: its place on the page stays while it goes, so the sheet can say that it went.
+    var reading: String?
+    @ObservationIgnored private var hold = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var again: Task<Void, Never>?
     @ObservationIgnored private var opening: (any NSObjectProtocol)?
@@ -155,7 +160,8 @@ final class CrewDayReports {
     /// The worker finished it: it goes now, or as soon as it can.
     func finish(_ report: CrewDayReport) -> Bool {
         var report = report
-        if report.stage == .draft { report.finishedAt = Date() }
+        // Changed after it was finished, it was still finished then.
+        if report.finishedAt == nil { report.finishedAt = Date() }
         report.stage = .waiting
         report.said = nil
         sent.remove(report.homeId)
@@ -172,37 +178,71 @@ final class CrewDayReports {
         _ = finish(report)
     }
 
-    /// Sends what waits, one after another. A second call while one is out does nothing: a report goes once.
+    /// Sends what waits, one after another. A second call while one is out does nothing: a report goes once. One that
+    /// doesn't get through keeps none of the others back.
     func sendWaiting() {
-        guard sending == nil, NetworkMonitor.shared.isOnline, let next = mine.first(where: { $0.stage == .waiting }) else { return }
+        guard sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
         again?.cancel()
-        sending = next.homeId
-        let hold = UIApplication.shared.beginBackgroundTask(withName: "Crew Day report")
+        holdBackground()
+        // Taken now, not when the task begins, so nothing opens it to change it in between.
+        sending = nextToSend([])?.homeId
         Task {
-            let went = await send(next)
-            sending = nil
-            if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) }
-            if went {
-                tries = 0
-                sendWaiting()
-            } else {
-                tryLater()
+            var failed: Set<String> = []
+            while let next = nextToSend(failed) {
+                sending = next.homeId
+                if await send(next) { tries = 0 } else { failed.insert(next.homeId) }
             }
+            sending = nil
+            releaseBackground()
+            if !failed.isEmpty { tryLater() }
         }
+    }
+
+    private func nextToSend(_ failed: Set<String>) -> CrewDayReport? {
+        mine.first { $0.stage == .waiting && !changing.contains($0.homeId) && !failed.contains($0.homeId) }
+    }
+
+    /// A little time to finish when the app is left; the system ends an app that keeps it too long.
+    private func holdBackground() {
+        releaseBackground()
+        hold = UIApplication.shared.beginBackgroundTask(withName: "Crew Day report") { [weak self] in
+            Task { @MainActor in self?.releaseBackground() }
+        }
+    }
+
+    private func releaseBackground() {
+        guard hold != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(hold)
+        hold = .invalid
+    }
+
+    /// Its form is open: nothing of it goes while its worker changes it.
+    func startChanging(_ homeId: String) {
+        changing.insert(homeId)
+    }
+
+    func stopChanging(_ homeId: String) {
+        changing.remove(homeId)
+        CrewDayReportReminder.set(for: mine)
+        sendWaiting()
     }
 
     /// True once it needn't be tried by itself any more: the server has it, or said no.
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
-            for (index, photo) in report.photos.enumerated() where photo.path == nil {
+            for photo in given.photos where photo.path == nil {
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
                 }
-                report.photos[index].path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: report.homeId))
-                guard isStillWaiting(report) else { return true }
-                keep(report)
+                let path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: report.homeId))
+                // Only this photo's place on the server is new; the rest is as its worker left it meanwhile.
+                guard var now = stillWaiting(report) else { return true }
+                if let at = now.photos.firstIndex(where: { $0.id == photo.id }) { now.photos[at].path = path }
+                keep(now)
+                report = now
             }
+            guard stillWaiting(report) != nil else { return true }
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(
                 CrewDayCrewEndpoints.done(home: report.homeId, photoPaths: report.photos.compactMap(\.path), summary: report.summary)
             )
@@ -213,14 +253,15 @@ final class CrewDayReports {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
         } catch {
-            guard isStillWaiting(report) else { return true }
+            guard stillWaiting(report) != nil else { return true }
             return refused(&report, error)
         }
     }
 
-    /// Whether it is still to go: not taken back, and its worker still signed in.
-    private func isStillWaiting(_ report: CrewDayReport) -> Bool {
-        self.report(of: report.homeId)?.stage == .waiting
+    /// The report as it is now, while it is still to go: not taken back, not being changed, its worker still signed in.
+    private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
+        guard !changing.contains(report.homeId), let now = self.report(of: report.homeId), now.stage == .waiting else { return nil }
+        return now
     }
 
     private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
