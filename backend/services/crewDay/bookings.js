@@ -635,7 +635,7 @@ async function offerSpots(dayId) {
 /** PUT /bookings/:id/access { note }: gate codes and the like, asked for only after booking; an empty note takes them back. */
 async function setAccess(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
-  if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status)) {
+  if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) && !access.returning(booking)) {
     throw new CrewDayError(409, 'NOT_EDITABLE', 'Access instructions can be added once your visit is reserved, until the work is done.');
   }
   const note = text(body.note, 500);

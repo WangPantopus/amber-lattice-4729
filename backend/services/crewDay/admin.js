@@ -15,6 +15,7 @@ const reads = require('./reads');
 const photos = require('./photos');
 const problems = require('./problems');
 const bookings = require('./bookings');
+const cases = require('./cases');
 
 const { CrewDayError } = rules;
 const TABS = ['waiting', 'problems', 'open', 'requests', 'done'];
@@ -41,6 +42,9 @@ function visit(b, day, person) {
   };
 }
 
+/** Everything both sides said and offered about a report, for whoever at Pantopus decides it. */
+const caseFor = async (b, day) => (b.problem_kind ? cases.view(b, day, 'operator', await store.eventsFor(day.id, 'operator', { bookingId: b.id, limit: 300 })) : null);
+
 async function read(query, where) {
   const { data, error } = await query;
   if (error) throw store.unavailable(where, error);
@@ -65,7 +69,7 @@ async function list(tab) {
     waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
     problems: async () => {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
-      return troubled.map((b) => visit(b, dayOf.get(String(b.crew_day_id)), people.get(String(b.household_user_id))));
+      return Promise.all(troubled.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return { ...visit(b, day, people.get(String(b.household_user_id))), case: await caseFor(b, day) }; }));
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
@@ -106,7 +110,7 @@ async function detail(dayId, operatorId) {
   if (!recent.length) await store.addEvent({ day, actorUserId: operatorId, actorRole: 'operator', kind: 'operator_viewed', visibleTo: 'operator' });
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const [facts, people, totals] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows)]);
-  const visits = await Promise.all(rows.map(async (b) => ({ ...visit(b, day, people.get(String(b.household_user_id))), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
+  const visits = await Promise.all(rows.map(async (b) => ({ ...visit(b, day, people.get(String(b.household_user_id))), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths), case: await caseFor(b, day) })));
   return { day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits };
 }
 

@@ -32,6 +32,7 @@ const ENDED_WORDS = {
   released: 'The crew released your home.',
   operator: 'Pantopus called off this day.',
   waived: 'Pantopus support cancelled the charge.',
+  price_dropped: 'The crew took the whole price off.',
 };
 
 /** Why a home's visit ended, for its household. */
@@ -95,7 +96,23 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
 }
 
 const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
-const problemState = (b, day, state, paused) => state('problem', 'warn', 'Pantopus support has your report', paused, 'pantopus', b.problem_due_at, 'We\'ll answer by');
+/** A reported problem, for its household: whose move it is now. */
+function problemState(b, day, state, paused) {
+  const { offer, return: visit } = b.proposal?.case || {};
+  const at = (v) => `${rules.formatDay(v.date)}, ${rules.formatWindow(v.window_start, v.window_end)}`;
+  const theirs = (title, body) => state('problem', 'warn', title, `${body} ${paused}`, 'you', b.problem_due_at, 'Pantopus support steps in by');
+  if (visit?.status === 'reported') return theirs('The crew came back and finished', 'Take a look, and say if it\'s right now.');
+  if (visit?.status === 'booked') return state('problem', 'info', `The crew comes back ${at(visit)}`, paused, 'crew');
+  if (offer?.status === 'open') return offer.kind === 'finish' ? theirs('The crew offers to come back', `${at(offer)}.`) : theirs(offer.total_cents ? `The crew offers ${rules.formatReceipt(offer.total_cents)}` : 'The crew offers to take the whole price off', 'Accept it, decline it, or ask us for help.');
+  return state('problem', 'warn', 'Pantopus support has your report', paused, 'pantopus', b.problem_due_at, 'We\'ll answer by');
+}
+/** The same, for the crew. */
+function crewProblem(b, state, line) {
+  const { offer, return: visit } = b.proposal?.case || {};
+  if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${line}`);
+  if (visit?.status === 'reported' || offer?.status === 'open') return state('reported', 'Waiting for their answer', 'info', line);
+  return state('reported', 'Problem reported', 'warn', line);
+}
 
 /** What a household can do now, most useful first. */
 function householdActions(b, day, { near = false, taking = false, reserving = true, reportable = false } = {}) {
@@ -152,10 +169,10 @@ function crewHome(b, day, { needsReply = false } = {}) {
       if (b.cant_get_in_at) return state('ready', 'Can\'t get in', 'warn', 'We asked the household.');
       return state('ready', b.gate_ready_at ? 'Gate is ready' : 'On the way', 'good', `Told ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}`);
     case 'done':
-      if (b.problem_status === 'open') return state('reported', 'Support has it', 'warn', 'Payment is paused for this home only.');
+      if (b.problem_status === 'open') return crewProblem(b, state, 'Payment is paused for this home only.');
       return state('reported', 'In review', 'info', `Charged ${at(b.charge_due_at)}, or sooner if they confirm.`, b.charge_due_at);
     case 'payment_failed': return state('reported', 'Card declined', 'warn', 'We asked the household for another card.');
-    case 'paid': return b.problem_status === 'open' ? state('reported', 'Support has it', 'warn', 'Your payout for this home is on hold.')
+    case 'paid': return b.problem_status === 'open' ? crewProblem(b, state, 'Your payout for this home is on hold.')
       : state('reported', b.refunded_cents ? 'Partly refunded' : 'Paid', 'good', null);
     case 'refunded': return state('reported', 'Refunded', 'neutral', null);
     case 'declined': return state('ended', 'You declined', 'neutral', null);
@@ -199,7 +216,7 @@ function callOff(day, rows) {
 
 const OUTCOMES = { released: 'Closed by Pantopus support', resolved: 'Closed by Pantopus support', refunded: 'Pantopus support gave everything back', partial_refund: 'Pantopus support took money off' };
 /** How a report ended, with support's own note. */
-const outcomeText = (b, note) => (b.problem_status === 'resolved' ? `${OUTCOMES[b.problem_resolution] || OUTCOMES.resolved}${note ? `: ${note}` : '.'}` : null);
+const outcomeText = (b, note) => (b.problem_status !== 'resolved' ? null : b.proposal?.case?.closed_by === 'agreement' ? 'Settled between you and the crew.' : `${OUTCOMES[b.problem_resolution] || OUTCOMES.resolved}${note ? `: ${note}` : '.'}`);
 
 /** What another card does the moment it is given: pays finished work, takes over the hold, or waits for the hold to come. */
 function cardChange(b) {
@@ -266,9 +283,18 @@ function threadLine(event, day, side) {
     case 'household_confirmed': return `${them} said it looks good.`;
     case 'charged': return `${m(d.amount_cents)} was charged.`;
     case 'refunded': return `${m(d.amount_cents)} was refunded.`;
-    case 'problem_opened': return `${them} reported a problem: ${d.note}`;
+    case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
     case 'problem_note': return `${them} added: ${d.note}`;
     case 'operator_note': return `Pantopus support: ${d.note}`;
+    case 'problem_explained': return `${the} answered the report: ${d.note}`;
+    case 'problem_offered': return d.kind === 'finish' ? `${the} offered to come back ${rules.formatDay(d.date)}.` : `${the} offered a lower price.`;
+    case 'problem_offer_accepted': return `${them} accepted the return visit.`;
+    case 'problem_offer_declined': return `${them} declined the offer.`;
+    case 'problem_return_done': return `${the} came back and finished.`;
+    case 'problem_return_declined': return `${them} said it still isn't right.`;
+    case 'problem_agreed': return `${them} agreed, and the report is closed.`;
+    case 'problem_help': return `${them} asked Pantopus support for help.`;
+    case 'problem_appealed': return `${event.actor_role === side ? 'You' : side === 'household' ? 'The crew' : 'The household'} appealed the decision.`;
     case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${d.note}` : ''}`;
     case 'hold_failed': return you ? 'Your card needs attention.' : 'This home\'s card needs attention.';
     default: return null;

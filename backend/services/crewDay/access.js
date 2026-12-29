@@ -11,6 +11,7 @@
  *  - Both close when the visit is cancelled, waits for a new date, was missed or left the route, when the person is taken
  *    off the route, once the work is reported done, and when the day is over (work that was started stays open until it is
  *    reported). A new date is worked out again from its own window.
+ *  - A return visit agreed for a reported problem (./cases.js) opens them the same way for its own date, until it is reported.
  *  - While a home is being priced its address is closed, unless its household chose to share it for that price.
  */
 
@@ -36,6 +37,12 @@ function awaited(booking, day) {
   return rules.ON_ROUTE.includes(booking.status) && Boolean(day.confirmed_at) && !booking.missed_at && booking.hold_state !== 'failed';
 }
 
+/** The return visit agreed to put a problem right, still to be made. */
+function returning(booking) {
+  const visit = booking.problem_status === 'open' ? booking.proposal?.case?.return : null;
+  return visit?.status === 'booked' ? visit : null;
+}
+
 const CLOSED = { open: false, at: null };
 
 /** Open now, or from when: { open, at }. `at` is null when it is open, or won't open as things stand. */
@@ -52,7 +59,9 @@ function readable(booking, day, { canEdit, onRoute }, date = new Date()) {
   const closed = { role, address: CLOSED, access: CLOSED };
   if (role === 'none' || !booking.address_line) return closed;
   if (rules.ASKING.includes(booking.status)) return { ...closed, address: { open: canEdit && shared(booking), at: null } };
-  if (!awaited(booking, day)) return closed;
+  const again = returning(booking);
+  if (!again && !awaited(booking, day)) return closed;
+  if (again) booking = { ...booking, service_date: again.date, window_start: again.window_start, started_at: null }; // eslint-disable-line no-param-reassign
   const now = DateTime.fromJSDate(date);
   const starts = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   const evening = DateTime.fromISO(booking.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: EVENING_HOUR });
@@ -80,4 +89,4 @@ function view(booking, day, reader, date = new Date()) {
   };
 }
 
-module.exports = { worksRoute, pricedByCrew, shared, readable, view };
+module.exports = { returning, worksRoute, pricedByCrew, shared, readable, view };

@@ -67,7 +67,7 @@ function deadlineFor(day, dates, asked) {
 
 /** One home is offered new dates; its hold for the old one is let go. Null when it changed meanwhile. */
 async function offerHome(day, booking, proposal) {
-  const moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal, new_date_choice: null, eta_start: null, eta_end: null,
+  const moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...(booking.proposal?.case ? { case: booking.proposal.case } : {}) }, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null)).catch((err) => {
     logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
     return null;

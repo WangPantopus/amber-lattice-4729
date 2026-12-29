@@ -161,7 +161,8 @@ async function runDeadlines({ now = new Date() } = {}) {
 
   // Access instructions never outlive their visit; a request nobody proved goes after a day.
   const yesterday = DateTime.fromJSDate(now).minus({ days: 1 }).toISODate();
-  result.notes_cleared = (await read(supabaseAdmin.from('CrewDayBooking').update({ access_note: null }).lt('service_date', yesterday).neq('status', 'new_dates').not('access_note', 'is', null).select('id'), 'old_notes')).length;
+  result.notes_cleared = (await read(supabaseAdmin.from('CrewDayBooking').update({ access_note: null }).lt('service_date', yesterday).neq('status', 'new_dates').not('access_note', 'is', null)
+    .or('problem_status.is.null,problem_status.neq.open,proposal->case->return->>status.is.null,proposal->case->return->>status.neq.booked').select('id'), 'old_notes')).length;
   result.unproven_removed = (await read(supabaseAdmin.from('CrewDayBooking').delete().eq('status', 'unverified').lt('created_at', new Date(now.getTime() - 24 * HOUR).toISOString()).select('id'), 'unproven')).length;
   return result;
 }

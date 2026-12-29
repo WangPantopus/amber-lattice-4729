@@ -231,6 +231,18 @@ async function householdMessage(day, booking, text) {
   await household(day, booking, { type: visit('message'), title: `${await crewName(day)} wrote to you`, body: text, button: 'Read and reply', facts: [day.title] });
 }
 
+// ── A report, being put right ──────────────────────────────────
+
+async function caseAnswered(day, booking, title, body) {
+  await household(day, booking, { type: visit('problem_update'), title, body, button: 'See your report' });
+}
+async function caseForCrew(day, booking, title, body) {
+  await crew(day, { type: visit('problem'), title, body, booking, mail: true, button: 'See the report' });
+}
+async function caseNeedsSupport(day, booking, subject) {
+  await team(subject, day, { type: visit('problem_opened'), body: `${day.title}. Payment waits for that home alone. Answer by ${by(booking.problem_due_at, day)}.` });
+}
+
 // ── The crew ───────────────────────────────────────────────────
 
 async function crewMessage(day, booking, text) {
@@ -359,6 +371,6 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  newDates, missed, workDone, charged, chargeFailed, problemUpdate, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
+  newDates, missed, workDone, charged, chargeFailed, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
   extraAnswered, dateAnswered, gateReady, reportWork, problemReported, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite,
   requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened };
