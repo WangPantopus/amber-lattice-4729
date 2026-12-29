@@ -64,6 +64,8 @@ interface BusinessPublicProfileProps {
   initialData?: Record<string, any> | null;
 }
 
+const ITEM_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export default function BusinessPublicProfile({ username, currentUser, initialSlug, initialData = null }: BusinessPublicProfileProps) {
   const router = useRouter();
   // Signed-out visitors come back to this page after signing in.
@@ -303,9 +305,14 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     return () => { ignore = true; };
   }, [currentUser?.id, business?.id]);
 
-  // Signing in comes back to what they were looking at, and still says where they came from.
+  // Signing in comes back to what they were looking at, and still says where they came from. The sign-in page is told only
+  // the item, that the link asked for the menu or the reviews, and a source we know: nothing else the address may hold.
   const signIn = () => {
-    const back = new URLSearchParams(window.location.search);
+    const asked = new URLSearchParams(window.location.search);
+    const back = new URLSearchParams();
+    const itemId = asked.get('item');
+    if (itemId && ITEM_ID.test(itemId)) back.set('item', itemId);
+    for (const intent of ['order', 'review', 'reviews']) if (asked.get(intent) === '1') back.set(intent, '1');
     const from = pageOrigin();
     if (from && from !== 'direct_link') back.set('source', from);
     router.push(authPageHref('/login', back.size ? `${pathname}?${back}` : pathname));
