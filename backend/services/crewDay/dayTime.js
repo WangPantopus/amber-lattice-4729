@@ -3,7 +3,8 @@
  * worked out from the minutes the crew says a home takes, its way there included, so a home never reads any of it.
  *
  * Stops are laid one after the other in route order. One that is done takes the time it took, one under way takes at least
- * what was planned, and neither a stop nor the rest of the day lies over another job of the crew.
+ * what was planned. A time the crew told a home wins over all of it: that home was promised it, and the rest follows.
+ * Otherwise no stop lies over another job of the crew.
  */
 const { DateTime } = require('luxon');
 const rules = require('./rules');
@@ -16,21 +17,25 @@ const agreedMinutes = (b) => (b.extra?.status === 'approved' && Number.isInteger
 const planned = (b, day) => day.minutes_per_home + agreedMinutes(b);
 const said = (n) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
 
+/** When the crew said it comes, as an instant, while it is on its way there; else null. */
+const toldAt = (b) => (b.status === 'on_the_way' && !b.started_at && b.eta_start ? b.eta_start : null);
+
 /** Where each stop lies: [{ b, from, to, done, begun }], in minutes of the date. `now` is null on any date but today. */
-function layout(rows, day, busy, { opens, now }) {
+function layout(rows, day, busy, now) {
   const at = (iso) => { const t = DateTime.fromISO(iso, { zone: day.timezone }); return t.hour * 60 + t.minute; };
-  let cursor = opens;
+  let cursor = 0;
   return rows.map((b) => {
     const needs = planned(b, day);
     const done = rules.workDone(b);
-    let from = Math.max(cursor, minutesOf(rules.hhmm(b.window_start)));
+    const told = now !== null && !done && toldAt(b) ? at(toldAt(b)) : null;
+    let from = Math.max(cursor, told ?? minutesOf(rules.hhmm(b.window_start)));
     let to;
     if (b.started_at) {
       from = at(b.started_at);
       to = done && b.done_at ? Math.max(from, at(b.done_at)) : Math.max(from + needs, now ?? 0);
     } else {
       if (!done && now !== null) from = Math.max(from, now);
-      for (const job of busy) if (from < job.to && from + needs > job.from) from = job.to;
+      if (told === null) for (const job of busy) if (from < job.to && from + needs > job.from) from = job.to;
       to = from + needs;
     }
     cursor = Math.max(cursor, to);
@@ -75,7 +80,7 @@ function routeTime(date, rows, day, { taking, places, shortText = null, nowMs = 
   const local = DateTime.fromMillis(nowMs, { zone: day.timezone });
   const now = date === local.toISODate() ? local.hour * 60 + local.minute : null;
   const busy = (own ? day.busy || [] : []).map((job) => ({ from: minutesOf(rules.hhmm(job.start)), to: minutesOf(rules.hhmm(job.end)) })).sort((a, b) => a.from - b.from);
-  const stops = layout(rows, day, busy, { opens, now });
+  const stops = layout(rows, day, busy, now);
   const spans = stretches([...stops.map((s, i) => ({ kind: 'stop', home_id: s.b.id, label: `Stop ${i + 1}`, from: s.from, to: s.to })), ...busy.map((job) => ({ kind: 'busy', label: 'Other job', ...job }))], opens, closes);
   // Time that has passed is nobody's to book any more.
   const over = date < local.toISODate();
@@ -95,4 +100,4 @@ function routeTime(date, rows, day, { taking, places, shortText = null, nowMs = 
   };
 }
 
-module.exports = { routeTime, agreedMinutes };
+module.exports = { routeTime, agreedMinutes, toldAt };

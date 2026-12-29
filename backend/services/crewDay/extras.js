@@ -16,7 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
-const { agreedMinutes } = require('./dayTime');
+const { agreedMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -58,7 +58,9 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
   const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
-  const start = booking.started_at || at > opens ? at : opens;
+  // On its way there, the crew begins when it told this home it comes.
+  const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
+  const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
   const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
