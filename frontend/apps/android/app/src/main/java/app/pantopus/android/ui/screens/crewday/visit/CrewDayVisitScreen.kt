@@ -33,13 +33,16 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
+import app.pantopus.android.ui.screens.crewday.CrewDayDamageNoted
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayPair
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -51,6 +54,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
+import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -75,7 +79,7 @@ data class CrewDayVisitActions(
 /** The steps that open a sheet; the others are done with the tap. */
 
 /** [NoDate]: none of the offered dates work, which cancels the visit. */
-enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Leave }
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave }
 
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
@@ -117,6 +121,8 @@ fun CrewDayVisitScreen(
     }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     CrewDayCardHost(viewModel)
+    // Booked after all, here or elsewhere: what went wrong with the card before it says nothing any more.
+    LaunchedEffect(visit?.agreement != null) { if (visit?.agreement != null) viewModel.clearProblem() }
     LaunchedEffect(visit?.id) {
         if (visit != null && !reviewed) {
             reviewed = true
@@ -133,7 +139,7 @@ fun CrewDayVisitScreen(
         }
     }
     CrewDayPage(
-        title = visit?.stage()?.title ?: "Your visit",
+        title = visit?.pageTitle() ?: "Your visit",
         onBack = actions.onBack,
         state = state,
         onRetry = viewModel::load,
@@ -149,7 +155,13 @@ fun CrewDayVisitScreen(
                 "fix_card" -> open(CrewDayVisitSheet.Card)
                 "access" -> open(CrewDayVisitSheet.Access)
                 "pick_date" -> open(CrewDayVisitSheet.Dates)
-                "report", "add_to_report" -> open(CrewDayVisitSheet.Report)
+                "report" ->
+                    if (page.status == "done") {
+                        viewModel.pauseAndReport { open(CrewDayVisitSheet.Report) }
+                    } else {
+                        open(CrewDayVisitSheet.Report)
+                    }
+                "add_to_report" -> open(CrewDayVisitSheet.Report)
                 "leave" -> open(CrewDayVisitSheet.Leave)
                 "cancel_dates" -> open(CrewDayVisitSheet.NoDate)
                 "gate_ready" -> viewModel.gateReady()
@@ -169,24 +181,40 @@ fun CrewDayVisitScreen(
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
                     }
                 }
+                val report: @Composable () -> Unit = { Report(page, busy, viewModel) { open(CrewDayVisitSheet.Appeal) } }
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
-                        FinishedWork(page, said, busy, onStep)
+                        FinishedWork(page, said, busy, onStep, report)
                         Conversation(page, viewModel, thread)
                         crew()
                     }
                     CrewDayVisitStage.Receipt -> {
-                        Receipt(page, said, busy, onStep, viewModel::remind)
+                        Receipt(page, said, busy, onStep, viewModel::remind, report)
+                        HomeSaveRow(viewModel) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()
                     }
                     CrewDayVisitStage.Before -> {
                         VisitHead(page)
+                        page.stop?.holdText?.let { CrewDayQuiet(it) }
+                        CrewDayDamageNoted(page.existingDamage)
                         Share(page)
-                        Report(page)
+                        report()
+                        if (page.quote != null) CrewDayPaused(page.paidRoutes)
+                        ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
                         CrewDayProblem(said)
+                        val otherCard by viewModel.extraCard.collectAsStateWithLifecycle()
+                        if (otherCard && page.extra != null) {
+                            CrewDayButton(
+                                "Use another card for the extra",
+                                viewModel::useCardForExtra,
+                                Modifier.testTag("crewDay.extra.card.other"),
+                                busy = busy == CrewDayVisitViewModel.CARD,
+                            )
+                        }
                         Steps(page, page.stepsFirst(), busy, onStep)
+                        CrewDayTimeline("Step by step", page.steps)
                         // A question is a conversation first: its answer is right under the buttons.
                         val talksFirst = page.status == "question"
                         if (talksFirst) Conversation(page, viewModel, thread)
@@ -195,6 +223,17 @@ fun CrewDayVisitScreen(
                         PriceCard(page)
                         Included(page)
                         PricePhotos(page, viewModel)
+                        if (page.canShareAddress) {
+                            CrewDayChoice(
+                                page.addressShared,
+                                { viewModel.shareAddress(!page.addressShared) },
+                                "Let the crew see my address to work out the price",
+                                detail = "It ends once you book or close the request.",
+                                multiple = true,
+                                enabled = busy == null,
+                                modifier = Modifier.testTag("crewDay.shareAddress"),
+                            )
+                        }
                         crew()
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)
@@ -275,17 +314,6 @@ private fun Share(visit: CrewDayVisitDto) {
             icon = PantopusIcon.Share,
         )
         CrewDayQuiet("Only the public invitation is shared.", Modifier.fillMaxWidth(), TextAlign.Center)
-    }
-}
-
-@Composable
-internal fun Report(visit: CrewDayVisitDto) {
-    val report = visit.problem ?: return
-    CrewDayCard(title = "Your report") {
-        report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
-        report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-        CrewDayPhotos(report.photos, "Photo from your report")
-        report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
     }
 }
 

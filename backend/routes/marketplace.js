@@ -13,6 +13,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const priceIntelligenceService = require('../services/marketplace/priceIntelligenceService');
 const reputationService = require('../services/marketplace/reputationService');
 const savedSearchService = require('../services/marketplace/savedSearchService');
+const { isWatch, isHeld } = require('../services/marketplace/watchPlaces');
 const { LISTING_CATEGORIES, LISTING_LAYERS } = require('../constants/marketplace');
 
 /**
@@ -185,12 +186,17 @@ const createSavedSearchSchema = Joi.object({
     is_wanted: Joi.boolean().allow(null),
     min_price: Joi.number().min(0).max(10000000).allow(null),
     max_price: Joi.number().min(0).max(10000000).allow(null),
+    // "Watch for this": what shops sell too, for 30 days.
+    shops: Joi.boolean().allow(null),
   }).default({}),
   label: Joi.string().trim().max(100).allow('', null),
-  latitude: Joi.number().min(-90).max(90).required(),
-  longitude: Joi.number().min(-180).max(180).required(),
+  latitude: Joi.number().min(-90).max(90),
+  longitude: Joi.number().min(-180).max(180),
   radius_miles: Joi.number().greater(0).max(savedSearchService.MAX_RADIUS_MILES).required(),
   notify: Joi.boolean().default(true),
+  // Only a shop watch may leave its point out: it is around the person's home then, as item search looks.
+}).and('latitude', 'longitude').when(Joi.object({ filters: Joi.object({ shops: Joi.valid(true).required() }).unknown().required() }).unknown(), {
+  otherwise: Joi.object({ latitude: Joi.required(), longitude: Joi.required() }),
 });
 
 /**
@@ -200,13 +206,24 @@ const createSavedSearchSchema = Joi.object({
  */
 router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), async (req, res) => {
   try {
-    const { query, filters, label, latitude, longitude, radius_miles: radiusMiles, notify } = req.body;
+    const { query, filters, label, radius_miles: radiusMiles, notify } = req.body;
+    let { latitude, longitude } = req.body;
+    if (latitude === undefined) {
+      const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
+      const homeId = await resolveViewerHomeId(req.user.id);
+      const home = homeId ? await resolveHomeLocation(homeId) : null;
+      if (home?.lat == null || home?.lon == null) {
+        return res.status(400).json({ error: 'Add your home, or share where you are, to watch for things nearby.', code: 'LOCATION_REQUIRED' });
+      }
+      latitude = home.lat;
+      longitude = home.lon;
+    }
     const { search, updated } = await savedSearchService.createSavedSearch({
       userId: req.user.id, query, filters, label, latitude, longitude, radiusMiles, notify,
     });
     res.status(updated ? 200 : 201).json({ search, updated });
   } catch (err) {
-    if (err.status === 400) return res.status(400).json({ error: err.message });
+    if (err.status === 400) return res.status(400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     logger.error('Create saved search error', { error: err.message });
     res.status(500).json({ error: 'Failed to create saved search' });
   }
@@ -218,7 +235,10 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
  */
 router.get('/saved-searches', verifyToken, async (req, res) => {
   try {
-    const { searches } = await savedSearchService.getSavedSearches(req.user.id);
+    const { searches: all } = await savedSearchService.getSavedSearches(req.user.id);
+    // Shop watches come only when asked for (`shops=1`): an app that doesn't know them would take one for its own search.
+    const wanted = req.query.shops === '1';
+    const searches = all.filter((search) => isWatch(search) === wanted && !(wanted && isHeld(search)));
     res.json({ searches });
   } catch (err) {
     logger.error('Get saved searches error', { error: err.message });
