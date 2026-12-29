@@ -80,7 +80,7 @@ internal fun FinishedWork(
 }
 
 @Composable
-private fun Work(
+internal fun Work(
     visit: CrewDayVisitDto,
     title: String,
 ) {

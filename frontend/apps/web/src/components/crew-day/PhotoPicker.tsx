@@ -31,13 +31,13 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
   };
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-4 pt-2">
         {photos.map((photo, i) => (
           <span key={photo.path} className="relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={photo.url} alt={`${label} ${i + 1}`} className="h-20 w-20 rounded-xl border border-app-border object-cover" />
             <button type="button" aria-label={`Remove photo ${i + 1}`} disabled={disabled || busy} onClick={() => onPhotos(photos.filter((p) => p.path !== photo.path))}
-              className="absolute -right-2 -top-2 grid h-7 w-7 place-items-center rounded-full border border-app-border bg-app-surface text-app-text shadow-sm"><X className="h-4 w-4" aria-hidden /></button>
+              className="absolute -right-3.5 -top-3.5 grid h-11 w-11 place-items-center"><span className="grid h-7 w-7 place-items-center rounded-full border border-app-border bg-app-surface text-app-text shadow-sm"><X className="h-4 w-4" aria-hidden /></span></button>
           </span>
         ))}
         {photos.length < max && (

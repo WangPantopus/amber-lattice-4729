@@ -10,6 +10,8 @@
 const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
+const logger = require('../../utils/logger');
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
 const store = require('./store');
 const bookings = require('./bookings');
@@ -33,6 +35,8 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
   return at.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO();
 }
 
+/** What a case is called: one opened by a late report says so until its household adds words of its own. */
+const labelOf = (booking) => (booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
   && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
 
@@ -62,7 +66,8 @@ async function report(bookingId, who, body = {}) {
   // The case is open before anything else: the charge asks for it first.
   const updated = await bookings.transition(booking, [booking.status], { problem_status: 'open', problem_kind: kind, problem_note: note, problem_photo_paths: all,
     problem_opened_at: nowIso(), problem_due_at: nextBusinessDayFivePm(day.timezone), problem_resolved_at: null, problem_resolution: null,
-    proposal: { ...(booking.proposal || {}), case: { original_total_cents: booking.price_cents } } });
+    // A refund support decided on that isn't all back yet stays written down, so it is finished and never made twice.
+    proposal: { ...(booking.proposal || {}), case: { original_total_cents: booking.price_cents, ...(giveBack().pending(booking) ? { refund: giveBack().refundOf(booking) } : {}) } } });
   const payoutPaused = updated.status === 'paid' ? await money.pausePayout(updated) : null;
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'problem_opened', data: { kind, note, photos: all.length,
     ...(payoutPaused === null ? {} : { payout_paused: payoutPaused }) }, visibleTo: 'both' });
@@ -77,6 +82,13 @@ const asRead = (booking) => (q) => q.eq('updated_at', booking.updated_at);
 // An accepted lower price is on its way to the card for at most this long.
 const ACCEPTING_MS = 15 * 60 * 1000;
 
+const giveBack = () => require('./giveBack');
+/** The visit when all of it is back; else what is true, for the person at Pantopus who pressed. It goes on by itself. */
+function backOrSay(booking) {
+  if (!giveBack().pending(booking)) return booking;
+  throw new CrewDayError(409, 'REFUND_PENDING', giveBack().text(booking, 'operator'));
+}
+
 async function settle(booking, day, operatorId, resolution, note, fields = {}) {
   const now = booking.proposal?.case || {};
   const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } };
@@ -86,26 +98,26 @@ async function settle(booking, day, operatorId, resolution, note, fields = {}) {
   return updated;
 }
 
-/** Money back, after the charge: all of it, or part (the crew's share is priced again for what is left). */
-async function refundPaid(booking, amount, operatorId, description = 'Crew Day support refund') {
-  // The latest extra first, the visit's own payment last.
-  const payments = [...((await money.paymentsOf([booking])).get(String(booking.id)) || [])].reverse();
-  if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
-  let left = amount;
-  for (const payment of payments) {
-    const kept = payment.amount_total - (payment.refunded_amount || 0);
-    const part = Math.min(left, kept);
-    if (part <= 0) continue;
-    // eslint-disable-next-line no-await-in-loop -- a payment or two
-    const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === kept ? null : part,
-      reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true, requestId: crypto.randomUUID(), description });
-    if (!result?.success) throw new CrewDayError(502, 'REFUND_FAILED', "The refund didn't go through. Check the payment and try again.");
-    left -= part;
-  }
+/** All of what support gave back is back: the case it answered is closed, the payout goes on, and the household hears. `booking` carries the finished refund. */
+async function gaveBack(booking) {
+  const { note = null, operator_id: operatorId = null, resolution, from_cents: from, to_cents: to, at: decidedAt } = giveBack().refundOf(booking);
+  const day = await store.getDay(booking.crew_day_id);
+  // What was reported or appealed after the decision hasn't been answered by it: that case stays open, and its payout waits.
+  const since = [booking.problem_opened_at, ...Object.values(booking.proposal.case.appeals || {}).map((one) => one.at)].some((at) => at && Date.parse(at) > Date.parse(decidedAt));
+  const unanswered = booking.problem_status === 'open' && since;
+  const settled = unanswered ? await bookings.transition(booking, ['paid', 'refunded'], { proposal: booking.proposal }, asRead(booking)) : await settle(booking, day, operatorId, resolution, note);
+  if (!unanswered && settled.status === 'paid') await money.resumePayout(settled);
+  await notices.problemUpdate(day, settled, [`We refunded ${rules.formatReceipt(to - from)} to ${cards.label(settled)}. Your bank can take a few days to show it.`, note].filter(Boolean).join(' ')).catch(() => {});
+  return settled;
 }
 
-/** POST /api/admin/crew-days/bookings/:id/problem { action: note|release|refund|resolve, amount_cents?, note } */
+/**
+ * POST /api/admin/street-days/visits/:id/problem { action: note|release|refund|resolve, amount_cents, note }
+ * `amount_cents` goes with every refund, also one of all that is left: a missing one is an empty box or one the page
+ * couldn't read, never "all of it".
+ */
 async function operatorAction(bookingId, operatorId, body = {}) {
+  if (body.action === 'refund' && body.amount_cents == null) throw new CrewDayError(422, 'AMOUNT_NEEDED', 'Refresh this page and enter the amount.', { field: 'amount_cents' });
   // A charge that already went through is seen first, so nothing below asks the card again or "cancels" money taken.
   const booking = await money.settled(await bookings.loadBooking(bookingId));
   if (!booking || booking.status === 'unverified') throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that visit.");
@@ -124,35 +136,34 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (open && accepting?.kind === 'lower_price' && accepting.status === 'accepted' && Date.parse(accepting.answered_at) > Date.now() - ACCEPTING_MS) {
     throw new CrewDayError(409, 'CHANGED', 'The household just accepted the crew\'s offer. Refresh to see how it settled.');
   }
+  if (giveBack().pending(booking) && body.action !== 'note') {
+    // The same press again goes on with the same refund. Anything else waits until it is back.
+    const { from_cents: from, to_cents: to } = giveBack().refundOf(booking);
+    if (body.action === 'refund' && body.amount_cents === to - from) return backOrSay(await giveBack().goOn(booking.id));
+    throw new CrewDayError(409, 'REFUND_PENDING', `A refund is still on its way. ${giveBack().text(booking, 'operator')}`);
+  }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
+    // A late report that support accepts is charged when its household's 24 hours are over, never sooner.
+    const looking = rules.lateReport(booking) && Date.parse(booking.charge_due_at) > Date.now();
     const settled = await settle(booking, day, operatorId, body.action === 'release' ? 'released' : 'resolved', note,
-      body.action === 'release' && booking.status === 'done' ? { charge_due_at: nowIso() } : {});
+      body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
-    const after = body.action === 'release' && settled.status === 'done' ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : 'Your case is closed.');
+    const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, release, refund or resolve.', 'action');
   const left = (booking.price_cents || 0) - (booking.refunded_cents || 0);
-  const amount = body.amount_cents == null ? left : Number(body.amount_cents);
+  const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount <= 0 || amount > left) throw invalid(`Give back from $0.01 to ${rules.formatReceipt(left)}.`, 'amount_cents');
   if (booking.status === 'paid') {
-    // The crew's open offer closes first, so nobody accepts it while this money goes back.
-    const offer = booking.proposal?.case?.offer;
-    const withOffer = (from, status) => ({ proposal: { ...from.proposal, case: { ...from.proposal.case, offer: { ...offer, status } } } });
-    const taken = offer?.status === 'open' ? await bookings.transition(booking, ['paid'], withOffer(booking, 'replaced'), asRead(booking)) : booking;
-    try {
-      await refundPaid(taken, amount, operatorId);
-    } catch (err) {
-      if (taken !== booking) await bookings.transition(taken, ['paid'], withOffer(taken, 'open'), asRead(taken)).catch(() => {});
-      throw err;
-    }
-    const now = await bookings.loadBooking(booking.id);
-    const settled = await settle(now, day, operatorId, amount === left ? 'refunded' : 'partial_refund', note);
-    if (settled.status === 'paid') await money.resumePayout(settled);
-    await tell(settled, `We refunded ${rules.formatReceipt(amount)} to ${cards.label(settled)}. Your bank can take a few days to show it.`);
-    return settled;
+    // Written down first, with the crew's open offer closed, so nobody accepts it while this money goes back.
+    const now = booking.proposal?.case || {};
+    const refund = giveBack().decided(booking, amount, { by: 'support', resolution: amount === left ? 'refunded' : 'partial_refund', note, operator_id: operatorId });
+    const taken = await bookings.transition(booking, ['paid'], { proposal: { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, refund, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } } }, asRead(booking));
+    await money.pausePayout(taken).catch((err) => logger.warn('crewDay.payout_not_paused', { bookingId: booking.id, error: err.message }));
+    return backOrSay(await giveBack().goOn(taken.id));
   }
   if (!['done', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOTHING_TO_REFUND', 'Nothing has been charged for this visit.');
   if (booking.charge_claimed_at && Date.parse(booking.charge_claimed_at) > Date.now() - 15 * 60 * 1000) {
@@ -176,4 +187,4 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   return after;
 }
 
-module.exports = { KINDS, reportable, report, refundPaid, operatorAction, nextBusinessDayFivePm };
+module.exports = { KINDS, labelOf, reportable, report, gaveBack, operatorAction, nextBusinessDayFivePm };

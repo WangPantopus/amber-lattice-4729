@@ -132,7 +132,7 @@ fun CrewDayBoardScreen(
                 ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
             },
         secondaryAction =
-            day?.takeIf { it.can.share }?.let {
+            day?.takeIf { it.can.share && (it.canEdit || it.money != null) }?.let {
                 ContentDetailTopBarAction(PantopusIcon.QrCode, "Share or print", "crewDay.sharePrint") { open(CrewDayBoardSheet.Share) }
             },
     ) { page ->
