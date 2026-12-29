@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, ClipboardList, MessageCircle } from 'lucide-react';
@@ -13,6 +13,7 @@ import { useBusinessQuoteCard } from '@/components/quotes/useBusinessQuote';
 import { useOpenCustomerChat } from '@/components/business/money/useOpenCustomerChat';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
+import { isOnline, subscribeConnectivity } from '@/lib/connectivity';
 import BusinessInvites from '@/components/dispatch/BusinessInvites';
 
 type Card = businessQuotes.BusinessQuoteCard;
@@ -42,14 +43,7 @@ export default function QuotesTab({ businessId, canReply, canQuote = false }: {
   const queryClient = useQueryClient();
   // Changing a quote sends a new one, and a bill moves one along: the lists are read again.
   const readAgain = () => { void queryClient.invalidateQueries({ queryKey: quotesKey(businessId) }); };
-  return (
-    <QuoteDialogsProvider onSent={readAgain}>
-      <QuotesList businessId={businessId} canReply={canReply} canQuote={canQuote} />
-    </QuoteDialogsProvider>
-  );
-}
-
-function QuotesList({ businessId, canReply, canQuote }: { businessId: string; canReply: boolean; canQuote: boolean }) {
+  const connected = useSyncExternalStore(subscribeConnectivity, isOnline, () => true);
   const router = useRouter();
   const searchParams = useSearchParams();
   const wanted = searchParams.get('status');
@@ -65,16 +59,23 @@ function QuotesList({ businessId, canReply, canQuote }: { businessId: string; ca
     getNextPageParam: (last) => last.next_cursor || undefined,
     // Quotes move while nobody is looking (an accept, a deposit, a last day): coming back to the tab reads them again.
     staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
     retry: false,
   });
+  // A failed refresh may still have the old pages. Only a successful read can show customer details.
+  const pending = list.isPending || (list.isRefetching && !list.isFetchingNextPage);
+  const visible = connected && !list.isPaused && !pending && !list.isError;
+  const denied = [401, 403, 404].includes(apiError(list.error).status ?? 0);
   const quotes = list.data?.pages.flatMap((page) => page.quotes) || [];
 
   return (
-    <div>
+    <QuoteDialogsProvider key={denied ? 'denied' : businessId} onSent={readAgain} hideDialog={!visible}>
       <h2 className="mb-4 text-lg font-semibold text-app-text">Quotes</h2>
 
       {/* Private requests ("What do you need?", Track A): nothing while off for this member or none is open. */}
-      <BusinessInvites businessId={businessId} canQuote={canQuote} />
+      {visible && <BusinessInvites businessId={businessId} canQuote={canQuote} />}
 
       <div className="mb-4 flex gap-2 overflow-x-auto" role="group" aria-label="Show quotes">
         {FILTERS.map((option) => (
@@ -88,11 +89,13 @@ function QuotesList({ businessId, canReply, canQuote }: { businessId: string; ca
         ))}
       </div>
 
-      {list.isPending ? (
+      {!connected || list.isPaused ? (
+        <p role="status" className="py-16 text-center text-sm text-app-text-secondary">Reconnect to check your quotes.</p>
+      ) : pending ? (
         <div className="flex items-center justify-center py-16" role="status" aria-label="Loading quotes">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
         </div>
-      ) : list.isError && quotes.length === 0 ? (
+      ) : list.isError ? (
         <div role="alert" className="py-16 text-center">
           <p className="text-sm text-app-text-secondary">{apiError(list.error).message || "We couldn't load the quotes."}</p>
           <button type="button" onClick={() => void list.refetch()} className="mt-2 text-sm font-medium text-violet-600 hover:underline">Try again</button>
@@ -118,18 +121,13 @@ function QuotesList({ businessId, canReply, canQuote }: { businessId: string; ca
         </ul>
       )}
 
-      {quotes.length > 0 && list.isFetchNextPageError ? (
-        <p role="alert" className="mt-3 text-center text-sm text-app-text-secondary">
-          We couldn&apos;t load more.{' '}
-          <button type="button" onClick={() => void list.fetchNextPage()} className="font-medium text-violet-600 hover:underline">Try again</button>
-        </p>
-      ) : list.hasNextPage && (
+      {visible && list.hasNextPage && (
         <button type="button" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}
           className="mt-2 w-full py-3 text-sm font-medium text-violet-600 hover:underline disabled:opacity-50">
           {list.isFetchingNextPage ? 'Loading…' : 'Load more quotes'}
         </button>
       )}
-    </div>
+    </QuoteDialogsProvider>
   );
 }
 
