@@ -16,6 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
+const { agreedMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -48,15 +49,18 @@ const sameOpen = (id) => (q) => q.eq('extra->>id', id).eq('extra->>status', 'ope
  * must also end before the crew's next other job.
  */
 async function spareMinutes(booking, day, minutes, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state')
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
   const others = data.filter((b) => b.id !== booking.id && b.hold_state !== 'failed');
   const each = day.minutes_per_home || 0;
-  const left = (b) => Math.max(0, each - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
+  // Extra work a household agreed to before is part of what its home takes.
+  const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
-  const start = booking.started_at || at > opens ? at : opens;
+  // On its way there, the crew begins when it told this home it comes.
+  const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
+  const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
   const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
@@ -65,6 +69,13 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
   const next = busy.map((job) => rules.localInstant(booking.service_date, job.start, day.timezone)).filter((job) => job > start).sort((a, b) => a - b)[0];
   const untilNext = next ? next.diff(start, 'minutes').minutes : Infinity;
   return Math.floor(Math.min(free - here - others.reduce((sum, b) => sum + left(b), 0), untilNext - here));
+}
+
+/** Whether what is left on the route still fits today, for whoever is working it. Null while it does, or nobody can tell. */
+async function shortText(booking, day) {
+  if (!ON_ROUTE.includes(booking.status) || booking.missed_at || rules.stopped(booking) || !day.minutes_per_home || !day.confirmed_at || booking.service_date !== rules.todayIn(day.timezone)) return null;
+  const spare = await spareMinutes(booking, day, 0);
+  return spare < 0 ? `About ${Math.ceil(-spare / 5) * 5} minutes short for the homes left today.` : null;
 }
 
 // ── Reading ────────────────────────────────────────────────────
@@ -131,6 +142,7 @@ async function propose(bookingId, userId, body = {}) {
     throw new CrewDayError(403, 'NOT_ALLOWED', 'Only someone who sets prices for the business can propose extra work. Send them a note instead.');
   }
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
+  if (rules.stopped(booking)) throw new CrewDayError(409, 'STOPPED', 'Work is stopped at this home. Go on first, or agree with the household on what was done.');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
@@ -150,8 +162,6 @@ async function propose(bookingId, userId, body = {}) {
     : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents));
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: { ...said, photos: paths.length, id: extra.id, amount_cents: amount, total_cents: extra.total_cents, expires_at: extra.expires_at }, visibleTo: 'both' });
   await notices.extraProposed(day, updated).catch(() => {});
-  soon(extra.remind_at, () => remind(updated.id));
-  soon(extra.expires_at, () => expire(updated.id));
   return updated;
 }
 
@@ -248,14 +258,55 @@ async function end(booking, day, why = 'no_answer') {
 }
 const lapse = async (booking, day) => (booking.extra?.status === 'open' && !rules.extraOpen(booking) ? end(booking, day) : null);
 
-/** One more word to the household, once, while there is still time. */
+// A reminder somebody is sending is left alone this long: the server that claimed it may have stopped.
+const REMINDING_MS = 90 * 1000;
+
+/** A reminder that is due and that nobody is sending right now: from its claim, and again from when it began to send. */
+const reminderDue = ({ extra }, now = Date.now()) => Boolean(extra?.remind_at) && Date.parse(extra.remind_at) <= now && !extra.reminded_at
+  && ![extra.reminding_at, extra.sending_at].some((at) => Date.parse(at) > now - REMINDING_MS);
+
+/**
+ * Writes down what became of a reminder, whatever happened to its proposal meanwhile, but only while the claim in `booking`
+ * still stands: one that another server took over is that server's to finish. Null then.
+ */
+const noteReminder = (booking, fields) => money.patchExtra(booking.id, (extra) => (extra.id === booking.extra.id && extra.reminding_at === booking.extra.reminding_at
+  ? { ...extra, reminding_at: null, sending_at: null, ...fields } : null));
+/** The row still says what was read of one of the reminder's times. */
+const asReadAt = (query, key, at) => (at ? query.eq(`extra->>${key}`, at) : query.is(`extra->>${key}`, null));
+
+/**
+ * One more word to the household, once, while there is still time. It is claimed first, and the proposal is looked at again in
+ * the moment the reminder leaves, so none goes out for one that was answered, taken back or ran out in between. Only a
+ * reminder that arrived is written down as sent; one that couldn't be sent is tried again by the next run. When a server
+ * stopped in the middle of an email nobody knows whether it left: then it stays at that one.
+ */
 async function remind(bookingId) {
   const booking = await money.readBooking(bookingId);
-  if (!booking || !rules.extraOpen(booking) || !booking.extra.remind_at || booking.extra.reminded_at || Date.parse(booking.extra.remind_at) > Date.now()) return false;
-  const told = await money.patch(booking.id, { extra: { ...booking.extra, reminded_at: nowIso() } }, (q) => money.unclaimed('hold_claimed_at')(sameOpen(booking.extra.id)(q).is('extra->>reminded_at', null)));
-  if (!told) return false;
-  await notices.extraReminder(await store.getDay(told.crew_day_id), told).catch(() => {});
-  return true;
+  if (!booking || !rules.extraOpen(booking) || !reminderDue(booking)) return false;
+  const { extra } = booking;
+  if (extra.sending_at && !booking.household_user_id) {
+    await noteReminder(booking, { reminded_at: extra.sending_at });
+    return false;
+  }
+  const claimed = await money.patch(booking.id, { extra: { ...extra, reminding_at: nowIso(), sending_at: null } }, (q) => {
+    const open = money.unclaimed('hold_claimed_at')(sameOpen(extra.id)(q)).is('extra->>reminded_at', null);
+    // Both as read: a sender that seemed to have stopped may have begun to send since.
+    return asReadAt(asReadAt(open, 'reminding_at', extra.reminding_at), 'sending_at', extra.sending_at);
+  });
+  if (!claimed) return false;
+  const leaving = async () => {
+    const now = await money.patch(booking.id, { extra: { ...claimed.extra, sending_at: nowIso() } }, (q) => money.unclaimed('hold_claimed_at')(sameOpen(extra.id)(q)).eq('extra->>reminding_at', claimed.extra.reminding_at));
+    return Boolean(now) && rules.extraOpen(now);
+  };
+  // An account's email waits behind others after its notice: asked once more in the moment it leaves.
+  const stillOpen = async () => {
+    const now = await money.readBooking(booking.id);
+    return Boolean(now) && now.extra?.id === extra.id && rules.extraOpen(now) && !money.claimLive(now.hold_claimed_at);
+  };
+  const became = await notices.extraReminder(await store.getDay(claimed.crew_day_id), claimed, leaving, stillOpen);
+  if (became === 'closed') return false;
+  await noteReminder(claimed, became === 'arrived' ? { reminded_at: nowIso() } : {});
+  return became === 'arrived';
 }
 
 async function expire(bookingId) {
@@ -263,24 +314,50 @@ async function expire(bookingId) {
   return Boolean(booking && await lapse(booking, await store.getDay(booking.crew_day_id)));
 }
 
-/** This server's own timer, so a reminder is on time; `run` does what a restart lost. */
-function soon(iso, fn) {
-  if (!iso) return;
-  setTimeout(() => fn().catch((err) => logger.warn('crewDay.extra_timer', { error: err.message })), Math.max(0, Date.parse(iso) - Date.now()) + 200).unref();
+const PAGE = 200;
+// Several homes at a time, and never past the next minute's run.
+const AT_ONCE = 8;
+const RUN_MS = 45 * 1000;
+
+/** The visits whose open proposal is due, the one that waits longest first, however many there are. */
+async function due(filter, by) {
+  const ids = [];
+  for (let from = 0; ; from += PAGE) {
+    // eslint-disable-next-line no-await-in-loop -- one page after the other
+    const { data, error } = await filter(supabaseAdmin.from('CrewDayBooking').select('id').eq('extra->>status', 'open')).order(by).order('id').range(from, from + PAGE - 1);
+    if (error) throw store.unavailable('extras_due', error);
+    ids.push(...data.map((row) => row.id));
+    if (data.length < PAGE) return ids;
+  }
 }
 
-/** The clock's run: reminders due, and proposals nobody answered. */
+/**
+ * The clock's run: reminders due, then proposals nobody answered. One that fails is left for the next run and holds up no
+ * other.
+ */
 async function run() {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('extra->>status', 'open').limit(200);
-  if (error) throw store.unavailable('extras_open', error);
-  const result = { extras_reminded: 0, extras_expired: 0 };
-  for (const { id } of data) {
-    /* eslint-disable no-await-in-loop -- a handful */
-    if (await expire(id)) result.extras_expired += 1;
-    else if (await remind(id)) result.extras_reminded += 1;
-    /* eslint-enable no-await-in-loop */
-  }
+  const now = nowIso();
+  const [reminders, over] = await Promise.all([
+    due((q) => q.lte('extra->>remind_at', now).is('extra->>reminded_at', null).gt('extra->>expires_at', now), 'extra->>remind_at'),
+    // One without a time to end is from before it was kept: worked out from when it was sent.
+    due((q) => q.or(`extra->>expires_at.is.null,extra->>expires_at.lte.${now}`), 'extra->>expires_at'),
+  ]);
+  const result = { extras_reminded: 0, extras_expired: 0, extras_failed: 0 };
+  const waiting = [...reminders.map((id) => [id, remind, 'extras_reminded']), ...over.map((id) => [id, expire, 'extras_expired'])];
+  const until = Date.now() + RUN_MS;
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    while (waiting.length && Date.now() < until) {
+      const [id, step, counted] = waiting.shift();
+      try {
+        if (await step(id)) result[counted] += 1; // eslint-disable-line no-await-in-loop -- one of a few lanes
+      } catch (err) {
+        result.extras_failed += 1;
+        logger.warn('crewDay.extra_later', { bookingId: id, step: counted, error: err.message });
+      }
+    }
+  }));
+  if (waiting.length) logger.warn('crewDay.extras_left_for_next_run', { left: waiting.length });
   return result;
 }
 
-module.exports = { open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+module.exports = { shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

@@ -6,7 +6,8 @@
  * Closed until every value below is configured, and only the founder configures them, after confirming the funding, what
  * the processor really holds Pantopus liable for, and who runs the days. Nothing here, in an app or in a flag's default opens it.
  * Closed or paused: nobody opens a day, reserves or adds extra work. Asking, questions, prices and quotes work, and every
- * home that reserved carries on: its hold, its visit, its charge and its refund.
+ * home that reserved carries on: its hold, its visit, its charge and its refund. A street's payment link takes no new
+ * payment either, also one that was out before (businessMoney/crewDayLinks.js); what was paid on it stays.
  *
  *   CREW_DAY_PAID_ROUTES=on            the founder's yes
  *   CREW_DAY_RESERVE_CENTS             the money set aside for Crew Days
@@ -78,7 +79,9 @@ async function losses() {
   const payments = await rows(supabaseAdmin.from('Payment').select('id, refunded_amount, amount_to_payee, transfer_completed_at, dispute_status, metadata')
     .not('metadata->>crew_day_booking_id', 'is', null).or('refunded_amount.gt.0,dispute_status.eq.lost'), 'exposure_losses');
   const ids = payments.map((p) => p.id);
-  const recoveries = ids.length ? await rows(supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, debt_amount').in('payment_id', ids), 'exposure_recoveries') : [];
+  // In parts: a long list of ids doesn't fit into one request, and an answer that can't be read closes everything.
+  const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
+  const recoveries = (await Promise.all(parts.map((some) => rows(supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, debt_amount').in('payment_id', some), 'exposure_recoveries')))).flat();
   const debtOf = new Map(recoveries.map((r) => [r.payment_id, r.debt_amount]));
   return payments.reduce((sum, p) => sum + (p.dispute_status === 'lost' ? DISPUTE_FEE_CENTS + (Number(p.metadata.dispute_excess_cents) || 0) : 0)
     + (debtOf.get(p.id) ?? (p.transfer_completed_at ? Math.min(p.refunded_amount || 0, p.amount_to_payee) : 0)), 0);

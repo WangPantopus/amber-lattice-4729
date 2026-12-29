@@ -57,6 +57,15 @@ async function leftWithout(businessId, removedId) {
   return data.filter((item) => !listedAt(item).some((id) => open.has(id))).length;
 }
 
+/** How many orders are still to be made and picked up at a location. */
+async function openOrdersAt(businessId, locationId) {
+  const { count, error } = await supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
+    .eq('business_user_id', businessId).eq('location_id', locationId).eq('fulfillment_mode', 'pickup')
+    .in('status', ['placed', 'accepted', 'preparing', 'ready']);
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
+
 /**
  * Where a service that is booked at `current` (null: the main location) is booked from now on: there, while it is offered
  * there, else at the first location it is offered at.
@@ -79,7 +88,8 @@ function placeName({ label, address, city }) {
 
 /**
  * The business's locations by name (id → "Downtown, Camas"), for saying which one an order is for. Empty for a business with
- * one place to pick up at, which needn't be told. Never throws: unread is empty.
+ * one place to pick up at, which needn't be told, but for one it has switched off: an order still open there is not for the one it has.
+ * Never throws: unread is empty.
  */
 async function pickupNames(businessId) {
   try {
@@ -88,11 +98,11 @@ async function pickupNames(businessId) {
     if (error) throw new Error(error.message);
     const rows = data || [];
     const open = rows.filter((row) => row.is_active && row.address && !NOT_VISITED.has(row.location_type));
-    return open.length > 1 ? new Map(rows.map((row) => [row.id, placeName(row)])) : new Map();
+    return new Map(rows.filter((row) => open.length > 1 || !row.is_active).map((row) => [row.id, placeName(row)]));
   } catch (err) {
     logger.warn('businessCommerce.pickup_names_unread', { businessId, error: err.message });
     return new Map();
   }
 }
 
-module.exports = { pickupNames, placeName, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, bookedAt };
+module.exports = { pickupNames, placeName, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };
