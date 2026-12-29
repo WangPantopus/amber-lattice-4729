@@ -33,14 +33,16 @@ export type Became =
   /** It came to nothing, and money that was charged isn't all back. */
   | 'charged';
 
-/** A guest's own link says only whether the card's side is over (`card_settled`). */
-export type Known = Pick<BuyerOrder, 'id' | 'status' | 'payment_mode'> & { payment_state?: string | null; card_settled?: boolean };
+/** A guest's link says how far it is and nothing of the card. */
+export type Known = Pick<BuyerOrder, 'id' | 'status' | 'payment_mode'> & { payment_state?: string | null; placed_at?: string | null };
 
 export function became(order: Known): Became {
   if (order.status === 'pending_payment') return 'open';
   // One paid at pickup that the business declined, or never answered, did reach it.
   if (order.status !== 'cancelled' && !(order.payment_mode === 'prepaid' && (order.status === 'expired' || order.status === 'declined'))) return 'in';
-  const state = order.payment_state ?? (order.card_settled ? 'released' : null);
+  const state = order.payment_state;
+  // It never reached the business, which alone can take the money: nothing can be charged for it any more.
+  if (state === undefined && order.placed_at === null) return 'over';
   if (order.payment_mode !== 'prepaid' || state === 'released' || state === 'refunded') return 'over';
   return state === 'paid' || state === 'partially_refunded' ? 'charged' : 'settling';
 }

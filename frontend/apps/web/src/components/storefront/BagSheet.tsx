@@ -294,7 +294,6 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       ?? (said?.current_status ? { id: made, status: said.current_status as Known['status'], payment_mode: mode } : null);
     // Nobody authorized a card for it: it is given up for the new one.
     if (order && became(order) === 'open') order = await callOff(made, token);
-    else if (order && said?.card_settled && became(order) === 'settling') order = { ...order, card_settled: true };
     if (!order || became(order) === 'open') return MAYBE_ORDERED;
     if (became(order) === 'in') {
       if (token) keepPurchase(`order:${made}`, { requestId: purchase.requestId, what: made, email: '', name: '', receiptToken: token });
