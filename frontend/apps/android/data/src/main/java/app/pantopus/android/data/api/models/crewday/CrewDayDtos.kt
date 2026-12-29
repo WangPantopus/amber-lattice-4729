@@ -338,6 +338,8 @@ data class CrewDayCaseCanDto(
     val propose: Boolean = false,
     @Json(name = "lower_price") val lowerPrice: Boolean = false,
     @Json(name = "finish_done") val finishDone: Boolean = false,
+    /** Coming back to put it right; null from an older server. */
+    val finish: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

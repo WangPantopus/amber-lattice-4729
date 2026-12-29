@@ -231,11 +231,14 @@ private fun HomeFacts(
     }
     // An older server sends a worker the price too; there is no net then, and neither is shown.
     home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
+        val back = home.refundedCents?.takeIf { it > 0 }
         CrewDayCard(title = "Price") {
             CrewDayRows(
                 listOfNotNull(
                     CrewDayRowText(home.scope?.takeIf(String::isNotBlank) ?: home.details ?: "Total", crewDollars(price)),
-                    home.netCents?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
+                    back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
+                    // The server's share is of the whole price.
+                    home.netCents?.takeIf { back == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
                 ),
             )
         }

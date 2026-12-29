@@ -118,6 +118,8 @@ fun CrewDayVisitScreen(
     }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     CrewDayCardHost(viewModel)
+    // Booked after all, here or elsewhere: what went wrong with the card before it says nothing any more.
+    LaunchedEffect(visit?.agreement != null) { if (visit?.agreement != null) viewModel.clearProblem() }
     LaunchedEffect(visit?.id) {
         if (visit != null && !reviewed) {
             reviewed = true
