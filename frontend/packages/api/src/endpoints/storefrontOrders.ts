@@ -590,7 +590,7 @@ export const sendGuestDigits = (guestReceiptToken: string) =>
   post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
 /** The digits typed. `guest_proof` opens this order for twelve hours: in a body or a header, never in an address or a log. */
 export const checkGuestDigits = (guestReceiptToken: string, code: string) =>
-  post<{ guest_proof: string; guest_proof_expires_at: string; order: BuyerOrder }>('/api/orders/guest-proof/check', { guest_receipt_token: guestReceiptToken, code }, PUBLIC_PAGE);
+  post<{ guest_proof: string; guest_proof_expires_at: string; guest_proof_seconds: number; order: BuyerOrder }>('/api/orders/guest-proof/check', { guest_receipt_token: guestReceiptToken, code }, PUBLIC_PAGE);
 
 /** Until the business accepts it. 409 ORDER_ALREADY_CLOSED (`details.current_status`). */
 export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>

@@ -454,8 +454,11 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const giftCardsOn = await require('./giftCards').enabledFor(viewer.id ? viewer : null);
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
-    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
-    return { status, body: { order: token ? views.withoutPickup(view) : view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
+    // A guest's checkout shows the bag they just typed. Once it was sent, or ended, a repeat of the request shows what their link
+    // alone does: whoever has this request may not read the email it was ordered with.
+    const [view] = token && fresh.status !== 'pending_payment' ? [await outlineForGuest(fresh)]
+      : await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
+    return { status, body: { order: token && fresh.status === 'pending_payment' ? views.withoutPickup(view) : view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
 
   // The same request again (a lost answer, a second tap) answers the order it already made, before anything is
