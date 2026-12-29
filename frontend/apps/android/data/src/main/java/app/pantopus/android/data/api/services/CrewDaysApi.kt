@@ -199,6 +199,12 @@ interface CrewDaysApi {
         @Body body: CrewDaySettleBody,
     ): CrewDayVisitResponse
 
+    /** Takes back a report opened by mistake. Route backend/routes/crewDays.js, `problem-withdraw` */
+    @POST("api/crew-days/visits/{id}/problem-withdraw")
+    suspend fun withdrawProblem(
+        @Path("id") bookingId: String,
+    ): CrewDayVisitResponse
+
     /** Once support has decided. Route backend/routes/crewDays.js, `problem-appeal` */
     @POST("api/crew-days/visits/{id}/problem-appeal")
     suspend fun appealProblem(

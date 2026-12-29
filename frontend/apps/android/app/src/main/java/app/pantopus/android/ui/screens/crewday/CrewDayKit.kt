@@ -1,19 +1,26 @@
 package app.pantopus.android.ui.screens.crewday
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -32,9 +39,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.crewday.CrewDayPaidRoutesDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStepDto
+import app.pantopus.android.data.api.models.crewday.CrewDayWhoSeesDto
 import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -155,4 +166,103 @@ private fun Modifier.crewDayBox(color: Color): Modifier = clip(RoundedCornerShap
 fun CrewDayPaused(paid: CrewDayPaidRoutesDto?) {
     if (paid == null || paid.open || paid.text.isNullOrBlank()) return
     CrewDayStateCard("neutral", paid.text, null, Modifier.testTag("crewDay.paused"), icon = PantopusIcon.PauseCircle)
+}
+
+/** Steps one under the other: done, now, still to come, or gone wrong. Each is read out whole, with where it stands. */
+@Composable
+fun CrewDayTimeline(
+    title: String,
+    steps: List<CrewDayStepDto>?,
+    modifier: Modifier = Modifier,
+) {
+    if (steps.isNullOrEmpty()) return
+    CrewDayCard(modifier = modifier.testTag("crewDay.steps"), title = title) {
+        Column {
+            steps.forEachIndexed { at, step -> TimelineStep(step, last = at == steps.lastIndex) }
+        }
+    }
+}
+
+private val DOT = 22.dp
+
+@Composable
+private fun TimelineStep(
+    step: CrewDayStepDto,
+    last: Boolean,
+) {
+    val said =
+        when (step.state) {
+            "done" -> "Done"
+            "now" -> "Now"
+            "failed" -> "Didn't work"
+            else -> "Still to come"
+        }
+    val quiet = step.state == "next"
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min).clearAndSetSemantics {
+                contentDescription = listOfNotNull(said, step.title, step.text).joinToString(". ")
+            },
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Dot(step.state)
+            if (!last) {
+                val line = if (step.state == "done") PantopusColors.success else PantopusColors.appBorderStrong
+                Box(Modifier.width(2.dp).weight(1f).background(line))
+            }
+        }
+        Column(modifier = Modifier.weight(1f).padding(bottom = if (last) Spacing.s0 else Spacing.s4)) {
+            Text(step.title, style = smallBold, color = if (quiet) PantopusColors.appTextStrong else PantopusColors.appText)
+            step.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
+        }
+    }
+}
+
+@Composable
+private fun Dot(state: String) {
+    val fill =
+        when (state) {
+            "done" -> PantopusColors.success
+            "failed" -> PantopusColors.error
+            else -> PantopusColors.appSurface
+        }
+    val edge =
+        when (state) {
+            "next" -> PantopusColors.appBorderStrong
+            "now" -> actionAccent()
+            else -> fill
+        }
+    Box(
+        modifier = Modifier.size(DOT).clip(CircleShape).background(fill).border(2.dp, edge, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (state) {
+            "done" -> PantopusIconImage(PantopusIcon.Check, null, size = 14.dp, tint = PantopusColors.appTextInverse)
+            "failed" -> PantopusIconImage(PantopusIcon.X, null, size = 14.dp, tint = PantopusColors.appTextInverse)
+            "now" -> Box(Modifier.size(8.dp).clip(CircleShape).background(edge))
+        }
+    }
+}
+
+/** Who sees the address and the access instructions, and from when, in the server's words. */
+@Composable
+fun CrewDayWhoSees(
+    lines: List<CrewDayWhoSeesDto>?,
+    modifier: Modifier = Modifier,
+) {
+    if (lines.isNullOrEmpty()) return
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        lines.forEach { line ->
+            val icon =
+                when (line.key) {
+                    "address" -> PantopusIcon.MapPin
+                    "access" -> PantopusIcon.KeyRound
+                    "after" -> PantopusIcon.Trash2
+                    "neighbors" -> PantopusIcon.EyeOff
+                    else -> PantopusIcon.Info
+                }
+            CrewDayIconLine(icon, line.text, style = PantopusTextStyle.small)
+        }
+    }
 }

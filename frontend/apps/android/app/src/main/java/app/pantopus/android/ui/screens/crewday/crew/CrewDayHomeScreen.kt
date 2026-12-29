@@ -152,6 +152,8 @@ private fun HomeHead(home: CrewDayHomeDto) {
         )
         CrewDayChip(home.state.label, home.state.tone)
         home.state.line?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+        home.startedText?.let { CrewDayQuiet(it) }
+        ReportBy(home)
     }
 }
 
@@ -191,8 +193,8 @@ private fun HomeSteps(
     if (others.isEmpty()) return
     CrewDayCard(title = "If something's off", modifier = Modifier.testTag("crewDay.off")) {
         others.forEach { StepButton(it, busy, onStep = onStep) }
-        // Someone who forgot to tap Start still sends what they did.
-        if (home.has("start")) {
+        // Someone who forgot to tap Start still sends what they did; a newer server offers that step itself.
+        if (home.has("start") && !home.has(CrewDayHomeViewModel.DONE)) {
             CrewDayButton(
                 "Already done here? Report it",
                 { onStep(CrewDayHomeViewModel.DONE) },

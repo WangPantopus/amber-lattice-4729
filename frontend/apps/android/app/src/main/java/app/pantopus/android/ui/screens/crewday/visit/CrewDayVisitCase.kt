@@ -70,6 +70,15 @@ internal fun Report(
         CrewDayPhotos(report.photos, "Photo from your report")
         report.moneyText?.let { CrewDayQuiet(it) }
         report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
+        if (report.can.withdraw) {
+            CrewDayButton(
+                "It was a mistake. Unpause.",
+                viewModel::unpause,
+                Modifier.testTag("crewDay.case.unpause"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDayVisitViewModel.UNPAUSE,
+            )
+        }
         if (report.can.help) {
             CrewDayButton(
                 "Ask Pantopus to step in",

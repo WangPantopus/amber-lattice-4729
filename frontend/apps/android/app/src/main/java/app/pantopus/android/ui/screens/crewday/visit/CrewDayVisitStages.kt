@@ -89,6 +89,7 @@ private fun Work(
     CrewDayCard(title = title) {
         CrewDayPhotos(work.photos, "Photo of the finished work", lead = true)
         work.summary?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.body, color = PantopusColors.appTextStrong) }
+        work.receivedText?.let { CrewDayQuiet(it) }
     }
 }
 

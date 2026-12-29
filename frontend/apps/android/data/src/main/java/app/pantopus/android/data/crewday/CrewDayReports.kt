@@ -307,7 +307,7 @@ class CrewDayReports
             }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
-            return when (val done = repository.reportDone(now.homeId, paths, now.summary)) {
+            return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt)) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
                     val another = stored.isNotEmpty() && stored.none { it in paths }

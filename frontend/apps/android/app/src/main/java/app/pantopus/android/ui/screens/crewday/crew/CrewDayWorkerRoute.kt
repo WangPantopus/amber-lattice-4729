@@ -128,6 +128,8 @@ private fun Ahead(
     AgreedWork("At each home", day.included, day.excluded)
 }
 
+private val ASIDE = setOf("extra_note", "extra", "withdraw_extra", "new_time")
+
 /** When this stop can't be done as planned. */
 @Composable
 private fun NotNow(
@@ -144,17 +146,14 @@ private fun NotNow(
             CrewDayButtonStyle.Secondary,
             PantopusIcon.MessageCircle,
         )
-        if (home.has("new_time")) {
-            CrewDayButton(
-                "Offer another time",
-                { open("new_time") },
-                Modifier.testTag("crewDay.stop.newTime"),
-                CrewDayButtonStyle.Secondary,
-                PantopusIcon.CalendarClock,
-            )
+        home.actions.filter { it.key in ASIDE }.forEach { step ->
+            CrewDayButton(step.label, { open(step.key) }, Modifier.testTag("crewDay.stop.${step.key}"), CrewDayButtonStyle.Secondary)
         }
         // Someone who forgot to tap Start still sends what they did.
-        if (home.has("start")) {
+        val offered = home.actions.firstOrNull { it.key == CrewDayHomeViewModel.DONE && it.style != "primary" }
+        if (offered != null) {
+            CrewDayButton(offered.label, onReport, Modifier.testTag("crewDay.stop.report"), CrewDayButtonStyle.Quiet)
+        } else if (home.has("start")) {
             CrewDayButton("Already done here? Report it", onReport, Modifier.testTag("crewDay.stop.report"), CrewDayButtonStyle.Quiet)
         }
     }

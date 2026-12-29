@@ -53,6 +53,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
+import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -207,6 +208,7 @@ fun CrewDayVisitScreen(
                             )
                         }
                         Steps(page, page.stepsFirst(), busy, onStep)
+                        CrewDayTimeline("Step by step", page.steps)
                         // A question is a conversation first: its answer is right under the buttons.
                         val talksFirst = page.status == "question"
                         if (talksFirst) Conversation(page, viewModel, thread)
