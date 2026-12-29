@@ -200,7 +200,7 @@ async function extraProposed(day, booking) {
  * Answers what became of it: 'arrived', 'closed' or 'failed'. An account's notice carries a key, so a second try never tells
  * it twice; its email only goes with the first.
  */
-async function extraReminder(day, booking, leaving) {
+async function extraReminder(day, booking, leaving, stillOpen) {
   const title = 'The crew is waiting for your answer';
   const body = `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
   const link = guests.pagePath(booking);
@@ -216,7 +216,12 @@ async function extraReminder(day, booking, leaving) {
   try {
     const made = await notificationService.createNotification({ userId: booking.household_user_id, type: visit('extra'), title, body, icon: '🧰', link, context: 'personal', orThrow: true,
       metadata: { crew_day_id: day.id, booking_id: booking.id }, idempotencyKey: `crew-day-extra-reminder:${booking.extra.id}:${booking.household_user_id}` });
-    if (made) queueEmail(async () => { for (const to of await addressesOf([booking.household_user_id])) await email(to, { ...letter, settings: true, footer: 'You got this about your Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
+    if (made) {
+      queueEmail(async () => {
+        const [to] = await addressesOf([booking.household_user_id]);
+        if (to && await stillOpen()) await email(to, { ...letter, settings: true, footer: 'You got this about your Crew Day on Pantopus.' });
+      });
+    }
     return 'arrived';
   } catch (err) {
     logger.warn('crewDay.reminder_not_sent', { bookingId: booking.id, error: err.message });
