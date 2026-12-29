@@ -399,12 +399,12 @@ async function dispatchReceipts(userId, page) {
       const id = request.body?.client_request_id;
       if (!isUuid(id)) continue;
       drafts.add(id.toLowerCase());
-      actions.set(card.id, { draft: id.toLowerCase(), route: action.then?.request?.body });
+      actions.set(card.id, { draft: id.toLowerCase() });
     } else {
       const id = /^\/api\/dispatch\/([^/]+)\/route$/.exec(request.path)?.[1];
       if (!isUuid(id)) continue;
       routes.add(id.toLowerCase());
-      actions.set(card.id, { id: id.toLowerCase(), route: request.body });
+      actions.set(card.id, { id: id.toLowerCase() });
     }
   }
   const receipts = new Map();
@@ -413,7 +413,7 @@ async function dispatchReceipts(userId, page) {
   if (drafts.size) filters.push(`client_request_id.in.(${[...drafts].join(',')})`);
   if (routes.size) filters.push(`id.in.(${[...routes].join(',')})`);
   const { data, error } = await supabaseAdmin.from('Dispatch')
-    .select('id, client_request_id, route_mode, crew_day_group_id, invites:DispatchInvite(candidate_type, candidate_id, sent_at)')
+    .select('id, client_request_id')
     .eq('origin_user_id', userId).eq('origin_type', 'user').eq('dispatch_kind', 'service').or(filters.join(','));
   if (error) {
     // An unavailable request must not hide unrelated receipts on the same page.
@@ -425,19 +425,9 @@ async function dispatchReceipts(userId, page) {
     if (!action) continue;
     const dispatch = data.find((row) => action.draft ? row.client_request_id === action.draft : row.id === action.id);
     if (!dispatch) continue;
-    // A later manual send must not turn an earlier draft into an assistant send.
-    const sent = dispatch.invites.filter((invite) => Date.parse(invite.sent_at) <= Date.parse(card.done_at));
-    const route = action.route;
-    let title = action.draft ? 'Prepared a request' : 'Request status unconfirmed';
-    if (route?.crew_day_group_id && dispatch.route_mode === 'crew_day' && dispatch.crew_day_group_id === route.crew_day_group_id
-        && sent.some((invite) => invite.candidate_type === 'business')) {
-      title = 'Asked the crew for a quote';
-    } else if (Array.isArray(route?.selected_business_ids) && route.selected_business_ids.length
-        && route.selected_business_ids.every((id) => sent.some((invite) => invite.candidate_type === 'business' && invite.candidate_id === id))) {
-      title = route.selected_business_ids.length === 1 ? 'Asked for a quote' : 'Asked for quotes';
-    } else if (route?.route_mode === 'favor' && dispatch.route_mode === 'favor' && sent.some((invite) => invite.candidate_type === 'person')) {
-      title = 'Asked for a hand';
-    }
+    // The draft's request ID ties that step to this card. A route has no such receipt.
+    // An offline completion report can arrive after a manual send to the very same business.
+    const title = action.draft ? 'Prepared a request' : 'Request status unconfirmed';
     receipts.set(card.id, { title, link: linkFor('dispatch', dispatch.id) });
   }
   return receipts;
