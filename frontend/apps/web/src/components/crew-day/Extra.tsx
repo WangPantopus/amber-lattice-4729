@@ -5,6 +5,16 @@ import { Timer } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { Card, Photos, Rows, StateCard, dollars } from './parts';
 
+// When each answer of the server's arrived, by its own `server_now`: every clock that shows one proposal then shows the same time.
+const arrived = new Map<string, number>();
+const arrivedAt = (serverNow: string) => {
+  const known = arrived.get(serverNow);
+  if (known !== undefined) return known;
+  if (arrived.size > 20) arrived.clear();
+  arrived.set(serverNow, Date.now());
+  return Date.now();
+};
+
 /** Milliseconds left by the server's clock: this device's own may be wrong, so only the time since the answer came is its. */
 function useLeft(expiresAt: string | null | undefined, serverNow: string | undefined, onOver?: () => void): number | null {
   const [left, setLeft] = useState<number | null>(null);
@@ -12,10 +22,11 @@ function useLeft(expiresAt: string | null | undefined, serverNow: string | undef
   useEffect(() => { over.current = onOver; }, [onOver]);
   useEffect(() => {
     if (!expiresAt || !serverNow) { setLeft(null); return undefined; }
-    const [total, since] = [Date.parse(expiresAt) - Date.parse(serverNow), performance.now()];
+    // Not performance.now(): it can stand still while a phone sleeps.
+    const [total, since] = [Date.parse(expiresAt) - Date.parse(serverNow), arrivedAt(serverNow)];
     let told = false;
     const tick = () => {
-      const now = Math.max(0, total - (performance.now() - since));
+      const now = Math.max(0, total - (Date.now() - since));
       setLeft(now);
       if (now === 0 && !told) { told = true; over.current?.(); }
     };
