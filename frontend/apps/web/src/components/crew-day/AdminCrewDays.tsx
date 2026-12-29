@@ -1,17 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, TextArea, TextInput, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import { CaseHistory, OfferBody } from './Case';
 import DayForm, { blankForm } from './crew/DayForm';
 
-type Tab = crewDays.AdminCrewDayTab;
-const TABS: [Tab, string][] = [['waiting', 'Waiting'], ['problems', 'Problems'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
+type Tab = crewDays.AdminCrewDayTab | 'queue';
+const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
 export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVisit; onChange: (visit: crewDays.AdminCrewDayVisit) => void }) {
@@ -38,6 +40,14 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
       <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p></div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">Closed: {visit.problem.resolution.replace('_', ' ')}</p>}</div>}
+      {visit.case && (
+        <div className="mt-3 space-y-3">
+          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}</div>}
+          {visit.case.money_text && <p className="text-sm font-medium leading-5 text-app-text">{visit.case.money_text}</p>}
+          {visit.case.with_support && open && <Chip tone="warn">Asked Pantopus to decide</Chip>}
+          {visit.case.history && visit.case.history.length > 0 && <details className="rounded-xl border border-app-border p-3" open={open}><summary className="min-h-6 cursor-pointer text-sm font-bold leading-6 text-app-text">What happened, {visit.case.history.length} {visit.case.history.length === 1 ? 'step' : 'steps'}</summary><div className="mt-3"><CaseHistory history={visit.case.history} /></div></details>}
+        </div>
+      )}
       <div className="mt-3 space-y-2">{visit.done_note && <p className="text-sm leading-5 text-app-text-strong">{visit.done_note}</p>}<Photos photos={visit.photos ?? []} label="Photo of the work" /><Photos photos={visit.problem_photos ?? []} label="Photo from the report" /></div>
       {(open || visit.can_refund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3">
@@ -53,15 +63,75 @@ export function VisitCase({ visit, onChange }: { visit: crewDays.AdminCrewDayVis
 
 const NUMBERS: [string, string, 'n' | 'money' | 'min'][] = [['invitations_opened', 'Invitations opened', 'n'], ['quotes_sent', 'Quotes', 'n'], ['reserved', 'Reserved', 'n'], ['jobs_done', 'Jobs done', 'n'], ['problems', 'Problems', 'n'], ['collected_cents', 'Collected', 'money'], ['fee_cents', 'Pantopus fee', 'money'], ['card_fees_cents', 'Card fees', 'money'], ['travel_minutes_saved', 'Crew travel saved', 'min'], ['support_minutes', 'Support time', 'min'], ['outreach_minutes', 'Outreach time', 'min']];
 
+const EXPOSURE: Record<crewDays.AdminCrewDayExposure['state'], [crewDays.Tone, string]> = { open: ['good', 'Paid routes are open'], paused: ['warn', 'Paid routes are paused'], closed: ['neutral', 'Paid routes are closed'] };
+
+/** What is out on paid routes, against the limits set for the pilot. */
+function Exposure() {
+  const [now, setNow] = useState<crewDays.AdminCrewDayExposure | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => { crewDays.adminExposure().then(setNow).catch((error) => setProblem(apiError(error).message)); }, []);
+  if (problem) return <Problem>{problem}</Problem>;
+  if (!now) return <p role="status" className="text-sm text-app-text-secondary">Reading what is at risk…</p>;
+  const [tone, title] = EXPOSURE[now.state] ?? EXPOSURE.closed;
+  const { limits } = now;
+  const set = (cents: number | null) => (cents === null ? 'Not set' : formatCents(cents));
+  const against = (cents: number, limit: number | null) => `${formatCents(cents)} of ${set(limit)}`;
+  return (
+    <section className="space-y-3" aria-labelledby="crew-day-exposure">
+      <h3 id="crew-day-exposure" className="text-base font-bold text-app-text">Money at risk</h3>
+      <StateCard tone={tone} title={title} heading="h2" body={now.reasons.join(' ') || 'Within every limit.'} />
+      <Card><Rows rows={[{ label: 'Outstanding', value: against(now.outstanding_cents, limits.max_outstanding_cents), strong: true }, { label: 'Unrecovered loss', value: against(now.loss_cents, limits.max_loss_cents), strong: true }, { label: 'Reserve set aside', value: set(limits.reserve_cents) }, { label: 'Kept for surprises', value: set(limits.contingency_cents) },
+        { label: 'Next review', value: now.next_review ? new Date(`${now.next_review}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'No date set' }]} />
+        <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">The limits are set on the server. Nothing here opens paid routes.</p></Card>
+    </section>
+  );
+}
+
+type Queue = { problems: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
+
+/** One line of the queue: what it is, by when, and where it is answered. */
+function QueueRow({ href, onClick, title, line, chip, tone }: { href?: string; onClick?: () => void; title: string; line: string; chip: string | null; tone: crewDays.Tone }) {
+  const inside = <><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{title}</span>{chip && <Chip tone={tone}>{chip}</Chip>}</span><span className="block break-words text-sm leading-5 text-app-text-secondary">{line}</span></span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></>;
+  const look = 'flex w-full items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 text-left hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500';
+  return <li>{href ? <Link href={href} className={look}>{inside}</Link> : <button type="button" onClick={onClick} className={look}>{inside}</button>}</li>;
+}
+
+/** Everything waiting for a person at Pantopus, the soonest deadline first. */
+function QueueList({ queue, goTo }: { queue: Queue; goTo: (tab: Tab) => void }) {
+  // A report keeps the server's order, by its deadline; those a household or a crew handed to us come first.
+  const problems = [...queue.problems].sort((a, b) => Number(Boolean(b.case?.with_support)) - Number(Boolean(a.case?.with_support)));
+  const asked = queue.requests.filter((request) => request.status === 'requested' && !request.crews_told);
+  if (!problems.length && !queue.waiting.length && !asked.length) return <p className="rounded-2xl border border-app-border bg-app-surface p-6 text-center text-sm text-app-text-secondary">Nothing waits for you.</p>;
+  const part = (title: string, rows: ReactNode[]) => rows.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title} <span className="font-medium text-app-text-secondary">{rows.length}</span></h3><ul className="space-y-2">{rows}</ul></section>;
+  return (
+    <div className="space-y-6">
+      {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={visit.problem?.due_text ? `By ${visit.problem.due_text}` : null} tone="warn"
+        line={[visit.day_title, visit.case?.with_support ? 'asked us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.offer?.status === 'open' ? 'waiting for the household' : 'waiting for the crew or us', visit.price_cents !== null ? formatCents(visit.price_cents) : null].filter(Boolean).join(', ')} />))}
+      {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
+      {part('Homes no crew has heard from', asked.map((request) => <QueueRow key={request.id} onClick={() => goTo('requests')} title={`${request.title}, ${request.city}`} chip={null} tone="neutral" line="No local crew does this yet. Find one." />))}
+    </div>
+  );
+}
+
 /** Pantopus's Crew Days: what waits for an answer, and what the pilot is judged by. */
 export default function AdminCrewDays() {
-  const [tab, setTab] = useState<Tab>('waiting');
+  const [tab, setTab] = useState<Tab>('queue');
+  const [queue, setQueue] = useState<Queue | null>(null);
   const [list, setList] = useState<crewDays.AdminCrewDayList | null>(null);
   const [problem, setProblem] = useState('');
   const [answering, setAnswering] = useState<crewDays.AdminCrewDayRequest | null>(null);
   const [text, setText] = useState('');
-  const load = useCallback((next: Tab) => { setTab(next); crewDays.adminList(next).then((r) => { setList(r); setProblem(''); }).catch((error) => setProblem(apiError(error).message)); }, []);
-  useEffect(() => load('waiting'), [load]);
+  const load = useCallback((next: Tab) => {
+    setTab(next);
+    const failed = (error: unknown) => setProblem(apiError(error).message);
+    if (next !== 'queue') { crewDays.adminList(next).then((r) => { setList(r); setProblem(''); }).catch(failed); return; }
+    Promise.all([crewDays.adminList('problems'), crewDays.adminList('waiting'), crewDays.adminList('requests')]).then(([problems, waiting, requests]) => {
+      setList(problems);
+      setQueue({ problems: problems.items as Queue['problems'], waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
+      setProblem('');
+    }).catch(failed);
+  }, []);
+  useEffect(() => load('queue'), [load]);
   const answer = async () => {
     if (!answering) return;
     try { await crewDays.adminAnswerRequest(answering.id, { action: 'no_crew', note: text.trim() }); setAnswering(null); load(tab); } catch (error) { toast.error(apiError(error).message); }
@@ -70,7 +140,9 @@ export default function AdminCrewDays() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold text-app-text">Street days</h2><Link href="/app/admin/crew-days/prepare" className={`${secondaryButton} !w-auto`}>Set one up for a crew</Link></div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Crew Days">{TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => load(key)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${tab === key ? 'border-primary-600 bg-app-info-bg text-app-text' : 'border-app-border-strong text-app-text-secondary'}`}>{label} {list.counts[key]}</button>)}</div>
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Crew Days">{TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => load(key)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${tab === key ? 'border-primary-600 bg-app-info-bg text-app-text' : 'border-app-border-strong text-app-text-secondary'}`}>{label} {key === 'queue' ? list.counts.problems + list.counts.waiting : list.counts[key]}</button>)}</div>
+      {problem && <Problem>{problem}</Problem>}
+      {tab === 'queue' && queue && <QueueList queue={queue} goTo={load} />}
       {list.tab === tab && list.items.length === 0 && <p className="py-6 text-center text-sm text-app-text-secondary">Nothing here.</p>}
       {list.tab === tab && list.items.map((item) => {
         if (tab === 'problems') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} onChange={() => load(tab)} />;
@@ -81,6 +153,7 @@ export default function AdminCrewDays() {
         const day = item as crewDays.AdminCrewDayCard;
         return <Link key={day.id} href={`/app/admin/crew-days/d/${day.id}`} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-app-text">{day.title}</span><Chip tone={day.state.tone}>{day.state.label}</Chip></span><span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.city, day.date_text, `${day.committed} of ${day.capacity} homes`].filter(Boolean).join(', ')}</span></Link>;
       })}
+      {tab === 'queue' && <Exposure />}
       <h3 className="pt-2 text-base font-bold text-app-text">The pilot so far</h3>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
       <BottomSheet open={answering !== null} onClose={() => setAnswering(null)} title="No crew this time"><div className="space-y-4 pb-4"><Field label="A note to whoever asked">{(p) => <TextArea {...p} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}</Field><button type="button" className={primaryButton} disabled={!text.trim()} onClick={() => void answer()}>Send</button></div></BottomSheet>
@@ -99,6 +172,9 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
   const load = useCallback(() => { crewDays.adminDay(dayId).then(take).catch((error) => setProblem(apiError(error).message)); }, [dayId]);
   useEffect(load, [load]);
   const run = async (key: string, call: () => Promise<crewDays.AdminCrewDayDetail>) => { setBusy(key); setProblem(''); try { take(await call()); setNote(''); } catch (error) { setProblem(apiError(error).message); } setBusy(''); };
+  // From the queue: straight to the visit it named, once the day is drawn.
+  const arrived = Boolean(page);
+  useEffect(() => { if (arrived && window.location.hash.startsWith('#visit-')) document.getElementById(window.location.hash.slice(1))?.scrollIntoView(); }, [arrived]);
   if (!page) return <div className="p-4">{problem ? <Problem>{problem}</Problem> : <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}</div>;
   const { day, money, visits } = page;
   return (
@@ -115,7 +191,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
       <h2 className="text-lg font-bold text-app-text">Visits {visits.length}</h2>
-      {visits.map((visit) => <VisitCase key={visit.id} visit={visit} onChange={load} />)}
+      {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} className="scroll-mt-20"><VisitCase visit={visit} onChange={load} /></div>)}
       {['open', 'in_progress', 'pending_review'].includes(day.status) && <Card title="Call off this day"><div className="space-y-3"><Field label="Why, for the crew and the homes">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => { if (window.confirm('Call off this day? Every home is told and nobody is charged.')) void run('cancel', () => crewDays.adminCancel(day.id, note.trim())); }}><Busy on={busy === 'cancel'}>Call it off</Busy></button></div></Card>}
     </div>
   );

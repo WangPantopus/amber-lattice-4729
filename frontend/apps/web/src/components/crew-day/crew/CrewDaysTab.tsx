@@ -57,8 +57,11 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
             {list.readiness.missing.includes('set_up_payouts') && <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={`${secondaryButton} !w-auto`}>Set up payouts</Link>}</div>
         </StateCard>
       )}
+      {list.paid_routes && !list.paid_routes.open && list.paid_routes.text && <StateCard tone="neutral" title="New bookings are paused" body={list.paid_routes.text} />}
+      {group('Needs you', list.needs_you)}
+      {group('Coming up', list.active)}
       {list.requests.length > 0 && (
-        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Streets that want a crew</h3>
+        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Homes looking for a crew</h3>
           {list.requests.map((request) => (
             <Card key={request.id}><p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p><p className="text-sm leading-5 text-app-text-secondary">{months(request.months)}. {request.detail}</p>
               {request.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.note}”</p>}
@@ -67,8 +70,6 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </section>
       )}
       {list.requests_note && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{list.requests_note}</p>}
-      {group('Needs you', list.needs_you)}
-      {group('Open', list.active)}
       {group('Drafts', list.drafts)}
       {group('Past', list.past)}
       {empty && list.readiness.ready && (
