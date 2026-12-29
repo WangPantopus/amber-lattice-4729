@@ -22,9 +22,11 @@ const near = (booking, day) => startOf(booking, day).diffNow('hours').hours <= r
 
 /** When the card is asked to hold the total, in words. A day that needs a minimum is decided by cards that hold; one opened before that rule, before any is held. */
 function holdTime(booking, day) {
+  const forming = rules.byHeldCards(day) && !day.confirmed_at;
+  if (near(booking, day) && forming) return 'Once enough homes are in';
   if (near(booking, day) && rules.holdsCards(day)) return null;
   const from = rules.formatDeadline(startOf(booking, day).minus({ hours: rules.holdHours(day) }).toUTC().toISO(), day.timezone);
-  return rules.holdsCards(day) ? `From ${from}` : `From ${from}, if enough homes are in`;
+  return rules.holdsCards(day) && !forming ? `From ${from}` : `From ${from}, if enough homes are in`;
 }
 
 /** When the card is used, before reserving. */

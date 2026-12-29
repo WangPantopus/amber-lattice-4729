@@ -47,6 +47,12 @@ async function runReminders({ now = new Date() } = {}) {
   return { sent };
 }
 
+/** From 7 in the morning, where the visit is, on the day a trip is decided. */
+function isMorningOf(day, now) {
+  const [here, decided] = [DateTime.fromJSDate(now), DateTime.fromISO(day.decide_by)].map((at) => at.setZone(day.timezone));
+  return here.hour >= 7 && here.toISODate() === decided.toISODate();
+}
+
 /** Everything with a time to answer by, and the days and visits that are over. */
 async function runDeadlines({ now = new Date() } = {}) {
   const at = now.toISOString();
@@ -83,6 +89,21 @@ async function runDeadlines({ now = new Date() } = {}) {
     const homes = mine ? await bookings.committedCount(day.id) : day.min_homes;
     if (homes >= day.min_homes) return false;
     await notices.demandShort(mine, homes).catch(() => {});
+    return true;
+  });
+  // The morning a trip is decided: a home whose card still can't is reminded, once and alone.
+  const undecided = new Map(forming.filter((day) => Date.parse(day.decide_by) > now.getTime() + 30 * 60 * 1000 && isMorningOf(day, now)).map((day) => [String(day.id), day]));
+  const unrepaired = undecided.size ? await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards') : [];
+  await step('cards_reminded', unrepaired, async (b) => {
+    const { data: events, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, created_at').eq('booking_id', b.id).in('kind', ['hold_failed', 'card_reminded']).order('created_at', { ascending: false });
+    if (error) throw store.unavailable('card_events', error);
+    // Told within the last two hours, or reminded already.
+    if (events.some((e) => e.kind === 'card_reminded') || events.some((e) => Date.parse(e.created_at) > now.getTime() - 2 * HOUR)) return false;
+    const mine = await money.patch(b.id, {}, (q) => q.eq('updated_at', b.updated_at).eq('hold_state', 'failed'));
+    if (!mine) return false;
+    const day = undecided.get(String(b.crew_day_id));
+    await store.addEvent({ day, booking: mine, actorRole: 'system', kind: 'card_reminded', visibleTo: 'operator' });
+    await notices.cardStill(day, mine).catch(() => {});
     return true;
   });
   // A day confirmed by its last reservation whose news never went out (the server stopped in between).

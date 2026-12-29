@@ -683,15 +683,36 @@ const HOLDS_RUN_MS = 150 * 1000;
 // Visits whose hold went wrong here for something other than the card, until it goes well.
 const stumbled = new Set();
 
+/**
+ * Whether cards may be asked for this day now. A trip whose minimum is counted in cards asks none before enough homes have
+ * reserved: no money is tied up for a trip that can't go yet.
+ */
+async function enoughHomes(day) {
+  if (!rules.holdsCards(day)) return false;
+  if (day.confirmed_at) return true;
+  const { count, error } = await supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).eq('crew_day_id', day.id).in('status', rules.COMMITTED);
+  if (error) throw store.unavailable('homes_for_holds', error);
+  return (count || 0) >= day.min_homes;
+}
+
+/** Asks the cards of one day that weren't asked yet: when the last home it needed joins, and before it is decided. */
+async function holdDay(day, { now = new Date() } = {}) {
+  if (!['open', 'in_progress'].includes(day.status) || !await enoughHomes(day)) return;
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at && b.hold_state === null
+    && rules.hoursUntil(b.service_date, b.window_start, day.timezone, now) <= rules.holdHours(day));
+  await Promise.all(rows.map((booking) => placeHold(booking, day).catch((err) => logger.warn('crewDay.hold_next_run', { bookingId: booking.id, error: err.message }))));
+}
+
 /** Every ten minutes: homes whose visit is near enough (rules.holdHours) have their card held, on days that go ahead or are decided by it. */
 async function runHolds({ now = new Date() } = {}) {
   const at = DateTime.fromJSDate(now);
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
     .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()).order('service_date').order('window_start').order('id'), 'holds_due');
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
+  const asks = new Map(await Promise.all([...days].map(async ([id, day]) => [id, await enoughHomes(day).catch(() => false)])));
   const due = rows.filter((booking) => {
     const day = days.get(String(booking.crew_day_id));
-    return day && rules.holdsCards(day) && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
+    return day && asks.get(String(day.id)) && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
       && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.holdHours(day);
   });
   const result = { looked: 0, placed: 0, failed: 0, left: 0, strays: 0 };
@@ -783,4 +804,4 @@ async function runCharges({ now = new Date(), limit = 50 } = {}) {
 }
 
 module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, holdExtra, patchExtra, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
-  onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
+  enoughHomes, holdDay, onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
