@@ -381,6 +381,10 @@ data class CrewDayDetailDto(
     @Json(name = "reply_hours") val replyHours: Int = 24,
     @Json(name = "tax_rate_bp") val taxRateBp: Int = 0,
     @Json(name = "tax_included") val taxIncluded: Boolean = false,
+    /** The crew said that this work isn't taxed; null from a server that doesn't ask. */
+    @Json(name = "not_taxed") val notTaxed: Boolean? = null,
+    /** What is said about the tax, or that it still has to be. */
+    @Json(name = "tax_text") val taxText: String? = null,
     val included: List<String> = emptyList(),
     val excluded: List<String> = emptyList(),
     @Json(name = "outside_only") val outsideOnly: Boolean = false,
@@ -527,6 +531,12 @@ data class CrewDayStopReportBody(
 data class CrewDayDamageBody(
     val note: String,
     @Json(name = "photo_paths") val photoPaths: List<String> = emptyList(),
+)
+
+/** [notTaxed]: said while opening a day somebody else prepared. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOpenBody(
+    @Json(name = "not_taxed") val notTaxed: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
