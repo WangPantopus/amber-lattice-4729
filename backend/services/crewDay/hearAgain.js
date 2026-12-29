@@ -63,12 +63,17 @@ async function write(booking, on, by) {
 const mayBeAsked = (booking) => booking.status === 'paid' && Boolean(personOf(booking)) && booking.problem_status !== 'open' && !require('./giveBack').pending(booking);
 const blocked = (booking, day) => (booking.household_user_id ? blockService.hasBlocked(booking.household_user_id, day.business_user_id) : false);
 
-/** The switch on the household's page: { on, title, text }, or null. The page never waits for it. */
+/**
+ * The switch on the household's page: { on, title, text }, or null. Nobody is asked while something else waits, but a yes
+ * can be taken back whatever does. The page never waits for it.
+ */
 async function view(booking, day, crewName) {
-  if (!mayBeAsked(booking)) return null;
+  if (!['paid', 'refunded'].includes(booking.status) || !personOf(booking)) return null;
   try {
     if (await blocked(booking, day)) return null;
-    return { on: await isOn(booking, day), title: `Tell me when ${crewName} is back near you`, text: 'At most one email for each Crew Day. You can stop it any time.' };
+    const on = await isOn(booking, day);
+    if (!on && !mayBeAsked(booking)) return null;
+    return { on, title: `Tell me when ${crewName} is back near you`, text: 'At most one message for each Crew Day. You can stop it any time.' };
   } catch (err) {
     logger.warn('crewDay.hear_again_unread', { error: err.message });
     return null;
@@ -88,17 +93,14 @@ async function set(booking, day, body = {}) {
 
 // ── Stopping from an email ─────────────────────────────────────
 
-const stopText = (booking) => `pantopus:crew-day-hear:v1:${booking.id}`;
-const TOKEN = /^([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
 /** It only ever stops: it opens no visit and says nothing about one. */
-const stopToken = (booking) => `${String(booking.id).replace(/-/g, '')}${guests.sign(stopText(booking))[0]}`;
+const stopToken = (booking) => guests.tokenOf('hear', booking);
 
 /** What a token of such an email belongs to: { booking, day, name }. Anything else is no link of ours, and nothing more is said. */
 async function byToken(given) {
-  const token = String(given || '');
   const gone = () => new CrewDayError(404, 'NOT_FOUND', 'You can turn these emails off on the page of your visit, or write to us.', { title: 'This link doesn\'t work' });
-  const id = TOKEN.test(token) ? guests.idIn(token) : null;
-  if (!id || !guests.sign(stopText({ id })).some((mine) => guests.same(token.slice(32), mine))) throw gone();
+  const id = guests.idFor('hear', given);
+  if (!id) throw gone();
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').select(ON_THE_VISIT).eq('id', id).maybeSingle();
   if (error) throw store.unavailable(KIND, error);
   const day = booking && await store.getDay(booking.crew_day_id);
@@ -142,7 +144,7 @@ async function visitsOf(day, people) {
   const reads = wanted.flatMap(([column, some]) => {
     const values = some.map((p) => p.slice(p.indexOf(':') + 1));
     return Array.from({ length: Math.ceil(values.length / IDS_AT_ONCE) }, (_, i) => {
-      const query = supabaseAdmin.from('CrewDayBooking').select(`${ON_THE_VISIT}, latitude, longitude, service_date, day:crew_day_id!inner(business_user_id, street_label, service)`)
+      const query = supabaseAdmin.from('CrewDayBooking').select(`${ON_THE_VISIT}, latitude, longitude, service_date, proposal, day:crew_day_id!inner(business_user_id, street_label, service)`)
         .eq('day.business_user_id', day.business_user_id).neq('crew_day_id', day.id).eq('status', 'paid').gte('service_date', since).in(column, values.slice(i * IDS_AT_ONCE, (i + 1) * IDS_AT_ONCE));
       return (column === 'contact_email' ? query.is('household_user_id', null) : query).order('service_date', { ascending: false }).order('id');
     });
@@ -155,19 +157,31 @@ async function visitsOf(day, people) {
   return rows.sort((a, b) => (a.service_date < b.service_date ? 1 : a.service_date > b.service_date ? -1 : 0));
 }
 
-/** The latest visit near here of everybody who may be invited to this day now. */
+/** Of these people, those with a case open with this crew: nobody is invited in the middle of one. */
+async function inACase(day, people) {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select(`${ON_THE_VISIT}, day:crew_day_id!inner(business_user_id)`).eq('day.business_user_id', day.business_user_id).eq('problem_status', 'open').order('id').limit(PAGE);
+  if (error) throw store.unavailable('past_customers_cases', error);
+  const wanted = new Set(people);
+  return new Set((data || []).map(personOf).filter((person) => wanted.has(person)));
+}
+
+/** { homes: the latest visit near here of everybody who may be invited to this day now, heard: how many near here know of it }. */
 async function invitable(day) {
   const newest = new Map();
   for (const one of await said(day.business_user_id)) if (one.person && !newest.has(one.person)) newest.set(one.person, one);
   const willing = [...newest.values()].filter((one) => one.on);
-  if (!willing.length) return [];
-  const [told, rows, visits] = await Promise.all([toldOf(day), store.bookingsByDay([day.id]), visitsOf(day, willing.map((one) => one.person))]);
+  if (!willing.length) return { homes: [], heard: 0 };
+  const people = willing.map((one) => one.person);
+  const [told, rows, visits, cases] = await Promise.all([toldOf(day), store.bookingsByDay([day.id]), visitsOf(day, people), inACase(day, people)]);
+  for (const visit of visits) if (require('./giveBack').pending(visit)) cases.add(personOf(visit));
   const heard = new Set(told.flatMap((e) => e.people));
   const here = new Set(rows.get(String(day.id)).map(personOf));
   const near = new Map();
-  for (const visit of visits) {
+  const know = new Set();
+  for (const visit of visits.filter((one) => rules.inArea(day, one))) {
     const person = personOf(visit);
-    if (!near.has(person) && !here.has(person) && !heard.has(markOf(person)) && rules.inArea(day, visit)) near.set(person, visit);
+    if (here.has(person) || heard.has(markOf(person))) know.add(person);
+    else if (!near.has(person) && !cases.has(person)) near.set(person, visit);
   }
   const out = [];
   for (const [person, visit] of near) {
@@ -178,7 +192,7 @@ async function invitable(day) {
     } else out.push(visit);
     /* eslint-enable no-await-in-loop */
   }
-  return out;
+  return { homes: out, heard: know.size };
 }
 
 async function openDay(dayId, userId) {
@@ -191,7 +205,7 @@ const isTaking = (day) => require('./bookings').isTaking(day);
 /** How many could be invited, for the day's page, which never waits for it. */
 async function count(day) {
   if (!isTaking(day)) return 0;
-  return invitable(day).then((list) => list.length, (err) => {
+  return invitable(day).then(({ homes }) => homes.length, (err) => {
     logger.warn('crewDay.past_customers_unread', { error: err.message });
     return 0;
   });
@@ -200,17 +214,23 @@ async function count(day) {
 /** GET /:id/past-customers */
 async function list(dayId, userId) {
   const day = await openDay(dayId, userId);
-  const homes = isTaking(day) ? await invitable(day) : [];
+  if (!isTaking(day)) return { homes: [], empty_title: 'Booking for this day is closed', empty_text: 'You can invite past customers while a Crew Day is open.' };
+  const { homes, heard } = await invitable(day);
+  const empty = heard ? ['Everybody nearby who said yes has heard about this day', 'Each home hears once for each Crew Day.']
+    : ['Nobody nearby has said yes yet', 'After a paid visit, homes can choose to hear when you\'re back. Those that do show up here.'];
   return { homes: homes.map((visit) => ({ id: visit.id, street_text: visit.day.street_label, service_text: (rules.SERVICES[visit.day.service] || rules.SERVICES.other).label, last_text: `Last visit ${rules.formatDay(visit.service_date)}` })),
-    ...(homes.length ? { empty_title: null, empty_text: null } : { empty_title: 'Nobody nearby has said yes yet', empty_text: 'After a paid visit, homes can choose to hear when you\'re back. Those that do show up here.' }) };
+    empty_title: homes.length ? null : empty[0], empty_text: homes.length ? null : empty[1] };
 }
 
-/** POST /:id/invite-past { ids }: those that were chosen. Without `ids`, as older apps send it: everybody in the list. */
+/** POST /:id/invite-chosen { ids }: at an address of its own, because a server from before the choice would write to everybody. */
+const inviteChosen = (dayId, userId, body = {}) => invite(dayId, userId, { ids: body.ids ?? null });
+
+/** POST /:id/invite-past, as older apps send it: everybody in the list. */
 async function invite(dayId, userId, body = {}) {
   const day = await openDay(dayId, userId);
   if (body.ids !== undefined && !(Array.isArray(body.ids) && body.ids.length && body.ids.length <= 500 && body.ids.every((id) => typeof id === 'string'))) throw new CrewDayError(422, 'VALIDATION', 'Choose at least one home.', { field: 'ids' });
   if (!isTaking(day)) throw new CrewDayError(409, 'DAY_NOT_OPEN', 'Invite past customers while the Crew Day is open.');
-  const chosen = (await invitable(day)).filter((visit) => !body.ids || body.ids.includes(visit.id));
+  const chosen = (await invitable(day)).homes.filter((visit) => !body.ids || body.ids.includes(visit.id));
   const nobody = { invited: 0, text: body.ids ? 'Nobody was invited. Those homes already heard of this day, or don\'t want to hear any more.' : 'Nobody nearby has agreed to hear from you yet.' };
   if (!chosen.length) return nobody;
   // Written down before anything is sent. Of two taps at once, the first one tells a home.
@@ -224,4 +244,4 @@ async function invite(dayId, userId, body = {}) {
   return tell.length ? { invited: tell.length, text: `${homesText(tell.length)} invited` } : nobody;
 }
 
-module.exports = { view, set, stop, stopView, stopToken, count, list, invite };
+module.exports = { personOf, view, set, stop, stopView, stopToken, count, list, invite, inviteChosen };
