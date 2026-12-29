@@ -159,6 +159,8 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       <div ref={top} className="flex scroll-mt-20 items-start justify-between gap-3"><div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="text-xl font-bold leading-7 text-app-text outline-none">{home.address?.line ?? home.label}</h2>
         <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
       {home.state.line && <p className="text-sm leading-5 text-app-text-strong">{home.state.line}</p>}
+      {home.started_text && !home.photos.length && <p className="text-sm leading-5 text-app-text-secondary">{home.started_text}</p>}
+      {home.report_by_text && <p role="status" className={`rounded-xl p-3 text-sm font-medium leading-5 text-app-text ${home.report_late ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}>{home.report_by_text}</p>}
       <AddressOpens home={home} />
       <AccessNote home={home} />
       {home.address && !home.address_opens_at && home.address_shared && <p className="text-sm leading-5 text-app-text-secondary">They shared their address so you can work out a price. It closes when you&apos;ve agreed.</p>}
@@ -180,7 +182,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
             <button type="button" className={home.problem.offer ? secondaryButton : crewButton} onClick={() => open('finish')}>Offer to finish it</button>
             {can.lower_price && <button type="button" className={secondaryButton} onClick={() => open('lower_price')}>Offer a lower price</button>}
             <button type="button" className={secondaryButton} onClick={() => open('explain')}>Explain with photos</button></div></Card>}
-          <CaseReport title="What they reported" problem={home.problem} photos={home.problem_photos}>
+          <CaseReport title={home.problem.note ? 'What they reported' : 'Being looked at'} problem={home.problem} photos={home.problem_photos}>
             {home.problem.money_text && home.sees_money !== false && <p className="mt-3 text-sm font-medium leading-5 text-app-text">{home.problem.money_text}</p>}
             {can ? can.appeal && <button type="button" className={`${secondaryButton} mt-3`} onClick={() => open('appeal')}>I don&apos;t agree with this decision</button> : <p className="mt-3 text-sm leading-5 text-app-text-secondary">Pantopus support has this. Message the household if you can put it right.</p>}
           </CaseReport>
@@ -230,7 +232,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
             {step === 'on_the_way' && <><EtaPicker value={eta} onChange={setEta} />
               {submit('Tell this home', 'on_the_way', () => sayOnTheWay(home.id, eta), false, 'They know when to expect you.')}</>}
             {step === 'cant_get_in' && <>{words('Message', 'Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done.')}{submit('Ask the household', 'cant_get_in', () => crewDays.cantGetIn(home.id, text.trim()))}</>}
-            {step === 'done' && <><Field label="Photos of the finished work">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file)} />}</Field>{words('What you did here', 'They see this and the photos, and have 24 hours to look before the charge.', 'Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.')}{submit('Report done', 'done', async () => { const answer = await crewDays.reportDone(home.id, photos.map((p) => p.path), text.trim()); onReported(); return answer; }, !photos.length ? 'Add at least one photo.' : !text.trim() && 'Write what you did here.', 'Reported. The household has 24 hours to look.')}</>}
+            {step === 'done' && <><Field label="Photos of the finished work">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file)} />}</Field>{words('What you did here', home.report_late ? "They see this and the photos. It came late, so nothing is charged until they say it looks good or Pantopus accepts it." : 'They see this and the photos, and have 24 hours to look before the charge.', 'Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.')}{submit('Report done', 'done', async () => { const answer = await crewDays.reportDone(home.id, photos.map((p) => p.path), text.trim()); onReported(); return answer; }, !photos.length ? 'Add at least one photo.' : !text.trim() && 'Write what you did here.', 'Reported. The household has 24 hours to look.')}</>}
           </div>
         )}
       </BottomSheet>
