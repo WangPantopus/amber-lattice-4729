@@ -39,7 +39,7 @@ export default function AgreeToDay({ ask, typed, busy, problem, onEdit, onAgree 
   const send = () => {
     if (!date) { setMissing('Pick the day.'); return; }
     if (until <= from) { setMissing('The visit has to end after it starts.'); return; }
-    onAgree({ date, window_start: from, window_end: until, ...(asksThem && note.trim() ? { note: note.trim() } : {}) });
+    onAgree({ date, window_start: from, window_end: until, ...(note.trim() ? { note: note.trim() } : {}) });
   };
   return (
     <div className="space-y-4">
@@ -48,8 +48,7 @@ export default function AgreeToDay({ ask, typed, busy, problem, onEdit, onAgree 
         <Choice crew name="crew-day-agree" checked={!chosen} onChange={() => edit({ picked: '' })} title="Another day" detail="They have to say yes to it first." /></fieldset>
       {!chosen && <Field label="Day">{(p) => <TextInput {...p} type="date" min={dayFromNow(1)} max={dayFromNow(21)} value={own} onChange={(e) => edit({ own: e.target.value })} />}</Field>}
       <div className="grid grid-cols-2 gap-4"><Field label="From">{(p) => <TextInput {...p} type="time" step={900} value={from} onChange={(e) => edit({ hours: [e.target.value, until] })} />}</Field><Field label="Until">{(p) => <TextInput {...p} type="time" step={900} value={until} onChange={(e) => edit({ hours: [from, e.target.value] })} />}</Field></div>
-      {/* A visit that moves at once carries no note, so none is asked for. */}
-      {asksThem && <Field label="A short note (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => edit({ note: e.target.value })} />}</Field>}
+      <Field label="A short note (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => edit({ note: e.target.value })} />}</Field>
       <p className="text-sm leading-5 text-app-text-strong">{asksThem ? "They didn't name this time, so they decide. Until then the visit stays as it is." : 'The visit moves to this time. In some cases they have to say yes once more; you see it here then.'}</p>
       <Problem>{missing || problem}</Problem>
       <button type="button" className={crewButton} disabled={busy} onClick={send}><Busy on={busy}>{asksThem ? 'Offer them this time' : 'Agree and move the visit'}</Busy></button>

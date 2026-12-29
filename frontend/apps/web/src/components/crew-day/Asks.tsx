@@ -13,7 +13,7 @@ export const openAsk = (asks: Ask[] | null | undefined, kind: Ask['kind']) => as
 export function AskEnded({ asks }: { asks: Ask[] | null | undefined }) {
   const ended = (asks ?? []).filter((ask) => !['open', 'offered'].includes(ask.state) && ask.answer_text);
   if (!ended.length) return null;
-  return <ul className="space-y-1">{ended.map((ask) => <li key={ask.id} className="text-sm leading-5 text-app-text-secondary">{ask.answer_text}</li>)}</ul>;
+  return <ul className="space-y-1">{ended.map((ask) => <li key={ask.id} className="text-sm leading-5 text-app-text-secondary">{ask.answer_text}{ask.kind === 'date' && ask.state === 'answered' && ask.crew_note && <span className="block whitespace-pre-wrap break-words text-app-text-strong">“{ask.crew_note}”</span>}</li>)}</ul>;
 }
 
 /** What the crew asked for while it works out a price: one more photo, or the address. Every answer is the household's own tap. */

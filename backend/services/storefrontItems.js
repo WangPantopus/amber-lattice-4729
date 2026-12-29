@@ -16,10 +16,11 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { money, readByIds } = require('./businessMoney/shared');
 const { inStock, oldCount } = require('./businessCommerce/storefront');
+const { askedTime } = require('./businessDiscovery/askedTime');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids, external_provider, updated_at';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, updated_at';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const MAX_MATCHES_A_CHUNK = 400;
 
@@ -49,6 +50,9 @@ function priceLimit(text) {
   return { words, mostCents: Math.round(Number((found[1] || found[2]).replace(/,/g, '')) * 100) - (less ? 1 : 0) };
 }
 
+/** The thing alone: what was typed, without a price limit and without a time it is wanted by. */
+const thingIn = (text) => priceLimit(askedTime(text).words).words;
+
 // What somebody says is wrong at home, or who they'd call for it, and the jobs that put it right as a business lists
 // them: "plumber" and "dripping faucet" find "Leaky faucet, $120".
 const JOBS = [
@@ -58,9 +62,9 @@ const JOBS = [
   [/\b(maids?|housekeep\w*|house ?clean\w*|cleaning lady)\b/, ['house cleaning', 'cleaning', 'housekeeping']],
 ];
 
-/** The words an item search looks for: what was typed, without a price limit, or a job that puts the same thing right. */
+/** The words an item search looks for: what was typed, without its limits, or a job that puts the same thing right. */
 function lookFor(text) {
-  const { words } = priceLimit(text);
+  const words = thingIn(text);
   const said = words.toLowerCase();
   const jobs = JOBS.filter(([says]) => says.test(said)).flatMap(([, also]) => also);
   return jobs.length ? [words, ...jobs].join(' or ') : words;
@@ -74,7 +78,7 @@ function parseKinds(value) {
 
 /** How well an item's own words carry the search: 3 its name has every word, 2 some, 1 a tag does, 0 the description. */
 function textRank(item, text) {
-  const words = priceLimit(text).words.toLowerCase().split(' ').filter(Boolean);
+  const words = thingIn(text).toLowerCase().split(' ').filter(Boolean);
   const name = String(item.name || '').toLowerCase();
   // "loaves" finds "loaf" in the index; here a word counts by its first letters.
   const stem = (word) => (word.length > 4 ? word.slice(0, word.length - 2) : word);
@@ -175,6 +179,8 @@ const best = (text) => (a, b) => textRank(b, text) - textRank(a, text)
  * match is absent from the map. Throws when the catalog can't be read, so a caller can leave the key out.
  */
 async function matchedItemsFor(businessIds, text, perBusiness = 3) {
+  // Wanted by a time: which of them can be ready by then is item search's to say (businessDiscovery/readyBy.js), so none is offered here.
+  if (askedTime(text).time) return new Map();
   const items = await matchItems(businessIds, text);
   const byBusiness = new Map();
   for (const item of items.sort(best(text))) {
@@ -187,4 +193,4 @@ async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   return new Map([...byBusiness].map(([businessId, list]) => [businessId, list.map((item) => card(item, { ordering, bookable }))]));
 }
 
-module.exports = { MIN_Q, MAX_Q, KINDS, searchText, priceLimit, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };
+module.exports = { MIN_Q, MAX_Q, KINDS, searchText, priceLimit, thingIn, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };
