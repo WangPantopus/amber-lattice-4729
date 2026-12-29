@@ -274,6 +274,7 @@ final class LocalOfferDetailViewModel {
                 MailOffersEndpoints.clip(deliveryId: deliveryId, saveToVault: saveToVault)
             )
             state = .loaded(clipped.offer)
+            if clipped.redemption.isHeld { hideHeldCode() }
             if saveToVault {
                 if clipped.vaultMailId ?? clipped.offer.vaultMailId != nil {
                     toast = ToastMessage(text: announce ?? "Saved to your Vault, in Local Offers.", kind: .success)
@@ -302,7 +303,8 @@ extension LocalOfferDetailViewModel {
         tapped(.order)
         var redemption = offer.redemption
         if redemption == nil { redemption = await clip(saveToVault: false) }
-        guard let redemption else { return }
+        // Someone at home may have started a checkout with it a moment ago: the page now says so.
+        guard let redemption, !redemption.isHeld else { return }
         let target = offer.creative.orderTarget
         if let shop = target?.storefront, target?.available != false {
             openStorefront(shop, offer: offer)

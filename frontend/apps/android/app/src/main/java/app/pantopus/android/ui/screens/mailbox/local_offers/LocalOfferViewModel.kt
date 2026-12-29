@@ -335,7 +335,7 @@ class LocalOfferViewModel
             act(OfferAction.Save) {
                 when (val result = offers.clip(deliveryId, saveToVault = true)) {
                     is NetworkResult.Success ->
-                        updateContent { it.copy(offer = result.data.offer, note = "Saved to your Vault, in Local Offers.") }
+                        updateContent { it.with(result.data.offer).copy(note = "Saved to your Vault, in Local Offers.") }
                     is NetworkResult.Failure -> refuse(result.error, "Couldn't save this coupon. Please try again.")
                 }
             }
@@ -355,7 +355,9 @@ class LocalOfferViewModel
                     offer.redemption?.id
                         ?: when (val clipped = offers.clip(deliveryId, saveToVault = false)) {
                             is NetworkResult.Success -> {
-                                updateContent { it.copy(offer = clipped.data.offer) }
+                                updateContent { it.with(clipped.data.offer) }
+                                // Someone at home started a checkout with it a moment ago: the page now says so.
+                                if (clipped.data.redemption.isHeld) return@act
                                 clipped.data.redemption.id
                             }
                             is NetworkResult.Failure ->
@@ -495,11 +497,14 @@ class LocalOfferViewModel
             if (content()?.qr != null) showCode(fresh, askedAt)
         }
 
+        /** The offer as it is now. A code shown before a checkout took the coupon is no use at the counter: it goes at once. */
+        private fun LocalOfferContent.with(fresh: LocalOfferDto): LocalOfferContent =
+            copy(offer = fresh, qr = if (fresh.redemption?.isHeld == true) null else qr)
+
         private suspend fun refreshOffer() {
             val fresh = (offers.offer(deliveryId) as? NetworkResult.Success)?.data ?: return
             val justUsed = fresh.isRedeemed && content()?.offer?.isRedeemed == false
-            // A code shown before a checkout took the coupon is no use at the counter: it goes at once.
-            updateContent { it.copy(offer = fresh, qr = if (fresh.redemption?.isHeld == true) null else it.qr) }
+            updateContent { it.with(fresh) }
             if (justUsed) offers.noteOfferUsed()
         }
 

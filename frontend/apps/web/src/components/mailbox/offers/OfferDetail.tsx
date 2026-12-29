@@ -280,8 +280,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     setBusy('order');
     tapped('order');
     try {
-      const held = redemption ?? (await clip(false)).redemption;
-      const query = `coupon=${encodeURIComponent(held.id)}&offer=${encodeURIComponent(deliveryId)}`;
+      const mine = redemption ?? (await clip(false)).redemption;
+      // Someone at home started a checkout with it a moment ago: this page now says so, and starts no second one.
+      if (mine.status === 'reserved') return;
+      const query = `coupon=${encodeURIComponent(mine.id)}&offer=${encodeURIComponent(deliveryId)}`;
       // The storefront, or the service, the business chose (paid with the coupon taken off); otherwise its counter checkout.
       if (storefront) {
         router.push(businessPagePath(storefront.username, 'mail_coupon', { order: '1', offer_delivery_id: deliveryId, ...(storefront.item_id ? { item: storefront.item_id } : {}) }));
