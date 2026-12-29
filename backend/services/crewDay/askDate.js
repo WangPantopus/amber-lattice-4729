@@ -131,8 +131,8 @@ async function clash(day, to) {
 }
 
 /** Moves the visit, or says why it couldn't: { moved } or { failure }. */
-async function move(booking, day, to) {
-  const proposal = withAsk(booking, { state: 'answered', offer: to, closed_at: nowIso() });
+async function move(booking, day, to, note = askOf(booking).crew_note || null) {
+  const proposal = withAsk(booking, { state: 'answered', offer: to, crew_note: note, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null });
@@ -175,7 +175,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const note = noteFrom(body.note);
   if (why) return offer(booking, day, to, { why, note });
   // The crew never reads that it was the card, also not when the bank gave no answer.
-  const { moved, failure } = await move(booking, day, to).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
+  const { moved, failure } = await move(booking, day, to, note).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
   if (moved) return moved;
   // Read again: another tap may have finished it meanwhile, or the home taken it back. Only a card that was refused is a question.
   const now = await bookings().loadBooking(booking.id);
