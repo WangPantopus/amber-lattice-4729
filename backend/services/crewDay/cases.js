@@ -303,7 +303,7 @@ function moneyText(booking, side) {
 }
 
 const LINES = {
-  problem_opened: (d) => `Reported: ${problems.KINDS[d.kind]}.${d.note ? ` ${d.note}` : ''}`,
+  problem_opened: (d) => (d.kind === 'other' && !d.note ? 'Reported a problem.' : `Reported: ${problems.KINDS[d.kind]}.${d.note ? ` ${d.note}` : ''}`),
   report_late: (d, day) => `The crew's report came after midnight, with no start time.${d.captured_at ? ` Their phone says the photos are from ${rules.formatDeadline(d.captured_at, day.timezone)}.` : ''}`,
   problem_note: (d) => d.note,
   problem_explained: (d) => d.note,

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,11 +70,14 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.launch
 
 data class CrewDayBoardActions(
     val onBack: () -> Unit,
     /** A home's own page; [step]: opened on one of its steps. */
     val onOpenHome: (homeId: String, step: String?) -> Unit,
+    /** The report of one home's finished work. */
+    val onReport: (businessId: String, homeId: String) -> Unit,
     val onEdit: () -> Unit,
     val onRepeat: () -> Unit,
     /** The invitation as homes will see it, before the day opens. */
@@ -126,6 +130,7 @@ fun CrewDayBoardScreen(
         tag = "crewDay.board",
         toast = toast,
         crew = true,
+        above = { CrewDayUnsentReports(actions.onReport, viewModel.businessId) },
         action =
             day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
                 ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
@@ -273,12 +278,18 @@ private fun Route(
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
     val next = route.nextStop()
+    val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (next != null) {
             NextStop(next.first, next.second, busy, onOpen = { actions.onOpenHome(next.first.id, null) }) { key, minutes ->
                 when (key) {
                     "on_the_way" -> viewModel.onTheWay(next.first.id, minutes)
                     "start" -> viewModel.startWork(next.first.id)
+                    CrewDayHomeViewModel.DONE ->
+                        scope.launch {
+                            viewModel.beginReport(next.first, day.included)
+                            actions.onReport(viewModel.businessId, next.first.id)
+                        }
                     else -> actions.onOpenHome(next.first.id, key)
                 }
             }
