@@ -1456,7 +1456,9 @@ async function orderOfReceipt(guestToken) {
 
 /** What a guest's link shows before the email is proven. */
 async function outlineForGuest(order) {
-  return views.guestOutline(order, (await views.businessCards([order])).get(order.id));
+  const ended = views.RELEASED.includes(order.status) && order.payment_id;
+  const [cards, payment] = await Promise.all([views.businessCards([order]), ended ? payments.readPayment(order.payment_id).catch(() => null) : null]);
+  return views.guestOutline(order, cards.get(order.id), payment);
 }
 
 async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
