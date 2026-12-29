@@ -55,27 +55,6 @@ open class SearchItemsRepository
             }
         }
 
-        /** The item search's answer with a few shops near there (`shops`), for words that found little. */
-        open suspend fun shopsNear(
-            query: String,
-            near: ReinventedPoint?,
-            radiusMiles: Double,
-        ): NetworkResult<ItemSearchResponse> =
-            safeApiCall {
-                discovery.searchItems(
-                    buildMap {
-                        put("q", query)
-                        near?.let {
-                            put("lat", it.latitude.toString())
-                            put("lon", it.longitude.toString())
-                        }
-                        put("radius_miles", radiusMiles.toString())
-                        put("page_size", "1")
-                        put("shops", "1")
-                    },
-                )
-            }
-
         /** With a home the server searches around it, and needs no place from the phone. */
         open suspend fun hasHome(): Boolean = homes.myHomesStored().data?.homes.orEmpty().isNotEmpty()
 

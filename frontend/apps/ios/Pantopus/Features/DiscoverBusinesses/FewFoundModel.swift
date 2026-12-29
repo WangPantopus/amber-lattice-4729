@@ -69,7 +69,7 @@ final class FewFoundModel {
 
     func readWatch(_ ask: Ask) async {
         watchesUnread = false
-        let answer = try? await api.request(ItemSearchEndpoints.watches(), as: SavedItemSearchesResponse.self)
+        let answer = try? await api.request(StorefrontEndpoints.itemWatches(), as: SavedItemSearchesResponse.self)
         guard !Task.isCancelled else { return }
         guard let answer else {
             watchesUnread = true

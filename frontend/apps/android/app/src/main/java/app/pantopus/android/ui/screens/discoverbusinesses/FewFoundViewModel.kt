@@ -8,9 +8,9 @@ import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
 import app.pantopus.android.data.api.models.listings.SavedItemSearchDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.pulse.ReinventedPoint
-import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +75,7 @@ private fun SavedItemSearchDto.ends(): Instant? =
 class FewFoundViewModel
     @Inject
     constructor(
-        private val things: SearchItemsRepository,
+        private val businesses: BusinessDiscoveryRepository,
         private val listings: ListingsRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(FewFoundState())
@@ -97,7 +97,7 @@ class FewFoundViewModel
             _state.update { it.copy(reading = true, unread = false, none = false) }
             shopsJob =
                 viewModelScope.launch {
-                    val answer = (things.shopsNear(ask.words, ask.near, WATCH_MILES) as? NetworkResult.Success)?.data
+                    val answer = (businesses.shopsNear(ask.words, ask.near, WATCH_MILES) as? NetworkResult.Success)?.data
                     _state.update {
                         it.copy(
                             reading = false,
