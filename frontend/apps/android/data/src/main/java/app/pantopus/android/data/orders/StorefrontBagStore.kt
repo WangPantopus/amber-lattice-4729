@@ -64,17 +64,57 @@ data class StorefrontBag(
     val locationId: String? = null,
     /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
     val seenCents: Int? = null,
+    /** They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves. */
+    val expectsLess: Boolean = false,
+    /** What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again. */
+    val agreedTo: String? = null,
     val at: Long = 0,
 ) {
     val count: Int get() = lines.sumOf { it.quantity }
     val subtotalCents: Int get() = lines.sumOf { it.totalCents }
     val isEmpty: Boolean get() = lines.isEmpty()
 
+    /**
+     * What would be ordered with it, in short: the things in it and how many of each, however they are ordered, where, its coupon, reward,
+     * gift card and note.
+     */
+    val contents: String
+        get() =
+            listOf(
+                lines.map { "${it.quantity}x${it.key}" }.sorted(),
+                locationId,
+                offerDeliveryId,
+                couponCode,
+                useReward,
+                giftCardId,
+                note.trim(),
+            )
+                .hashCode().toString()
+
     fun adding(line: BagLine): StorefrontBag {
         val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line, seenCents = null)
         val merged = line.copy(quantity = (same.quantity + line.quantity).coerceAtMost(MAX_QUANTITY))
         return copy(lines = lines.map { if (it.key == line.key) merged else it }, seenCents = null)
     }
+
+    /**
+     * Another coupon, from an offer or by its code; none is their own choice to pay without one. One thing comes off an order: a
+     * coupon puts a reward back on its card.
+     */
+    fun withCoupon(
+        deliveryId: String? = null,
+        code: String? = null,
+    ): StorefrontBag =
+        copy(
+            offerDeliveryId = deliveryId,
+            couponCode = code,
+            useReward = useReward && deliveryId == null && code == null,
+            expectsLess = deliveryId != null || (expectsLess && code != null),
+            agreedTo = null,
+        )
+
+    /** Their coupon went somewhere else before the order was in. They still count on it. */
+    fun losingCoupon(): StorefrontBag = copy(offerDeliveryId = null, couponCode = null, expectsLess = true, agreedTo = null)
 
     /** [delta] more or fewer of one line; none left takes it out. */
     fun stepping(
@@ -128,7 +168,13 @@ data class StorefrontBag(
         seenCents: Int?,
     ): StorefrontBag {
         val theirs =
-            StorefrontBag(offerDeliveryId = offerDeliveryId, couponCode = couponCode, useReward = useReward, giftCardId = giftCardId)
+            StorefrontBag(
+                offerDeliveryId = offerDeliveryId,
+                couponCode = couponCode,
+                useReward = useReward,
+                giftCardId = giftCardId,
+                expectsLess = expectsLess,
+            )
         val bag = if (holdsJust(with)) this else with.fold(theirs, StorefrontBag::adding)
         return bag.copy(wayIn = SUGGESTED, locationId = placeId ?: bag.locationId, seenCents = seenCents)
     }
@@ -212,7 +258,9 @@ class StorefrontBagStore
 
         private fun read(raw: String?): StorefrontBag {
             val bag = raw?.let { runCatching { adapter.fromJson(it) }.getOrNull() } ?: return StorefrontBag()
-            return if (System.currentTimeMillis() - bag.at > KEPT_MS) StorefrontBag() else bag
+            if (System.currentTimeMillis() - bag.at > KEPT_MS) return StorefrontBag()
+            // One kept by an app from before this was written down: an offer brought them, so they count on it.
+            return if (bag.offerDeliveryId != null) bag.copy(expectsLess = true) else bag
         }
 
         companion object {

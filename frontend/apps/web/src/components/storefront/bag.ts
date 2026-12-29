@@ -32,11 +32,15 @@ export interface Bag {
   locationId: string | null;
   /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
   seenCents: number | null;
+  /** They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves. */
+  expectsLess: boolean;
+  /** What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again. */
+  agreedTo: string | null;
 }
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, expectsLess: false, agreedTo: null };
 const PREFIX = 'pantopus.bag.';
 const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
 const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
@@ -63,7 +67,9 @@ function parse(text: string | null): Bag {
     // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
-      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null };
+      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
+      // An offer brought them, also in a bag from before this was written down.
+      expectsLess: kept.expectsLess === true || typeof kept.offerDeliveryId === 'string', agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
   } catch {
     return EMPTY;
   }
@@ -138,8 +144,24 @@ export function setQuantity(businessId: string, key: string, quantity: number): 
   }));
 }
 
-export function setCoupon(businessId: string, offerDeliveryId: string | null): void {
-  change(businessId, (bag) => ({ ...bag, offerDeliveryId }));
+/** Another coupon, or none, by their own hand: none is their choice to pay without one. `typed`: a code is tried in its place. */
+export function setCoupon(businessId: string, offerDeliveryId: string | null, typed = false): void {
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId, expectsLess: offerDeliveryId !== null || (typed && bag.expectsLess), agreedTo: null }));
+}
+
+/** A coupon came off this bag: from here on they count on it. */
+export function countOnCoupon(businessId: string): void {
+  change(businessId, (bag) => ({ ...bag, expectsLess: true }));
+}
+
+/** Their coupon went somewhere else before the order was in: the total without it is asked about. */
+export function loseCoupon(businessId: string): void {
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId: null, expectsLess: true, agreedTo: null }));
+}
+
+/** Yes to what is on screen without the coupon. */
+export function agreeToTotal(businessId: string, asked: string): void {
+  change(businessId, (bag) => ({ ...bag, agreedTo: asked }));
 }
 
 /** The same thing with other options, in its place in the bag: with a line that is already the same, they become one. */
@@ -181,6 +203,21 @@ export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
 }
 
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
+
+/**
+ * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where and when
+ * it is picked up, and its offer. Nothing can be read back from it (a line can hold a note).
+ */
+export function contentsOf(bag: Bag): string {
+  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId]);
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+    b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+  }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
 
 /** "Order again": the same things back in the bag. What isn't sold any more is said there. */
 export function reorder(order: BuyerOrder): void {
