@@ -55,14 +55,29 @@ async function ask(attempt) {
   }
 }
 
-/** What Stripe has for this attempt, or null. Lists are up to date at once; its search isn't. */
+// A list can catch an intent before the card has answered. Measure those two minutes
+// entirely on the processor clock. An absent or unreadable page date cannot establish
+// that the wait ended. A cancellation or an explicit refusal needs no inferred age.
+function recoveryAnswer(intent, page) {
+  const answer = read(intent);
+  if (answer.state !== 'refused' || intent.status === 'canceled' || intent.last_payment_error) return answer;
+  const date = page.lastResponse?.headers?.date;
+  const asOf = typeof date === 'string' ? Date.parse(date) : NaN;
+  if (!Number.isFinite(asOf) || new Date(asOf).toUTCString() !== date
+    || !Number.isSafeInteger(intent.created) || intent.created <= 0 || asOf - intent.created * 1000 < 120_000) {
+    return { state: 'unknown', intent };
+  }
+  return answer;
+}
+
+/** The answer for this attempt, including an inconclusive one, or null if not found. */
 async function find(attempt) {
   // A whole day more: our clock and Stripe's are two, and what it finds has to carry this attempt's own number anyway.
   const since = Math.floor(Date.parse(attempt.reserved_at) / 1000) - 24 * 60 * 60;
   for (let after = null; ;) {
     const page = await stripe.paymentIntents.list({ customer: attempt.terms_snapshot.card.customer_id, created: { gte: since }, limit: 100, expand: ['data.latest_charge'], ...(after ? { starting_after: after } : {}) });
     const mine = page.data.find((intent) => intent.metadata?.agent_attempt_id === attempt.id && intent.metadata.closes !== 'true');
-    if (mine) return mine;
+    if (mine) return recoveryAnswer(mine, page);
     if (!page.has_more) return null;
     after = page.data[page.data.length - 1].id;
   }
