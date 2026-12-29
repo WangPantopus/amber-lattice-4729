@@ -29,6 +29,8 @@ data class StorefrontItem(
     val quotable: Boolean,
     /** "Only at Downtown, Camas", for what isn't sold at every location. */
     val onlyAt: String? = null,
+    /** What it takes to make, where that isn't the shop's usual. */
+    val prepMinutes: Int? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -133,6 +135,7 @@ data class StorefrontItem(
             booking = booking,
             quotable = quotable,
             onlyAt = onlyAt,
+            prepMinutes = dto.prepMinutes,
         )
     }
 }
