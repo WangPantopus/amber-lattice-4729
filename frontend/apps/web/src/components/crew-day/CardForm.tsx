@@ -27,8 +27,8 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return (await crewDays.checkCard(bookingId, who)).booking;
 }
 
-function Form({ setupId, consent, permission, consentTo, button, note, page, bookingId, who, send, onDone, onUnsure, onOver }: {
-  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string; note?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
+function Form({ setupId, consent, permission, consentTo, button, note, bankNote, page, bookingId, who, send, onDone, onUnsure, onOver }: {
+  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
   send: (setupIntentId: string) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onUnsure?: (error: unknown) => void; onOver?: (message: string) => void;
 }) {
   const stripe = useStripe();
@@ -90,7 +90,7 @@ function Form({ setupId, consent, permission, consentTo, button, note, page, boo
     try { approved(await approveWithBank(bookingId, bank.approve, who)); } catch (error) { if (onUnsure && nobodyKnows(error)) { onUnsure(error); return; } const { message, code } = apiError(error); if (onOver && OVER.includes(String(code))) { onOver(message); return; } setProblem(message); }
     setBusy(false);
   };
-  if (bank) return <BankAsks busy={busy} problem={problem} onAsk={() => void askBank()} onOther={() => onDone(bank.booking)} />;
+  if (bank) return <BankAsks note={bankNote} busy={busy} problem={problem} onAsk={() => void askBank()} onOther={() => onDone(bank.booking)} />;
   const missing = !untouched || !unticked ? '' : permission && !mayArrange ? 'Tick the box that says you may arrange this work.' : 'Tick the box so we may use your card this way.';
   /* The consent below is ours and says exactly what this card is saved for; Stripe's own line speaks of future payments. */
   const card = <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' }, terms: { card: 'never', applePay: 'never', googlePay: 'never' } }} onLoadError={() => setProblem("The card form didn't load. Check your connection and try again.")} />;
@@ -114,9 +114,9 @@ function Form({ setupId, consent, permission, consentTo, button, note, page, boo
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, note, page = false, send, onDone, onUnsure, onOver }: {
+export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, note, bankNote, page = false, send, onDone, onUnsure, onOver }: {
   bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; button: string;
-  /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
+  /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; /** A payment nobody has an answer about: whoever opened the form says so, and offers no other try. */ onUnsure?: (error: unknown) => void;
   /** The bank said yes and there is no visit after all. */ onOver?: (message: string) => void;
 }) {
@@ -136,7 +136,7 @@ export default function CardForm({ bookingId, who, consent = null, permission = 
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} note={note} page={page} bookingId={bookingId} who={who} onDone={onDone} onUnsure={onUnsure} onOver={onOver}
+      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} onDone={onDone} onUnsure={onUnsure} onOver={onOver}
         send={async (setupId) => {
           try {
             return await send(setupId);

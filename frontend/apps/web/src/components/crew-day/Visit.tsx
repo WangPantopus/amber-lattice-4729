@@ -21,7 +21,7 @@ import { BankAsks, NO_ANSWER, PayAgain, PayUnsure, chargeOk, nobodyKnows } from 
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Review from './Review';
 import ShareSheet from './ShareSheet';
-import WalkUpState from './WalkUp';
+import WalkUpState, { NothingToReserve, canReserve } from './WalkUp';
 import WhereUpdatesGo from './WhereUpdatesGo';
 import { goneLink, type GoneLink } from './LinkAgain';
 import SeasonReminder from './SeasonReminder';
@@ -72,6 +72,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const key = useRef(who);
   key.current = who;
   const asking = useRef(false);
+  const reservable = useRef(false);
+  reservable.current = canReserve(visit);
   asking.current = bank !== null;
 
   const read = useCallback(async () => {
@@ -193,12 +195,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // Straight from the code or the price check: the review opens by itself, with everything they need to decide.
   useEffect(() => {
     if (window.location.hash !== '#reserve') return;
-    if (first.walk_up?.state === 'price' || first.actions.some((action) => action.key === 'reserve')) setSheet('reserve');
+    if (canReserve(first)) setSheet('reserve');
     else window.history.replaceState(window.history.state, '', window.location.pathname);
   }, [first]);
   // The review is a step of its own: the browser's Back leads from it to the visit.
   useEffect(() => {
-    const back = () => setSheet((now) => (window.location.hash === '#reserve' ? 'reserve' : now === 'reserve' ? null : now));
+    const back = () => setSheet((now) => (window.location.hash === '#reserve' && reservable.current ? 'reserve' : now === 'reserve' ? null : now));
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
@@ -290,8 +292,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   };
   // Joining on the day itself. Once the crew is on its way or at work, the visit is like any other.
   const walk = visit.walk_up && !(visit.walk_up.state === 'joined' && state.key !== 'ready') ? visit.walk_up : null;
-  const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && visit.paid_routes?.open !== false ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
-  const actions = [...hold, ...visit.actions.filter((action) => doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key)))];
+  const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && canReserve(visit) ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
+  const over = walk?.state === 'closed' || (!walk && visit.status === 'price_offered' && state.key === 'price_ready' && visit.paid_routes?.open !== false && !canReserve(visit));
+  const actions = [...hold, ...visit.actions.filter((action) => doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : action))];
   const button = (action: crewDays.CrewDayAction) => (
     <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === action.key}>{action.label}</Busy></button>
   );
@@ -354,7 +357,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               <h1 className="mt-0.5 text-2xl font-bold leading-tight tracking-tight text-app-text">{reviewing ? 'Finished work' : day.service_label}</h1>
               <div className="mt-1.5">{visit.visit.off ? <p className="text-sm font-medium text-app-text-secondary"><s>{visit.visit.text}</s></p> : <When>{visit.visit.text}</When>}</div>
             </div>
-            <div ref={standing} tabIndex={-1} className="outline-none">{settled ? (
+            <div ref={standing} tabIndex={-1} aria-live={visit.walk_up ? 'polite' : undefined} className="outline-none">{settled ? (
               <Card>
                 <h2 className="flex items-center gap-2 text-xl font-bold leading-7 text-app-text">{visit.status === 'paid' ? <CircleCheck className="h-6 w-6 flex-none text-app-success" aria-hidden /> : <RotateCcw className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />}{state.title}</h2>
                 <p className="mt-1 text-sm leading-5 text-app-text-strong">{day.service_label} by {crewName}. {state.body}</p>
@@ -365,7 +368,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 {/* The same stars and form as on the receipt. Whether this visit can be reviewed, and by whom, is the server's to say; a private link can't. Below the line about privacy: a review is public. */}
                 {!who && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
               </Card>
-            ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!held && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={() => { setBank(null); open('card'); }} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={() => open('card')}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving isn't open right now" body={visit.paid_routes.text} />}
@@ -437,14 +440,14 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {settled && quiet.length > 0 && <Card title="Something wrong?" className="order-4"><p className="mb-3 text-sm leading-5 text-app-text-secondary">Tell Pantopus support about this visit. {crewName === 'the crew' ? 'The crew' : crewName} sees it too, so they can put it right.</p><div className="space-y-2">{quiet.map((action) => button({ ...action, style: 'secondary' }))}</div></Card>}
           {visit.who_sees && visit.who_sees.length > 0 && !settled && !cardAsked && <WhoSees lines={visit.who_sees} className="order-5" />}
           <div id="crew-day-thread" className="order-6 scroll-mt-4"><Card title={`Messages with ${crewName}`}>
-            <Thread items={visit.thread} side="household" other={crewName} canWrite={visit.can_message} onSend={async (text) => setVisit((await crewDays.sendMessage(id, text, who)).booking)} />
+            <Thread items={visit.thread} plainQuotes={cardAsked || over} side="household" other={crewName} canWrite={visit.can_message} onSend={async (text) => setVisit((await crewDays.sendMessage(id, text, who)).booking)} />
             {visit.can_message && actions.some((action) => action.key === 'access') && <p className="mt-2 text-xs leading-4 text-app-text-secondary">Keep gate codes out of messages. Add them under access instructions.</p>}
           </Card></div>
           {day.crew && <Card className="order-7"><CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} /></Card>}
-          {((visit.calendar && !cardAsked) || (day.can_share && !day.card)) && (
+          {((visit.calendar && !visit.walk_up) || (day.can_share && !day.card)) && (
             <div className="order-8 space-y-1.5">
               <div className="flex flex-wrap gap-2.5">
-                {visit.calendar && !cardAsked && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(9rem,100%)] flex-1`} onClick={() => saveBlob(calendarFile(visit), 'crew-day.ics')}><CalendarPlus className="h-4 w-4" aria-hidden />Add to calendar</button>}
+                {visit.calendar && !visit.walk_up && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(9rem,100%)] flex-1`} onClick={() => saveBlob(calendarFile(visit), 'crew-day.ics')}><CalendarPlus className="h-4 w-4" aria-hidden />Add to calendar</button>}
                 {day.can_share && !day.card && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(9rem,100%)] flex-1`} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share invitation</button>}
               </div>
               {day.can_share && !day.card && <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p>}

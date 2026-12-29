@@ -26,8 +26,8 @@ export default function WalkUps({ day, onDay }: { day: crewDays.CrewDayDetail & 
   return (
     <Card title={title}>
       <div className="space-y-4">
-        <Choice type="checkbox" checked={on} crew disabled={Boolean(busy) || Boolean(why && !on)} onChange={() => void save(!on, spare, 'switch')} title="Let homes join today's route" detail={text} />
-        {why && <p className="text-sm font-medium leading-5 text-app-text">{why}</p>}
+        <Choice type="checkbox" checked={on} crew disabled={Boolean(busy) || Boolean(why && !on)} onChange={() => void save(!on, spare, 'switch')} title="Let homes join on the day" detail={text} />
+        {why && <p className="text-sm font-medium leading-5 text-app-text">{why}{!day.minutes_per_home && ' It\'s under Edit.'}</p>}
         {on && !why && (
           <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (typed === null) setProblem('Enter minutes as a number, like 15.'); else void save(true, typed, 'spare'); }}>
             <Field label="Minutes to keep spare" hint={`Added to the ${day.minutes_per_home ?? ''} minutes a home takes, before one more can join.`}>{(p) => (
