@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDown, ArrowLeft, ArrowUp, Ban, ChevronRight, Clock, CloudRain, Lock, MapPin, MessageSquare, Navigation, OctagonX, Pencil, QrCode, Repeat, Users } from 'lucide-react';
@@ -10,11 +10,12 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
-import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import OfferPreview from './OfferPreview';
 import ShareCard from './ShareCard';
+import TaxSaid, { rateOf, taxOpen, type Tax } from './TaxSaid';
 
 type Day = crewDays.CrewDayDetail;
 type Tool = { key: string; icon: typeof Users; title: string; line: string; act: () => void };
@@ -165,6 +166,9 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   // A home opens beside the list on a wide window, and over it on a phone.
   const wide = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => true);
   const [picked, setPicked] = useState<string[]>([]);
+  const [tax, setTax] = useState<Tax>({ rate: '', none: false });
+  const [taxPressed, setTaxPressed] = useState(false);
+  const taxBox = useRef<HTMLDivElement>(null);
   const load = useCallback(() => crewDays.readDay(dayId).then((d) => { setDay(d); setProblem(''); }).catch((error) => setProblem(apiError(error).message)), [dayId]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
@@ -180,6 +184,16 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       if (said) toast.success(said(answer.result ?? {}));
     } catch (error) { setProblem(apiError(error).message); }
     setBusy('');
+  };
+  // Without a rate or the crew's own word nobody can book yet: a day from an older app, or one Pantopus prepared.
+  const askTax = day?.can.open === true && day.tax_rate_bp === 0 && !day.not_taxed;
+  const openIt = () => {
+    if (!day) return;
+    if (askTax && (taxOpen(tax) || rateOf(tax.rate) === null)) { setTaxPressed(true); setTimeout(() => toFirstMissing(taxBox.current), 0); return; }
+    void run('open', async () => {
+      if (askTax && !tax.none) setDay((await crewDays.editDay(day.id, { tax_rate_bp: rateOf(tax.rate) ?? 0 })).crew_day);
+      return crewDays.openDay(day.id, askTax && tax.none ? { not_taxed: true } : {});
+    }, () => 'Your Crew Day is open. Share the link.');
   };
   const open = (next: Sheet) => { setProblem(''); setText(next === 'message' ? "We'll be on your street that day. We'll send an arrival time before we come." : ''); setSheet(next); };
   const openTeam = () => {
@@ -223,7 +237,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     <>
           {day.money && day.money.homes > 0 && <MoneyCard money={day.money} day={day} />}
           {day.money && <ByHome day={day} businessId={businessId} />}
-          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
+          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.status === 'cancelled' ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
           {tools.length > 0 && (
             <Card title={onDay ? 'Run the day' : 'What you can do'}><Tools tools={tools} busy={busy} /></Card>
           )}
@@ -244,7 +258,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {!calm && <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>}
           {!sheet && <Problem>{problem}</Problem>}
           {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={day.paid_routes.text} />}
-          {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('open', () => crewDays.openDay(day.id), () => 'Your Crew Day is open. Share the link.')}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
+          {askTax && <div ref={taxBox}><Card title="Before homes can book"><TaxSaid tax={tax} onTax={setTax} asked={taxPressed} /></Card></div>}
+          {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={openIt}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
           {can.confirm_early && <button type="button" className={crewButton} onClick={() => open('confirm')}>Confirm with {day.committed} {day.committed === 1 ? 'home' : 'homes'}</button>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
           {nextStop && !(wide && homeId === nextStop.id) && <NextStop key={`${nextStop.id}${nextStop.status}`} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}

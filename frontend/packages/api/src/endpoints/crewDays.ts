@@ -290,7 +290,7 @@ export interface CrewDayMoney {
 export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; usual_item_id?: string; usual_price_cents?: number }
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
-  show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; assigned_user_ids: string[];
+  show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
   routes: { date: string; date_text: string; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
@@ -320,7 +320,7 @@ export interface CrewDayList {
 export interface CrewDayForm {
   service: string; street_label: string; city: string; state: string; center: { latitude: number; longitude: number }; radius_m: number; service_date: string; window_start: string; window_end: string;
   capacity: number; booking_closes_at?: string | null; commitment: 'guaranteed' | 'conditional'; min_homes?: number; decide_by?: string | null; show_count: boolean; discoverable: boolean;
-  minutes_per_home?: number | null; busy: { start: string; end: string }[]; reply_hours: number; tax_rate_bp: number; included: string[]; excluded: string[]; outside_only: boolean; prep_note: string;
+  minutes_per_home?: number | null; busy: { start: string; end: string }[]; reply_hours: number; tax_rate_bp: number; /** Said by the crew itself, never filled in for it. A rate of 0 alone says nothing. */ not_taxed?: boolean; included: string[]; excluded: string[]; outside_only: boolean; prep_note: string;
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[];
   rain_date?: { date: string; window_start?: string; window_end?: string } | null;
 }
@@ -349,7 +349,7 @@ export const crewJobs = (businessId: string, date: string) => get<{ date: string
 export const createDay = (data: CrewDayForm & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
 export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
 export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
-export const openDay = (dayId: string) => post<Day>(`${day(dayId)}/open`, {});
+export const openDay = (dayId: string, data: { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
 export const confirmDay = (dayId: string) => post<Day>(`${day(dayId)}/confirm`, {});
 export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
 export const moveDay = (dayId: string, data: CrewDayDatesInput) => post<Day>(`${day(dayId)}/propose-dates`, data);

@@ -62,7 +62,7 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: swap(form.add_ons, i, next) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
-        <Field label="Sales tax inside these prices, %" hint="Leave empty if this work isn't taxed.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} placeholder="0" onChange={(e) => { setProblem(''); setTax(e.target.value); }} />}</Field>
+        <Field label="Sales tax inside these prices, %" hint="You can leave it empty. Each day and each offer asks you for it.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} onChange={(e) => { setProblem(''); setTax(e.target.value); }} />}</Field>
       </div></Card>
       <div className="contents lg:block lg:space-y-5">
         <Card title="The trip"><div className="space-y-4">
