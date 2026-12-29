@@ -57,6 +57,8 @@ export interface ServiceBooking {
   where_choices?: ServiceChoice[];
   location_id: string | null;
   book_url: string | null;
+  page_slug?: string | null;
+  event_type_slug?: string | null;
   /** A sentence to show once, after a change. */
   note?: string | null;
 }
