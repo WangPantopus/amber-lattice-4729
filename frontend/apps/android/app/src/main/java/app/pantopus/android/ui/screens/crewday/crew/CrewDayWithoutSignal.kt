@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -15,8 +17,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
@@ -104,10 +109,23 @@ internal fun CrewDayWithoutSignal(
     /** Whether this page is about that home, and doesn't offer these steps itself. */
     isHere: (CrewDayMorningHome) -> Boolean = { true },
     onOpenDay: ((CrewDayMorningHome) -> Unit)? = null,
+    /** Reads the page again, every half minute while it had no answer: signal may come back while it stays open. */
+    onAgain: (() -> Unit)? = null,
     modifier: Modifier =
         Modifier.heightIn(max = HEIGHT).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
     viewModel: CrewDayWithoutSignalViewModel = hiltViewModel(),
 ) {
+    val again by rememberUpdatedState(onAgain)
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(unread, owner) {
+        if (!unread) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(AGAIN_MS)
+                again?.invoke()
+            }
+        }
+    }
     val kept by viewModel.homes.collectAsStateWithLifecycle(emptyList())
     var stopping by rememberSaveable { mutableStateOf<String?>(null) }
     // A sheet that is open stays, also when signal comes back under it.
@@ -191,3 +209,4 @@ private fun HomeSteps(
 }
 
 private val HEIGHT = 480.dp
+private const val AGAIN_MS = 30_000L
