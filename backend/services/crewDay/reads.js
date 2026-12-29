@@ -285,7 +285,7 @@ function payView(booking) {
 
 /** A visit in a list: Your Crew Days and Today. */
 function visitCard(booking, day, facts, paid) {
-  const state = words.household(booking, day, facts?.name || 'The crew', { paid });
+  const state = words.household(booking, day, facts?.name || 'The crew', { paid, closing: !bookings.isTaking(day) && !walkUp.applies(day) });
   return { id: booking.id, title: day.title, service: day.service, service_label: serviceLabel(day.service), crew_name: facts?.name || null, visit_text: words.visitText(booking, false),
     service_date: booking.service_date, status: booking.status, state, price_cents: booking.price_cents, unread: messages.unread(booking, 'household') };
 }
