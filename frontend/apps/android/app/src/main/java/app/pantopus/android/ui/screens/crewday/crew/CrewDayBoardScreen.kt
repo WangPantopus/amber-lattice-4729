@@ -448,7 +448,8 @@ private fun Money(
 @Composable
 private fun ThisDay(day: CrewDayDetailDto) {
     // Without a minimum the crew comes whoever books, also before the day opens.
-    val ahead = if (day.confirmed || day.commitment == "guaranteed") "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
+    val sure = day.confirmed || day.commitment == "guaranteed"
+    val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
     val over = day.status == "cancelled" || day.status == "done"
     CrewDayCard(title = "This day") {
         CrewDayRows(
