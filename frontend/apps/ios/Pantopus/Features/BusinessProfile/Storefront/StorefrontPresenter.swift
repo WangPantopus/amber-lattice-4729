@@ -42,6 +42,7 @@ final class StorefrontPresenter {
         StorefrontActions(
             onAdd: { self.add(StorefrontBagLine(one: $0), to: page, viewModel: viewModel) },
             onOpen: { self.item = $0 },
+            onReload: { Task { await viewModel.refresh() } },
             canBuy: !page.viewerOnTeam,
             marked: marked,
             further: further
@@ -69,7 +70,7 @@ final class StorefrontPresenter {
 
     /// "View bag"; nil for the business's own team, which buys nothing here.
     func bagAction(for page: BusinessProfileContent) -> (@MainActor () -> Void)? {
-        guard !page.viewerOnTeam else { return nil }
+        guard !page.viewerOnTeam, page.storefront?.isUnread != true else { return nil }
         return { self.openBag(page) }
     }
 
@@ -95,8 +96,12 @@ final class StorefrontPresenter {
             marksNext = nil
             return mark(itemId, on: page, viewModel: viewModel)
         }
-        guard !page.viewerOnTeam,
-              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
+        guard let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
+        // Its own team buys nothing here: a link to one item shows them where a customer finds it.
+        if page.viewerOnTeam {
+            if case let .link(link) = wanted, let itemId = link.itemId { mark(itemId, on: page, viewModel: viewModel) }
+            return
+        }
         switch wanted {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
@@ -122,14 +127,23 @@ final class StorefrontPresenter {
         }
     }
 
-    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for.
+    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for,
+    /// and one that isn't sold now is said to be gone, not passed over.
     private func mark(_ itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         guard !page.services.contains(where: { $0.id == itemId }) else {
             marked = itemId
             return
         }
         Task {
-            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []), !more.isEmpty else { return }
+            // Unread, or not known to be gone: the page is there.
+            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []) else { return }
+            guard !more.isEmpty else {
+                viewModel.toastSeconds = 6
+                viewModel.toastMessage = page.services.isEmpty
+                    ? "That item isn't for sale right now."
+                    : "That item isn't for sale right now. Here's what \(page.header.displayName) has."
+                return
+            }
             further = more
             marked = itemId
         }
@@ -166,7 +180,7 @@ struct StorefrontSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.item, onDismiss: { presenter.itemClosed() }, content: { item in
-                StorefrontItemSheet(item: item) { line in
+                StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
                     if let page { presenter.add(line, to: page, viewModel: viewModel) }
                 }
             })

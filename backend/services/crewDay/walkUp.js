@@ -193,7 +193,7 @@ const arrival = (found, day) => ({ arrives_text: about(found.at, day), done_by_t
 // ── The card, and the place ────────────────────────────────────
 
 /** What a reservation of a walk-up writes with it: its place, while its card is asked. */
-const asked = (booking) => ({ ...(booking.proposal || {}), walk_up: { state: 'asking', try: crypto.randomUUID(), since: nowIso(), arrives_text: null, done_by_text: null } });
+const asked = (booking) => ({ ...(require('./claims').without(booking.proposal) || {}), walk_up: { state: 'asking', try: crypto.randomUUID(), since: nowIso(), arrives_text: null, done_by_text: null } });
 
 /** Only the attempt it was read with: another one that began since is none of its business. */
 const thisTry = (booking) => (q) => {
@@ -205,12 +205,13 @@ const thisTry = (booking) => (q) => {
 async function undo(booking, { ended = null, unsure = false } = {}) {
   if (!mark(booking)) return false;
   const { walk_up: _gone, ...rest } = booking.proposal || {};
-  const proposal = unsure ? { ...rest, walk_unsure: { since: nowIso() } } : rest;
+  // Its room is free only once the bank says that nothing is held (./claims.js): until then it counts, also after the visit ended.
+  const proposal = unsure || booking.invoice_id ? { ...rest, walk_unsure: rest.walk_unsure || { since: nowIso() } } : rest;
   const fields = ended ? { status: 'cancelled', cancelled_by: 'system', cancelled_at: nowIso(), cancel_reason: ended, access_note: null } : { status: 'price_offered', quote_accepted_at: null, consent_at: null, payment_method_id: null, card_brand: null, card_last4: null };
   const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, thisTry(booking));
   if (!back) return false;
   if (booking.invoice_id) await money.closeInvoice(booking.invoice_id).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message }));
-  return back;
+  return (!unsure && back.proposal?.walk_unsure && await money.allKnown(back).catch(() => false) && await cleared(back)) || back;
 }
 
 /**
@@ -254,8 +255,12 @@ async function mustBeKnown(booking) {
   const same = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', booking.crew_day_id).eq('cancel_reason', 'walk_up_not_held');
   const { data, error } = await (booking.household_user_id ? same.eq('household_user_id', booking.household_user_id) : same.is('household_user_id', null).eq('contact_email', booking.contact_email)).limit(20);
   if (error) throw store.unavailable('walk_up_known', error);
-  for (const one of [booking, ...(data || [])]) if (!await money.allKnown(one)) throw UNSURE(); // eslint-disable-line no-await-in-loop
-  if (booking.proposal?.walk_unsure) await cleared(booking);
+  for (const one of [booking, ...(data || [])]) {
+    /* eslint-disable no-await-in-loop -- few */
+    if (!await money.allKnown(one)) throw UNSURE();
+    if (one.proposal?.walk_unsure) await cleared(one);
+    /* eslint-enable no-await-in-loop */
+  }
 }
 const cleared = (booking) => {
   const { walk_unsure: _known, ...proposal } = booking.proposal;
