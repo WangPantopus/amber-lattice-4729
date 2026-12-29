@@ -582,6 +582,8 @@ export interface ItemSearchFilters {
   is_wanted?: boolean;
   min_price?: number;
   max_price?: number;
+  /** "Watch for this": what shops sell too. It ends 30 days after `created_at`. */
+  shops?: boolean;
 }
 
 export interface SavedSearch {
@@ -657,8 +659,9 @@ export async function createSavedSearch(
   return post('/api/marketplace/saved-searches', params);
 }
 
-export async function getSavedSearches(): Promise<{ searches: SavedSearch[] }> {
-  return get('/api/marketplace/saved-searches');
+/** The searches for items; with `shops`, the shop watches instead. */
+export async function getSavedSearches(params?: { shops: 1 }): Promise<{ searches: SavedSearch[] }> {
+  return get('/api/marketplace/saved-searches', params);
 }
 
 export async function deleteSavedSearch(id: string): Promise<{ deleted: boolean }> {
