@@ -203,18 +203,31 @@ async function checkoutPayments(offer) {
  * whatever is switched off since: they read it, cancel it, answer, and say that something is wrong. It opens nothing new, and nothing for anybody else.
  */
 async function cardHeldAmong(offers) {
-  if (!offers.length) return new Set();
-  const { data, error } = await supabaseAdmin.from('Payment').select('offer_id:metadata->>offer_id, held_at, payment_status')
-    .eq('payment_type', 'gig_payment').is('gig_id', null).in('payer_id', [...new Set(offers.map((offer) => offer.buyer_id))].slice(0, 100))
-    .contains('metadata', { type: 'listing_offer_checkout', listing_id: offers[0].listing_id }).limit(1000);
-  if (error) {
-    logger.error('Could not read which cards were held for a listing', { listingId: offers[0].listing_id, error: error.message });
-    throw PAYMENT_UNCHECKED();
-  }
+  const held = new Set();
   const ids = new Set(offers.map((offer) => offer.id));
-  // (One that was held before its time was noted is told by its state.)
-  return new Set(data.filter((one) => ids.has(one.offer_id) && (one.held_at || one.payment_status === PAYMENT_STATES.AUTHORIZED)).map((one) => one.offer_id));
+  const buyers = [...new Set(offers.map((offer) => offer.buyer_id))];
+  // A hundred buyers at a time, as more in one address would be too long for it, and of those every payment, on from the last one.
+  for (let i = 0; i < buyers.length; i += 100) {
+    for (let last = null, more = true; more;) {
+      let query = supabaseAdmin.from('Payment').select('id, offer_id:metadata->>offer_id')
+        .eq('payment_type', 'gig_payment').is('gig_id', null).in('payer_id', buyers.slice(i, i + 100))
+        .contains('metadata', { type: 'listing_offer_checkout', listing_id: offers[0].listing_id })
+        // (One that was held before its time was noted is told by its state.)
+        .or(`held_at.not.is.null,payment_status.eq.${PAYMENT_STATES.AUTHORIZED}`).order('id').limit(CARDS_PAGE);
+      if (last) query = query.gt('id', last);
+      const { data, error } = await query;
+      if (error) {
+        logger.error('Could not read which cards were held for a listing', { listingId: offers[0].listing_id, error: error.message });
+        throw PAYMENT_UNCHECKED();
+      }
+      for (const one of data) if (ids.has(one.offer_id)) held.add(one.offer_id);
+      more = data.length === CARDS_PAGE;
+      last = data[data.length - 1]?.id;
+    }
+  }
+  return held;
 }
+const CARDS_PAGE = 500;
 
 /**
  * Everything this person's own card is held for in the Marketplace now, newest first, and all of it however long ago it was: a hundred at a time, on from the last one. Only where they are

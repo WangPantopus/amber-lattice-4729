@@ -190,6 +190,10 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     const holds = require('../services/deals/spend/hold');
     const on = Boolean(offers?.length) && await itemsOn(req.user);
     const reserving = on && await itemReserveOn(req.user);
+    // Where each buyer's payment stands comes first: reading it writes down a hold that Stripe has and we didn't know of yet, and only then can be said whose card is held. With
+    // the switches off the seller's reading asks it too, or their page would say in that moment that there is nothing.
+    const checkouts = await Promise.all((offers || []).map((offer) => (!isSeller ? listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId })
+      : !reserving && offer.status === 'accepted' && !offer.ending ? listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }).then(() => undefined) : undefined)));
     const cardHeld = reserving ? new Set() : await listingOfferService.cardHeldAmong((offers || []).filter((offer) => ['accepted', 'completed'].includes(offer.status) || offer.ending)).catch(unread(new Set()));
     const seen = on ? offers : (offers || []).filter((offer) => cardHeld.has(offer.id));
     const views = seen.length ? await dealItems.viewsOf(listing, seen, { reader: isSeller ? 'seller' : 'buyer' }) : null;
@@ -204,7 +208,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)).catch(unread(null)) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
-        const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
+        const checkout = checkouts[i];
         const reader = isSeller ? 'seller' : 'buyer';
         const name = views ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
         // With a card held: how it is handed over, and afterwards what became of it. Unread, the page says less, never something wrong.
