@@ -6,6 +6,8 @@
  *
  *  - Asking for a link answers the same, and as fast, whether the address has a visit or not. What was found only shows in
  *    the mail that goes to that address.
+ *  - The link it carries is a new one. The old one ends when the new one is opened, which takes the mailbox: nobody who only
+ *    knows the address can cut a guest off.
  *  - Another address is proven with a code before it is used. From then on the old link is off, and the old address is told.
  *  - The code is bound to the address it went to. It lives in the columns the first proof used, which are free since then.
  *  - Whether a home is the crew's own customer keeps going by the address its visit began with (`firstAddress`): a change of
@@ -155,7 +157,7 @@ async function confirmEmail(booking, day, body = {}) {
   const { data: noted, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: day.id, booking_id: booking.id, actor_role: 'household', kind: 'email_changed', data: { from: booking.contact_email, to: email }, visible_to: 'operator' })
     .select('id').single();
   if (unsaved) throw store.unavailable('email_change', unsaved);
-  const { data: moved, error: refused } = await supabaseAdmin.from('CrewDayBooking').update({ contact_email: email, contact_verified_at: nowIso(), link_version: booking.link_version + 1, code_hash: null, code_expires_at: null, updated_at: nowIso() })
+  const { data: moved, error: refused } = await supabaseAdmin.from('CrewDayBooking').update({ contact_email: email, contact_verified_at: nowIso(), link_version: guests.pastEveryLink(booking), code_hash: null, code_expires_at: null, updated_at: nowIso() })
     .eq('id', booking.id).is('household_user_id', null).eq('link_version', booking.link_version).eq('code_hash', booking.code_hash).select('*').maybeSingle();
   if (refused || !moved) {
     await supabaseAdmin.from('CrewDayEvent').delete().eq('id', noted.id);

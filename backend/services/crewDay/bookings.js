@@ -55,7 +55,8 @@ async function loadBooking(bookingId) {
 
 /** The booking and its day, for its own household only. */
 async function householdBooking(bookingId, who) {
-  const booking = await loadBooking(bookingId);
+  let booking = await loadBooking(bookingId);
+  if (who.token && booking && booking.status !== 'unverified') booking = await guests.startNext(booking, who.token) || booking;
   const mine = booking && booking.status !== 'unverified' && ((who.userId && String(booking.household_user_id) === String(who.userId))
     || (who.token && guests.opens(booking, who.token)));
   if (!mine) throw (who.token && booking?.status !== 'unverified' && guests.closed(booking, who.token)) || bookingNotFound();
