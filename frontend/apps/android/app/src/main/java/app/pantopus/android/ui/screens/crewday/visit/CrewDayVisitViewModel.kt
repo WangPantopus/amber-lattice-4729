@@ -97,7 +97,19 @@ class CrewDayVisitViewModel
         /** What to open now; [cardAskShown] once it is. */
         val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
 
+        /** What another card is asked for, as it was read, and the yes that goes with it. */
+        val cardTerms = CrewDayCardTerms(kept)
+
+        private val _cardSaved = MutableStateFlow(kept.get<Boolean>(SAVED) == true)
+
+        /** Stripe has the new card, and nothing was asked of it yet. */
+        val cardSaved: StateFlow<Boolean> = _cardSaved.asStateFlow()
+
         private val visit: CrewDayVisitDto? get() = state.value.loaded
+
+        init {
+            viewModelScope.launch { state.collect { now -> now.loaded?.let(cardTerms::follow) } }
+        }
 
         override val mayRefresh: Boolean get() = busy.value == null && _cardAsk.value == null
 
@@ -382,7 +394,23 @@ class CrewDayVisitViewModel
 
         // ── The card ──
 
-        /** Opens Stripe's form for the quote on screen ([quote]) or for another card; one already saved is only sent again. */
+        /** Another card is about to be asked for: what it means stands as it is now, and one saved for an earlier try is forgotten. */
+        fun beginCard() {
+            forgetCard()
+            cardTerms.begin(visit)
+        }
+
+        /** The one just saved isn't the one: the form opens again. */
+        fun typeAnother() {
+            if (busy.value != null) return
+            forgetCard()
+            useCard(null, CONTINUE)
+        }
+
+        /**
+         * Opens Stripe's form for the quote on screen ([quote]) or for another card; one already saved is only sent. Where another card has
+         * terms the form only takes it: the yes is a tap of its own, with the terms beside it.
+         */
         fun useCard(
             quote: CrewDayTermsDto?,
             button: String,
@@ -393,7 +421,7 @@ class CrewDayVisitViewModel
             kept[MAY_ARRANGE] = mayArrange
             kept[QUOTE_NO] = quote?.no
             kept[TOTAL] = quote?.totalCents
-            openForm(button)
+            openForm(if (quote == null && cardTerms.read.value != null) CONTINUE else button)
         }
 
         private fun openForm(button: String) {
@@ -422,6 +450,9 @@ class CrewDayVisitViewModel
             when (result) {
                 CrewDayCardResult.Done -> {
                     kept[SAVED] = true
+                    _cardSaved.value = true
+                    val asksFirst = cardTerms.read.value != null && kept.get<Int>(QUOTE_NO) == null && kept.get<String>(EXTRA) == null
+                    if (asksFirst) return working(null)
                     working(CARD)
                     viewModelScope.launch { sendCard() }
                 }
@@ -444,11 +475,12 @@ class CrewDayVisitViewModel
                 return
             }
             val quoteNo = kept.get<Int>(QUOTE_NO)
+            val toFix = visit?.needsCard() == true
             val result =
                 if (quoteNo != null) {
                     repository.reserve(id, CrewDayCardBody(setup, quoteNo, kept[TOTAL], consent = true, mayArrange = kept[MAY_ARRANGE]))
                 } else {
-                    repository.changeCard(id, CrewDayCardBody(setup))
+                    repository.changeCard(id, CrewDayCardBody(setup, yes = cardTerms.read.value?.yes()))
                 }
             when (result) {
                 is NetworkResult.Success -> {
@@ -459,11 +491,12 @@ class CrewDayVisitViewModel
                     askBank(result.data.approve)
                 }
                 is NetworkResult.Failure -> {
-                    // A card already saved is sent again only when no answer came, or for a new price; else the form opens again.
+                    // A card already saved is sent again only when no answer came, or nothing was asked of it; else the form opens again.
                     val answered = result.error.code != null
-                    if (answered && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
+                    if (answered && result.error.crewDayCode !in CrewDayCardTerms.NOTHING_ASKED) forgetCard()
+                    if (answered) cardTerms.refused(result.error.crewDayCode)
                     working(null)
-                    cardRefused(result.error, reserving = quoteNo != null)
+                    cardRefused(result.error, reserving = quoteNo != null, toFix)
                 }
             }
         }
@@ -472,6 +505,8 @@ class CrewDayVisitViewModel
         private suspend fun cardRefused(
             error: NetworkError,
             reserving: Boolean,
+            /** The visit asked for a card before this one was sent: once it doesn't any more, this one went through. */
+            toFix: Boolean,
         ) {
             val gone = error.crewDayCode == TIME_TAKEN
             say(error.crewDayMessage + if (gone) " If your bank still shows a hold, it's being let go." else "")
@@ -480,7 +515,7 @@ class CrewDayVisitViewModel
             val now = visit ?: return
             // On the day itself the last opening can go while the card is asked: nothing is left to hold, and the page says so.
             if (reserving && now.agreement == null && !now.canReserve()) return finish(CARD)
-            val wentThrough = if (reserving) now.agreement != null else now.actions.none { it.key == "fix_card" }
+            val wentThrough = if (reserving) now.agreement != null else (toFix || cardTerms.read.value == null) && !now.needsCard()
             if (lost && wentThrough) {
                 forgetCard()
                 clearProblem()
@@ -501,7 +536,10 @@ class CrewDayVisitViewModel
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
             listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE).forEach { kept.remove<Any>(it) }
+            _cardSaved.value = false
         }
+
+        private fun CrewDayVisitDto.needsCard(): Boolean = actions.any { it.key == "fix_card" }
 
         companion object {
             private const val TIME_TAKEN = "TIME_TAKEN"
@@ -534,7 +572,7 @@ class CrewDayVisitViewModel
             private const val CARD_DECLINED = "CARD_DECLINED"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
-            private const val QUOTE_CHANGED = "QUOTE_CHANGED"
+            private const val CONTINUE = "Continue"
             private const val SERVER_FAULT = 500
         }
     }
