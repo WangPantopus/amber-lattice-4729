@@ -623,6 +623,18 @@ export const adminMoneyCheck = () => get<AdminCrewDayMoneyCheck>(`${admin}/money
 export const adminMoneyCause = (data: { mark: string; cents: number; lost_cents: number; cause: string; proof: string }) => post<{ cause_id: string }>(`${admin}/money-check/cause`, data);
 /** The founder, somebody else, for exactly what was written. */
 export const adminMoneyConfirm = (data: { cause_id: string; cents: number; lost_cents: number }) => post<{ settled: boolean }>(`${admin}/money-check/confirm`, data);
+/** How far homes and routes got, and why they didn't. Small groups come as words: `homes` is null then, and `homes_text` says "fewer than 3" or "not shown". */
+export interface AdminCrewDayJourney {
+  from: string; to: string; homes: number | null; /** Fewer than five homes: nothing about homes is shown. */ small: boolean; text: string;
+  stages: { key: string; text: string; homes: number | null; homes_text: string; of_before_pct: number | null }[]; between: { from: string; to: string; homes: number | null; median_hours: number | null }[];
+  /** `why` is empty when even that would tell too much. */ homes_lost: { homes: number | null; homes_text: string; why: { why: string; text: string; homes: number | null; homes_text: string }[] };
+  routes: { tried: number; ran: number; failed: number; open: number; why: { why: string; text: string; routes: number }[]; /** A crew that a gate turned away. */ refused: { why: string; text: string; times: number }[]; opened_again: number; crew_median_cents: number | null; lost_cents: number };
+  minutes: { total: number; per_route: number | null; on_cases: number; text: string }; /** Two lists that are never added up. */ costs: { repeats: AdminCrewDayCosts; once: AdminCrewDayCosts; text: string };
+}
+export interface AdminCrewDayCosts { cents: number; lines: { kind: string; text: string; cents: number }[] }
+export const adminJourney = (from: string, to: string) => get<AdminCrewDayJourney>(`${admin}/journey`, { from, to });
+/** The same `request_id` twice is one cost. */
+export const adminAddCost = (data: { request_id: string; kind: string; cents: number; repeats: boolean; date: string }) => post<{ added: boolean }>(`${admin}/costs`, data);
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
