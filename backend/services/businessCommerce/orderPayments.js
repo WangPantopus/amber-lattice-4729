@@ -413,11 +413,14 @@ async function onRefundRecorded(payment) {
     // All of the order's money is back once its gift card's part is too: the stamp it earned is taken back.
     const giftPaid = order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
     const giftBack = giftPaid > 0 ? (await tender().refundedOf([order])).get(order.id) || 0 : 0;
-    if (giftBack >= giftPaid) await tender().afterFullRefund(order, payment);
-    else await tender().afterSomeRefund(order);
     // The shop chose, with this very refund, to give the punch-card reward back too. A refund nobody chose for (a dispute, the
-    // bank, an app that doesn't ask) leaves it used.
-    if (tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment, order)) await tender().giveRewardBack(order);
+    // bank, an app that doesn't ask) leaves it used. When that can't be read, the sweeper asks (orderTender.sweepRewardsBack), and until
+    // then nothing is written that could push the reward's entry out.
+    const chosen = tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment, order).catch(() => null);
+    if (chosen) await tender().afterRefundWithReward(order);
+    else if (giftBack < giftPaid) await tender().afterSomeRefund(order);
+    else if (chosen === null) await tender().takeKnownStamp(order, { orCome: false, payment });
+    else await tender().afterFullRefund(order, payment);
   } catch (err) {
     logger.warn('orderPayments.refunded_order_not_closed', { paymentId: payment?.id, error: err.message });
   }
