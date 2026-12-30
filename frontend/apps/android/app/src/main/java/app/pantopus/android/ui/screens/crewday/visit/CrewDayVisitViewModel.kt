@@ -125,7 +125,10 @@ class CrewDayVisitViewModel
                     else -> null
                 }
             // Only where the page can take it now: else what stands there from before would have its buttons back.
-            if (note != null && answer != null && mayRefresh) judged(note, answer)
+            if (note != null && answer != null) {
+                _payNote.value = note
+                if (mayRefresh) judged(note, answer)
+            }
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: repository.visit(id)
             if (result is NetworkResult.Success) {
                 paidMeanwhile(result.data, note)
@@ -763,7 +766,11 @@ class CrewDayVisitViewModel
 
         /** The bank's page has closed with a yes. What that means for the visit only the server says, by this very number. */
         private suspend fun approved(note: CrewDayPayNote?) {
-            if (note == null || busy.value != null) return
+            if (note == null) return
+            if (busy.value != null) {
+                _payNote.value = note
+                return
+            }
             clearProblem()
             working(CHECK)
             ended(CHECK, note, repository.checkCard(id, note.tryId))
