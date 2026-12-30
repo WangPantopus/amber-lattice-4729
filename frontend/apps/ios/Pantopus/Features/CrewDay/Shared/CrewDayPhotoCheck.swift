@@ -12,20 +12,18 @@ struct CrewDayPhotoCheckPage: View {
     let tray: CrewDayPhotoTray
     let onUse: @MainActor () -> Void
     let onClose: @MainActor () -> Void
-    @State private var shown = 0
-    @State private var covering: CrewDayPhotoTray.Waiting?
     @State private var asksToLeave = false
     @State private var asksToLeaveAll = false
     @State private var size = CGSize.zero
 
     private var at: Int {
-        min(shown, max(0, tray.waiting.count - 1))
+        min(tray.look.shown, max(0, tray.waiting.count - 1))
     }
 
     var body: some View {
         Group {
-            if let covering {
-                CrewDayCoverPage(tray: tray, photo: covering, page: size) { self.covering = nil }
+            if let covering = tray.waiting.first(where: { $0.id == tray.look.covering }) {
+                CrewDayCoverPage(tray: tray, photo: covering, page: size) { tray.look.covering = nil }
                     .id(covering.id)
             } else if tray.waiting.indices.contains(at) {
                 check(tray.waiting[at])
@@ -76,7 +74,7 @@ struct CrewDayPhotoCheckPage: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     if tray.isUnread { CrewDayProblemNote(text: CrewDayPhotoTray.unread) }
                     CrewDayBeside(alignment: .center) {
-                        CrewDayIconButton(title: "Cover a part", icon: .square) { covering = photo }
+                        CrewDayIconButton(title: "Cover a part", icon: .square) { tray.look.covering = photo.id }
                             .accessibilityIdentifier("crewDay.photos.cover")
                         leaveOut(photo)
                     }
@@ -93,7 +91,7 @@ struct CrewDayPhotoCheckPage: View {
             .id(photo.id)
             CrewDayDock {
                 if let unseen = tray.unseen(after: at) {
-                    PrimaryButton(title: "Next photo") { shown = unseen }
+                    PrimaryButton(title: "Next photo") { tray.look.shown = unseen }
                         .accessibilityIdentifier("crewDay.photos.next")
                 } else {
                     PrimaryButton(title: count == 1 ? "Use this photo" : "Use these \(count) photos") { onUse() }
@@ -105,12 +103,12 @@ struct CrewDayPhotoCheckPage: View {
 
     private func turns(_ count: Int) -> some View {
         HStack {
-            CrewDayGlyphButton(icon: .chevronLeft, label: "Photo before") { shown = (at + count - 1) % count }
+            CrewDayGlyphButton(icon: .chevronLeft, label: "Photo before") { tray.look.shown = (at + count - 1) % count }
             Text("Photo \(at + 1) of \(count)")
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .frame(maxWidth: .infinity)
-            CrewDayGlyphButton(icon: .chevronRight, label: "Photo after") { shown = (at + 1) % count }
+            CrewDayGlyphButton(icon: .chevronRight, label: "Photo after") { tray.look.shown = (at + 1) % count }
         }
     }
 

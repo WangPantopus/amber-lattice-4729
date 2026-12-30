@@ -64,3 +64,42 @@ struct CrewDayCover: Hashable {
         }
     }
 }
+
+/// Where a person is with the photos that wait: which one is in front, and what is drawn on it. Kept with the photos and not in
+/// the page, which is built anew when an open Duo or an iPad is turned.
+struct CrewDayPhotoLook {
+    var shown = 0
+    /// The photo that is being covered.
+    var covering: UUID? {
+        didSet { (boxes, chosen, earlier, isMoving) = ([], nil, [], false) }
+    }
+
+    private(set) var boxes: [CrewDayCover] = []
+    private(set) var chosen: Int?
+    /// The boxes before each step, for "Undo". Moving one box, however far, is one step.
+    private(set) var earlier: [[CrewDayCover]] = []
+    private var isMoving = false
+
+    mutating func put(_ now: [CrewDayCover], choosing index: Int? = nil) {
+        earlier.append(boxes)
+        boxes = now
+        choose(index)
+    }
+
+    mutating func choose(_ index: Int?) {
+        (chosen, isMoving) = (index, false)
+    }
+
+    mutating func change(_ index: Int, _ by: (CrewDayCover) -> CrewDayCover) {
+        guard boxes.indices.contains(index) else { return }
+        if !isMoving { earlier.append(boxes) }
+        isMoving = true
+        boxes[index] = by(boxes[index])
+    }
+
+    mutating func undo() {
+        guard let before = earlier.popLast() else { return }
+        boxes = before
+        choose(nil)
+    }
+}

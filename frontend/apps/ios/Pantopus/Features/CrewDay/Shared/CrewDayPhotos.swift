@@ -42,6 +42,7 @@ final class CrewDayPhotoTray {
     private let store: @MainActor (Data) async throws -> String
     private(set) var photos: [Photo]
     private(set) var waiting: [Waiting] = []
+    var look = CrewDayPhotoLook()
     private(set) var isReading = false
     private(set) var isSending = false
     var isReceiving = false
@@ -301,6 +302,7 @@ struct CrewDayPhotoPicker: View {
     /// Once they are read, and never while the camera is still in front.
     private func look() {
         guard !tray.waiting.isEmpty, !tray.isMoving, !cameraIsUp else { return }
+        tray.look = CrewDayPhotoLook()
         looks = true
     }
 

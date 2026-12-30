@@ -13,17 +13,20 @@ struct CrewDayCoverPage: View {
     /// The whole page's size.
     let page: CGSize
     let onDone: @MainActor () -> Void
-    @State private var boxes: [CrewDayCover] = []
-    @State private var chosen: Int?
-    /// The boxes before each step, for "Undo". Moving one box, however far, is one step.
-    @State private var earlier: [[CrewDayCover]] = []
-    @State private var isMoving = false
     @State private var isWorking = false
     @State private var problem: String?
     @State private var isDrawing = false
     @State private var asksToKeep = false
 
     private static let step: CGFloat = 0.02
+
+    private var boxes: [CrewDayCover] {
+        tray.look.boxes
+    }
+
+    private var chosen: Int? {
+        tray.look.chosen
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -40,7 +43,7 @@ struct CrewDayCoverPage: View {
                     CrewDayCoverArea(boxes: boxes, chosen: chosen, isDrawing: $isDrawing) { box in
                         put(boxes + [box], choosing: boxes.count)
                     } onChoose: { index in
-                        (chosen, isMoving) = (index, false)
+                        tray.look.choose(index)
                     }
                     .disabled(isWorking)
                 }
@@ -69,8 +72,8 @@ struct CrewDayCoverPage: View {
                 CrewDayIconButton(title: "Add a box", icon: .plus) { put(boxes + [.middle], choosing: boxes.count) }
                     .accessibilityIdentifier("crewDay.cover.add")
                 CrewDayIconButton(title: "Undo", icon: .undo2, perform: undo)
-                    .disabled(earlier.isEmpty)
-                    .opacity(earlier.isEmpty ? 0.5 : 1)
+                    .disabled(tray.look.earlier.isEmpty)
+                    .opacity(tray.look.earlier.isEmpty ? 0.5 : 1)
                     .accessibilityIdentifier("crewDay.cover.undo")
             }
             if let chosen, boxes.indices.contains(chosen) { moves(chosen) }
@@ -127,22 +130,17 @@ struct CrewDayCoverPage: View {
     // MARK: Its steps
 
     private func put(_ now: [CrewDayCover], choosing index: Int? = nil) {
-        earlier.append(boxes)
-        boxes = now
-        (chosen, isMoving, problem) = (index, false, nil)
+        tray.look.put(now, choosing: index)
+        problem = nil
     }
 
     private func change(_ index: Int, _ by: (CrewDayCover) -> CrewDayCover) {
-        guard boxes.indices.contains(index) else { return }
-        if !isMoving { earlier.append(boxes) }
-        isMoving = true
-        boxes[index] = by(boxes[index])
+        tray.look.change(index, by)
     }
 
     private func undo() {
-        guard let before = earlier.popLast() else { return }
-        boxes = before
-        (chosen, isMoving, problem) = (nil, false, nil)
+        tray.look.undo()
+        problem = nil
     }
 
     private func back() {
