@@ -582,8 +582,8 @@ class CrewDayVisitViewModel
             working(null)
             say(error.crewDayMessage)
             refresh()
-            // It waited for a card and doesn't any more: this one went through before the answer was lost.
-            if (lost && waited && visit?.waitsForCard() == false) {
+            // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
+            if ((lost || error.crewDayCode == NOT_NEEDED) && waited && visit?.waitsForCard() == false) {
                 cardTerms.drop()
                 clearProblem()
                 finish(CARD)
@@ -753,6 +753,9 @@ class CrewDayVisitViewModel
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"
             private const val CARD_DECLINED = "CARD_DECLINED"
             private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID")
+
+            /** "This visit doesn't need a card now." */
+            private const val NOT_NEEDED = "NOT_EDITABLE"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
 
             /** Agreed, and not there yet: the server moves it by itself. */

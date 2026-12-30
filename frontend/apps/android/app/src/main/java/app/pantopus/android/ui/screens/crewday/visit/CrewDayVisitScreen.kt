@@ -380,7 +380,7 @@ private fun Share(visit: CrewDayVisitDto) {
 /** What can be done now, in the server's order; a step this build doesn't know is left out. */
 private fun CrewDayVisitDto.known(): List<CrewDayActionDto> =
     actions.filter {
-        it.key in KNOWN && (it.key != "receipt" || receipt?.path != null)
+        it.key in KNOWN && (it.key != "receipt" || receipt?.path != null) && (it.key != "fix_card" || takesCard)
     }.let(::stepsToday)
 
 /** Leaving a visit that is booked, and a word that something is wrong before the work, stand last on the page. */
