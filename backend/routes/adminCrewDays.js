@@ -18,6 +18,7 @@ const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
+const people = require('../services/crewDay/people');
 const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
 
@@ -35,6 +36,10 @@ router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => (
 router.post('/payouts/:businessId/review', answer('admin_payouts_review', async (req) => ({ crew: await payouts.review(crewId(req), req.user.id, req.body || {}) })));
 router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req) => ({ crew: await payouts.hold(crewId(req), req.user.id, req.body || {}) })));
 router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
+// Who was given an address, second tries, private links, and the route's people. Never what was given.
+router.post('/links/again', answer('admin_link_again', (req) => people.linkAgain(req.user.id, req.body || {})));
+router.get('/visits/:id/people', answer('admin_people', (req) => people.page(req.params.id)));
+router.post('/visits/:id/links/off', answer('admin_links_off', (req) => people.linksOff(req.params.id, req.user.id, req.body || {})));
 // One street's request: its homes as A, B, C and the crews that could be asked.
 router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {

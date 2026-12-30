@@ -85,6 +85,7 @@ async function caseWhole(b, day, userId, staff) {
 async function whole(b, day, person, { userId, staff }) {
   const stops = require('./stops');
   const late = (await stops.lateOpen(b.id)).get(String(b.id));
+  require('./people').handedOver(day, b, { userId, role: 'staff' }, { address: Boolean(b.address_line) });
   return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null };
 }
 
