@@ -16,6 +16,8 @@ import SwiftUI
 // swiftlint:disable:next type_body_length
 struct RecurringSetupView: View {
     @State private var viewModel: RecurringSetupViewModel
+    @State private var choosingTime = false
+    @State private var proposedTime = TimeOfDay(hour: 0, minute: 0)
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: RecurringSetupViewModel) {
@@ -356,10 +358,10 @@ struct RecurringSetupView: View {
 
     private var timeRow: some View {
         HStack(spacing: 0) {
-            // The design's sky time pill (clock + time + chevron). A hidden
-            // system DatePicker is overlaid so the chip stays an interactive,
-            // platform-native time field while matching the pill visual.
-            ZStack {
+            Button {
+                proposedTime = viewModel.visitTime
+                choosingTime = true
+            } label: {
                 HStack(spacing: 7) {
                     Icon(.clock, size: 13, color: viewModel.accent)
                     Text(viewModel.timeLabel)
@@ -373,21 +375,21 @@ struct RecurringSetupView: View {
                 .background(viewModel.accentBg)
                 .overlay(Capsule().stroke(Theme.Color.primary100, lineWidth: 1))
                 .clipShape(Capsule())
-
-                DatePicker(
-                    "",
-                    selection: Binding(get: { viewModel.timeOfDay }, set: viewModel.setTime),
-                    displayedComponents: .hourAndMinute
-                )
-                .environment(\.timeZone, viewModel.timeZone)
-                .labelsHidden()
-                .blendMode(.destinationOver)
-                .opacity(0.02)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .fixedSize()
+            .buttonStyle(.plain)
+            .accessibilityLabel("Visit time")
+            .accessibilityValue("\(viewModel.timeLabel) · \(viewModel.timeZone.identifier)")
+            .accessibilityIdentifier("scheduling.recurringSetup.time")
+            .sheet(isPresented: $choosingTime) {
+                SchedulingTimePickerSheet(title: "Visit time", time: $proposedTime) {
+                    viewModel.visitTime = proposedTime
+                    choosingTime = false
+                }
+            }
             Spacer()
         }
-        .accessibilityIdentifier("scheduling.recurringSetup.time")
     }
 
     private var countStepper: some View {

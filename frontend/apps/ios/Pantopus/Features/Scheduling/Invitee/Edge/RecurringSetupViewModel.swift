@@ -188,9 +188,13 @@ final class RecurringSetupViewModel {
         clearConflictHint()
     }
 
-    func setTime(_ value: Date) {
-        timeOfDay = value
-        clearConflictHint()
+    var visitTime: TimeOfDay {
+        get { TimeOfDay(from: timeOfDay, calendar: calendar) }
+        set {
+            guard newValue != visitTime else { return }
+            timeOfDay = newValue.referenceDate(calendar: calendar)
+            clearConflictHint()
+        }
     }
 
     private func clearConflictHint() {
