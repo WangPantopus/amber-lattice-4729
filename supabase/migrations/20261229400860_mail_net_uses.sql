@@ -5,6 +5,26 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Match orderViews.unconfirmed and the campaign results page. Null proof
+-- predates pickup recording. Preserve those completed purchases. A code or
+-- a recorded handover counts even when the buyer came a day late.
+CREATE FUNCTION public.business_mail_picked_up(o public."BusinessOrder")
+RETURNS boolean
+LANGUAGE sql STABLE STRICT SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+  SELECT o.status = 'completed' AND (
+    o.pickup_proof IS NULL OR o.pickup_proof = 'code'
+    OR (o.pickup_proof = 'none' AND (
+      o.handed_over_by_user_id IS NOT NULL OR o.completed_at IS NULL
+      OR coalesce(o.completed_at < greatest(o.accepted_at, o.pickup_window_end_at) + interval '1439 minutes', false)
+    ))
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.business_mail_picked_up(public."BusinessOrder")
+  FROM PUBLIC, anon, authenticated, service_role;
+
 -- Shared by the two aggregates below. The owner letter selects redemption
 -- dates, while the customer cohorts select campaigns by their start date.
 -- Nobody calling the API gets the underlying set of redemptions.
@@ -22,6 +42,14 @@ AS $$
     AND (p_campaign_since IS NULL OR c.starts_at >= p_campaign_since)
     AND (p_from IS NULL OR r.redeemed_at >= p_from)
     AND (p_to IS NULL OR r.redeemed_at < p_to)
+    -- Acceptance burns a coupon. Only pickup establishes the purchase.
+    -- Other attempts with the same coupon do not decide this sale.
+    AND NOT EXISTS (
+      SELECT 1 FROM public."BusinessOrder" o
+      WHERE r.verified_by_user_id IS NULL AND r.booking_id IS NULL
+        AND o.business_user_id = r.merchant_id AND o.payment_id = r.payment_id
+        AND NOT public.business_mail_picked_up(o)
+    )
     AND NOT EXISTS (
       -- Match campaignMoney's salesBack. Counter scans and disputes still
       -- count as uses. A returned deposit alone is not the entire booking.
@@ -36,11 +64,12 @@ AS $$
         -- Returning the card charge can leave a gift-card share with the shop.
         AND NOT EXISTS (
           SELECT 1 FROM public."BusinessOrder" o
-          WHERE o.coupon_redemption_id = r.id AND o.status = 'completed'
+          WHERE o.coupon_redemption_id = r.id AND o.payment_id = r.payment_id
+            AND o.business_user_id = r.merchant_id AND public.business_mail_picked_up(o)
             AND o.gift_card_applied_cents > 0
             AND o.gift_card_applied_cents > coalesce((
               SELECT sum(g.amount_cents) FROM public."BusinessGiftCardLedger" g
-              WHERE g.order_id = o.id AND g.entry_kind = 'refund_credit'
+              WHERE g.order_id = o.id AND g.gift_card_id = o.gift_card_id AND g.entry_kind = 'refund_credit'
             ), 0)
         )
     );
@@ -68,9 +97,9 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
   WITH orders AS (
-    SELECT DISTINCT ON (coupon_redemption_id) coupon_redemption_id, id, customer_user_id
+    SELECT DISTINCT ON (coupon_redemption_id, payment_id) coupon_redemption_id, payment_id, id, customer_user_id
     FROM public."BusinessOrder" WHERE business_user_id = p_business_user_id AND coupon_redemption_id IS NOT NULL
-    ORDER BY coupon_redemption_id, created_at DESC
+    ORDER BY coupon_redemption_id, payment_id, created_at DESC, id
   ),
   uses AS (
     SELECT r.id, coalesce(p.payer_id, o.customer_user_id, r.user_id) AS user_id, r.redeemed_at AS at, r.payment_id, r.booking_id, o.id AS order_id,
@@ -78,7 +107,7 @@ AS $$
     FROM public.business_mail_kept_uses(p_business_user_id, p_since, NULL, NULL) kept
     JOIN public."OfferRedemption" r ON r.id = kept.redemption_id
     LEFT JOIN public."Payment" p ON p.id = r.payment_id
-    LEFT JOIN orders o ON o.coupon_redemption_id = r.id
+    LEFT JOIN orders o ON o.coupon_redemption_id = r.id AND o.payment_id IS NOT DISTINCT FROM r.payment_id
   ),
   online AS (SELECT * FROM uses WHERE NOT in_store AND user_id IS NOT NULL),
   people AS (SELECT DISTINCT user_id FROM online),
@@ -93,11 +122,17 @@ AS $$
     WHERE (p.payee_id = p_business_user_id OR p.metadata->>'business_user_id' = p_business_user_id::text)
       AND p.payment_status::text IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial')
       AND p.amount_total - coalesce(p.refunded_amount, 0) > 0
+      -- The same pickup rule applies to purchases before and after first use.
+      AND NOT EXISTS (
+        SELECT 1 FROM public."BusinessOrder" o
+        WHERE o.payment_id = p.id AND o.business_user_id = p_business_user_id
+          AND NOT public.business_mail_picked_up(o)
+      )
     UNION ALL
     SELECT o.customer_user_id, coalesce(o.completed_at, o.closed_at, o.created_at), o.total_cents::bigint,
       o.discount_cents > 0 OR coalesce(o.loyalty_reward_applied, false), NULL, o.id, NULL
     FROM public."BusinessOrder" o JOIN people q ON q.user_id = o.customer_user_id
-    WHERE o.business_user_id = p_business_user_id AND o.status = 'completed' AND o.payment_id IS NULL
+    WHERE o.business_user_id = p_business_user_id AND o.payment_id IS NULL AND public.business_mail_picked_up(o)
     UNION ALL
     SELECT b.invitee_user_id, b.end_at, 0::bigint, false, NULL, NULL, b.id
     FROM public."Booking" b JOIN people q ON q.user_id = b.invitee_user_id
