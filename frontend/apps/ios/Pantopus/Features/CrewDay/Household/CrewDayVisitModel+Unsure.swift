@@ -96,7 +96,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
 /// The tap never left this device.
 struct CrewDayNotStarted: Error {
-    static let words = "We couldn't start this, so nothing was sent and nothing was paid. Please try again."
+    static let words = "This couldn't start, because your phone couldn't save it first. Nothing was sent."
 }
 
 extension Endpoint {
