@@ -272,6 +272,7 @@ function depositBasis(booking, payment) {
 async function billTerms(booking) {
   if (booking.owner_type !== 'business' || booking.cohost_of_booking_id) return {};
   const [[payment], [invoice]] = await moneyRows([booking], true).catch(() => { throw paymentCheckFailed(); });
+  if (booking.balance_invoice_id && invoice?.id !== booking.balance_invoice_id) throw paymentCheckFailed();
   const basis = depositBasis(booking, payment);
   if (basis && (payment.id !== booking.payment_id || !Number.isSafeInteger(payment.amount_total) || payment.amount_total < 0)) {
     throw paymentCheckFailed();
@@ -313,7 +314,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
       memo: null,
       tipsOn,
       taxCents: body.tax_cents || 0,
-      basis,
+      ...depositSale(basis),
       // Someone who hides from the business still gets the bill for what they booked themself.
       agreed: booking.created_by === booking.invitee_user_id,
       // Booked before a block between them: billed all the same, out of the chat (invoices.sendingRule).
@@ -358,22 +359,59 @@ async function resumeBill(booking, invoice) {
   return { invoiceId: invoice.id, made: false };
 }
 
+async function billingBooking(businessId, bookingId) {
+  if (!schedulingOn()) throw fail(403, 'SCHEDULING_UNAVAILABLE', "Online booking isn't available yet.");
+  const read = async () => supabaseAdmin.from('Booking').select('*').eq('id', bookingId)
+    .eq('owner_type', 'business').eq('owner_id', businessId).is('cohost_of_booking_id', null).maybeSingle();
+  const { data: booking, error } = await read().catch(() => { throw paymentCheckFailed(); });
+  if (error || booking === undefined) throw paymentCheckFailed();
+  if (!booking) throw fail(404, 'BOOKING_NOT_FOUND', "That booking isn't this business's.");
+  if (booking.policy_snapshot?.quote_id) throw fail(409, 'BILL_FROM_QUOTE', 'This visit came from a quote. Send its final bill from the quote.');
+  return booking;
+}
+
+function depositSale(basis) {
+  return basis ? { soldType: 'booking', basis } : {};
+}
+
+function balanceTerms(described, basis, lineItems) {
+  const balanceCents = described.balance_cents;
+  if (!Number.isSafeInteger(balanceCents) || balanceCents < MIN_CARD_CENTS) throw paymentCheckFailed();
+  // The first line is the booking. Tax and any extra work are separate.
+  const first = lineItems?.[0];
+  if (lineItems !== undefined && (first?.amount_cents !== balanceCents || (first.quantity ?? 1) !== 1)) {
+    throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+  }
+  return { ...depositSale(basis), balanceCents };
+}
+
+/** For a business's authorized invoice preview. Use the same customer, balance and deposit as collection. */
+async function billPreview({ businessId, bookingId, recipientUserId, payLink, lineItems }) {
+  const booking = await billingBooking(businessId, bookingId);
+  const matches = payLink
+    ? !booking.invitee_user_id && !recipientUserId
+    : recipientUserId && booking.invitee_user_id === recipientUserId;
+  if (!matches) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+  const { described, basis } = await billTerms(booking);
+  if (!isOwing(booking, described)) throw fail(409, 'NOTHING_TO_COLLECT', 'There is nothing left to collect for this booking.');
+  return {
+    ...balanceTerms(described, basis, lineItems),
+    payoutText: isAhead(booking) ? BILL_BEFORE_VISIT_TEXT : null,
+  };
+}
+
 /**
  * A pay-link as the bill of one of the business's bookings, for a guest with no account. As with Collect, one bill stands
  * for a booking at a time: a second tap, or a second person's, answers the first one, as it was made.
  * Throws { statusCode, code, message }.
- * @returns {Promise<{ standing: object } | { id: string, onMade: (invoice: object) => Promise<void> }>} the link it has;
+ * @returns {Promise<{ standing: object } | { id: string, balanceCents: number, soldType?: string, basis?: string,
+ *   onMade: (invoice: object) => Promise<void> }>} the link it has;
  *   or the id to make one with, and what puts it on its booking before anyone hears of it
  */
-async function payLinkBill({ businessId, bookingId }) {
-  if (!schedulingOn()) throw fail(403, 'SCHEDULING_UNAVAILABLE', "Online booking isn't available yet.");
-  const { data: booking, error } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId)
-    .eq('owner_type', 'business').eq('owner_id', businessId).is('cohost_of_booking_id', null).maybeSingle();
-  if (error) throw error;
-  if (!booking) throw fail(404, 'BOOKING_NOT_FOUND', "That booking isn't this business's.");
-  if (booking.policy_snapshot?.quote_id) throw fail(409, 'BILL_FROM_QUOTE', 'This visit came from a quote. Send its final bill from the quote.');
+async function payLinkBill({ businessId, bookingId, lineItems }) {
+  const booking = await billingBooking(businessId, bookingId);
   if (booking.invitee_user_id) throw fail(409, 'HAS_ACCOUNT', 'This guest is on Pantopus. Collect from the booking instead.');
-  const { described } = await billTerms(booking);
+  const { described, basis } = await billTerms(booking);
   const billed = described?.balance_state === 'billed';
   if (!billed && !isOwing(booking, described)) throw fail(409, 'NOTHING_TO_COLLECT', 'There is nothing left to collect for this booking.');
 
@@ -381,7 +419,10 @@ async function payLinkBill({ businessId, bookingId }) {
     if ((await linkBill(booking, invoice.id)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
   };
   const { id, standing } = await billIdFor(booking);
-  if (!standing) return { id, onMade };
+  if (!standing) {
+    if (billed) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+    return { id, onMade, ...balanceTerms(described, basis, lineItems) };
+  }
   // One another tap made, or a try that was cut short before it was on its booking.
   if (!standing.pay_link_token) throw fail(409, 'ALREADY_BILLED', 'This booking already has a bill.');
   if (!billed) await onMade(standing);
@@ -744,7 +785,7 @@ async function saleOfBill(invoiceId) {
   const booking = await read().catch(read).catch(() => { throw paymentCheckFailed(); });
   if (!booking) return null;
   const basis = depositBasis(booking, booking.payment);
-  return { ...(basis ? { soldType: 'booking', basis } : {}), payoutAfter: isAhead(booking) ? payoutAfter(booking) : null };
+  return { ...depositSale(basis), payoutAfter: isAhead(booking) ? payoutAfter(booking) : null };
 }
 
 // When a bill paid before its visit is paid out, for a booking's bill and a quote's final bill alike.
@@ -782,4 +823,4 @@ async function remindToCollect(booking) {
 }
 
 module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, standingBill,
-  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPayoutText, BILL_BEFORE_VISIT_TEXT, remindToCollect };
+  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPreview, billPayoutText, BILL_BEFORE_VISIT_TEXT, remindToCollect };
