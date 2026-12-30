@@ -292,7 +292,8 @@ export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo'
 /** Another day for a reserved visit, one to three to choose from. `card_ok` only with the card's sentence shown; the visit stays until both said yes. */
 export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
 export const endOwnAsk = (bookingId: string, askId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-end`, { id: askId }, as(who));
-export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
+/** `covered`: a new one only takes the place of the same photo, so a crew that asked for one more isn't answered by it. */
+export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null, covered = false) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths, ...(covered ? { covered } : {}) }, as(who));
 /** One reminder for a paid visit, in half a year or a year. Each choice says around when. */
 export interface CrewDayReminder { on: boolean; months: number; choices: { months: number; label: string; text: string }[]; text: string }
 export const setReminder = (bookingId: string, data: { on: boolean; months?: number }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/reminder`, data, as(who));
@@ -312,6 +313,9 @@ const upload = (url: string, file: File, fields: Record<string, string>, config:
   return apiRequest<{ path: string }>('POST', url, form, { ...config, headers: { ...(config.headers as object | undefined), 'Content-Type': 'multipart/form-data' } });
 };
 export const uploadVisitPhoto = (bookingId: string, file: File, purpose: 'request' | 'problem', who: CrewDayHousehold = null) => upload(`${visit(bookingId)}/uploads`, file, { purpose }, as(who));
+
+/** A photo that isn't wanted: whoever sent it has it deleted within minutes, unless something of the visit names it by then. `deleting` false: this photo can't be, from here. */
+export const leaveOutVisitPhoto = (bookingId: string, path: string, who: CrewDayHousehold = null) => post<{ deleting: boolean; /** The visit still uses it: it goes once nothing does. */ in_use: boolean }>(`${visit(bookingId)}/uploads/left-out`, { path }, as(who));
 
 /** Signed in with the same email address: the visit moves into the account, and its private link closes. */
 export const claim = (token: string) => post<{ booking_id: string }>(`${base}/claim`, {}, { headers: { 'X-Crew-Day-Token': token } });
@@ -521,6 +525,8 @@ export const noteDamage = (homeId: string, data: { note: string; photo_paths?: s
 export const cantGetIn = (homeId: string, note: string) => post<Home>(`${home(homeId)}/cant-get-in`, { note });
 export const reportDone = (homeId: string, photoPaths: string[], summary: string) => post<Home>(`${home(homeId)}/done`, { photo_paths: photoPaths, summary });
 export const uploadWorkPhoto = (homeId: string, file: File, purpose: 'done' | 'extra' | 'answer' = 'done') => upload(`${home(homeId)}/uploads`, file, { purpose }, {});
+/** The same for a photo of the crew's. */
+export const leaveOutWorkPhoto = (homeId: string, path: string) => post<{ deleting: boolean; in_use: boolean }>(`${home(homeId)}/uploads/left-out`, { path });
 
 // ---- Pantopus ----
 
