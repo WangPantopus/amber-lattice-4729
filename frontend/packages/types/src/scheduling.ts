@@ -702,6 +702,8 @@ export interface PublicOneOff {
 
 /** Body for POST /public/book/:slug/:eventTypeSlug (and the one-off variant). */
 export interface PublicBookingInput {
+  /** The account reviewing the booking, even for someone else. Explicit null means signed out. */
+  expected_actor_id?: string | null;
   /** Echo the reviewed service on regular bookings. A change returns 409 BOOKING_TERMS_CHANGED. */
   terms_revision?: string;
   start_at: string;

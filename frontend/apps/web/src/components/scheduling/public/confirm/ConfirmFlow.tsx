@@ -49,9 +49,8 @@ import { creditName, creditsFor } from "@/components/scheduling/packages/credits
 import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
-import IntakeForm from "./IntakeForm";
+import IntakeForm, { BookingSessionChanged, useBookingActor } from "./IntakeForm";
 import RefundText from "./RefundText";
-import { renewSignIn } from "./renewSignIn";
 import { useHomeAddress } from "./useHomeAddress";
 import ReviewSummary from "./ReviewSummary";
 import {
@@ -166,7 +165,9 @@ export default function ConfirmFlow({
   // Known after mount (the server renders this page signed out).
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
-  const me = useMe({ enabled: signedIn === true }).data;
+  const profile = useMe({ enabled: signedIn === true }).data;
+  const me = signedIn ? profile : undefined;
+  const { changed, setChanged, current, reviewer } = useBookingActor(signedIn, me?.id);
   const [someoneElse, setSomeoneElse] = useState(false);
 
   // ── A package they bought from this business: one session can pay for it (also for what is paid after the visit) ──
@@ -380,10 +381,14 @@ export default function ConfirmFlow({
           questions,
           addressNeeded,
         });
-        const renewed = await renewSignIn();
+        const actor = await reviewer();
+        if (actor === undefined) {
+          setSubmitting(false);
+          return;
+        }
         // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a
-        // corrected email or another person changes the one that holds the time. A sign-in just renewed isn't a guest's.
-        const guest = asGuest && !renewed;
+        // corrected email or another person changes the one that holds the time.
+        const guest = asGuest && actor === null;
         const what = slot.start;
         const kept = keptPurchase(guestScope);
         const guestRequestId = kept?.what === what ? kept.requestId : requestId();
@@ -394,6 +399,7 @@ export default function ConfirmFlow({
           // Paying is the account's, whatever was typed.
           {
             ...(paidEnabled && me?.email ? { ...body, email: me.email } : body),
+            expected_actor_id: actor,
             ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
             ...(couponOff ? { offer_redemption_id: couponOff.offer_redemption_id } : {}),
             // A session is the account's too.
@@ -403,6 +409,7 @@ export default function ConfirmFlow({
             ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
+        if (!current()) return;
         // Older servers can replay a booking for the same start but a different duration.
         // Never offer payment or celebrate until the receipt matches the reviewed visit.
         const booking = res?.booking;
@@ -441,9 +448,12 @@ export default function ConfirmFlow({
         couponHeldRef.current = false;
         router.push(confirmedPath(res.manageToken));
       } catch (err) {
+        if (!current()) return;
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
-        if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
+        if (decoded.kind === "error" && decoded.code === "BOOKING_SESSION_CHANGED") {
+          setChanged(true);
+        } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
           setCheckOriginal(true);
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
           setTermsChanged(decoded.message);
@@ -468,7 +478,7 @@ export default function ConfirmFlow({
           setStep("details");
         } else if (decoded.kind === "error" && (decoded.code === "PAYMENT_REQUIRES_SIGNIN" || decoded.code === "GUEST_CHECKOUT_OFF")) {
           // They were signed out on the way here, or guests can't pay now: Sign in, in place of Pay.
-          setSignedIn(false);
+          if (signedIn) setChanged(true);
           setGuestsOff(true);
         } else {
           // Their packages changed meanwhile (the last session was used, or it ran out): read again.
@@ -506,6 +516,10 @@ export default function ConfirmFlow({
       source,
       asGuest,
       guestScope,
+      reviewer,
+      current,
+      setChanged,
+      signedIn,
     ],
   );
 
@@ -535,6 +549,8 @@ export default function ConfirmFlow({
   };
 
   const shownErrors = showErrors ? errors : {};
+
+  if (changed) return <BookingSessionChanged />;
 
   if (checkOriginal) {
     return (

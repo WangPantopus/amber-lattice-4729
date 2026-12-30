@@ -319,6 +319,7 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
 // ---------- POST /book/:slug/:eventTypeSlug ----------
 
 const createSchema = Joi.object({
+  expected_actor_id: Joi.string().uuid().lowercase().allow(null),
   terms_revision: Joi.string().hex().length(64),
   start_at: Joi.string().isoDate().required(),
   duration_min: Joi.number().integer().min(5).max(1440),
@@ -342,6 +343,7 @@ const createSchema = Joi.object({
   // The `?source=` of the link the customer came by. Only 'mcp_agent' means anything here (wayInOf).
   source: Joi.string().max(40).allow('', null),
 }).or('email', 'guest_email');
+const validateBooking = validate(createSchema, { hide: ['expected_actor_id'] });
 
 /** How a booking's customer found the business, when their link said: a link from Pantopus's MCP server, or nothing. */
 const wayInOf = (req) => (req.body.source === 'mcp_agent' ? 'mcp_agent' : null);
@@ -510,11 +512,18 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
 // A signed-in customer must never become an anonymous booking if their session expires
 // between choosing a provider and confirming. A guest with no session can still book.
 function checkBookingSession(req, eventType) {
-  if (eventType.owner_type !== 'business' || req.user) return;
+  // This is the reviewer, not the invitee. A signed-in person may still book for someone else.
+  // Older callers omit it. Explicit null means the review was signed out.
+  const expected = req.body.expected_actor_id;
+  if (expected === undefined && eventType.owner_type !== 'business') return;
   if (req.authUnavailable) {
     throw new bookingService.BookingError("We couldn't check your sign-in. Please try again in a moment.", 503, 'UNAVAILABLE');
   }
-  if (req.authRejected || req.cookies?.pantopus_session === '1') {
+  const ended = !req.user && (req.authRejected || req.cookies?.pantopus_session === '1');
+  if (expected !== undefined && (ended || expected !== (req.user?.id ?? null))) {
+    throw new bookingService.BookingError('Your sign-in changed. Review the booking again.', 409, 'BOOKING_SESSION_CHANGED');
+  }
+  if (ended) {
     throw new bookingService.BookingError('Sign in again to confirm this booking.', 401, 'SESSION_REFRESH_REQUIRED');
   }
 }
@@ -523,7 +532,7 @@ function checkBookingSession(req, eventType) {
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
@@ -635,7 +644,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });

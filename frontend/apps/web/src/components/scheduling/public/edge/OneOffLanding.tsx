@@ -39,9 +39,8 @@ import {
   readQuestions,
   validateIntake,
 } from "../confirm/confirmUtils";
-import IntakeForm from "../confirm/IntakeForm";
+import IntakeForm, { BookingSessionChanged, useBookingActor } from "../confirm/IntakeForm";
 import RefundText from "../confirm/RefundText";
-import { renewSignIn } from "../confirm/renewSignIn";
 import { useHomeAddress } from "../confirm/useHomeAddress";
 import StateRouter from "./StateRouter";
 import CheckoutPanel from "../confirm/CheckoutPanel";
@@ -114,7 +113,9 @@ export default function OneOffLanding({
   // Someone signed in books as themselves: the booking, and any money, is theirs only under the account's own email.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
-  const me = useMe({ enabled: signedIn === true }).data;
+  const profile = useMe({ enabled: signedIn === true }).data;
+  const me = signedIn ? profile : undefined;
+  const { changed, setChanged, current, reviewer } = useBookingActor(signedIn, me?.id);
   const [someoneElse, setSomeoneElse] = useState(false);
   useEffect(() => {
     if (!me?.email || someoneElse) return;
@@ -152,17 +153,26 @@ export default function OneOffLanding({
     setTryAgain(false);
     setConflict(null);
     try {
-      const renewed = await renewSignIn();
-      const body = { ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
+      const actor = await reviewer();
+      if (actor === undefined) {
+        setSubmitting(false);
+        return;
+      }
+      const body = {
+        ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }),
+        expected_actor_id: actor,
+        ...(hostId ? { requested_host_id: hostId } : {}),
+      };
       // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a corrected
       // email or another person changes the one that holds the time.
-      const guest = asGuest && !renewed;
+      const guest = asGuest && actor === null;
       const what = slot.start;
       const kept = keptPurchase(guestScope);
       const guestRequestId = kept?.what === what ? kept.requestId : requestId();
       if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
       const res = await publicBooking.createOneOffBooking(token, guest ? { ...body, guest_email: body.email, client_request_id: guestRequestId }
         : priced && me?.email ? { ...body, email: me.email } : body);
+      if (!current()) return;
       if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
       keepLinkBooking(token, res.manageToken);
       if (res.clientSecret && priced) {
@@ -176,7 +186,12 @@ export default function OneOffLanding({
       }
     } catch (err) {
       setSubmitting(false);
+      if (!current()) return;
       const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_SESSION_CHANGED") {
+        setChanged(true);
+        return;
+      }
       const c = asSlotConflict(d);
       if (c) {
         setConflict(c);
@@ -195,7 +210,7 @@ export default function OneOffLanding({
         return;
       }
       if (d.kind === "error" && (d.code === "PAYMENT_REQUIRES_SIGNIN" || d.code === "GUEST_CHECKOUT_OFF")) {
-        setSignedIn(false);
+        if (signedIn) setChanged(true);
         setGuestsOff(true);
         return;
       }
@@ -211,6 +226,8 @@ export default function OneOffLanding({
     if (Object.keys(next).length || !picked) return;
     create(picked);
   };
+
+  if (changed) return <BookingSessionChanged />;
 
   if (step === "used") {
     return (
