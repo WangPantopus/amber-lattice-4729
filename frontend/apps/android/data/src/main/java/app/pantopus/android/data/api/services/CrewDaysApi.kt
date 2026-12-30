@@ -23,6 +23,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
@@ -494,6 +495,12 @@ interface CrewDayCrewApi {
         @Path("id") dayId: String,
         @Body body: CrewDayTextBody,
     ): CrewDayStepResponse
+
+    /** The coming days that still take homes, and what can be done for each. */
+    @GET("api/crew-days/business/{businessId}/grow")
+    suspend fun grow(
+        @Path("businessId") businessId: String,
+    ): CrewDayGrowDto
 
     /** Finished days, the newest first; [before]: `next_before` of the last answer, for earlier ones. */
     @GET("api/crew-days/business/{businessId}/results")

@@ -40,6 +40,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -73,7 +74,7 @@ fun CrewDayResultsScreen(
     var draft by rememberSaveable(stateSaver = CrewDayCostsDraft.Saver) { mutableStateOf<CrewDayCostsDraft?>(null) }
     val ui = state.loaded
     val day = ui?.days?.let { days -> days.firstOrNull { it.id == picked } ?: days.firstOrNull() }
-    CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(costs) { viewModel.typing = costs }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->

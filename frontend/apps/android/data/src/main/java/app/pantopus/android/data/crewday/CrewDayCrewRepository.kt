@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
@@ -136,6 +137,9 @@ open class CrewDayCrewRepository
             businessId: String,
             service: String,
         ): NetworkResult<Unit> = crewDayCall { api.deleteTemplate(businessId, service).close() }
+
+        /** What can still be done for the coming days. */
+        open suspend fun grow(businessId: String): NetworkResult<CrewDayGrowDto> = crewDayCall { api.grow(businessId) }
 
         // ── What days brought in ──
 

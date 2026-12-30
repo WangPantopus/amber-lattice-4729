@@ -38,6 +38,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -62,7 +63,7 @@ fun CrewDayStatementScreen(
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val context = LocalContext.current
-    CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(problem) { problem?.let(toast::error) }
     LaunchedEffect(Unit) {
         viewModel.csv.collect { text ->

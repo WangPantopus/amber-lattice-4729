@@ -126,6 +126,8 @@ data class CrewDaysTabActions(
     val onReport: (businessId: String, homeId: String) -> Unit,
     /** How finished days went. */
     val onResults: (businessId: String) -> Unit,
+    /** What can still be done for the coming ones. */
+    val onGrow: (businessId: String) -> Unit,
 )
 
 @Composable
@@ -207,7 +209,7 @@ fun CrewDaysTab(
             list.requestsNote?.takeIf(String::isNotBlank)?.let { CrewDayCard { CrewDayQuiet(it) } }
             Section("Needs you", list.needsYou) { DayRow(it, open) }
             if (canCreate && empty) FirstDay(businessId, actions)
-            Section("Open", list.active) { DayRow(it, open) }
+            OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
             PastDays(list, open) { actions.onResults(businessId) }
             Templates(list, busy, viewModel::deleteTemplate)
@@ -242,6 +244,18 @@ fun CrewDaysTab(
             }
         }
     }
+}
+
+/** Coming days, and the way to what can still be done for them. */
+@Composable
+private fun OpenDays(
+    list: CrewDayListDto,
+    onOpen: (CrewDayRowDto) -> Unit,
+    onGrow: () -> Unit,
+) {
+    if (list.active.isEmpty()) return
+    Section("Open", list.active) { DayRow(it, onOpen) }
+    CrewDayButton("Grow my Crew Day", onGrow, Modifier.testTag("crewDays.grow"), CrewDayButtonStyle.Secondary, PantopusIcon.TrendingUp)
 }
 
 /** Finished days, and the way to how they went. */

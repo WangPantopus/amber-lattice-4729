@@ -10,11 +10,14 @@ import androidx.navigation.navArgument
 import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardSheet
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayCalendarScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayCalendarViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayGrowActions
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayGrowScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayPreviewScreen
@@ -96,6 +99,9 @@ object CrewDayRoutes {
     /** How finished days went; `day` opens it on one of them. */
     const val RESULTS = "businesses/{$BUSINESS}/crew-days/results?$DAY={$DAY}"
 
+    /** What can still be done for the coming days. */
+    const val GROW = "businesses/{$BUSINESS}/crew-days/grow"
+
     /** Every dollar of one day, by home. */
     const val STATEMENT = "businesses/{$BUSINESS}/crew-days/d/{$DAY}/statement"
 
@@ -133,6 +139,8 @@ object CrewDayRoutes {
         businessId: String,
         dayId: String? = null,
     ): String = "businesses/${Uri.encode(businessId)}/crew-days/results?$DAY=${Uri.encode(dayId.orEmpty())}"
+
+    fun grow(businessId: String): String = crewList(businessId) + "/grow"
 
     fun statement(
         businessId: String,
@@ -261,6 +269,7 @@ fun crewDaysTabActions(
     onOffer = { businessId, request -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, offer = true)) },
     onCalendar = { businessId, offer -> nav.navigate(CrewDayRoutes.calendar(businessId, offer)) },
     onResults = { businessId -> nav.navigate(CrewDayRoutes.results(businessId)) },
+    onGrow = { businessId -> nav.navigate(CrewDayRoutes.grow(businessId)) },
 )
 
 private fun NavHostController.openCrewDayReport(
@@ -274,7 +283,8 @@ fun NavGraphBuilder.crewDayRoutes(
     external: CrewDayExternalRoutes,
 ) {
     householdPages(nav, external)
-    crewPages(nav, external)
+    crewPages(nav)
+    crewLists(nav, external)
     moneyPages(nav)
 }
 
@@ -335,14 +345,10 @@ private fun NavGraphBuilder.householdPages(
     }
 }
 
-private fun NavGraphBuilder.crewPages(
-    nav: NavHostController,
-    external: CrewDayExternalRoutes,
-) {
+private fun NavGraphBuilder.crewPages(nav: NavHostController) {
     val back: () -> Unit = { nav.popBackStack() }
     val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
     val day = CrewDayBoardViewModel.DAY_ID_KEY
-    composable(CrewDayRoutes.CREW_LIST, CrewDayRoutes.words(business)) { CrewDaysTab(crewDaysTabActions(nav, external, back)) }
     composable(CrewDayRoutes.BOARD, CrewDayRoutes.words(business, day)) { entry ->
         val businessId = entry.arguments?.getString(business).orEmpty()
         val dayId = entry.arguments?.getString(day).orEmpty()
@@ -357,6 +363,7 @@ private fun NavGraphBuilder.crewPages(
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
                 onStatement = { nav.navigate(CrewDayRoutes.statement(businessId, dayId)) },
             ),
+            first = entry.openedFor(),
         )
     }
     composable(CrewDayRoutes.PREVIEW, CrewDayRoutes.words(business, day)) { entry ->
@@ -415,6 +422,37 @@ private fun NavGraphBuilder.crewPages(
                 if (preview) nav.navigate(CrewDayRoutes.preview(businessId, dayId)) else nav.openBoard(businessId, dayId)
             },
             onOffered = back,
+        )
+    }
+}
+
+/** Under this a day's page finds the sheet it was opened for. */
+private const val OPENED_FOR = "crewDay.openedFor"
+
+private fun NavBackStackEntry.openedFor(): CrewDayBoardSheet? =
+    savedStateHandle.get<String>(OPENED_FOR)?.let { name -> CrewDayBoardSheet.entries.firstOrNull { it.name == name } }
+
+/** All of a crew's days, and the coming ones with what can still be done for them, each step on the page that has it. */
+private fun NavGraphBuilder.crewLists(
+    nav: NavHostController,
+    external: CrewDayExternalRoutes,
+) {
+    val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
+    composable(CrewDayRoutes.CREW_LIST, CrewDayRoutes.words(business)) {
+        CrewDaysTab(crewDaysTabActions(nav, external, onBack = { nav.popBackStack() }))
+    }
+    composable(CrewDayRoutes.GROW, CrewDayRoutes.words(business)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewDayGrowScreen(
+            CrewDayGrowActions(
+                onBack = { nav.popBackStack() },
+                onOpenDay = { nav.navigate(CrewDayRoutes.board(businessId, it)) },
+                onInvite = {
+                    nav.navigate(CrewDayRoutes.board(businessId, it))
+                    nav.currentBackStackEntry?.savedStateHandle?.set(OPENED_FOR, CrewDayBoardSheet.Past.name)
+                },
+                onEdit = { nav.navigate(CrewDayRoutes.editor(businessId, dayId = it)) },
+            ),
         )
     }
 }
