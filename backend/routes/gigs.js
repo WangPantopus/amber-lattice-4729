@@ -55,7 +55,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -2944,10 +2944,7 @@ router.get('/saved', verifyToken, async (req, res) => {
       return res.json({ gigs: [], total: 0 });
     }
 
-    const { data: gigs, error: gigsErr } = await supabaseAdmin
-      .from('Gig')
-      .select(
-        `
+    const { data: gigs, error: gigsErr } = await releasedGigs(`
           id,
           title,
           description,
@@ -2979,26 +2976,25 @@ router.get('/saved', verifyToken, async (req, res) => {
           urgent_details,
           event_details,
           User:user_id ( account_type )
-        `
-      )
-      .in('id', savedGigIds);
+        `).in('id', savedGigIds);
 
     if (gigsErr) {
       logger.error('Saved gigs fetch error', { error: gigsErr.message, userId });
       return res.status(500).json({ error: 'Failed to fetch saved gigs' });
     }
 
-    let bidCountsByGigId = {};
-    if (savedGigIds.length > 0) {
+    const visibleIds = (gigs || []).map((gig) => gig.id);
+    const bidCountsByGigId = {};
+    if (visibleIds.length > 0) {
       const { data: bidRows, error: bidErr } = await supabaseAdmin
         .from('GigBid')
         .select('gig_id')
-        .in('gig_id', savedGigIds);
+        .in('gig_id', visibleIds);
 
       if (bidErr) {
         logger.warn('Failed to load bid counts for saved gigs', {
           userId,
-          gigCount: savedGigIds.length,
+          gigCount: visibleIds.length,
           error: bidErr.message,
         });
       } else {
@@ -3202,11 +3198,7 @@ router.post('/:gigId/save', verifyToken, async (req, res) => {
     const { gigId } = req.params;
     const userId = req.user.id;
 
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id')
-      .eq('id', gigId)
-      .maybeSingle();
+    const { data: gig, error: gigErr } = await releasedGig(gigId, 'id');
 
     if (gigErr) {
       logger.error('Gig save lookup error', { gigId, userId, error: gigErr.message });
@@ -7971,15 +7963,13 @@ async function sendTaskCard(roomId, gig, topicId = null) {
  * For them the response adds `asBusinessUserId` and, once assigned, `workerName` (taskBusinessChatContext).
  */
 router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const { gigId } = req.params;
   const userId = req.user.id;
 
   try {
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id, accepted_by, status, title, price, category')
-      .eq('id', gigId)
-      .single();
+    const { data: gig, error: gigErr } = await releasedGig(gigId,
+      'id, user_id, accepted_by, status, title, price, category');
 
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
 
