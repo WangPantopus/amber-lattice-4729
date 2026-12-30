@@ -8,12 +8,13 @@ import { useQuery } from '@tanstack/react-query';
 import { crewDays, getAuthToken } from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
 import { myHomesQuery } from '@/lib/myHomes';
+import ByItself, { BothWays } from './ByItself';
 import EmailCode, { type SentCode } from './EmailCode';
 import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
 import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
-import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
+import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 type Step = 'offer' | 'price' | 'contact' | 'ask' | 'code';
@@ -165,12 +166,14 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     <Card className="space-y-3">
       {crewSide ? <Link href={crewSide} className={primaryButton}>Open your Crew Day</Link>
         : mine && !another ? <><Link href={mine} className={primaryButton}>Open my visit</Link>{canPrice && day.viewer?.booking_ids && <button type="button" className={secondaryButton} onClick={() => { setAnother(true); go('price'); }}>Check another home</button>}</>
-          : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}</button> : <Link href={signedIn ? (today ? '/app/crew-days/ask' : '/app/crew-days') : '/crew-day'} className={calledOff || (today && signedIn) ? primaryButton : secondaryButton}>{!signedIn ? 'How Crew Days work' : today ? 'Ask for another day' : 'Your Crew Days'}</Link>}
+          : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}</button> : <Link href={signedIn ? (today ? '/app/crew-days/ask' : '/app/crew-days') : '/crew-day'} className={(calledOff && !day.by_itself) || (today && signedIn) ? primaryButton : secondaryButton}>{!signedIn ? 'How Crew Days work' : today ? 'Ask for another day' : 'Your Crew Days'}</Link>}
+      {!canPrice && !crewSide && !mine && <ByItself way={day.by_itself} back={`/crew-day/${code}`} signedIn={signedIn} main />}
       {canPrice && !crewSide && !mine && <p className="text-center text-sm leading-6 text-app-text-secondary">{signedIn ? '' : 'No account needed. '}No card needed to {isOpen ? 'check' : 'join'}.{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}</p>}
       <div className="flex flex-wrap gap-2.5 empty:hidden">
         {!crewSide && !mine && !calledOff && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(9rem,100%)] flex-1`} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask the crew</button>}
         {canPrice && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(7rem,100%)] flex-1`} onClick={() => setSharing(true)}><Share2 className="h-4 w-4" aria-hidden />Share</button>}
       </div>
+      {canPrice && !crewSide && !mine && <ByItself way={day.by_itself} back={`/crew-day/${code}`} signedIn={signedIn} />}
       {!signedIn && !crewSide && !mine && <p className="text-center text-sm leading-5 text-app-text-secondary">Already booked? <Link href="/crew-day/visit/find" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline">Get back to your visit</Link></p>}
     </Card>
   );
@@ -196,9 +199,9 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <div className="space-y-1.5">
                 {!calledOff && price?.price_cents ? (
                   <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[2rem] font-bold leading-9 tracking-tight tabular-nums">{several && 'From '}{dollars(price.price_cents)}</span>
-                    {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}
-                    {price.usual_price_cents && price.save_cents ? <><s className="text-base text-app-text-secondary"><span className="sr-only">Usually </span>{dollars(price.usual_price_cents)}</s><Chip tone="good">Save {dollars(price.save_cents)}</Chip></> : null}</p>
+                    {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}</p>
                 ) : isOpen && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
+                {isOpen && <BothWays price={price} />}
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
               </div>
               {/* Whether one more fits is nothing to somebody who has a visit or a price already: their own page says how it stands. */}

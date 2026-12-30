@@ -9,6 +9,7 @@ import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, outside } from './pilot';
 import PriceFor from './PriceFor';
+import SameWork, { askAgain } from './SameWork';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -53,23 +54,25 @@ export function Lines({ label, hint, values, onChange, max, placeholder, disable
  * rounded down. */
 export const keeps = (total: number, taxBp: number, feePct: number) => { const net = taxBp > 0 ? Math.round((total * 10000) / (10000 + taxBp)) : total; return total - Math.floor((net * Math.round(feePct * 100)) / 10000); };
 
-export function PriceRow({ price, usual, onChange, onRemove, kind, index, keep }: { keep: (cents: number) => number | null; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
+export function PriceRow({ price, usual, onChange, onRemove, kind, index, keep, asks = true }: { /** Whether the crew can say here that a catalog service is the same work: on a day, not on a template. */ asks?: boolean; keep: (cents: number) => number | null; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
   // A saving is only ever shown against the crew's own published price for the same work.
-  const higher = price.price_cents === null ? [] : usual.filter((item) => item.price_cents > (price.price_cents ?? 0));
+  const higher = price.price_cents === null ? [] : usual.filter((item) => item.price_cents > (price.price_cents ?? 0) || item.id === price.usual_item_id);
+  const against = higher.find((item) => item.id === price.usual_item_id);
   const kept = price.price_cents ? keep(price.price_cents) : null;
   return (
     <div className="space-y-3 rounded-xl border border-app-border p-3">
       <div className="grid grid-cols-[1fr_auto] gap-3 sm:grid-cols-[1fr_9rem_auto]">
-        <TextInput className="col-span-2 sm:col-span-1" aria-label={`${kind} ${index + 1}, name`} value={price.label} maxLength={60} placeholder={kind === 'Home' ? 'One story' : 'Gutter guards'} onChange={(e) => onChange({ ...price, label: e.target.value })} />
+        <TextInput className="col-span-2 sm:col-span-1" aria-label={`${kind} ${index + 1}, name`} value={price.label} maxLength={60} placeholder={kind === 'Home' ? 'One story' : 'Gutter guards'} onChange={(e) => onChange({ ...askAgain(price), label: e.target.value })} />
         {price.needs_look ? <span className="grid h-12 place-items-center rounded-xl bg-app-surface-sunken px-3 text-sm font-medium text-app-text-secondary">Private quote</span>
-          : <DollarInput aria-label={`${kind} ${index + 1}, total with tax`} cents={price.price_cents} parse={parseDollars} placeholder="176" onCents={(cents) => onChange({ ...price, price_cents: cents })} />}
+          : <DollarInput aria-label={`${kind} ${index + 1}, total with tax`} cents={price.price_cents} parse={parseDollars} placeholder="176" onCents={(cents) => onChange({ ...askAgain(price), price_cents: cents })} />}
         {onRemove && <button type="button" aria-label={`Remove ${price.label || kind}`} className="grid h-12 w-12 place-items-center rounded-xl border border-app-border-strong text-app-text-secondary hover:bg-app-hover" onClick={onRemove}><Trash2 className="h-4 w-4" aria-hidden /></button>}
       </div>
       {!price.needs_look && price.price_cents && kept !== null ? <p className="text-sm leading-5 text-app-text-secondary">You keep <strong className="font-semibold text-app-text">{dollars(kept)}</strong></p> : null}
       <Choice crew type="checkbox" checked={price.needs_look} onChange={() => onChange({ ...price, needs_look: !price.needs_look, price_cents: null, usual_item_id: undefined })} title="I look at each one and send a private quote" />
       {kind === 'Home' && !price.needs_look && higher.length > 0 && (
-        <Field label="Show a saving against" hint="Only your own catalog price for the same work.">{(p) => <select {...p} className={inputClass} value={price.usual_item_id ?? ''} onChange={(e) => onChange({ ...price, usual_item_id: e.target.value || undefined })}><option value="">Don&apos;t show a saving</option>{higher.map((item) => <option key={item.id} value={item.id}>{item.name}, {dollars(item.price_cents)}</option>)}</select>}</Field>
+        <Field label="Show a saving against" hint="Only your own catalog price for the same work.">{(p) => <select {...p} className={inputClass} value={price.usual_item_id ?? ''} onChange={(e) => onChange({ ...askAgain(price), usual_item_id: e.target.value || undefined })}><option value="">Don&apos;t show a saving</option>{higher.map((item) => <option key={item.id} value={item.id}>{item.name}, {dollars(item.price_cents)}</option>)}</select>}</Field>
       )}
+      {asks && kind === 'Home' && !price.needs_look && against && <SameWork key={against.id} item={against} price={price} onChange={onChange} />}
     </div>
   );
 }

@@ -1,39 +1,40 @@
 'use client';
 
+import { useState } from 'react';
 import type { crewDays } from '@pantopus/api';
 import { Choice, dollars } from '../parts';
 
-type Usual = crewDays.CrewDayList['usual_prices'][number];
-type Said = NonNullable<crewDays.CrewDayPriceInput['same_work']>;
-export type SameWorkDraft = { yes: boolean; tax: Said['tax'] | null };
+type Price = crewDays.CrewDayPriceInput;
+type Tax = 'inside' | 'added';
+
+/** The price or its name changed, or another service was picked: what was said of the old one goes, and the crew is asked again. */
+export const askAgain = ({ same_work: _said, usual: _stood, ...price }: Price): Price => price;
 
 /**
  * What the crew says once for each price before homes read a saving: that its catalog service is the same work, and whether
- * sales tax is in that price. Nothing is chosen for it, and a changed price or word asks again (backend compare.js).
+ * sales tax is in that price. It can be left open: the day is as good without a saving. Nothing is chosen for the crew.
  */
-export default function SameWork({ item, name, said, taxed, state, onSaid }: {
-  item: Usual; /** Tells the answers of several prices apart. */ name: string; said: SameWorkDraft; /** Whether the day's prices have tax in them: without, there is nothing to ask about it. */ taxed: boolean;
-  /** The server's line on how it stands, for a day that exists. */ state?: string | null; onSaid: (said: SameWorkDraft) => void;
-}) {
+export default function SameWork({ item, price, onChange }: { item: crewDays.CrewDayList['usual_prices'][number]; price: Price; onChange: (price: Price) => void }) {
+  // What the server knows of this very price. A copy for another day has no id yet, and is asked anew.
+  const stood = price.id ? price.usual ?? null : null;
+  const [yes, setYes] = useState(price.same_work ? true : price.same_work === undefined && stood?.state === 'shown');
+  const tax: Tax | null = price.same_work?.tax ?? (price.same_work === undefined ? stood?.tax ?? null : null);
+  const amount = dollars(item.price_cents);
+  const say = (now: Tax) => onChange({ ...price, same_work: { price_cents: item.price_cents, tax: now } });
+  const line = !yes ? (stood && !['shown', 'confirm'].includes(stood.state) ? stood.text : 'Not now is fine. Homes then see your price without a saving.')
+    : !tax ? 'Homes see no saving until you say this.' : 'If either price or its words change, we ask you again.';
   return (
     <div className="space-y-3">
-      <Choice crew type="checkbox" checked={said.yes} onChange={() => onSaid({ yes: !said.yes, tax: said.tax })} title={`Same work as ${item.name}, ${dollars(item.price_cents)}`} detail="The same home, the same tasks, the same extras. Homes see no saving until you say so." />
-      {said.yes && taxed && (
-        <fieldset><legend className="mb-1.5 text-sm font-semibold leading-5 text-app-text">Is sales tax in the {dollars(item.price_cents)}?</legend>
+      <Choice crew type="checkbox" checked={yes} onChange={() => { setYes(!yes); onChange({ ...price, same_work: null }); }} title={`This is the same work as ${item.name}, ${amount}`} detail="The same kind of home, the same tasks, nothing left out." />
+      {yes && (
+        <fieldset><legend className="mb-1.5 text-sm font-semibold leading-5 text-app-text">Is sales tax in the {amount}?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Choice crew name={name} checked={said.tax === 'inside'} onChange={() => onSaid({ yes: true, tax: 'inside' })} title="Yes, it's in it" />
-            <Choice crew name={name} checked={said.tax === 'added'} onChange={() => onSaid({ yes: true, tax: 'added' })} title="No, it's added" />
+            <Choice crew name={`same-work-tax-${item.id}-${price.label}`} checked={tax === 'inside'} onChange={() => say('inside')} title="Yes, or it isn't taxed" detail={`A home pays ${amount}.`} />
+            <Choice crew name={`same-work-tax-${item.id}-${price.label}`} checked={tax === 'added'} onChange={() => say('added')} title="No, it's added" detail={`A home pays ${amount} and tax.`} />
           </div>
         </fieldset>
       )}
-      {state && <p className="text-sm leading-5 text-app-text-secondary">{state}</p>}
+      <p role="status" className="text-sm leading-5 text-app-text-secondary">{line}</p>
     </div>
   );
-}
-
-/** What goes with the price: the answers once they are whole, null when the crew took them back. */
-export function sameWorkOf(item: Usual | undefined, said: SameWorkDraft, taxed: boolean): Said | null {
-  if (!item || !said.yes) return null;
-  const tax = taxed ? said.tax : 'inside';
-  return tax ? { price_cents: item.price_cents, tax } : null;
 }

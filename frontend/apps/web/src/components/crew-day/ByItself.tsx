@@ -29,3 +29,11 @@ export default function ByItself({ way, back, signedIn, main = false }: { way: c
     </div>
   );
 }
+
+/** On a home's own page: both totals beside a price it hasn't accepted yet, and the way by itself. Always the quiet one there. */
+export function VisitByItself({ visit }: { visit: crewDays.CrewDayVisit }) {
+  if (!visit.quote?.compare && !visit.by_itself) return null;
+  // Never the private link of a guest: it would go along into a sign-in.
+  const back = visit.is_guest ? `/crew-day/${visit.day.code}` : `/app/crew-days/bookings/${visit.id}`;
+  return <div className="space-y-1.5 text-center"><BothWays price={visit.quote ?? null} /><ByItself way={visit.by_itself} back={back} signedIn={!visit.is_guest} /></div>;
+}
