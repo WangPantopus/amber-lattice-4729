@@ -489,7 +489,7 @@ interface CrewDayCrewApi {
         @Body body: CrewDayTextBody,
     ): CrewDayStepResponse
 
-    /** Route backend/routes/crewDays.js:148 */
+    /** Past customers with a yes who may still hear about this day. */
     @GET("api/crew-days/{id}/past-customers")
     suspend fun pastCustomers(
         @Path("id") dayId: String,
