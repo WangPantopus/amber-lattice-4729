@@ -413,7 +413,7 @@ extension CrewDayVisitView {
             ForEach(offered(visit)) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
                     if action.key == "looks_good", let pay = visit.payBeside("looks_good") { CrewDayPayWords(pay: pay) }
-                    CrewDayActionButton(action: action, busy: model.busy, perform: perform)
+                    CrewDayActionButton(action: action, busy: model.busy, mayBeMain: !visit.asksFirst, perform: perform)
                 }
             }
         }

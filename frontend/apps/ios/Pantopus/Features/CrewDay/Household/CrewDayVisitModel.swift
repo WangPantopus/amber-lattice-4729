@@ -109,7 +109,8 @@ final class CrewDayVisitModel {
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-            if answer.booking.state != visit?.state { stepped += 1 }
+            // A question that was just asked or answered stands at the top too.
+            if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             took(answer.booking, done: done)
             return true
         } catch {

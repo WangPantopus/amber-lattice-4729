@@ -187,7 +187,7 @@ struct CrewDayPageView: View {
                 .crewDaySection(.leading, 3)
         }
         ForEach(Array(model.groups.enumerated()), id: \.element.id) { index, group in
-            CrewDayGroupSection(group: group, chosen: opened?.homeId) { openHome($0, beside: beside) }
+            CrewDayGroupSection(group: group, date: day.offer.serviceDate, chosen: opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
         if isWaitingForHomes(day), day.takesHomes { noHomes(day).crewDaySection(.leading, 20) }
@@ -268,8 +268,8 @@ struct CrewDayPageView: View {
     /// Why the day takes no new homes, unless the card above it or what was just refused says so already.
     private func closedLine(_ day: CrewDayDetailDTO) -> String? {
         guard day.canEdit, model.problem == nil, let closed = day.paidRoutes?.closedText else { return nil }
-        let title = day.card.state.title
-        return !title.isEmpty && closed.hasPrefix(title) ? nil : closed
+        let state = day.card.state
+        return !state.title.isEmpty && closed.hasPrefix(state.title) || state.body.contains(closed) ? nil : closed
     }
 
     /// Open and still without a home: sharing it is the page's main button then.
@@ -311,7 +311,9 @@ struct CrewDayPageView: View {
             value: goesAhead(day.offer)
         )) }
         if let standing = day.publicStanding, !standing.label.isEmpty {
-            rows.append(.init(label: "Homes read", value: standing.label, under: standing.text))
+            // The same sentence isn't said again where the page has it already.
+            let isSaid = standing.text.isEmpty || day.card.state.body.contains(standing.text) || standing.text == closedLine(day)
+            rows.append(.init(label: "Homes read", value: standing.label, under: isSaid ? nil : standing.text))
         }
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
         if let rain = day.offer.rainDate {

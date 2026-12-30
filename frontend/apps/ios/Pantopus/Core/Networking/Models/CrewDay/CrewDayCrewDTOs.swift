@@ -190,6 +190,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var priceCents: Int?
     @KeptPart var fee: CrewDayFeeDTO?
     @KeptPart var scope: String?
+    @KeptPart var serviceDate: String?
     @Kept var visitText: String
     @Kept var unread: Bool
     @KeptPart var address: CrewDayAddressDTO?
@@ -270,6 +271,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case paysNowCents = "pays_now_cents"
         case managerPhone = "manager_phone"
         case priceCents = "price_cents"
+        case serviceDate = "service_date"
         case visitText = "visit_text"
         case accessNote = "access_note"
         case hasAccessNote = "has_access_note"
