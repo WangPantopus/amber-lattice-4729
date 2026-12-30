@@ -207,8 +207,12 @@ struct CrewDayVisitView: View {
 
     @ViewBuilder
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
-        state(visit).id(Self.top).crewDaySection(.leading, 0)
-        CrewDayUnsurePanel(model: model).crewDaySection(.leading, 0)
+        VStack(spacing: Spacing.s4) {
+            CrewDayUnsurePanel(model: model)
+            // The server's card still asks for the very payment that nobody knows of.
+            if model.unsure == nil || visit.status != "payment_failed" { state(visit) }
+        }
+        .id(Self.top).crewDaySection(.leading, 0)
         if model.unsure == nil, let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
         if let another = anotherCardFirst(visit) {
             VStack(spacing: Spacing.s3) {
@@ -375,7 +379,7 @@ extension CrewDayVisitView {
         var elsewhere: [String] = (docked + Self.foot(visit)).map(\.key)
         if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
         // A payment that waits has both its buttons in a panel of its own.
-        if visit.payBeside("pay") != nil || anotherCardFirst(visit) != nil { elsewhere.append("fix_card") }
+        if visit.payBeside("pay") != nil || visit.status == "payment_failed" { elsewhere.append("fix_card") }
         let shown = visit.stepsNow.filter { !elsewhere.contains($0.key) }
         // What leads stands first, wherever the server lists it.
         return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
