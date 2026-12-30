@@ -528,7 +528,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             {!sheet && !answering && !bankAsks && !(payWaits && !unsure) && problem !== walk?.text && !offered && !asked.some((ask) => ask.id === answeredAsk) && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}
             {visit.extra && agreement && <ExtraAsked extra={visit.extra} agreed={agreement.total_cents} onOver={() => void read()}>
               {extraUnsure ? <PayUnsure tap={extraUnsure.tap} text={extraUnsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : <><p className="text-sm leading-5 text-app-text-strong">{visit.extra.hold_text}</p>
-              {actions.filter((action) => action.key === 'fix_card' && !noCard(action)).map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={doing.fix_card}>{action.label}</button>)}</>}
+              {actions.filter((action) => action.key === 'fix_card' && !noCard(action) && !waits(action)).map((action) => <button key={action.key} type="button" className={`${quietButton} -ml-3`} disabled={Boolean(busy)} onClick={doing.fix_card}>{action.label}</button>)}</>}
             </ExtraAsked>}
             {visit.extra_last && !visit.extra && !settled && !work && <ExtraEnded last={visit.extra_last} />}
             {offered && <Card title={cameBack ? 'Is it fixed?' : 'Does this settle it?'}><div className="space-y-4">
