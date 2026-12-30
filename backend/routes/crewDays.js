@@ -149,7 +149,7 @@ router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.
 tap('card', 'card', bookings.useCard);
 tap('pay', 'pay', bookings.payAgain);
 // After the household approved a hold with its bank: what Stripe says now.
-router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); }));
+tap('card-check', 'card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); });
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
