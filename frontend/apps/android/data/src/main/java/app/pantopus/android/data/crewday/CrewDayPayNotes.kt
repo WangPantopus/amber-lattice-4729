@@ -95,7 +95,8 @@ class CrewDayPayNotes
         ): CrewDayPayNote {
             val now = note.copy(known = true)
             disk.withLock {
-                if (of(visitId) == note) withContext(Dispatchers.IO) { prefs.edit(commit = true) { putString(visitId, adapter.toJson(now)) } }
+                if (of(visitId) != note) return now
+                withContext(Dispatchers.IO) { prefs.edit(commit = true) { putString(visitId, adapter.toJson(now)) } }
             }
             return now
         }

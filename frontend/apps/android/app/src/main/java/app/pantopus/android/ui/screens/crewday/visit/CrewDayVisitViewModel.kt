@@ -115,7 +115,8 @@ class CrewDayVisitViewModel
             val note = notes.of(id)
             // Over, but something else was still open: what may be tapped now and the visit come in one answer.
             val answer = note?.tryId?.takeIf { note.known }?.let { repository.settleTry(id, it) }
-            if (note != null && answer != null) judged(note, answer)
+            // Only where the page can take it now: else what stands there from before would have its buttons back.
+            if (note != null && answer != null && mayRefresh) judged(note, answer)
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: readNow()
             if (result is NetworkResult.Success) {
                 paidMeanwhile(result.data, note)
@@ -149,16 +150,16 @@ class CrewDayVisitViewModel
         }
 
         /**
-         * What [answer] says of the tap in [note]. True: it is over. The note goes only when a new tap may follow or the visit is paid; until
-         * then it stays on the phone, so a page from before can't offer the same again.
+         * What [answer] says of the tap in [note]. True: it is over. The note goes only when a new tap may follow or the visit is paid, and
+         * only with the visit in the same answer: a page from before can't offer the same again, nor with the terms from before.
          */
         private suspend fun judged(
             note: CrewDayPayNote,
             answer: NetworkResult<CrewDayVisitResponse>,
         ): Boolean {
             val over = note.isOver(answer)
-            val paid = (answer as? NetworkResult.Success)?.data?.booking?.isPaid == true
-            val free = over && (note.tryId == null || paid || note.ofMine(answer)?.again == true)
+            val now = (answer as? NetworkResult.Success)?.data?.booking
+            val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
             when {
                 free -> {
                     notes.forget(id)
