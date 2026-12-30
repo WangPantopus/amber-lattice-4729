@@ -210,7 +210,8 @@ fun CrewDayVisitScreen(
             CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$unknown") {
                 if (unknown) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
-                    PayUnknown(checking, viewModel::checkAgain)
+                    val checked by viewModel.payChecked.collectAsStateWithLifecycle()
+                    PayUnknown(checked, checking, viewModel::checkAgain)
                 }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
