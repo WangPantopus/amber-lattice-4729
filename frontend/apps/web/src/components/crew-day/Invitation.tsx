@@ -191,7 +191,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
       </div>
       {canPrice && !crewSide && !mine && <ByItself way={day.by_itself} back={`/crew-day/${code}`} signedIn={signedIn} />}
       {/* A home with a visit asks there. Of a day only for people with the link, Ask can't say anything: the server knows. This address has the invitation's code, so Ask doesn't lead back here. */}
-      {day.viewer?.may_ask && !crewSide && !mine && <AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What does this Crew Day include, and by when do I have to decide?" page={null} className="w-full" />}
+      {day.viewer?.may_ask && !crewSide && !mine && <AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What do I get, and until when?" page={null} className="w-full" />}
       {!signedIn && !crewSide && !mine && <p className="text-center text-sm leading-5 text-app-text-secondary">Already booked? <Link href="/crew-day/visit/find" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline">Get back to your visit</Link></p>}
     </Card>
   );
