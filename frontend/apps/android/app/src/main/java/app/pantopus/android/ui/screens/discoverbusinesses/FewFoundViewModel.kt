@@ -10,7 +10,10 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.listings.ListingsRepository
+import app.pantopus.android.data.listings.ShopWatchesRepository
 import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.screens.business_profile.storefront.WATCHES_FULL
+import app.pantopus.android.ui.screens.business_profile.storefront.isFullOfWatches
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +58,9 @@ data class FewFoundState(
 
     val watchEnds: Instant? get() = watch?.ends()
 
+    /** Its alerts are off: it tells nothing until it goes on. */
+    val paused: Boolean get() = watch?.notify == false
+
     private companion object {
         const val MILE_DEGREES = 1.0 / 69
     }
@@ -64,8 +70,9 @@ data class FewFoundState(
 internal const val WATCH_DAYS = 30L
 internal const val WATCH_MILES = 10.0
 
-private fun SavedItemSearchDto.ends(): Instant? =
-    createdAt?.let { text -> runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull() }?.plus(Duration.ofDays(WATCH_DAYS))
+private fun SavedItemSearchDto.ends(): Instant? = instant(endsAt) ?: instant(createdAt)?.plus(Duration.ofDays(WATCH_DAYS))
+
+private fun instant(text: String?): Instant? = text?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 
 /**
  * What follows an item search that finds little: a few shops near there that may carry the thing, and "Watch for this", a
@@ -77,6 +84,7 @@ class FewFoundViewModel
     constructor(
         private val businesses: BusinessDiscoveryRepository,
         private val listings: ListingsRepository,
+        private val watches: ShopWatchesRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(FewFoundState())
         val state: StateFlow<FewFoundState> = _state.asStateFlow()
@@ -150,6 +158,16 @@ class FewFoundViewModel
             }
         }
 
+        fun goOn() {
+            val watch = _state.value.watch ?: return
+            change("That didn't go on. Try again.") {
+                when (val answer = watches.pause(watch.id, paused = false)) {
+                    is NetworkResult.Failure -> answer.error
+                    is NetworkResult.Success -> null.also { _state.update { it.copy(watch = watch.copy(notify = true)) } }
+                }
+            }
+        }
+
         private fun change(
             failed: String,
             ask: suspend () -> NetworkError?,
@@ -158,8 +176,11 @@ class FewFoundViewModel
             _state.update { it.copy(changing = true, problem = null) }
             viewModelScope.launch {
                 val error = ask()
-                // The server's own words ("You can watch for up to 10 things at a time…"); anything else in ours.
-                val problem = error?.let { why -> why.message.takeIf { why.code == BAD_REQUEST } ?: failed }
+                // At ten in this app's words, with "Your watches" under them; else the server's own, or ours.
+                val problem =
+                    error?.let { why ->
+                        if (isFullOfWatches(why)) WATCHES_FULL else why.message.takeIf { why.code == BAD_REQUEST } ?: failed
+                    }
                 _state.update { it.copy(changing = false, problem = problem) }
             }
         }

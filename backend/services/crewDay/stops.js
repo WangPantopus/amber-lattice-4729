@@ -155,6 +155,7 @@ async function tooLate(booking, day, userId, { reason, note, paths, pressed }, w
   await store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind: 'late_stop_sent', data: { reason, why, ...(note && !secret ? { note } : {}), ...(pressed ? { captured_at: pressed } : {}) }, visibleTo: 'crew' });
   const waits = why === 'reported' && await holdTheCharge(booking.id, reason).catch((err) => { logger.error('crewDay.late_stop_charge_not_held', { bookingId: booking.id, error: err.message }); return false; });
   const after = await bookings.loadBooking(booking.id);
+  require('./alarms').soon();
   await notices.stoppedLate(day, after, { reason: REASONS[reason], secret: reason === 'hurt', why: LATE[why], byUserId: userId, waits, times: timesText({ captured_at: pressed, at: nowIso() }, day) }).catch((err) => logger.error('crewDay.late_stop_not_told', { bookingId: booking.id, error: err.message }));
   return { taken: 'support', text: `${LATE[why]} Pantopus support was told at once.${waits ? ' Nothing is charged until they answer.' : ''}` };
 }
@@ -231,6 +232,7 @@ async function stop(bookingId, userId, body = {}) {
   if (secret) await store.addEvent({ day, booking: after, actorUserId: userId, actorRole: 'crew', kind: 'stop_note', data: { note }, visibleTo: 'operator' });
   // A question about more work makes no sense any more.
   if (rules.extraOpen(after)) await require('./extras').withdraw(after.id, userId).catch((err) => logger.warn('crewDay.extra_left_open', { bookingId: after.id, error: err.message }));
+  if (reason.urgent) require('./alarms').soon();
   await notices.workStopped(day, after, { reason, quiet: quiet(after), byUserId: userId, times: timesText(stopOf(after), day) }).catch(() => {});
   return { booking: after, sent };
 }
