@@ -182,6 +182,9 @@ struct CrewDayPageView: View {
         if isWaitingForHomes(day) { noHomes(day).crewDaySection(.leading, 20) }
         if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed).crewDaySection(.trailing, 21) }
         facts(day).crewDaySection(.trailing, 22)
+        if let walkUps = day.walkUps, walkUps.canChange || (day.canEdit && walkUps.why != nil) {
+            CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
+        }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
     }
 
@@ -211,7 +214,7 @@ struct CrewDayPageView: View {
                     CrewDayProgress(committed: min(day.card.committed, needed), needed: needed)
                 }
             }
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if model.sheet == nil, model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
             if day.canEdit, let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {

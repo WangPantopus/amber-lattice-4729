@@ -73,6 +73,21 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/message-all", body: ["text": text])
     }
 
+    /// `PUT /:id/walk-ups`: whether homes may join on the day itself.
+    static func walkUps(day id: String, isOn: Bool, spareMinutes: Int) -> Endpoint {
+        Endpoint(method: .put, path: "\(base)/\(id)/walk-ups", body: WalkUps(on: isOn, spareMinutes: spareMinutes))
+    }
+
+    private struct WalkUps: Encodable {
+        let on: Bool
+        let spareMinutes: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case on
+            case spareMinutes = "spare_minutes"
+        }
+    }
+
     /// `GET /:id/past-customers`: homes near this day that said they want to hear.
     static func past(day id: String) -> Endpoint {
         Endpoint(method: .get, path: "\(base)/\(id)/past-customers")
