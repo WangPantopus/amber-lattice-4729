@@ -591,12 +591,22 @@ class BusinessOrdersViewModel
             // Closed for a while after too many, handed over by a colleague, or only the answer was lost: what it is now says it.
             val now = if (problem.code == CommerceCode.WRONG_PICKUP_CODE) null else readAgain(order.id)?.also { put(it) }
             val saysItself = now != null && (now.status != OrderStatus.READY || now.pickupCodeLockedUntil != null)
+            val refused = (error.code ?: 0) in REFUSALS
+            // "Nothing was handed over" only where that is known: the server said no, or the order still stands here.
+            val words =
+                when {
+                    refused -> "${problem.message} $NOT_HANDED_OVER"
+                    now != null -> "$ACTION_FAILED $NOT_HANDED_OVER"
+                    else -> HAND_OVER_UNSURE
+                }
             _ui.update {
                 it.copy(
                     working = it.working - order.id,
-                    codeProblems = if (saysItself) it.codeProblems else it.codeProblems + (order.id to problem.message),
+                    codeProblems = if (saysItself) it.codeProblems else it.codeProblems + (order.id to words),
                 )
             }
+            // By this very tap when only its answer was lost, or by a colleague: either way they have it.
+            if (now?.status == OrderStatus.COMPLETED) _notices.emit(OrdersNotice("${order.orderNumber} is handed over"))
         }
 
         fun decline(
@@ -998,6 +1008,8 @@ class BusinessOrdersViewModel
             val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."
+            const val NOT_HANDED_OVER = "Nothing was handed over."
+            const val HAND_OVER_UNSURE = "We couldn't tell whether that went through. Check the order before you hand it over."
 
             /** Items one change may name (the server's limit). */
             const val MOST_AT_ONCE = 500

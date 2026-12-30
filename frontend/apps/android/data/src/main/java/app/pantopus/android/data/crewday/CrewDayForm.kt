@@ -29,7 +29,6 @@ data class CrewDayForm(
     val conditional: Boolean = false,
     val minHomes: Int = 3,
     val decideBy: String? = null,
-    val showCount: Boolean = true,
     val discoverable: Boolean = false,
     val minutesPerHome: Int? = null,
     val busy: List<CrewDayBusyDto> = emptyList(),
@@ -68,7 +67,6 @@ data class CrewDayForm(
                 "commitment" to if (conditional) "conditional" else "guaranteed",
                 "min_homes" to minHomes,
                 "decide_by" to decideBy.takeIf { conditional },
-                "show_count" to (conditional && showCount),
                 "discoverable" to discoverable,
                 "minutes_per_home" to minutesPerHome,
                 "busy" to JSONArray(busy.map { JSONObject().put("start", it.start).put("end", it.end) }),
@@ -120,12 +118,25 @@ data class CrewDayForm(
             addOns = template.addOns.map { it.copy(id = null) },
         )
 
+    /** At these hours; with another start its deadlines are worked out anew. */
+    fun at(
+        start: String,
+        end: String,
+    ): CrewDayForm {
+        val moved = start != windowStart
+        return copy(
+            windowStart = start,
+            windowEnd = end,
+            decideBy = decideBy.takeUnless { moved },
+            bookingClosesAt = bookingClosesAt.takeUnless { moved },
+        )
+    }
+
     /** Every field as it stands, to come back to after the app was closed; [kept] reads it. Prices are kept as typed, elsewhere. */
     fun keep(): JSONObject =
         json()
             .put("conditional", conditional)
             .put("decide_by", decideBy ?: JSONObject.NULL)
-            .put("show_count", showCount)
             .put("included", JSONArray(included))
             .put("excluded", JSONArray(excluded))
             .put("prep_note", prepNote)
@@ -153,7 +164,6 @@ data class CrewDayForm(
             conditional = saved.optBoolean("conditional"),
             minHomes = saved.optInt("min_homes", minHomes),
             decideBy = words("decide_by"),
-            showCount = saved.optBoolean("show_count"),
             notTaxed = saved.optBoolean("not_taxed"),
             discoverable = saved.optBoolean("discoverable"),
             minutesPerHome = if (saved.isNull("minutes_per_home")) null else saved.optInt("minutes_per_home"),
@@ -227,7 +237,6 @@ data class CrewDayForm(
                 conditional = conditional,
                 minHomes = day.minHomes ?: DEFAULT_MINIMUM,
                 decideBy = day.decideBy.takeUnless { repeat },
-                showCount = day.showCount || !conditional,
                 discoverable = day.discoverable,
                 minutesPerHome = day.minutesPerHome,
                 busy = if (repeat) emptyList() else day.busy.orEmpty(),

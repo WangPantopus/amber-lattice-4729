@@ -386,13 +386,27 @@ async function closed(order, { by, settled = {} }) {
 }
 
 /** The business put part or all of an order's money back on the gift card that paid it. `key`: the refund's own, once each. */
-async function giftRefunded(order, { cents, key }) {
+/** Whether the notice of that refund is stored. */
+async function giftRefundStored(order, key) {
+  const { data, error } = await supabaseAdmin.from('Notification').select('id').eq('idempotency_key', `payment_refunded:${order.id}:${key}`).limit(1);
+  if (error) throw new Error(error.message);
+  return Boolean(data?.length);
+}
+
+async function giftRefunded(order, { cents, key, more = '' }) {
   const business = await businessOf(order);
   const last4 = (await views.giftOf([order])).get(order.id)?.last4;
   const where = `on your gift card${last4 ? ` ending ${last4}` : ''}`;
   const title = `${business.name} refunded ${shared.money(cents)}`;
-  await toBuyer(order, { type: 'payment_refunded', key, title, body: `It is back ${where}.` });
+  await toBuyer(order, { type: 'payment_refunded', key, title, body: [`It is back ${where}.`, more].filter(Boolean).join(' ') });
   await emailGuest(order, { subject: title, words: `${business.name} refunded ${shared.money(cents)} of your order ${order.order_number}. It is back ${where}.` });
 }
 
-module.exports = { helpChanged, refundChanged, giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+/** Support put a guest's mistyped address right: the link to their order goes to the new one. `order` as it is now. */
+async function addressCorrected(order) {
+  const business = await businessOf(order);
+  await emailGuest(order, { subject: `Your order from ${business.name}`,
+    words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
+}
+
+module.exports = { addressCorrected, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

@@ -582,7 +582,8 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     time_zone: zone,
     paused: found.paused ? { since: iso(found.paused), line: withDeals(found.checks ? PAUSED_WITH_CHECKS : PAUSED_LINE, found.deals) } : null,
     count: countOf(found),
-    empty: Boolean(done) && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
+    // Never while everything is paused: the button that resumes it stands on this page alone, also for what isn't on it (shop watches).
+    empty: Boolean(done) && !found.paused && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
     coming_up: comingUp,
     done_today: doneToday,
     done_problem: done ? null : DONE_UNREAD,
