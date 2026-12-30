@@ -106,6 +106,13 @@ data class ClaimForm(
         get() = listOf(city, state).filter { it.isNotBlank() }.joinToString(", ")
 }
 
+/** "joesbakery.com", "https://joes.shop/menu": something to open, not a name. */
+private val WEBSITE = Regex("^(https?://)?([a-z0-9-]+\\.)+[a-z]{2,}([/?#]\\S*)?$", RegexOption.IGNORE_CASE)
+
+/** Made from the website its owner pasted, not found on a list. */
+internal val BusinessFindResult.isFromWebsite: Boolean
+    get() = candidateId.startsWith("web:")
+
 /** The whole claim flow's state. */
 data class ClaimUiState(
     val page: ClaimPage = ClaimPage.Find,
@@ -120,6 +127,10 @@ data class ClaimUiState(
     val results: List<BusinessFindResult> = emptyList(),
     val searchError: String? = null,
     val sourcesDown: Boolean = false,
+    /** What was typed in the website box; until then it holds a website typed in the search box ([websiteShown]). */
+    val website: String? = null,
+    val readingWebsite: Boolean = false,
+    val websiteError: String? = null,
     // K2
     val picked: BusinessFindResult? = null,
     val pickedRefusal: ClaimRefusal? = null,
@@ -151,6 +162,9 @@ data class ClaimUiState(
     val publishError: String? = null,
     val alreadyPublished: Boolean = false,
 ) {
+    val websiteShown: String
+        get() = website ?: query.trim().takeIf { WEBSITE.matches(it) }.orEmpty()
+
     /** The proofs this result offers, fastest first, that the app can do. */
     val proofs: List<ClaimProof>
         get() = picked?.availableProofs.orEmpty().mapNotNull { ClaimProof.from(it) }.distinct()

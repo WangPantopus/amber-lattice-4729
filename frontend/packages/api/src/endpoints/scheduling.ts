@@ -823,9 +823,43 @@ export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
 }
 
+/** Only active requests attached to this signed-in customer. No host or guest lookup. */
+export interface MyWaitlistEntry {
+  id: string;
+  service_name: string | null;
+  business_name: string | null;
+  desired_from: string | null;
+  desired_to: string | null;
+  created_at: string;
+}
+
+export function getMyWaitlist() {
+  return get<{ waitlist: MyWaitlistEntry[] }>(`${BASE}/my-waitlist`);
+}
+
+export function leaveMyWaitlist(id: string) {
+  return post<{ waitlist: { id: string; status: "cancelled" } }>(
+    `${BASE}/my-waitlist/${encodeURIComponent(id)}/leave`,
+    {},
+  );
+}
+
 /** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
 export function openMyBooking(id: string) {
   return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
+}
+
+/** A private shortcut to a public host choice. No customer or booking ID is needed by the picker. */
+export function sameProviderFor(id: string) {
+  return get<{ option: {
+    booking_id: string;
+    updated_at: string;
+    page_slug: string;
+    event_type_id: string;
+    service_slug: string;
+    host_id: string;
+    host_name: string;
+  } | null }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/same-provider`);
 }
 
 // ─── Home: find-a-time, who's-free ──────────────────────────

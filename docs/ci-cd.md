@@ -55,7 +55,7 @@ requests restore that copy but never save their own, which no other pull request
 could use and which evicted the other caches. The build skips the index store and
 code coverage, which nothing in CI reads. Build and test timeouts are
 separate, and cancellation preserves diagnostics. Xcode 16.4/iOS 18.5 retain the
-existing snapshot contract. TestFlight archives use Xcode 26.2 to meet Apple's
+existing snapshot contract. TestFlight archives use Xcode 27.1 to meet Apple's
 current SDK upload requirement. UI tests are compiled but not executed on hosted
 simulators because the existing XCUITest injection issue is still unresolved;
 run them locally with `make test`. The pre-existing token-literal backlog is also
@@ -73,6 +73,63 @@ is slow and ran out of its own time limit when given the whole folder. One rule
 differs from a Mac: `line_length` ignores links, and only a Mac counts an email
 address or a bare `pantopus.com` as one, so a line over 140 characters that passes
 `make lint` because of an address fails in CI. Split it.
+
+## How long an iPhone release takes
+
+`ios-beta.yml`, measured from its logs (minutes, on GitHub's `xcode-27` runner: 3 cores, 7 GB):
+
+| Part | 2.2.0 | 2.3.0 | 3.0.0, December 27 |
+|---|---|---|---|
+| Swift files in the app | 2,653 | 2,902 | 3,843 |
+| Tools and signing files | 2 | 3 | 2 |
+| Fetching Swift packages | 5 | 7 | 5 |
+| Compiling | 38 | 49 | 66 |
+| Symbols, signing, export | 3 | 3 | hung at signing |
+| Sending to Apple | 1.5 | 11.5 | |
+| Apple's processing | 4 | 4 | |
+| Whole job | 53 | 77 | about 90, had it finished |
+
+The compile grows with the number of files, roughly a minute for every 60. No file is compiled twice: the compiler works
+in batches, and a warning can be printed by more than one of them. The batches are 50 files (`project.yml`), which is
+less work than Xcode's 25 and takes little more memory.
+
+Each limit, beside the longest that part has been measured at:
+
+| Limit | Set to | Longest measured |
+|---|---|---|
+| Whole job | 350 min (GitHub allows 360) | about 90 |
+| Build and sign | 210 min | 75 |
+| Build prints nothing | 15 min | 4 |
+| Upload to TestFlight, with one more try | 75 min | 16 |
+| Upload prints nothing | 30 min | 11.5 |
+| Signing keychain | never locks | it locked after 60 min until 3.0.0 |
+| Apple's API token | 20 min at most (Apple's rule) | made again for the upload; fastlane renews it when it runs out |
+
+When the build passes 100 minutes, look at this table again before the next release needs it.
+
+**What runs out next is memory, not time.** One compiler process (`SwiftEmitModule`) reads the declarations of the
+whole app and needs 6.4 GB, on a runner with 7 GB. Two thirds of a sample of its work was the compiler sorting its list of files
+again after each expanded macro (`@Observable`), so it grows faster than the app. No setting turns only that off. When
+it no longer fits, build on the founder's Mac, or split the app into modules.
+
+**The founder's decision, December 27, 2026:** releases stay on GitHub's free Mac, and nothing is paid for a bigger one.
+When GitHub isn't available, the founder's own Mac builds the release with `scripts/local-release.sh`. It is not
+connected to GitHub as a runner: the repository is public.
+
+- **It hangs.** `scripts/run-watched.rb` stops a build or upload that has gone quiet, names the program it was in, and
+  the run shows the end of Xcode's own log.
+- **The upload fails.** The finished `.ipa` is kept first, for 7 days. "Re-run failed jobs" uploads it without
+  compiling. The repository is public, and anybody signed in to GitHub can download a public repository's artifacts,
+  so the file is locked (`scripts/seal-build.rb`, AES-256 with a key made from the App Store Connect API key). Never add
+  the plain `.ipa`, its symbols or `gym`'s log file as an artifact.
+- **It says TestFlight already has the build number.** An earlier try got through, or another build took the number.
+  In the second case start a new run: re-running keeps the old number.
+- **It gets no Mac.** `ios-beta-wait.yml` turns red after 30 minutes, and GitHub emails whoever pushed the tag. The
+  release itself keeps waiting.
+- **GitHub can't do it.** Build on the founder's Mac: [the iOS guide](../frontend/apps/ios/CLAUDE.md), "Releases".
+
+Swift packages aren't cached for releases: the copy is about 3.7 GB, the repository is already at GitHub's 10 GB cache
+limit, and it would save 5 minutes. Compiled files aren't cached either: a store build starts clean.
 
 ## Deployment sequence
 
@@ -388,6 +445,8 @@ read-only repository permissions and keep deployment secrets out of PR jobs.
   TestFlight's newest build of X.Y.Z, with the metadata and screenshots under
   `fastlane/`, without rebuilding; a CI run on an `ios-vX.Y.Z` tag would take the
   version from the tag.
+  How long it takes, what stops it and what to do when it fails:
+  [How long an iPhone release takes](#how-long-an-iphone-release-takes).
 - Android: `android-v*` tags or manual dispatch use `android-release`. Configure
   `ANDROID_KEYSTORE_BASE64`, `PANTOPUS_KEYSTORE_PASSWORD`, `PANTOPUS_KEY_ALIAS`,
   `PANTOPUS_KEY_PASSWORD`, `PLAY_STORE_SERVICE_ACCOUNT_JSON`,

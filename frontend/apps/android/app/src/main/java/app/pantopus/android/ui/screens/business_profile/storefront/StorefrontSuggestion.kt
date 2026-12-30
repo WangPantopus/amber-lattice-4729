@@ -9,7 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.orders.BagLine
+import app.pantopus.android.data.orders.PriceMove
 import app.pantopus.android.data.orders.StorefrontBag
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.theme.PantopusColors
 
 /**
@@ -37,6 +39,8 @@ sealed interface SuggestedStep {
         /** Null with only a part of it: the price was for all of it. */
         val seenCents: Int?,
         override val missing: String?,
+        /** Of an earlier order: what costs something else by now. */
+        val priceMove: PriceMove? = null,
     ) : SuggestedStep
 
     /** Nothing of it can be ordered: the menu. */
@@ -46,10 +50,11 @@ sealed interface SuggestedStep {
 }
 
 /** The ids of the things [this] is about. */
-internal fun StorefrontOpening.wantedIds(): List<String> = if (prefill == null) listOfNotNull(itemId) else StorefrontPrefill.ids(prefill)
+internal fun StorefrontOpening.wantedIds(): List<String> =
+    again?.map { it.itemId } ?: if (prefill == null) listOfNotNull(itemId) else StorefrontPrefill.ids(prefill)
 
 internal fun StorefrontContent.suggestedStep(opening: StorefrontOpening): SuggestedStep =
-    if (opening.prefill == null) stepForOne(opening) else stepForBag(opening)
+    if (opening.prefill == null && opening.again == null) stepForOne(opening) else stepForBag(opening)
 
 private fun StorefrontContent.named(id: String): StorefrontItem? = items.firstOrNull { it.id.equals(id, ignoreCase = true) }
 
@@ -60,23 +65,78 @@ private fun StorefrontContent.stepForOne(opening: StorefrontOpening): SuggestedS
 }
 
 private fun StorefrontContent.stepForBag(opening: StorefrontOpening): SuggestedStep {
-    val wanted = opening.wantedIds()
-    val lines = StorefrontPrefill.lines(opening.prefill, items)
+    // A list that can't be read asks for nothing, and the page opens as it would without.
+    val wanted = opening.wantedIds().distinct().ifEmpty { return SuggestedStep.Menu(null) }
+    val lines = opening.again?.mapNotNull(::asSoldNow) ?: StorefrontPrefill.lines(opening.prefill, items)
     val gone = wanted.filter { id -> lines.none { it.itemId.equals(id, ignoreCase = true) } }
     val lost = gone.singleOrNull()?.let(::named)
     // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
-    val otherChoices = lost?.canAdd == true
     if (lines.isEmpty() && lost?.canAdd == true && lost.choices.isNotEmpty()) return SuggestedStep.Choose(lost)
-    val missing =
-        when {
-            gone.isEmpty() && lines.isNotEmpty() -> null
-            gone.size > 1 -> "Some of that isn't available any more."
-            otherChoices -> "${lost?.name} has other choices now. Add it from the menu."
-            else -> notAvailable(lost)
-        }
+    val missing = if (gone.isEmpty()) null else missingWords(gone, opening.again.orEmpty())
     if (lines.isEmpty()) return SuggestedStep.Menu(missing)
-    return SuggestedStep.Bag(lines, opening.suggested?.seenCents.takeIf { gone.isEmpty() }, missing)
+    return SuggestedStep.Bag(lines, opening.suggested?.seenCents.takeIf { gone.isEmpty() }, missing, movedSince(opening.again.orEmpty()))
 }
+
+private fun StorefrontItem.offers(optionIds: List<String>): Boolean =
+    choices.flatMap { it.options.orEmpty() }.map { it.id }.containsAll(optionIds)
+
+/** An earlier order's thing as it is sold now; null when it isn't. Choices it has no more stay: the bag offers "Choose again". */
+private fun StorefrontContent.asSoldNow(line: BagLine): BagLine? {
+    val item = named(line.itemId)?.takeIf { it.canAdd } ?: return null
+    if (item.offers(line.optionIds)) return item.line(line.optionIds.toSet(), line.note.orEmpty(), line.quantity)
+    return line.copy(name = item.name, unitCents = item.priceCents ?: line.unitCents, imageUrl = item.imageUrl)
+}
+
+/** Which of an earlier order's things have another price by now, options included; null when none has. */
+private fun StorefrontContent.movedSince(then: List<BagLine>): PriceMove? {
+    val moved =
+        then.mapNotNull { was ->
+            val now = asSoldNow(was)?.takeIf { named(was.itemId)?.offers(was.optionIds) == true } ?: return@mapNotNull null
+            val before = was.unitCents + was.modifiersCents
+            val cents = now.unitCents + now.modifiersCents
+            if (cents == before) null else "${now.name} is ${MoneyText.money(cents)}" to MoneyText.money(before)
+        }
+    val (first, before) = moved.firstOrNull() ?: return null
+    if (moved.size == 1) return PriceMove("$first now", "It was $before when you ordered it.")
+    return PriceMove("${moved.size} prices changed since you ordered", moved.joinToString(" ") { (now, was) -> "$now, it was $was." })
+}
+
+/** What can't go in the bag as the link asks, by name where the shop still shows it, or where the earlier order ([then]) had one. */
+private fun StorefrontContent.missingWords(
+    gone: List<String>,
+    then: List<BagLine>,
+): String {
+    val changed = gone.mapNotNull(::named).filter { it.canAdd }.map { it.name }
+    val off = gone.filter { named(it)?.canAdd != true }.mapNotNull { id -> named(id)?.name ?: then.firstOrNull { it.itemId == id }?.name }
+    val unnamed = gone.size - changed.size - off.size
+    val lost =
+        when {
+            off.isNotEmpty() -> "${listed(off, unnamed)} ${if (off.size + unnamed > 1) "aren't" else "isn't"} available any more."
+            unnamed > 1 -> "$unnamed of those things aren't available any more."
+            unnamed == 1 && gone.size > 1 -> "One of those things isn't available any more."
+            unnamed == 1 -> notAvailable(null)
+            else -> null
+        }
+    val other =
+        when (changed.size) {
+            0 -> null
+            1 -> "${changed.single()} has other choices now. Add it from the menu."
+            else -> "${listed(changed)} have other choices now. Add them from the menu."
+        }
+    return listOfNotNull(lost, other).joinToString(" ")
+}
+
+/** "Jam", "Jam and eggs", "Jam, eggs and 2 more": the first three by name, the rest counted. */
+private fun listed(
+    things: List<String>,
+    unnamed: Int = 0,
+): String {
+    val rest = (things.size - NAMED).coerceAtLeast(0) + unnamed
+    val shown = things.take(NAMED) + listOfNotNull("$rest more".takeIf { rest > 0 })
+    return if (shown.size > 1) "${shown.dropLast(1).joinToString(", ")} and ${shown.last()}" else shown.single()
+}
+
+private const val NAMED = 3
 
 /** Sold out it still has its name; off the menu it can't be read any more. */
 private fun notAvailable(item: StorefrontItem?): String = "${item?.name ?: "That"} isn't available any more."

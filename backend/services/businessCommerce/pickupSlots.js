@@ -227,7 +227,7 @@ function asked(body) {
 /**
  * Whether the time asked for is a slot this order can have now. Answers { slot } or { refusal } (a 409 the caller
  * raises, or lists as a preview warning). `slot`: { scheduled_for_at, pickup_window_end_at, timezone, text,
- * accept_deadline_at }. `prepMinutes`: what this bag takes to prepare. Whether the slot is full is not asked here.
+ * accept_deadline_at, accept_within_minutes: how long the shop has, where its time runs from the order }. `prepMinutes`: what this bag takes to prepare. Whether the slot is full is not asked here.
  */
 async function check({ businessUserId, settings, location, want, prepMinutes, nowMs = Date.now() }) {
   if (!settingsOf.scheduleView(settings).scheduled_pickup_enabled) return { refusal: slotUnavailable('scheduling_off') };
@@ -244,10 +244,14 @@ async function check({ businessUserId, settings, location, want, prepMinutes, no
   if (!inside || (startMs - inside.start) % step !== 0) return { refusal: slotUnavailable('not_a_slot') };
   const deadline = deadlineIn({ open, settings, zone, scheduledMs: startMs, prepMinutes, nowMs });
   if (deadline === null) return { refusal: slotUnavailable('too_soon') };
+  // An open shop answers within so many minutes of the order; else by a time that stands still, from its next opening or before it is prepared.
+  const later = nowMs + 5 * MINUTE;
+  const stands = deadlineIn({ open, settings, zone, scheduledMs: startMs, prepMinutes, nowMs: later }) === deadline;
   return {
     slot: {
       scheduled_for_at: iso(startMs), pickup_window_end_at: iso(startMs + step), timezone: zone,
       text: pickupText(startMs, startMs + step, zone), accept_deadline_at: iso(deadline),
+      accept_within_minutes: stands ? null : Math.round((deadline - nowMs) / MINUTE),
     },
   };
 }

@@ -39,6 +39,7 @@ const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
 const TAKEN = new Set([...invoicePayments.PAID_STATES, PAYMENT_STATES.REFUNDED_FULL, PAYMENT_STATES.DISPUTED]);
+const KEPT = new Set([PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.TRANSFER_SCHEDULED, PAYMENT_STATES.TRANSFER_PENDING, PAYMENT_STATES.TRANSFERRED]);
 const RELEASED_ORDER = ['declined', 'cancelled', 'expired'];
 const CHECKOUT_COUPON_MINUTES = 30;
 const AUTO_REFUND_ATTEMPTS = 3;
@@ -124,6 +125,12 @@ async function holdCoupon(payment, minutes = CHECKOUT_COUPON_MINUTES) {
   if (!couponOf(payment)) return { ok: true };
   const kept = await coupons().reserve({ redemptionId: couponOf(payment), paymentIntentId: payment.stripe_payment_intent_id, holdMinutes: minutes });
   if (kept.ok) return { ok: true };
+  if (kept.error === 'redeemed') {
+    // Used up by this very payment (two taps on Accept at once, or a repeat): it is this order's, and nobody else has it.
+    const row = await coupons().readRedemption(couponOf(payment)).catch(() => undefined);
+    if (row === undefined) return { ok: false, reason: 'unavailable' };
+    if (row?.payment_id === payment.id) return { ok: true };
+  }
   return { ok: false, reason: { redeemed: 'already_redeemed', in_use: 'in_use', expired: 'expired', unavailable: 'unavailable' }[kept.error] || 'not_applicable' };
 }
 
@@ -164,6 +171,13 @@ async function capture(order, { stillPlaced }) {
 }
 
 const wasTaken = (status) => TAKEN.has(status);
+/** Whether the order's card is being charged at this moment, or was. */
+async function isCharging(order) {
+  const status = (await readPayment(order.payment_id))?.payment_status;
+  return status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(status);
+}
+/** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
+const isKept = (status) => KEPT.has(status);
 
 /**
  * What follows the charge of an accepted order, each step safe to repeat: the card fee's share, the coupon used up,
@@ -222,10 +236,17 @@ function uuidFrom(key) {
  *   - captured: refunded in full, once (a fixed request id per attempt, up to three, then a person is told).
  * Answers 'released', 'refunded', 'pending' or 'none'. Never throws.
  */
-async function settleClosed(order) {
+const settleClosed = async (order) => (await settleEnded(order)).card;
+
+/** The same, answering both halves: { card: as settleClosed, restBack: whether its reward and gift card money are all back }. Never throws. */
+async function settleEnded(order) {
   // Its reward, its gift card's hold (or the tender itself, once taken) and the stamp it earned go back first,
   // whether or not a card was ever asked for anything (Phase C1; never throws, and safe to repeat).
-  await tender().settleClosed(order);
+  const restBack = await tender().settleClosed(order);
+  return { card: await settleCard(order), restBack };
+}
+
+async function settleCard(order) {
   try {
     if (!order.payment_id || !RELEASED_ORDER.includes(order.status)) return 'none';
     let payment = await readPayment(order.payment_id);
@@ -388,15 +409,23 @@ async function onCanceled(payment) {
  */
 async function onRefundRecorded(payment) {
   try {
-    if (!isOrderPayment(payment) || payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) return;
+    if (!isOrderPayment(payment)) return;
     const order = await orderOf(payment);
     if (!order) return;
+    if (payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) { await tender().afterSomeRefund(order); return; }
     // Cancelling it also puts back what a gift card paid of it (orders.cancelRefunded).
     if (['accepted', 'preparing', 'ready'].includes(order.status)) await orders().cancelRefunded(order);
     // All of the order's money is back once its gift card's part is too: the stamp it earned is taken back.
     const giftPaid = order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
     const giftBack = giftPaid > 0 ? (await tender().refundedOf([order])).get(order.id) || 0 : 0;
-    if (giftBack >= giftPaid) await tender().afterFullRefund(order);
+    // The shop chose, with this very refund, to give the punch-card reward back too. A refund nobody chose for (a dispute, the
+    // bank, an app that doesn't ask) leaves it used. When that can't be read, the sweeper asks (orderTender.sweepRewardsBack), and until
+    // then nothing is written that could push the reward's entry out.
+    const chosen = tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment, order).catch(() => null);
+    if (chosen) await tender().afterRefundWithReward(order);
+    else if (giftBack < giftPaid) await tender().afterSomeRefund(order);
+    else if (chosen === null) await tender().takeKnownStamp(order, { orCome: false, payment });
+    else await tender().afterFullRefund(order, payment);
   } catch (err) {
     logger.warn('orderPayments.refunded_order_not_closed', { paymentId: payment?.id, error: err.message });
   }
@@ -431,7 +460,14 @@ async function releasable(payment, nowMs = Date.now()) {
   return false;
 }
 
+/** What the notice of a refund that was to give a reward back adds: that it is back, or nothing. Never throws. */
+async function rewardBackWords(payment) {
+  const order = await orderOf(payment).catch(() => null);
+  return require('../businessMoney/refunds').isPaymentOfOrder(payment, order) ? tender().rewardBackWords(order) : '';
+}
+
 module.exports = {
-  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, afterCaptured,
-  settleClosed, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
+  rewardBackWords,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept, afterCaptured,
+  settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };

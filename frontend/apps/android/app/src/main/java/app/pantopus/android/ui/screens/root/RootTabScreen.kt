@@ -4212,6 +4212,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 pending.itemRoute()?.let(navController::openOnce)
                 DeepLinkRouter.consume()
             }
+            // A held card's page, over the Marketplace while this build has it.
+            is DeepLinkRouter.Destination.ListingHandover -> {
+                if (LaunchFeatures.marketplace) tabFirst(PantopusRoute.Marketplace)
+                navController.openOnce(HandoverPages.handover(pending.id, pending.offerId))
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.Listing -> {
                 tabFirst(PantopusRoute.Marketplace)
                 navController.navigate(ChildRoutes.listingDetail(pending.id))
@@ -4552,7 +4558,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // Crew Day: an invitation, the person's own visit, their list, or asking for a day.
             is DeepLinkRouter.Destination.CrewDayInvitation -> {
-                navController.openCrewDayInvitation(pending.code)
+                navController.openCrewDayInvitation(pending.code, pending.via)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.CrewDayVisit -> {

@@ -23,11 +23,13 @@ const { geoCache } = require('../../utils/geoCache');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { fold } = require('../businessCatalog/format');
 const businessGroups = require('../businessCatalog/groups');
+const { AROUND_M } = require('../businessCatalog');
 const { businessesByText } = require('../businessDiscovery/textSearch');
 const { TERRITORIES } = require('../../utils/usState');
 const geoProvider = require('../geo');
 const { sameBusiness, besides, shown } = require('./closest');
 const reads = require('./reads');
+const { headquartersListings } = require('./search');
 const searchWords = require('./searchWords');
 
 const MAX_LIMIT = 15;
@@ -254,12 +256,33 @@ async function listingSuggestions({ q, center, view, groups, openNow, patient, n
 /**
  * Every listing that answers what was typed, best first, as the search has them (CONTRACT.md §7): Universal Search's
  * (GET /api/businesses/discover). `businesses`: the ones on Pantopus found by the same words (find_businesses_by_text),
- * whose own listing isn't shown beside them.
+ * whose own listing isn't shown beside them. A well-known company leads with its own places around the person, then its
+ * headquarters, however far: "google" is Google before Google Fiber's shop.
  */
 async function listingsFor({ q, center = null, businesses = [], limit = 20, now = new Date() }) {
   const found = await reads.listingsMatching({ q, center, loose: true, want: Math.max(30, limit), patient: true, now });
-  return bestFirst(besides(found.listings, businesses), { readings: [...new Set([q, found.meant])].map((text) => readTyped(text)) }).slice(0, limit)
-    .map(({ listing }) => shown(listing));
+  const best = bestFirst(besides(found.listings, businesses), { readings: [...new Set([q, found.meant])].map((text) => readTyped(text)) })
+    .map(({ listing }) => listing);
+  return (await ledByHeadquarters(best, { q, center, businesses, limit, now })).slice(0, limit).map(shown);
+}
+
+/**
+ * Listings with a well-known company's own around `center` first, then its headquarters, then the others as they were: the
+ * same list when what was typed is no such company. The headquarters are the rows with `headquarters: true`.
+ */
+async function ledByHeadquarters(best, { q, center = null, businesses = [], limit = 20, now = new Date() }) {
+  try {
+    const { listings, isOwn } = await headquartersListings({ q, center, now });
+    const seats = besides(listings, businesses);
+    if (!seats.length) return best;
+    const others = best.filter((one) => !seats.some((seat) => seat.id === one.id));
+    const around = new Set(center ? others.filter((one) => (one.rank_m ?? one.distance_m ?? Infinity) <= AROUND_M && isOwn(one.name))
+      .slice(0, Math.max(0, limit - seats.length)) : []);
+    return [...around, ...seats, ...others.filter((one) => !around.has(one))];
+  } catch (err) {
+    logger.warn('business_map.headquarters_failed', { error: err.message });
+    return best;
+  }
 }
 
 /**
@@ -527,4 +550,4 @@ async function suggest({
   };
 }
 
-module.exports = { suggest, listingsFor, placesToTag, searchAddressSuggestions, nearestFirst };
+module.exports = { suggest, listingsFor, ledByHeadquarters, placesToTag, searchAddressSuggestions, nearestFirst };

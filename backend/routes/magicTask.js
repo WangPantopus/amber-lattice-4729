@@ -43,11 +43,60 @@ const {
   gigScheduleError,
   GIG_SCHEDULE_FIELDS,
 } = require('../utils/moduleSchemas');
-const { fanoutUrgentTask } = require('../services/urgentFanoutService');
+const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
+const { clinicalDirectoryMessage } = require('../utils/clinicalDirectory');
 const { adultRefusal } = require('../services/gigEligibility');
+
+// Pass only authored wording, in order, so a phrase split across fields is
+// still recognized. No locations, upload URLs, user IDs or payment details.
+function taskWords(draft) {
+  if (!draft || typeof draft !== 'object') return [];
+  const { care_details: care, logistics_details: logistics, event_details: event, urgent_details: urgent } = draft;
+  const words = [
+    draft.title, draft.description, draft.scope_description, draft.special_instructions, draft.access_notes,
+    draft.pickup_notes, draft.dropoff_notes, draft.pricing_notes, draft.license_type, draft.language_preference,
+    care?.agesOrDetails, care?.specialNeeds, care?.emergencyNotes, care?.languagePreference,
+    logistics?.vehicleType, logistics?.accessInstructions, event?.dressCode, event?.venueDetails,
+    urgent?.roadsideVehicleNotes, urgent?.pickupDropoffMode, draft.remote_details?.fileFormat,
+  ];
+  for (const list of [draft.tags, draft.required_tools, logistics?.toolsNeeded]) {
+    if (Array.isArray(list)) for (const word of list) words.push(word);
+  }
+  if (Array.isArray(draft.items)) {
+    for (const item of draft.items) words.push(item?.name, item?.notes, item?.preferredStore);
+  }
+  words.push(draft.category, draft._rawText);
+  return words;
+}
+
+// Before AI accounting, fallback parsing, validation logs or storage. The
+// directory does not receive the request as a search or start a conversation.
+function ordinaryTaskOnly(req, res, next) {
+  const body = req.body || {};
+  const words = [body.text, body.label, ...taskWords(body.draft), ...taskWords(body.template), ...taskWords(body.ai_draft_json)]
+    .filter((word) => typeof word === 'string' && word.trim());
+  // Also check fields separately. The end of one field and the start of
+  // another can accidentally form a product name exempted by the policy.
+  let message = clinicalDirectoryMessage(words.join(' '));
+  for (const word of words) {
+    if (message) break;
+    message = clinicalDirectoryMessage(word);
+  }
+  if (!message) return next();
+  res.set('Cache-Control', 'private, no-store');
+  return res.status(422).json({ code: 'DIRECTORY_ONLY', error: message });
+}
+
+// Older clients echo the original suggestion, including wording since removed
+// by the poster. The Task detail page uses only its numeric price range.
+function budgetSuggestion(echo) {
+  const { min, max } = echo?.budget_range || {};
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < min || max > 10000) return null;
+  return { budget_range: { min, max } };
+}
 
 // ── Undo window duration (ms) ────────────────────────────────
 const UNDO_WINDOW_MS = 10_000; // 10 seconds
@@ -195,22 +244,11 @@ function normalizeMagicPostLocation(location) {
   };
 }
 
-function mapPrivacyToEnum(privacyLevel) {
-  switch (privacyLevel) {
-    case 'exact_immediately': return 'exact_place';
-    case 'approx': return 'neighborhood_only';
-    case 'exact_after_accept':
-    default: return 'approx_area';
-  }
-}
-
-function mapPrivacyToReveal(privacyLevel) {
-  switch (privacyLevel) {
-    case 'exact_immediately': return 'public';
-    case 'approx': return 'never_public';
-    case 'exact_after_accept':
-    default: return 'after_assignment';
-  }
+// Older drafts may send exact_immediately. A draft is never permission to publish a street address.
+function taskLocationPrivacy(location, privacyLevel) {
+  if (!location) return { location_precision: 'none', reveal_policy: 'never_public' };
+  if (privacyLevel === 'approx') return { location_precision: 'neighborhood_only', reveal_policy: 'never_public' };
+  return { location_precision: 'approx_area', reveal_policy: 'after_assignment' };
 }
 
 // ── SMART TEMPLATES LIBRARY (static, no auth required) ──────
@@ -359,7 +397,7 @@ router.get('/templates/library', (_req, res) => {
 // any of them the plain parser answers, as POST /basic-draft does, so the composer always gets a draft.
 const withPlainFallback = (req, _res, next) => { req.aiDraftFallback = true; next(); };
 
-router.post('/magic-draft', verifyToken, withPlainFallback, aiDraftLimiter, validate(magicDraftSchema), async (req, res) => {
+router.post('/magic-draft', verifyToken, ordinaryTaskOnly, withPlainFallback, aiDraftLimiter, validate(magicDraftSchema, { hide: ['text', 'context', 'attachmentUrls'] }), async (req, res) => {
   const { text, context, attachmentUrls } = req.body;
   const userId = req.user.id;
 
@@ -416,7 +454,7 @@ router.post('/magic-draft', verifyToken, withPlainFallback, aiDraftLimiter, vali
  * POST /api/gigs/basic-draft
  * Generate a draft using only the deterministic parser (no AI).
  */
-router.post('/basic-draft', verifyToken, validate(magicDraftSchema), async (req, res) => {
+router.post('/basic-draft', verifyToken, ordinaryTaskOnly, validate(magicDraftSchema, { hide: ['text', 'context', 'attachmentUrls'] }), async (req, res) => {
   const { text, context } = req.body;
   const userId = req.user.id;
 
@@ -435,11 +473,11 @@ router.post('/basic-draft', verifyToken, validate(magicDraftSchema), async (req,
  * The gig is inserted immediately but with undo_expires_at set.
  * During the undo window, the gig won't appear in search/feed.
  */
-router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, res) => {
+router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSchema, { hide: ['draft', 'text', 'location', 'ai_draft_json'] }), async (req, res) => {
   const { text, draft, location, beneficiary_user_id, source_flow, engagement_mode, task_format, ai_confidence, ai_draft_json } = req.body;
   const userId = req.user.id;
 
-  logger.info('Magic post', { userId, title: draft.title, source_flow });
+  logger.info('Magic post', { userId, source_flow });
 
   // As on POST /api/gigs: a chosen start or deadline must still be ahead, and the window must end after it starts.
   const scheduleError = gigScheduleError(draft, draft, { ...GIG_SCHEDULE_FIELDS, time_window_end: 'deadline' });
@@ -564,8 +602,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
         ? formatLocationForDB(approx.latitude, approx.longitude)
         : null,
       // Privacy
-      location_precision: normalizedLocation ? mapPrivacyToEnum(draft.privacy_level) : 'none',
-      reveal_policy: normalizedLocation ? mapPrivacyToReveal(draft.privacy_level) : 'never_public',
+      ...taskLocationPrivacy(normalizedLocation, draft.privacy_level),
       visibility_scope: 'city',
       radius_miles: 10,
       // Policy defaults
@@ -584,7 +621,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       // explicit null skips the column default, so default it here as gigs.js does.
       task_format: task_format || 'in_person',
       ai_confidence: ai_confidence || null,
-      ai_draft_json: ai_draft_json || null,
+      ai_draft_json: budgetSuggestion(ai_draft_json),
       // Task archetype + module fields
       task_archetype: draft.task_archetype || null,
       starts_asap: draft.starts_asap ?? false,
@@ -636,8 +673,8 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     const rows = jobScope.requirementRows(gig);
     if (rows) Object.assign(postedGig, { requirements: rows, scope_version: scopeVersion });
 
-    // ── Compute nearby helpers + urgent fanout in parallel (with timeout) ──
-    const locationCoords = normalizedLocation
+    // Proximity cannot establish who is available for an urgent request.
+    const locationCoords = normalizedLocation && hasOrdinaryTiming(gigData)
       ? { latitude: normalizedLocation.latitude, longitude: normalizedLocation.longitude }
       : null;
 
@@ -647,9 +684,6 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
       alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
     }
-
-    let nearbyHelpers = null;
-    let notifiedCount = 0;
 
     const HELPER_COUNT_TIMEOUT = 2000;
 
@@ -681,25 +715,10 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       }
     })();
 
-    const fanoutPromise = (gigData.is_urgent || gigData.starts_asap)
-      ? fanoutUrgentTask(gig.id, gigData, userId, locationCoords)
-      : Promise.resolve(0);
-
     const timeoutPromise = new Promise((resolve) =>
-      setTimeout(() => resolve('timeout'), HELPER_COUNT_TIMEOUT),
+      setTimeout(() => resolve(null), HELPER_COUNT_TIMEOUT),
     );
-
-    const [helpersResult, fanoutResult] = await Promise.allSettled([
-      Promise.race([nearbyHelpersPromise, timeoutPromise]),
-      Promise.race([fanoutPromise, timeoutPromise]),
-    ]);
-
-    if (helpersResult.status === 'fulfilled' && helpersResult.value !== 'timeout') {
-      nearbyHelpers = helpersResult.value;
-    }
-    if (fanoutResult.status === 'fulfilled' && fanoutResult.value !== 'timeout' && typeof fanoutResult.value === 'number') {
-      notifiedCount = fanoutResult.value;
-    }
+    const nearbyHelpers = await Promise.race([nearbyHelpersPromise, timeoutPromise]);
 
     // Increment user's magic task post count (non-critical if this fails).
     try {
@@ -750,7 +769,8 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
         can_undo: true,
       },
       nearby_helpers: nearbyHelpers,
-      notified_count: notifiedCount,
+      // No notification has been confirmed while the post can still be undone.
+      notified_count: 0,
     });
   } catch (err) {
     if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code });
@@ -790,30 +810,26 @@ router.post('/:gigId/undo', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'This task does not have an undo window' });
     }
 
-    const expiresAt = new Date(gig.undo_expires_at);
-    if (Date.now() > expiresAt.getTime()) {
-      return res.status(400).json({ error: 'Undo window has expired' });
-    }
-
     // Must still be in open status
     if (gig.status !== 'open') {
       return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
     }
 
-    // Delete the gig, only while it is still open: a task accepted since the read above stays.
-    const { data: deleted, error: deleteError } = await supabaseAdmin
-      .from('Gig')
-      .delete()
-      .eq('id', gigId)
-      .eq('status', 'open')
-      .select('id');
+    // The time to undo can end between the read and the delete. Use the same database
+    // clock as publication, with the original cutoff and creator still in place.
+    const removal = supabaseAdmin.from('Gig').delete()
+      .eq('id', gigId).eq('status', 'open').is('accepted_by', null)
+      .eq('undo_expires_at', gig.undo_expires_at).gt('undo_expires_at', 'now');
+    const { data: deleted, error: deleteError } = await (gig.created_by
+      ? removal.eq('created_by', userId)
+      : removal.is('created_by', null).eq('user_id', userId)).select('id');
 
     if (deleteError) {
       logger.error('Undo delete error', { error: deleteError.message, gigId, userId });
       return res.status(500).json({ error: 'Failed to undo task' });
     }
-    if (!Array.isArray(deleted) || deleted.length === 0) {
-      return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
+    if (!Array.isArray(deleted) || deleted.length !== 1 || deleted[0].id !== gig.id) {
+      return res.status(400).json({ error: 'The undo window ended or the task changed. Check the task before trying again.' });
     }
 
     logger.info('Magic task undone', { gigId, userId });
@@ -857,7 +873,7 @@ router.get('/templates/saved', verifyToken, async (req, res) => {
  * POST /api/gigs/templates/saved
  * Save a new task template.
  */
-router.post('/templates/saved', verifyToken, validate(savedTemplateSchema), async (req, res) => {
+router.post('/templates/saved', verifyToken, ordinaryTaskOnly, validate(savedTemplateSchema, { hide: ['label', 'template'] }), async (req, res) => {
   const userId = req.user.id;
   const { label, home_id, template } = req.body;
 

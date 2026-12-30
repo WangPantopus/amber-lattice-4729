@@ -75,6 +75,48 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/requests/\(requestId)/withdraw", body: [String: String]())
     }
 
+    static func homeSave(visit id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(visit(id))/home-save")
+    }
+
+    static func saveToHome(visit id: String, showsPrice: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/home-save", body: ["show_price": showsPrice])
+    }
+
+    // MARK: A street's request
+
+    /// One request, as its own home, one that joined or a neighbor reads it. Route `backend/routes/crewDays.js`, `/requests/:id`.
+    static func request(_ id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/requests/\(id)")
+    }
+
+    static func change(request id: String, _ change: CrewDayRequestChange) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/change", body: change)
+    }
+
+    /// "Count me in", for one home. It books, holds and charges nothing.
+    static func join(request id: String, homeId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: ["home_id": homeId])
+    }
+
+    /// Out again: for one home, or for all of theirs.
+    static func leave(request id: String, homeId: String?) -> Endpoint {
+        Endpoint(method: .delete, path: "\(base)/requests/\(id)/interest", query: homeId.map { ["home_id": $0] } ?? [:])
+    }
+
+    static func notInterested(request id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/not-interested", body: [String: String]())
+    }
+
+    /// `choose`, `change-mind`, `recommend` or `ask-again`: each answers with the whole request.
+    static func offer(_ id: String, _ step: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/\(step)", body: [String: String]())
+    }
+
+    static func recommend(offer id: String, _ isOn: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/recommend", body: ["on": isOn])
+    }
+
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
     static func read(visit id: String) -> Endpoint {
         Endpoint(method: .get, path: visit(id))
@@ -130,9 +172,15 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
     }
 
-    /// `POST /visits/:id/extra-answer`: for exactly the total it saw. Route `backend/routes/crewDays.js:100`.
-    static func answerExtra(visit id: String, extra: CrewDayExtraDTO, approve: Bool) -> Endpoint {
-        let answer = ExtraAnswer(id: extra.id, approve: approve, totalCents: extra.totalCents)
+    /// `POST /visits/:id/share-address`: whether the crew reads the house number while it works out a price.
+    static func shareAddress(visit id: String, isOn: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/share-address", body: ["on": isOn])
+    }
+
+    /// `POST /visits/:id/extra-answer`: for exactly the total it saw, with the visit's card or another one for the extra alone.
+    /// Route `backend/routes/crewDays.js:100`.
+    static func answerExtra(visit id: String, extra: CrewDayExtraDTO, approve: Bool, setupIntentId: String? = nil) -> Endpoint {
+        let answer = ExtraAnswer(id: extra.id, approve: approve, totalCents: extra.totalCents, setupIntentId: setupIntentId)
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
     }
 
@@ -144,6 +192,44 @@ enum CrewDayEndpoints {
     /// `POST /visits/:id/problem`. Route `backend/routes/crewDays.js:105`.
     static func problem(visit id: String, kind: String, note: String, photoPaths: [String]) -> Endpoint {
         Endpoint(method: .post, path: "\(visit(id))/problem", body: Problem(kind: kind, note: note, photoPaths: photoPaths))
+    }
+
+    /// The same with nothing said yet: it opens the case, and so pauses the charge, at once. What is wrong follows.
+    static func pause(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem", body: [String: String]())
+    }
+
+    /// `POST /visits/:id/problem-withdraw`: it was a mistake, and the time to look goes on.
+    static func takeBackProblem(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem-withdraw", body: [String: String]())
+    }
+
+    /// `POST /visits/:id/problem-answer`: yes or no to the crew's offer, for exactly the total it saw, or a hand from support.
+    static func answerOffer(visit id: String, offer: CrewDayProblemDTO.Offer?, answer: String) -> Endpoint {
+        let total = answer == "accept" && offer?.kind == "lower_price" ? offer?.totalCents : nil
+        return Endpoint(
+            method: .post,
+            path: "\(visit(id))/problem-answer",
+            body: OfferAnswer(offerId: offer?.id, answer: answer, totalCents: total),
+            timeout: 45
+        )
+    }
+
+    private struct OfferAnswer: Encodable {
+        let offerId: String?
+        let answer: String
+        let totalCents: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case answer
+            case offerId = "offer_id"
+            case totalCents = "total_cents"
+        }
+    }
+
+    /// `POST /visits/:id/problem-appeal`: support's decision looked at again, once.
+    static func appeal(visit id: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem-appeal", body: ["note": note])
     }
 
     /// `PUT /visits/:id/photos`: the photos for its price. Route `backend/routes/crewDays.js:106`.
@@ -160,10 +246,12 @@ enum CrewDayEndpoints {
         let id: String
         let approve: Bool
         let totalCents: Int
+        let setupIntentId: String?
 
         private enum CodingKeys: String, CodingKey {
             case id, approve
             case totalCents = "total_cents"
+            case setupIntentId = "setup_intent_id"
         }
     }
 

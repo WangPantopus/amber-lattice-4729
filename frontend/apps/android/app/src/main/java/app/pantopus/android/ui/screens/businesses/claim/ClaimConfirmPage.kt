@@ -76,7 +76,7 @@ internal fun ClaimConfirmPage(
     }
     HeadlineBlock("We filled in your page")
     SubcopyBlock(
-        state.form?.sourceSummary?.let { "From $it. Change anything before you publish." }
+        state.form?.sourceSummary?.let { "From ${it.replace("Your website", "your website")}. Change anything before you publish." }
             ?: "Check what your page says before you publish.",
     )
     val form = state.form
@@ -350,7 +350,7 @@ private fun HoursCard(
     if (!form.addHours) {
         ClaimCard(modifier = Modifier.testTag("businessClaim.hours")) {
             Text(
-                if (form.hoursSource == null) "No public record has your hours. Add them and your page shows them." else "Hours are off.",
+                if (form.hoursSource == null) "We didn’t find your hours. Add them and your page shows them." else "Hours are off.",
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,
                 modifier = Modifier.padding(vertical = Spacing.s2),

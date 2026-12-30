@@ -15,6 +15,7 @@ enum CrewDayTone {
         case "good": Theme.Color.success
         case "info": Theme.Color.info
         case "warn": Theme.Color.warning
+        case "error": Theme.Color.error
         default: Theme.Color.appTextSecondary
         }
     }
@@ -24,6 +25,7 @@ enum CrewDayTone {
         case "good": Theme.Color.successBg
         case "info": Theme.Color.infoBg
         case "warn": Theme.Color.warningBg
+        case "error": Theme.Color.errorBg
         default: Theme.Color.appSurfaceSunken
         }
     }
@@ -31,7 +33,7 @@ enum CrewDayTone {
     static func icon(_ tone: String) -> PantopusIcon {
         switch tone {
         case "good": .checkCircle
-        case "warn": .alertCircle
+        case "warn", "error": .alertCircle
         default: .info
         }
     }
@@ -145,9 +147,14 @@ struct CrewDayStateCard<Content: View>: View {
     /// The server's whole line, its verb included.
     var deadline: String?
     @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
+        // At the accessibility text sizes the words need the width that the icon would keep free under itself.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2))
+        layout {
             Icon(CrewDayTone.icon(tone), size: 20, color: CrewDayTone.ink(tone))
                 .padding(.top, 1)
                 .accessibilityHidden(true)
@@ -322,6 +329,20 @@ struct CrewDayChecks: View {
     }
 }
 
+/// Something said quietly beside its icon: what isn't open yet, or who sees this.
+struct CrewDayQuietLine: View {
+    let icon: PantopusIcon
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            CrewDayWords(text: text, isQuiet: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Labels with their values, one under the other at the largest text sizes.
 struct CrewDayRows: View {
     struct Row: Hashable {
@@ -410,6 +431,9 @@ struct CrewDayProblemNote: View {
             .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("crewDay.problem")
+            // It comes up away from what VoiceOver is reading: the button that was pressed.
+            .onAppear { AccessibilityNotification.Announcement(text).post() }
+            .onChange(of: text) { _, now in AccessibilityNotification.Announcement(now).post() }
         }
     }
 }

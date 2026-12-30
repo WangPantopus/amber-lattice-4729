@@ -24,7 +24,7 @@ const REACH_ROUND = 10;
 
 const RADIUS_MILES = [0.5, 1, 2, 3, 5];
 /** What a business can want from a mailing (the composer's first question; forecast.js has their words). */
-const GOALS = ['new_customers', 'bring_back', 'sell_item', 'fill_bookings', 'announce', 'update_customers'];
+const GOALS = ['new_customers', 'bring_back', 'sell_item', 'fill_bookings', 'announce', 'update_customers', 'sell_remaining'];
 /** Fewer homes than this say little about an offer: the results page says so, and "Draft it wider" looks for this many. */
 const ENOUGH_TO_JUDGE = 50;
 const METERS_PER_MILE = 1609.344;
