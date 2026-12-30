@@ -77,6 +77,7 @@ private struct CrewDayReservationOffer: View {
             if let crew = offer.crew { CrewDayCrewLine(crew: crew) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)")
             CrewDayWords(text: offer.needsText, isQuiet: true)
+            if let rain = offer.rainText, !rain.isEmpty { CrewDayWords(text: rain, isQuiet: true) }
             if offer.can?.reserve == true {
                 CrewDayChoice(
                     title: isMatch ? "This day is fine" : "This crew and day",

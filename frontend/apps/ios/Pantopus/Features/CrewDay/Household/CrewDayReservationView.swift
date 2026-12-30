@@ -130,8 +130,7 @@ private struct CrewDayReservationWords: View {
 
     /// A match may also be a day that is open already, so no crew's yes comes in between.
     private var permission: String {
-        if let words = preview.permissionText, !words.isEmpty { return words }
-        return preview.alternatives.count > 1
+        preview.alternatives.count > 1
             ? "As soon as one of these days has a place for you, the visit is yours. We don't ask you again."
             : "When the crew says yes, the visit is yours. We don't ask you again."
     }
@@ -152,6 +151,7 @@ private struct CrewDayReservationWords: View {
                 CrewDayWhen(text: one.whenText)
                 CrewDayRows(rows: rows(one))
                 CrewDayWords(text: one.consentText)
+                if let rain = one.rainText, !rain.isEmpty { CrewDayWords(text: rain, isQuiet: true) }
             }
             .crewDaySection(.leading, 1 + index)
         }
@@ -232,7 +232,10 @@ private struct CrewDayReservationStands: View {
                 ) }
                 if let ends = mine.endsText { CrewDayQuietLine(icon: .clock, text: ends) }
                 if mine.can?.change == true {
-                    CrewDayIconButton(title: "Change my reservation", icon: .pencil) { model.change() }
+                    CrewDayIconButton(
+                        title: mine.can?.renew == true ? "Keep or change my reservation" : "Change my reservation",
+                        icon: .pencil
+                    ) { model.change() }
                         .accessibilityIdentifier("crewDay.reservation.change")
                 }
                 if mine.can?.leave == true { leave }
@@ -257,7 +260,11 @@ private struct CrewDayReservationStands: View {
 
     private func agreed(_ words: String, to one: CrewDayReservationDTO.Alternative) -> some View {
         DisclosureGroup("The work and the words you agreed to") {
-            CrewDayWords(text: words).padding(.top, Spacing.s2)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                CrewDayWords(text: words)
+                if let rain = one.rainText, !rain.isEmpty { CrewDayWords(text: rain, isQuiet: true) }
+            }
+            .padding(.top, Spacing.s2)
         }
         .scaledFont(14)
         .tint(Theme.Color.appTextSecondary)

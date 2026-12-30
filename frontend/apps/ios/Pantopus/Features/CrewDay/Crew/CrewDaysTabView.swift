@@ -315,7 +315,7 @@ struct CrewDaysTabView: View {
                     text: offer.worksText ?? "You read it here once several homes with a listed price say this works."
                 )
             }
-            if let reserved = offer.reservedText, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
+            if let reserved = offer.reserved.text, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
             if let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
             let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
             if offer.can?.confirm == true || group != nil || (offer.canOpen && offer.isEnough) {

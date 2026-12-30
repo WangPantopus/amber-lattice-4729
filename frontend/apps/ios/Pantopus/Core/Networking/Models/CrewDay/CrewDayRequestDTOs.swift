@@ -237,7 +237,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     /// Enough homes said so for its own minimum.
     @Kept var isEnough: Bool
     /// "2+ homes have reserved", and the group that is with this crew now.
-    @KeptPart var reservedText: String?
+    var reserved: CrewDayReservedDTO
     @KeptPart var group: CrewDayGroupDTO?
     @Kept var canOpen: Bool
     @KeptPart var openText: String?
@@ -249,7 +249,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, status, crew, included, excluded, note, can, title, text, works, group
         case bookingOpen = "booking_open"
-        case reservedText = "reserved_text"
+        case reserved = "reserved_text"
         case bookingText = "booking_text"
         case openDay = "open_day"
         case isPooled = "pooled"
@@ -277,6 +277,27 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case chooseText = "choose_text"
         case askedAgain = "asked_again"
         case crewDayId = "crew_day_id"
+    }
+}
+
+/// Whether homes can reserve this offer at all, and how many did. One alone gives no number, so the text may be null: that
+/// it is in the answer already says that homes may be on the day the moment it opens.
+struct CrewDayReservedDTO: Decodable, Hashable {
+    var isPossible = false
+    var text: String?
+
+    init(isPossible: Bool = false, text: String? = nil) {
+        (self.isPossible, self.text) = (isPossible, text)
+    }
+
+    init(from decoder: any Decoder) throws {
+        (isPossible, text) = try (true, decoder.singleValueContainer().decode(String?.self))
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode(_: CrewDayReservedDTO.Type, forKey key: Key) throws -> CrewDayReservedDTO {
+        contains(key) ? CrewDayReservedDTO(isPossible: true, text: try? decodeIfPresent(String.self, forKey: key)) : CrewDayReservedDTO()
     }
 }
 

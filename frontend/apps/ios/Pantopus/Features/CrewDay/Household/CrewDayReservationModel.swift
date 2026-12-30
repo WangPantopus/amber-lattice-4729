@@ -106,13 +106,12 @@ final class CrewDayReservationModel {
     func load() async {
         guard busy == nil else { return }
         do {
-            let answer: CrewDayReservationAnswer = try await APIClient.shared.request(
-                CrewDayEndpoints.reservation(request: requestId, homeId: homeId)
-            )
+            let fresh = hasStarted || wanted != nil
+                ? try await Self.page(of: requestId, homeId: homeId) : try await Self.whereReserved(requestId)
             guard busy == nil else { return }
             let before = page?.mine
-            phase = .loaded(answer.reservation)
-            if !hasStarted { start(answer.reservation) } else { keepWhatStands(before: before) }
+            phase = .loaded(fresh)
+            if !hasStarted { start(fresh) } else { keepWhatStands(before: before) }
             keepWhatIsThere()
         } catch is CancellationError {
             return
@@ -365,6 +364,30 @@ final class CrewDayReservationModel {
         (isPicking, preview, hasAgreed) = (page.mine == nil, nil, false)
         toast = ToastMessage(text: done, kind: .success)
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+}
+
+extension CrewDayReservationModel {
+    private static func page(of requestId: String, homeId: String?) async throws -> CrewDayReservationPageDTO {
+        let answer: CrewDayReservationAnswer = try await APIClient.shared.request(
+            CrewDayEndpoints.reservation(request: requestId, homeId: homeId)
+        )
+        return answer.reservation
+    }
+
+    /// The page of the home that reserved. An answer is about one home, so with two on the street the others are asked too.
+    static func whereReserved(_ requestId: String) async throws -> CrewDayReservationPageDTO {
+        let page = try await page(of: requestId, homeId: nil)
+        func stands(_ mine: CrewDayReservationDTO?) -> Bool {
+            mine != nil && mine?.status != "ended"
+        }
+        guard !stands(page.mine) else { return page }
+        let asked = page.homeId ?? page.homes.first?.id
+        for home in page.homes where home.id != asked {
+            let other = try await self.page(of: requestId, homeId: home.id)
+            if stands(other.mine) { return other }
+        }
+        return page
     }
 }
 

@@ -178,7 +178,8 @@ struct CrewDayCalendarCheckView: View {
         }
         CrewDayQuietLine(
             icon: .info,
-            text: "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
+            text: offer.reserved.isPossible ? "Opening the day closes your other offers for these hours."
+                : "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
         )
         .crewDaySection(.trailing, 4)
     }
@@ -225,8 +226,11 @@ struct CrewDayCalendarCheckView: View {
         CrewDayDock {
             if opens(check), check.offer.can?.confirm != true {
                 CrewDayWords(
-                    text: "Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the "
-                        + "work and the total for itself.",
+                    text: "Check your phone jobs too. " + (check.offer.reserved.isPossible
+                        ? "Homes that reserved this day are on it at once. Homes that only said it works hear it now, and confirm for "
+                        + "themselves."
+                        : "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for "
+                        + "itself."),
                     isQuiet: true
                 )
             }

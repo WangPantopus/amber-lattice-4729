@@ -45,10 +45,7 @@ final class CrewDayRequestModel {
 
     private func reservation(in page: CrewDayRequestPageDTO) async -> CrewDayReservationDTO? {
         guard case let .mine(request) = page.page, request.reservation?.isWaiting == true else { return nil }
-        let answer: CrewDayReservationAnswer? = try? await APIClient.shared.request(
-            CrewDayEndpoints.reservation(request: id, homeId: nil)
-        )
-        return answer?.reservation.mine ?? mine
+        return await (try? CrewDayReservationModel.whereReserved(id))?.mine ?? mine
     }
 
     /// The offers this page may show: beside a reservation only those that aren't part of it, and none while that isn't known.

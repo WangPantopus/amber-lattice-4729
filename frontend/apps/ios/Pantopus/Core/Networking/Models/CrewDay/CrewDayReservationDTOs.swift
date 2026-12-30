@@ -64,6 +64,8 @@ struct CrewDayReservationPageDTO: Decodable, Hashable {
         @Kept var dateText: String
         @Kept var windowText: String
         @Kept var needsText: String
+        /// The day a crew may offer if it rains: chosen then, never agreed to here.
+        @KeptPart var rainText: String?
         @KeptList var options: [Option]
         @KeptList var addOns: [AddOn]
         @KeptPart var works: CrewDayProposalDTO.Works?
@@ -76,6 +78,7 @@ struct CrewDayReservationPageDTO: Decodable, Hashable {
             case dateText = "date_text"
             case windowText = "window_text"
             case needsText = "needs_text"
+            case rainText = "rain_text"
             case addOns = "add_ons"
         }
     }
@@ -110,6 +113,7 @@ struct CrewDayReservationDTO: Decodable, Hashable {
         /// `possible`, `chosen`, `kept` or `over`.
         @Kept var state: String
         @KeptPart var stateText: String?
+        @KeptPart var rainText: String?
         /// The words this home agreed to for it, as they are kept.
         @KeptPart var consentText: String?
         /// Nil where the server doesn't say what was picked.
@@ -125,6 +129,7 @@ struct CrewDayReservationDTO: Decodable, Hashable {
             case priceCents = "price_cents"
             case isFirst = "first"
             case stateText = "state_text"
+            case rainText = "rain_text"
             case consentText = "consent_text"
             case optionId = "option_id"
             case addOnIds = "add_on_ids"
@@ -134,6 +139,8 @@ struct CrewDayReservationDTO: Decodable, Hashable {
     struct Can: Decodable, Hashable {
         @Kept var change: Bool
         @Kept var leave: Bool
+        /// It ends soon by itself: agreeing once more keeps it.
+        @Kept var renew: Bool
     }
 
     @Kept var id: String
@@ -184,9 +191,11 @@ struct CrewDayReservationPreviewDTO: Decodable, Hashable {
         @KeptList var lines: [Line]
         @Kept var priceCents: Int
         @Kept var isFirst: Bool
+        @KeptPart var rainText: String?
 
         private enum CodingKeys: String, CodingKey {
             case id = "offer_id"
+            case rainText = "rain_text"
             case crewName = "crew_name"
             case whenText = "when_text"
             case lines = "line_items"
@@ -199,13 +208,10 @@ struct CrewDayReservationPreviewDTO: Decodable, Hashable {
     let version: String
     let consentText: String
     let alternatives: [Alternative]
-    /// What the yes allows, where the server says it itself.
-    @KeptPart var permissionText: String?
 
     private enum CodingKeys: String, CodingKey {
         case version, alternatives
         case consentText = "consent_text"
-        case permissionText = "permission_text"
     }
 }
 
