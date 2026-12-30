@@ -14,7 +14,7 @@ const STATE: Record<Duty['state'], [string, crewDays.Tone]> = { withdrawn: ['Nob
 export const needsSomebody = (duty: Duty) => duty.state === 'withdrawn' || duty.state === 'wanted';
 
 function DutyRow({ duty, staff, linked, onDuty }: { duty: Duty; staff: crewDays.AdminCrewDayPerson[]; linked: boolean; onDuty: (duty: Duty[]) => void }) {
-  const me = String(useMe()?.id ?? '');
+  const me = String(useMe().data?.id ?? '');
   const [form, setForm] = useState<'name' | 'withdraw' | 'call_off' | null>(null);
   const [who, setWho] = useState('');
   const [note, setNote] = useState('');
