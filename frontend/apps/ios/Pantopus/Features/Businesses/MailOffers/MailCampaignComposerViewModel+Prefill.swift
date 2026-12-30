@@ -80,6 +80,7 @@ extension MailCampaignComposerViewModel {
         goal = composer.goal
         sellItemId = composer.sellItemId
         hadSellItem = composer.sellItemId != nil
+        itemHeadline = composer.itemHeadline
         if hadSellItem { pausesWhenSoldOut = composer.pausesWhenSoldOut }
         ctaLabel = composer.creative.cta?.label ?? ""
         ctaURL = composer.creative.cta?.url ?? ""

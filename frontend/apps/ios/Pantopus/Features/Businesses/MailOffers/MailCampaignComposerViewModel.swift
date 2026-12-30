@@ -81,6 +81,7 @@ final class MailCampaignComposerViewModel {
     var isChoosingItem = false
     var sellItemId: String?
     var hadSellItem = false
+    var itemHeadline: String?
     var pausesWhenSoldOut = true
     /// `coupon`, `postcard` or `customer_note`.
     var format = "coupon"

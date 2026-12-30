@@ -77,6 +77,8 @@ data class CampaignComposerDto(
     /** The item it is there to sell, and whether it pauses once that is sold out; null for none, and from an older server. */
     @Json(name = "sell_item_id") val sellItemId: String? = null,
     @Json(name = "pause_when_sold_out") val pauseWhenSoldOut: Boolean = false,
+    /** The headline that item brought. */
+    @Json(name = "item_headline") val itemHeadline: String? = null,
     val format: String = "coupon",
     @Json(name = "audience_mode") val audienceMode: String = "radius",
     @Json(name = "audience_segment") val audienceSegment: String = "all",

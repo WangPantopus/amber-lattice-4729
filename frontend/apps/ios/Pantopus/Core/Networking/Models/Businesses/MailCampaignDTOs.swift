@@ -171,7 +171,9 @@ public struct MailCampaignInput: Encodable, Sendable {
     /// The item this mailer is there to sell, and whether it pauses once that is sold out.
     public var sellItemId: String?
     public var pausesWhenSoldOut = false
-    /// Sends both, null included. Only once the mailer has had an item: an older server doesn't know the words.
+    /// The headline that item brought, so that it goes when the item does.
+    public var itemHeadline: String?
+    /// Sends them, null included. Only once the mailer has had an item: an older server doesn't know the words.
     public var sendsSellItem = false
     /// `coupon`, `postcard` or `customer_note`.
     public var format: String
@@ -302,6 +304,7 @@ public struct MailCampaignInput: Encodable, Sendable {
         case name, goal, format, zipcodes, creative, offer
         case sellItemId = "sell_item_id"
         case pausesWhenSoldOut = "pause_when_sold_out"
+        case itemHeadline = "item_headline"
         case audienceMode = "audience_mode"
         case businessLocationId = "business_location_id"
         case radiusMiles = "radius_miles"
@@ -321,6 +324,7 @@ public struct MailCampaignInput: Encodable, Sendable {
         if sendsSellItem {
             try c.encode(sellItemId, forKey: .sellItemId)
             try c.encode(sellItemId != nil && pausesWhenSoldOut, forKey: .pausesWhenSoldOut)
+            try c.encode(sellItemId == nil ? nil : itemHeadline, forKey: .itemHeadline)
         }
         try c.encode(format, forKey: .format)
         try c.encode(audienceMode, forKey: .audienceMode)

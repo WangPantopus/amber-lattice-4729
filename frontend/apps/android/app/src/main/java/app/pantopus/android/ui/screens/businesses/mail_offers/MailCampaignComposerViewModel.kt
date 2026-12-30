@@ -94,6 +94,8 @@ data class ComposerForm(
     val choosingItem: Boolean = false,
     val sellItemId: String? = null,
     val hadItem: Boolean = false,
+    /** The headline the item brought: it goes when the item does. */
+    val itemHeadline: String? = null,
     val pauseSoldOut: Boolean = true,
     val format: CampaignFormat = CampaignFormat.Coupon,
     val discountType: DiscountType = DiscountType.Percent,
@@ -152,12 +154,9 @@ data class ComposerForm(
         val id = before.sellItemId?.takeIf { form.sellItemId == null } ?: return form
         // Taken out again: its words, its button and what the coupon opens go too; words of their own stay.
         val brought = form.ctaUrl.contains(id)
-        // One that sold out isn't in the list any more: its headline is known by its ending.
-        val named =
-            left.any { it.headline.take(MailCampaignComposerViewModel.HEADLINE_MAX) == form.headline } ||
-                (left.none { it.id == id } && form.headline.endsWith(", while it lasts"))
         return form.copy(
-            headline = if (named) "" else form.headline,
+            itemHeadline = null,
+            headline = if (form.headline.trim() == form.itemHeadline) "" else form.headline,
             orderTarget = form.orderTarget?.takeUnless { it.type == "catalog_item" && it.id == id },
             ctaLabel = if (brought) "" else form.ctaLabel,
             ctaUrl = if (brought) "" else form.ctaUrl,
@@ -461,14 +460,15 @@ class MailCampaignComposerViewModel
 
         /** The mailer as it starts for one item: its words unless they wrote their own, and what it opens. */
         fun sell(item: ComposerRemainingItemDto) {
-            val ours = _state.value.help?.remaining?.items.orEmpty().map { it.headline }
+            val brought = item.headline.take(HEADLINE_MAX)
             edit { form ->
                 form.copy(
                     goal = SELL_REMAINING,
                     choosingItem = true,
                     sellItemId = item.id,
                     hadItem = true,
-                    headline = if (form.headline.isBlank() || form.headline in ours) item.headline.take(HEADLINE_MAX) else form.headline,
+                    itemHeadline = brought,
+                    headline = if (form.headline.isBlank() || form.headline.trim() == form.itemHeadline) brought else form.headline,
                     segment = AudienceSegment.All,
                     orderTarget = CampaignOrderTargetDto("catalog_item", item.id),
                 ).openingItem(item)
@@ -932,6 +932,7 @@ class MailCampaignComposerViewModel
             if (form.hadItem && !form.isNote) {
                 json.put("sell_item_id", form.sellItemId ?: JSONObject.NULL)
                 json.put("pause_when_sold_out", form.sellItemId != null && form.pauseSoldOut)
+                json.put("item_headline", form.itemHeadline?.takeIf { form.sellItemId != null } ?: JSONObject.NULL)
             }
             json.put("format", form.format.key)
             json.put(
@@ -1059,6 +1060,7 @@ class MailCampaignComposerViewModel
                     goal = saved?.goal,
                     sellItemId = saved?.sellItemId,
                     hadItem = saved?.sellItemId != null,
+                    itemHeadline = saved?.itemHeadline,
                     pauseSoldOut = saved?.sellItemId == null || saved.pauseWhenSoldOut,
                     format = format,
                     discountType = type,
