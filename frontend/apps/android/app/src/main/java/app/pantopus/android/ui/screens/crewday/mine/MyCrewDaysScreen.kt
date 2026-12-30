@@ -182,7 +182,9 @@ private fun RequestRow(
         Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
         CrewDayQuiet(listOfNotNull(request.monthsText, request.homesText).joinToString(", "))
         val offers = request.offers.count { it.can.choose }
-        request.statusText?.let { Text(it, style = smallBold, color = PantopusColors.appTextStrong) }
+        // What this home reserved there says more than how the street is doing.
+        val stands = request.liveReservation?.title ?: request.statusText
+        stands?.let { Text(it, style = smallBold, color = PantopusColors.appTextStrong) }
         request.nextWord?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         if (offers > 0) CrewDayChip(if (offers == 1) "One crew can come" else "$offers crews can come", "good")
     }
