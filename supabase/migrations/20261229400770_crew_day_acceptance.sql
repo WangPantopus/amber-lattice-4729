@@ -1,3 +1,4 @@
+-- Backwards compatible: yes
 -- PROPOSAL, not applied anywhere. V3.3 step 1, the free part: the shared pool (F1) and "Works for me" (F2).
 -- Additive: one new table and one index. Nothing that exists changes its meaning, and an older server never reads either.
 BEGIN;
