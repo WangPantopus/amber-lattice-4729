@@ -90,6 +90,14 @@ struct BusinessOrderHandOver: View {
     private var entry: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             title("Pickup code from \(order.customer.firstName)")
+            // Above the box: the keypad opens again after a wrong code and covers what stands under it.
+            if let problem {
+                Text("\(problem) Nothing was handed over.")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("businessOrders.codeProblem")
+            }
             TextField("4 digits", text: $code)
                 .keyboardType(.numberPad)
                 .focused($isTyping)
@@ -116,13 +124,6 @@ struct BusinessOrderHandOver: View {
                 .onChange(of: isBusy) { _, busy in
                     if !busy, problem != nil { isTyping = true }
                 }
-            if let problem {
-                Text("\(problem) Nothing was handed over.")
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("businessOrders.codeProblem")
-            }
             main("Hand over") { Task { await send() } }
                 .disabled(code.count != 4)
                 .opacity(code.count == 4 ? 1 : 0.5)
