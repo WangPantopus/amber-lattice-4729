@@ -379,7 +379,7 @@ async function payBack(order, entry, { giftCards = false } = {}) {
 
 // ── The address, put right by the customer ───────────────────
 
-/** The customer puts the address right while the order isn't on its way. The same ZIP code only: another one can change the tax and the way. */
+/** The customer puts the address right while the order isn't on its way: anything within the same building, and another one only where nothing else changes (orderAddress.correct). */
 async function changeAddress(order, body) {
   if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
   const now = await require('./orderAddress').correct(order, body);
