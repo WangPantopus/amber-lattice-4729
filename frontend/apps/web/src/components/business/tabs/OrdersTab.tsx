@@ -13,6 +13,7 @@ import DeclineSheet from '../orders/DeclineSheet';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
+import PrintOrders from '../orders/PrintOrders';
 import QuickStock from '../orders/QuickStock';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
@@ -137,6 +138,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {settings?.ordering_enabled && settings.can_pause && <PauseMenu businessId={businessId} settings={settings} onChanged={setChanged} />}
+          <PrintOrders orders={orders} now={now} waiting={counts.new ?? 0} />
           <button type="button" onClick={() => setPanel('stock')} className={quiet} data-testid="open-stock"><Tags className="h-4 w-4" aria-hidden /> Sold out items</button>
           {settings && <button type="button" onClick={() => setPanel('settings')} className={quiet} data-testid="open-ordering-settings"><Settings2 className="h-4 w-4" aria-hidden /> Settings</button>}
         </div>

@@ -113,11 +113,11 @@ internal val BuyerOrderDto.businessName: String get() = business?.name?.takeIf {
 /** "2× Iced Latte, 1× Country Loaf". */
 internal fun itemsLine(items: List<OrderItemDto>?): String = items.orEmpty().joinToString(", ") { "${it.quantity}× ${it.name}" }
 
-/** The order's items as bag lines, for "Order again"; what the business no longer sells is left out. */
+/** The order's items as bag lines, for "Order again", by the names and at the prices of then. One deleted since is still named. */
 internal fun bagLines(order: BuyerOrderDto): List<BagLine> =
-    order.items.orEmpty().mapNotNull { item ->
+    order.items.orEmpty().mapIndexed { index, item ->
         BagLine(
-            itemId = item.catalogItemId ?: return@mapNotNull null,
+            itemId = item.catalogItemId ?: "gone-$index",
             name = item.name,
             unitCents = item.unitPriceCents,
             modifiersCents = item.modifiersCents ?: 0,
