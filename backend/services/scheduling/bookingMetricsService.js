@@ -129,4 +129,56 @@ async function getTeamPerformance({ businessUserId, days = 90 }) {
   return { window_days: days, hosts: [...byHost.values()].sort((a, b) => b.total - a.total) };
 }
 
-module.exports = { getSummary, getNoShowReport, getTeamPerformance };
+// USD reporting boundaries only. One visit belongs to one band, including free and lower-priced work.
+const TICKET_FLOORS = [0, 11000, 17500, 25000];
+
+const VISIT_COUNTS = { pending: 0, confirmed: 0, completed: 0, no_show: 0, cancelled: 0, declined: 0 };
+
+/**
+ * Internal input for business reporting. The caller must apply finance access and small-group suppression before display.
+ * Count visits by start time as Insights does, within the statement month. A completed ticket records the agreed price.
+ * Collections, refunds, introductions and incremental net contribution require separate evidence.
+ */
+async function getTicketMix({ businessUserId, month }) {
+  const { monthRange } = require('../businessStatement');
+  const range = monthRange(month, await require('../businessInsights').timezoneOf(businessUserId));
+  if (!range) return null;
+  const monthClosed = Date.parse(range.to) <= Date.now();
+
+  // The snapshot holds the discounted full price, even for a deposit or payment at the visit. Never use today's
+  // catalog price or count separate payments. A quote owns its price and a package credit is not another sale.
+  const rows = await readAllRows((from, to) => supabaseAdmin.from('Booking')
+    .select('id, status, package_credit_id, quote_id:policy_snapshot->>quote_id, currency:policy_snapshot->>currency, '
+      + 'total_cents:policy_snapshot->total_cents, price_cents:policy_snapshot->price_cents', { count: 'exact' })
+    .eq('owner_type', 'business').eq('owner_id', businessUserId)
+    .is('cohost_of_booking_id', null)
+    .gte('start_at', range.from).lt('start_at', range.to)
+    .order('id').range(from, to));
+
+  const bands = TICKET_FLOORS.map((min_cents, i) => ({
+    min_cents, max_exclusive_cents: TICKET_FLOORS[i + 1] ?? null, ...VISIT_COUNTS, completed_ticket_cents: 0,
+  }));
+  const separate = { quote: { ...VISIT_COUNTS }, package_credit: { ...VISIT_COUNTS }, unavailable: { ...VISIT_COUNTS } };
+  const seen = new Set();
+  for (const row of rows) {
+    if (seen.has(row.id)) throw new Error('Bookings changed while reading the report.');
+    seen.add(row.id);
+    if (!Object.hasOwn(VISIT_COUNTS, row.status)) throw new Error('Unknown booking status.');
+    const cents = row.total_cents ?? row.price_cents;
+    let counts;
+    if (row.quote_id) counts = separate.quote;
+    else if (row.package_credit_id) counts = separate.package_credit;
+    else if (row.currency !== 'USD' || !Number.isSafeInteger(cents) || cents < 0) counts = separate.unavailable;
+    else {
+      counts = bands.find((band) => band.max_exclusive_cents === null || cents < band.max_exclusive_cents);
+      if (row.status === 'completed') {
+        counts.completed_ticket_cents += cents;
+        if (!Number.isSafeInteger(counts.completed_ticket_cents)) throw new Error('Booking total is out of range.');
+      }
+    }
+    counts[row.status] += 1;
+  }
+  return { ...range, month_closed: monthClosed, currency: 'USD', by_ticket_band: bands, separate };
+}
+
+module.exports = { getSummary, getNoShowReport, getTeamPerformance, getTicketMix };
