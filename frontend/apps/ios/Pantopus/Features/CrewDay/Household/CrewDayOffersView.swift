@@ -111,11 +111,8 @@ private struct CrewDayOfferCard: View {
     /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.
     private var tax: String {
         if offer.taxIncluded { return "Included in these prices" }
-        return switch offer.notTaxed {
-        case true: "The crew says this work isn't taxed"
-        case false: "The crew hasn't said yet"
-        case nil: "Not in these prices"
-        }
+        guard let notTaxed = offer.notTaxed else { return "Not in these prices" }
+        return notTaxed ? "The crew says this work isn't taxed" : "The crew hasn't said yet"
     }
 
     /// The same lines in the same order on every offer, so they can be compared.
