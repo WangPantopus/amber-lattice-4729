@@ -60,7 +60,7 @@ function StreetCard({ businessId, request, ready, checked, noPayouts, why, onPas
       <div className="mt-3 flex flex-wrap gap-2">
         {pooled?.can_open && <Link href={`/app/businesses/${businessId}/crew-days/offers/${pooled.id}`} className={`${pooled.enough ? crewButton : secondaryButton} !w-auto`}>Open this day</Link>}
         {mine?.reserved_text && !mine.group && <span className="self-center text-sm font-semibold leading-5 text-app-text">{mine.reserved_text}</span>}
-        {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
+        {mine?.status === 'chosen' && !mine.group?.waits_for_pantopus && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
         {((ready && offers) || early) && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
         {ready && !live && <Link href={setUp} className={`${offers ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
         {ready && !checked && !live && (why || request.can_offer) && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">{why ?? 'You can make offers here once Pantopus has checked your documents.'}</p>}
