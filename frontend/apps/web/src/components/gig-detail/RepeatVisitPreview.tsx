@@ -137,6 +137,7 @@ function project({ day, time, zone, minutes, cadence, count, through }: Draft): 
 
 const field = 'mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-app-border bg-app-surface px-2 py-2 text-base text-app-text';
 const card = 'min-w-0 space-y-3 rounded-2xl border border-app-border bg-app-surface p-4';
+const chip = 'inline-flex min-h-11 items-center gap-1 rounded-full border border-app-border px-3 py-2 aria-pressed:border-app-info aria-pressed:bg-app-info-bg aria-pressed:font-semibold aria-pressed:text-app-info';
 
 function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minutes: number }) {
   const [open, setOpen] = useState(false);
@@ -158,6 +159,7 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
   const first = dates?.[0];
   const total = dates?.length ?? 0;
   const chosen = dates?.[skip - 1];
+  const following = dates?.[skip];
   const cutoff = chosen ? chosen.start - DAY : undefined;
   const skipped = cutoff !== undefined && now < cutoff ? chosen : null;
 
@@ -227,7 +229,7 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
                 {cadences.map((choice) => (
                   <button type="button" key={choice} aria-pressed={choice === draft.cadence}
                     onClick={() => { if (draft.cadence !== choice) edit({ cadence: choice }); }}
-                    className="inline-flex min-h-11 items-center gap-1 rounded-full border border-app-border px-3 py-2 aria-pressed:border-app-info aria-pressed:bg-app-info-bg aria-pressed:font-semibold aria-pressed:text-app-info">
+                    className={chip}>
                     {choice === draft.cadence && <Check className="h-4 w-4" aria-hidden />}{choice}
                   </button>
                 ))}
@@ -236,18 +238,17 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
             <fieldset className="min-w-0">
               <legend className="mb-2 font-semibold">For how long</legend>
               <div className="flex flex-wrap gap-2">
-                {[6, 12, 26, 'End date'].map(term => (
-                  <button key={term} type="button"
-                    aria-pressed={typeof term === 'number' ? draft.through === null && draft.count === term : draft.through !== null}
-                    className="min-h-11 rounded-full border border-app-border px-3 py-2 aria-pressed:border-app-info aria-pressed:bg-app-info-bg aria-pressed:text-app-info"
-                    onClick={() => {
-                      if (typeof term === 'number') {
-                        if (draft.through !== null || term !== draft.count) edit({ count: term, through: null });
-                      } else if (draft.through === null) edit({ through: '' });
-                    }}>
-                    {typeof term === 'number' ? term + ' visits' : term}
-                  </button>
-                ))}
+                {[6, 12, 26, 'End date'].map(term => {
+                  const selected = typeof term === 'number' ? draft.through === null && draft.count === term : draft.through !== null;
+                  return (
+                    <button key={term} type="button" aria-pressed={selected} className={chip}
+                      onClick={() => {
+                        if (!selected) edit(typeof term === 'number' ? { count: term, through: null } : { through: '' });
+                      }}>
+                      {selected && <Check className="h-4 w-4" aria-hidden />}{typeof term === 'number' ? term + ' visits' : term}
+                    </button>
+                  );
+                })}
               </div>
               <label className="mt-3 block">
                 {draft.through !== null ? (
@@ -277,8 +278,9 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
           ) : (
             <div className={card}>
               <div role="status">
-                <p className="font-semibold">{draft.cadence} · {total} dates</p>
+                <p className="font-semibold">{draft.cadence} · {total} visits</p>
                 <p>{first.day} to {result.visits[total - 1].day}</p>
+                <p>First visit · {first.hours}</p>
                 <p className="mt-1 text-app-text-secondary">The local start time stays the same when clocks change. No automatic renewal.</p>
               </div>
               <label className="block">Try one free skip
@@ -289,10 +291,15 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
               </label>
               <div className="text-app-text-secondary" role="status">
                 {chosen ? skipped ? (
-                  <p>Visit {skip} would be free to skip before {chosen.cutoff}, before any hold.
-                    {' '}{total === 2 ? '1 visit' : (total - 1) + ' visits'} would remain. No date is added at the end.</p>
-                ) : <p>Within 24 hours, a free skip can’t be assumed. All dates remain in this preview.</p>
-                  : <p>Either person could skip free more than 24 hours before a visit, before any hold.</p>}
+                  <div className="space-y-1">
+                    <p>Visit {skip} would be free to skip before {chosen.cutoff} if no money is on hold.</p>
+                    <p className="font-semibold text-app-text">
+                      {following ? <>The next visit would be {following.day}.</> : 'This is the last visit. No new date would be added.'}
+                    </p>
+                    <p>{total === 2 ? '1 visit' : (total - 1) + ' visits'} would remain. The schedule would still end {result.visits[total - 1].day}.</p>
+                  </div>
+                ) : <p>The free skip deadline was {chosen.cutoff}. All dates remain in this preview.</p>
+                  : <p>Either person could skip for free more than 24 hours before a visit if no money is on hold.</p>}
               </div>
               {cents > 0 && (
                 <div className="space-y-1 rounded-xl bg-app-surface-sunken p-3" role="status">
@@ -320,7 +327,10 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
           </button>
         </div>
       </BottomSheet>
-      <TimezoneSelector open={choosing} value={draft.zone} onSelect={(next) => edit({ zone: validZone(next) })}
+      <TimezoneSelector open={choosing} value={draft.zone} onSelect={(next) => {
+        const zone = validZone(next);
+        if (zone !== draft.zone) edit({ zone });
+      }}
         onClose={() => setChoosing(false)} />
     </>
   );
