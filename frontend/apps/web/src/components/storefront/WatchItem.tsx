@@ -3,7 +3,7 @@
 // "Watch this item", in an item's sheet: we tell its owner once when it is back, when one comes to a price of their choosing
 // with tax, or when a pickup time opens on a day. The server decides with the bag's own total, right before it tells.
 
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Bell } from 'lucide-react';
 import { listings, type PublicCatalogItem, type ShopWatchWish } from '@pantopus/api';
@@ -46,30 +46,42 @@ export default function WatchItem({ item, store, soldOut, optionIds, ready, choi
   const [day, setDay] = useState('');
   const [days, setDays] = useState(WATCH_DAYS);
   const [wrong, setWrong] = useState<string | null>(null);
+  const [replaced, setReplaced] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
+  // The button that was pressed is gone, and on a phone the form opens below what is in view.
+  useEffect(() => {
+    if (!open) return;
+    form.current?.focus({ preventScroll: true });
+    form.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [open]);
   const read = useShopWatches(store.signedIn);
-  const changes = useWatchChange();
+  const home = useRef<HTMLHeadingElement>(null);
+  const changes = useWatchChange(home);
   const mine = (read.data?.watches ?? []).filter((watch) => watch.item_id === item.id);
 
   if (!store.signedIn) {
     // Only where it is all there is to do.
     return !soldOut ? null : (
       <p className="text-sm text-app-text-secondary" data-testid="watch-sign-in">
-        <Link href={`/login?redirectTo=${encodeURIComponent(`${window.location.pathname}?order=1&item=${item.id}`)}`} className="font-semibold text-app-link hover:underline">Sign in</Link> and we can tell you when it’s back.
+        <Link href={`/login?redirectTo=${encodeURIComponent(`${window.location.pathname}?order=1&item=${item.id}`)}`} className="inline-flex min-h-[40px] items-center font-semibold text-app-link hover:underline">Sign in</Link> and we can tell you when it’s back.
       </p>
     );
   }
 
   const start = async () => {
+    if (changes.busy !== null) return;
     setWrong(null);
+    setReplaced(false);
     if (!ready) { onMissing(); return; }
     const cents = centsOf(price);
     if (wish === 'price' && (cents === null || cents < 50)) { setWrong('Type a price of $0.50 or more, like 7.50.'); return; }
     if (wish === 'pickup' && !day) { setWrong('Choose a day.'); return; }
-    const started = await changes.change(START, () => listings.startShopWatch({
+    let updated = false;
+    const started = await changes.change(START, async () => ({ updated } = await listings.startShopWatch({
       item_id: item.id, option_ids: optionIds, wish, ...(place ? { location_id: place.id } : {}),
       ...(wish === 'price' ? { max_total_cents: cents! } : {}), ...(wish === 'pickup' ? { pickup_day: day } : { days }),
-    }));
-    if (started) { setOpen(false); setPrice(''); setDay(''); }
+    })), 'The watch has started.');
+    if (started) { setOpen(false); setPrice(''); setDay(''); setReplaced(updated); }
   };
 
   const wishes: { key: ShopWatchWish; words: string; more?: ReactNode }[] = [
@@ -79,11 +91,11 @@ export default function WatchItem({ item, store, soldOut, optionIds, ready, choi
         <label htmlFor={`${id}-price`} className="mb-1 block text-xs text-app-text-secondary">The most you’d pay for one, tax included</label>
         <span className="flex h-11 w-36 items-center rounded-xl border border-app-border bg-app-surface px-3 text-app-text focus-within:border-violet-600">
           <span aria-hidden className="mr-1 text-app-text-secondary">$</span>
-          <input id={`${id}-price`} inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value)} maxLength={9} className="w-full bg-transparent text-base outline-none sm:text-sm" />
+          <input id={`${id}-price`} inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value.replace(/^\s*\$/, ''))} maxLength={9} className="w-full bg-transparent text-base outline-none sm:text-sm" />
         </span>
       </div>
     ) },
-    ...(later ? [{ key: 'pickup' as const, words: 'A pickup time opens on a day I choose', more: (
+    ...(later ? [{ key: 'pickup' as const, words: soldOut ? 'It’s back, with a pickup time on a day I choose' : 'A pickup time opens on a day I choose', more: (
       <div>
         <label htmlFor={`${id}-day`} className="mb-1 block text-xs text-app-text-secondary">The day you’d pick it up. The watch ends with it.</label>
         <input id={`${id}-day`} type="date" value={day} min={dateIn(0)} max={dateIn(89)} onChange={(e) => setDay(e.target.value)} className="h-11 rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
@@ -96,19 +108,19 @@ export default function WatchItem({ item, store, soldOut, optionIds, ready, choi
       <div className="flex items-start gap-3 py-3">
         <Bell className="mt-0.5 h-5 w-5 shrink-0 text-violet-700" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h4 id={`${id}-title`} className="text-sm font-semibold text-app-text">Watch this item</h4>
+          <h4 ref={home} tabIndex={-1} id={`${id}-title`} className="text-sm font-semibold text-app-text outline-none">Watch this item</h4>
           <p className="text-xs leading-5 text-app-text-secondary">
-            {soldOut ? 'We can tell you when it’s back.' : later ? 'We can tell you when it costs less or a pickup time opens.' : 'We can tell you when it costs less.'} Only you see it, and nothing is bought or held.
+            {soldOut ? 'We can tell you once, when it’s back.' : later ? 'We can tell you once, when it costs less or a pickup time opens.' : 'We can tell you once, when it costs less.'} Only you see it, and nothing is bought or held.
           </p>
         </div>
         {!open && (
           <button type="button" onClick={() => setOpen(true)} disabled={read.isPending} data-testid="watch-open"
-            className="min-h-[40px] shrink-0 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">Watch</button>
+            className="min-h-[40px] shrink-0 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">{mine.some((watch) => !isOver(watch)) ? 'Add another' : 'Watch'}</button>
         )}
       </div>
 
       {open && (
-        <div className="space-y-4 border-t border-app-border-subtle py-3">
+        <div ref={form} tabIndex={-1} role="group" aria-label={`Watch ${item.name}`} className="scroll-mb-4 space-y-4 border-t border-app-border-subtle py-3 outline-none">
           {choices}
           <fieldset>
             <legend className="mb-1 text-sm font-semibold text-app-text">Tell me when</legend>
@@ -136,20 +148,21 @@ export default function WatchItem({ item, store, soldOut, optionIds, ready, choi
           {place && store.places.length > 1 && <p className="text-xs text-app-text-secondary">For pickup at {place.label || place.address}.</p>}
           {(wrong || changes.problem?.id === START) && <p role="alert" className="text-xs font-medium text-red-600">{wrong || changes.problem?.text}</p>}
           <div className="flex gap-2">
-            <button type="button" onClick={() => void start()} disabled={changes.busy !== null} data-testid="watch-start"
-              className="min-h-[44px] flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-60">Start watching</button>
-            <button type="button" onClick={() => { setOpen(false); setWrong(null); }} className="min-h-[44px] rounded-xl px-4 text-sm font-semibold text-app-text hover:bg-app-hover">Cancel</button>
+            <button type="button" onClick={() => void start()} aria-disabled={changes.busy !== null} data-testid="watch-start"
+              className="min-h-[44px] flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700 aria-disabled:opacity-60">Start watching</button>
+            <button type="button" onClick={() => { setOpen(false); setWrong(null); home.current?.focus(); }} className="min-h-[44px] rounded-xl px-4 text-sm font-semibold text-app-text hover:bg-app-hover">Cancel</button>
           </div>
         </div>
       )}
 
+      <p role="status" className={replaced ? 'border-t border-app-border-subtle py-3 text-xs text-app-text-secondary' : 'sr-only'}>{replaced ? 'You had this watch already, so we changed it.' : changes.said}</p>
       {read.isError && !read.data && <p role="alert" className="border-t border-app-border-subtle py-3 text-xs text-app-text-secondary">We couldn’t check what you’re watching. <button type="button" onClick={() => void read.refetch()} className="font-semibold text-app-link hover:underline">Try again</button></p>}
       {mine.length > 0 && (
         <ul className="divide-y divide-app-border-subtle border-t border-app-border-subtle">
           {[...mine].sort((a, b) => Number(isOver(a)) - Number(isOver(b))).map((watch) => <WatchRow key={watch.id} watch={watch} changes={changes} />)}
         </ul>
       )}
-      {(read.data?.watches.length ?? 0) > 0 && <div className="border-t border-app-border-subtle py-1"><AllWatches overTable /></div>}
+      <div className={read.data?.watches.length ? 'border-t border-app-border-subtle py-1' : undefined}><AllWatches overTable shown={Boolean(read.data?.watches.length)} /></div>
     </section>
   );
 }

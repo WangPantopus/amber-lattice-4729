@@ -14,7 +14,7 @@ import { groupOf } from '@/components/businessMap/groups';
 import { metresBetween, monthYear, phoneDisplay, websiteHref } from '@/components/businessMap/format';
 import { sameText } from '@/components/saved/SaveSearchDialog';
 import { savedChanged } from '@/components/saved/saved';
-import { AllWatches, WATCH_DAYS, WATCHES_KEY } from './ShopWatches';
+import { AllWatches, FULL, WATCH_DAYS, WATCHES_KEY } from './ShopWatches';
 import { listingMapHref } from '@/lib/doorway';
 
 export interface FewFoundAsk {
@@ -121,7 +121,7 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
       savedChanged(client);
     } catch (err) {
       const { statusCode, code } = err as { statusCode?: number; code?: string };
-      setProblem({ full: code === 'WATCH_LIMIT', text: statusCode === 400 && err instanceof Error ? err.message : paused ? 'That didn’t go on. Try again.' : watch ? 'That didn’t stop. Try again.' : 'That didn’t start. Try again.' });
+      setProblem({ full: code === 'WATCH_LIMIT', text: code === 'WATCH_LIMIT' ? FULL : statusCode === 400 && err instanceof Error ? err.message : paused ? 'That didn’t go on. Try again.' : watch ? 'That didn’t stop. Try again.' : 'That didn’t start. Try again.' });
     } finally {
       setBusy(false);
     }
@@ -154,7 +154,7 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
           className={`min-h-[40px] shrink-0 rounded-xl px-4 text-sm font-semibold disabled:opacity-60 ${watch && !elsewhere ? 'border border-app-border text-app-text hover:bg-app-hover' : 'bg-primary-600 text-white hover:bg-primary-700'}`}>
           {elsewhere ? 'Watch here' : paused ? 'Go on' : watch ? 'Stop watching' : 'Watch for this'}
         </button>
-        {(watch || problem?.full) && <AllWatches />}
+        <AllWatches shown={Boolean(watch || problem?.full)} />
       </div>
       {problem && <p role="alert" className="mt-2 text-xs font-medium text-red-600">{problem.text}</p>}
     </div>

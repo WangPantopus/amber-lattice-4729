@@ -629,6 +629,8 @@ export interface ShopWatch {
   option_ids?: string[];
   options_text?: string | null;
   location_id?: string | null;
+  /** Which of the shop's places, where it has several. */
+  location_name?: string | null;
   business_id?: string;
   business_name?: string | null;
   told_at?: string | null;
