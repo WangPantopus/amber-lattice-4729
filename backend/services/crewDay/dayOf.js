@@ -79,8 +79,12 @@ async function onTheWay(bookingId, userId, body = {}) {
   const end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
+  // On a pilot day nothing later than it agreed to is said for a home: it is asked first (./late.js).
+  const bound = require('./pilot').binds(day);
+  if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
   const moved = booking.status === 'on_the_way';
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso() });
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
+    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) });
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
     data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
@@ -161,6 +165,7 @@ async function runningLate(dayId, userId, body = {}) {
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date });
   const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
   if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
