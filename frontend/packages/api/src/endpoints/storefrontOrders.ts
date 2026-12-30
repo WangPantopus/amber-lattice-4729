@@ -613,6 +613,8 @@ export const getGuestOutline = (orderId: string, guestReceiptToken: string) =>
 /** The order a guest's link opens: its outline, and all of it with the proof that they read its email. `claim_token` while it can be saved to an account. */
 export const openGuestOrder = (guestReceiptToken: string, guestProof?: string | null) =>
   post<GuestOrderAnswer>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) }, PUBLIC_PAGE);
+/** The links to an address's orders, by email. The answer is the same whether it has any. 422 VALIDATION | 429 RATE_LIMITED. */
+export const emailOrderLinks = (email: string) => post<{ title: string; text: string }>('/api/orders/link-again', { email }, PUBLIC_PAGE);
 /** Six digits to the email the order was placed with. 429 CODE_TOO_SOON or CODE_TOO_MANY. */
 export const sendGuestDigits = (guestReceiptToken: string) =>
   post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
