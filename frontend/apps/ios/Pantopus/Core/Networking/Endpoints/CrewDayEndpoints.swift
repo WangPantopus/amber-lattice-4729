@@ -15,6 +15,11 @@ enum CrewDayEndpoints {
         "\(base)/visits/\(id)"
     }
 
+    /// `GET /api/ai/health`: whether Ask Pantopus can read Crew Days. Route `backend/routes/ai.js`.
+    static var askReads: Endpoint {
+        Endpoint(method: .get, path: "/api/ai/health", timeout: 8, retries: false)
+    }
+
     // MARK: The invitation
 
     /// `GET /public/:code`. Route `backend/routes/crewDays.js:38`.

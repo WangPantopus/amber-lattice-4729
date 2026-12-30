@@ -101,6 +101,7 @@ struct CrewDayPageView: View {
         .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
+        .opensCrewDayAsk()
     }
 
     /// The reader works the route and doesn't run the day.
@@ -204,6 +205,13 @@ struct CrewDayPageView: View {
         facts(day).crewDaySection(.trailing, 22)
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
+        }
+        if ["open", "in_progress"].contains(day.status) {
+            CrewDayAskLine(
+                dayId: day.id,
+                question: day.money == nil ? "What is this day waiting for?" : "What's missing, and is it worth it?"
+            )
+            .crewDaySection(.trailing, 22)
         }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
     }
