@@ -15,6 +15,9 @@
  * moved in that same moment); and a card checkout begun before it has its usual 15 minutes. While a batch is open, its item is always counted: one whose count was switched off can't be ordered.
  *
  * `details.batch_past` keeps the earlier rounds of an item that went back to ordinary sale.
+ *
+ * To count batches, count these rounds (each has its own `opened_at` and `prompted`): they are the truth. The `catalog.batch_*` lines in BusinessAuditLog
+ * are only the history of who did what, and one of them may be missing, so nobody adds the two together.
  */
 
 const Joi = require('joi');
