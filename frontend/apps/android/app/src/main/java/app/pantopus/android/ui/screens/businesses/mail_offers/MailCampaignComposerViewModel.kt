@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.mailoffers.ComposerGoalDto
 import app.pantopus.android.data.api.models.mailoffers.ComposerHelpDto
 import app.pantopus.android.data.api.models.mailoffers.ComposerLinkDto
 import app.pantopus.android.data.api.models.mailoffers.ComposerNoticeDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerRemainingItemDto
 import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
@@ -89,6 +90,13 @@ data class ComposerForm(
     val step: Int = 0,
     /** What the business wants from it, one of the server's goals; it only chooses what is offered first. */
     val goal: String? = null,
+    /** "Sell what I have left": asked for an item, the item, and whether one was ever chosen (RemainingItems.kt). */
+    val choosingItem: Boolean = false,
+    val sellItemId: String? = null,
+    val hadItem: Boolean = false,
+    /** The headline the item brought: it goes when the item does. */
+    val itemHeadline: String? = null,
+    val pauseSoldOut: Boolean = true,
     val format: CampaignFormat = CampaignFormat.Coupon,
     val discountType: DiscountType = DiscountType.Percent,
     val percent: String = "25",
@@ -126,6 +134,34 @@ data class ComposerForm(
     val orderTarget: CampaignOrderTargetDto? = null,
 ) {
     val isNote: Boolean get() = format == CampaignFormat.Note
+
+    val isSelling: Boolean get() = choosingItem || sellItemId != null
+
+    /** A postcard sells the item at full price, with a button that opens it; a note isn't about an item. */
+    fun openingItem(item: ComposerRemainingItemDto?): ComposerForm =
+        when {
+            isNote -> copy(choosingItem = false, sellItemId = null)
+            format == CampaignFormat.Postcard && item != null -> copy(ctaLabel = "Order now", ctaUrl = item.url)
+            else -> this
+        }
+
+    /** After a change of format or of its item ([before]): what an item brings comes and goes with it. [left] is what can be chosen. */
+    fun aboutItem(
+        before: ComposerForm,
+        left: List<ComposerRemainingItemDto>,
+    ): ComposerForm {
+        val form = if (before.format != format) openingItem(left.firstOrNull { it.id == sellItemId }) else this
+        val id = before.sellItemId?.takeIf { form.sellItemId == null } ?: return form
+        // Taken out again: its words, its button and what the coupon opens go too; words of their own stay.
+        val brought = form.ctaUrl.contains(id)
+        return form.copy(
+            itemHeadline = null,
+            headline = if (form.headline.trim() == form.itemHeadline) "" else form.headline,
+            orderTarget = form.orderTarget?.takeUnless { it.type == "catalog_item" && it.id == id },
+            ctaLabel = if (brought) "" else form.ctaLabel,
+            ctaUrl = if (brought) "" else form.ctaUrl,
+        )
+    }
 
     /** The ways the chosen discount can be used. */
     val redemptionChoices: List<RedemptionMode>
@@ -408,10 +444,36 @@ class MailCampaignComposerViewModel
                 if (form.goal == goal.key) return@edit form.copy(goal = null)
                 form.copy(
                     goal = goal.key,
+                    choosingItem = false,
+                    sellItemId = null,
                     format = CampaignFormat.entries.firstOrNull { it.key == goal.format } ?: form.format,
                     segment = AudienceSegment.entries.firstOrNull { it.key == goal.segment } ?: AudienceSegment.All,
                 )
             }
+
+        /** "Sell what I have left" asks which item; a second tap takes it back. */
+        fun toggleSelling() =
+            edit { form ->
+                if (form.isSelling) return@edit form.copy(goal = null, choosingItem = false, sellItemId = null)
+                form.copy(goal = null, choosingItem = true, format = if (form.isNote) CampaignFormat.Coupon else form.format)
+            }
+
+        /** The mailer as it starts for one item: its words unless they wrote their own, and what it opens. */
+        fun sell(item: ComposerRemainingItemDto) {
+            val brought = item.headline.take(HEADLINE_MAX)
+            edit { form ->
+                form.copy(
+                    goal = SELL_REMAINING,
+                    choosingItem = true,
+                    sellItemId = item.id,
+                    hadItem = true,
+                    itemHeadline = brought,
+                    headline = if (form.headline.isBlank() || form.headline.trim() == form.itemHeadline) brought else form.headline,
+                    segment = AudienceSegment.All,
+                    orderTarget = CampaignOrderTargetDto("catalog_item", item.id),
+                ).openingItem(item)
+            }
+        }
 
         /** Words to start from; what is in [brackets] is filled in on the next step. */
         fun startFrom(notice: ComposerNoticeDto) =
@@ -469,13 +531,17 @@ class MailCampaignComposerViewModel
             val fromNotice =
                 changed.format == CampaignFormat.Coupon && before.format != CampaignFormat.Coupon &&
                     _state.value.help?.notices.orEmpty().any { it.headline == changed.headline && it.body == changed.body }
-            val after = if (fromNotice) changed.copy(headline = "", body = "", ctaLabel = "", ctaUrl = "") else changed
+            val worded = if (fromNotice) changed.copy(headline = "", body = "", ctaLabel = "", ctaUrl = "") else changed
+            val after = worded.aboutItem(before, _state.value.help?.remaining?.items.orEmpty())
             _state.update { it.copy(form = after, error = null) }
             val audienceMoved =
                 before.radiusMiles != after.radiusMiles || before.byZip != after.byZip || before.zipcodes != after.zipcodes ||
                     before.segment != after.segment || before.budgetCents != after.budgetCents || before.format != after.format
             if (audienceMoved && after.step >= AUDIENCE_STEP) estimate(debounce = true)
-            if (before.budgetCents != after.budgetCents || before.deliverOn != after.deliverOn) expectSoon()
+            val asked =
+                before.budgetCents != after.budgetCents || before.deliverOn != after.deliverOn ||
+                    before.pauseSoldOut != after.pauseSoldOut
+            if (asked) expectSoon()
         }
 
         fun setCustomBudget(text: String) {
@@ -527,6 +593,7 @@ class MailCampaignComposerViewModel
 
         private fun problemWith(form: ComposerForm): String? =
             when (form.step) {
+                0 -> if (form.isSelling && form.sellItemId == null) "Choose what you have left." else null
                 OFFER_STEP -> if (form.headline.isBlank()) "Give it a headline." else problemWithOffer(form) ?: problemWithExtras(form)
                 AUDIENCE_STEP -> problemWithAudience(form)
                 else -> null
@@ -861,6 +928,12 @@ class MailCampaignComposerViewModel
             json.put("name", form.headline.trim().take(NAME_MAX))
             // Only to a server that has goals.
             if (_state.value.help != null || form.goal != null) json.put("goal", form.goal ?: JSONObject.NULL)
+            // Only once it has had an item: an older server doesn't know the words.
+            if (form.hadItem && !form.isNote) {
+                json.put("sell_item_id", form.sellItemId ?: JSONObject.NULL)
+                json.put("pause_when_sold_out", form.sellItemId != null && form.pauseSoldOut)
+                json.put("item_headline", form.itemHeadline?.takeIf { form.sellItemId != null } ?: JSONObject.NULL)
+            }
             json.put("format", form.format.key)
             json.put(
                 "audience_mode",
@@ -927,6 +1000,9 @@ class MailCampaignComposerViewModel
             const val AUDIENCE_STEP = 2
             const val BUDGET_STEP = 3
 
+            /** The goal's key. The server lists its items beside the other goals. */
+            const val SELL_REMAINING = "sell_remaining"
+
             /** The least anywhere; the area's own least is the server's ([ComposerUiState.budgetMin]). */
             const val BUDGET_FLOOR = 500
             const val BUDGET_MIN = 2_500
@@ -982,6 +1058,10 @@ class MailCampaignComposerViewModel
                 val segment = saved?.audienceSegment ?: campaign.audienceSegment
                 return ComposerForm(
                     goal = saved?.goal,
+                    sellItemId = saved?.sellItemId,
+                    hadItem = saved?.sellItemId != null,
+                    itemHeadline = saved?.itemHeadline,
+                    pauseSoldOut = saved?.sellItemId == null || saved.pauseWhenSoldOut,
                     format = format,
                     discountType = type,
                     percent = offer?.discountValue?.takeIf { type == DiscountType.Percent }?.toString() ?: "25",

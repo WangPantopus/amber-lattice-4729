@@ -90,7 +90,7 @@ fun SlotPickerScreen(
         onContinue = {
             val slot = viewModel.selectedSlot()
             val content = state as? SlotPickerUiState.Content
-            if (slot != null && content != null) {
+            if (slot != null && content != null && content == viewModel.state.value) {
                 onContinue(
                     SlotSelection(
                         slug = args.slug,

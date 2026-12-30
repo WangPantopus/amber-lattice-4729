@@ -11,6 +11,8 @@ data class StorefrontPlace(
     val id: String,
     val name: String,
     val address: String? = null,
+    /** Where its clock is, when it says so. */
+    val timezone: String? = null,
 )
 
 /** Where a business's orders are picked up, its main location first, and which of them have what isn't sold at all. */
@@ -56,7 +58,7 @@ fun BusinessLocationDto.asPlace(): StorefrontPlace {
             town.isEmpty() || called.contains(town, ignoreCase = true) -> called
             else -> "$called, $town"
         }
-    return StorefrontPlace(id = id, name = name, address = streetLine)
+    return StorefrontPlace(id = id, name = name, address = streetLine, timezone = timezone)
 }
 
 /** "Only at Downtown, Camas"; null for what every location has, or none that is known. */

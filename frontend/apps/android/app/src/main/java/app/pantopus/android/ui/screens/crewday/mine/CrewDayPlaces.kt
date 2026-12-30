@@ -11,9 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
@@ -33,10 +36,12 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.OffsetDateTime
 import javax.inject.Inject
 
 // Crew Day where the app already looks: a card on Today, and the open days on a crew's own page.
@@ -137,10 +142,36 @@ class BusinessCrewDaysViewModel
         private val _days = MutableStateFlow<List<CrewDayPublicDto>>(emptyList())
         val days: StateFlow<List<CrewDayPublicDto>> = _days.asStateFlow()
 
-        fun load(businessId: String) {
-            viewModelScope.launch { (repository.forBusiness(businessId) as? NetworkResult.Success)?.let { _days.value = it.data } }
+        /**
+         * Reads the days while the page is looked at, and takes each away when the server's time for it is over, whatever a
+         * reading does. A list that couldn't be read stays as far as it still stands, and is asked for again.
+         */
+        suspend fun keep(businessId: String) {
+            while (true) {
+                stand(_days.value)
+                val read = repository.forBusiness(businessId)
+                if (read is NetworkResult.Success) stand(read.data)
+                val now = System.currentTimeMillis()
+                val over = _days.value.mapNotNull { it.over }.minOrNull()?.let { it - now }
+                val again = if (read is NetworkResult.Success) null else AGAIN_MS
+                delay(listOfNotNull(over, again).minOrNull()?.coerceAtLeast(SOON_MS) ?: return)
+            }
+        }
+
+        private fun stand(days: List<CrewDayPublicDto>) {
+            val now = System.currentTimeMillis()
+            _days.value = days.filter { day -> day.over?.let { it > now } != false }
+        }
+
+        private companion object {
+            const val AGAIN_MS = 60_000L
+            const val SOON_MS = 5_000L
         }
     }
+
+/** When it may not be shown any longer; null from an older server. */
+private val CrewDayPublicDto.over: Long?
+    get() = until?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
 
 /** On a crew's page: its open days, and asking it for one ([onAsk], null where it does no work for this person). */
 @Composable
@@ -152,7 +183,8 @@ fun BusinessCrewDays(
     viewModel: BusinessCrewDaysViewModel = hiltViewModel(key = "crewDays-$businessId"),
 ) {
     val days by viewModel.days.collectAsStateWithLifecycle()
-    LaunchedEffect(businessId) { viewModel.load(businessId) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(businessId, owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keep(businessId) } }
     if (days.isEmpty() && onAsk == null) return
     Column(
         modifier = modifier.fillMaxWidth().padding(top = Spacing.s4).testTag("businessCrewDays"),

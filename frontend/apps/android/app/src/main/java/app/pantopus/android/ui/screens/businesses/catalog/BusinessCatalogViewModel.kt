@@ -6,10 +6,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
-import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
@@ -223,15 +223,16 @@ class BusinessCatalogViewModel
             }
         }
 
-        /** One tap: sold out, or back in stock, on the page, the map and the live Moments. */
+        /** One tap: sold out, or back in stock, on the page, the map and the live Moments; with [option], only that size or extra. */
         fun setInStock(
             itemId: String,
             inStock: Boolean,
+            option: ItemOptionRef? = null,
         ) {
             if (itemId in _stockWorking.value) return
             _stockWorking.update { it + itemId }
             viewModelScope.launch {
-                when (val result = orders.setInStock(businessId, itemId, inStock)) {
+                when (val result = orders.setInStock(businessId, itemId, inStock, option)) {
                     is NetworkResult.Success -> {
                         val loaded = _state.value as? BusinessCatalogUiState.Loaded
                         loaded?.let {
@@ -242,7 +243,8 @@ class BusinessCatalogViewModel
                                         row
                                     } else {
                                         row.copy(
-                                            inStock = now.inStock ?: inStock,
+                                            inStock = now.inStock ?: row.inStock,
+                                            options = now.modifiers ?: row.options,
                                             stockLeft = now.stockQuantity.takeIf { now.trackInventory == true },
                                         )
                                     }
@@ -281,7 +283,7 @@ class BusinessCatalogViewModel
             when (itemsResult) {
                 is NetworkResult.Failure -> _state.value = BusinessCatalogUiState.Error(message(itemsResult.error))
                 is NetworkResult.Success -> {
-                    val rows = itemsResult.data.items.map(::row)
+                    val rows = itemsResult.data.items.map { it.asRow() }
                     _state.value =
                         if (rows.isEmpty()) {
                             loadArchived()
@@ -376,7 +378,7 @@ class BusinessCatalogViewModel
             viewModelScope.launch {
                 _archived.value =
                     when (val result = repo.items(businessId, BusinessCatalogStatus.Archived.wire)) {
-                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map(::row))
+                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map { it.asRow() })
                         is NetworkResult.Failure -> BusinessCatalogArchive.Failed(message(result.error))
                     }
             }
@@ -523,32 +525,4 @@ class BusinessCatalogViewModel
                 NetworkError.NotFound -> "This business no longer exists."
                 else -> error.message
             }
-
-        private fun row(dto: BusinessCatalogManagedItemDto): BusinessCatalogItemRow =
-            BusinessCatalogItemRow(
-                id = dto.id,
-                name = dto.name,
-                description = dto.description,
-                kind = BusinessCatalogKind.from(dto.kind),
-                status = BusinessCatalogStatus.from(dto.status),
-                priceCents = dto.priceCents,
-                priceMaxCents = dto.priceMaxCents,
-                priceUnit = dto.priceUnit,
-                durationMinutes = dto.durationMinutes,
-                isFeatured = dto.isFeatured == true,
-                taxDeductible = dto.taxDeductible == true,
-                suggestedAmounts = dto.suggestedAmounts.orEmpty(),
-                categoryId = dto.categoryId,
-                categoryName = dto.category?.name,
-                booksOnline = dto.booking?.on == true,
-                orderable = dto.isOrderable,
-                inStock = dto.inStock != false,
-                stockLeft = dto.stockQuantity.takeIf { dto.trackInventory == true },
-                syncedBy = dto.externalProvider,
-                imageUrl = dto.imageUrl,
-                imageFileId = dto.imageFileId,
-                prepMinutes = dto.prepMinutes,
-                options = dto.modifiers.orEmpty(),
-                soldAt = dto.soldAt.orEmpty(),
-            )
     }

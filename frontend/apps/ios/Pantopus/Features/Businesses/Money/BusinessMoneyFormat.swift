@@ -66,6 +66,8 @@ enum BusinessMoneyFormat {
         case "sent": "Sent"
         case "viewed": "Viewed"
         case "paid": "Paid"
+        case "paid_at_pickup": "Paid at pickup"
+        case "payment_not_recorded": "Payment not recorded"
         case "void": "Void"
         case "overdue": "Overdue"
         case "refunded": "Refunded"

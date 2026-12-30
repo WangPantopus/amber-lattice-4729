@@ -26,6 +26,9 @@ import app.pantopus.android.data.crewday.CrewDayInterestBody
 import app.pantopus.android.data.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -127,6 +130,7 @@ class CrewDayRequestViewModel
 fun CrewDayRequestScreen(
     onBack: () -> Unit,
     onOpenInvitation: (code: String) -> Unit,
+    onAskPantopus: AskPantopus? = null,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -181,7 +185,8 @@ fun CrewDayRequestScreen(
                     CrewDayButton("Change my answers", { answering = true }, style = CrewDayButtonStyle.Secondary)
                 }
             }
-            if (can?.askOthers == true) {
+            val otherWays = page.otherWays()
+            if (can?.askOthers == true && otherWays.none { it.key == "ask_others" }) {
                 CrewDayButton(
                     "Ask other local crews too",
                     { viewModel.change("ask_others", "We're asking them.", CrewDayRequestChangeBody(askOthers = true)) },
@@ -203,6 +208,12 @@ fun CrewDayRequestScreen(
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
+                val running = request.offers.count { it.status in RUNNING }
+                if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
+            }
+            OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
+            request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
+                CrewDayIconLine(PantopusIcon.Clock, it, style = PantopusTextStyle.small)
             }
             CrewDayTimeline("What happened", request.steps)
             if (page.role == "nearby") Join(request, busy, viewModel)
@@ -266,6 +277,23 @@ private fun RequestHead(request: CrewDayRequestDto) {
         )
     }
 }
+
+/** Offers a home can still answer; not one that ran out, was taken back or has its day by now. */
+private val RUNNING = setOf("pending", "chosen")
+
+@Composable
+private fun AskAboutOffers(
+    requestId: String,
+    /** How many still run. */
+    live: Int,
+    onAsk: AskPantopus?,
+) = CrewDayAskLine(
+    CrewDayAskSurface.Offers,
+    requestId,
+    if (live > 1) "Ask about these offers" else "Ask about this offer",
+    if (live > 1) "How do these offers differ?" else "What does this offer include?",
+    onAsk,
+)
 
 /** What stays true whatever happens here. */
 @Composable

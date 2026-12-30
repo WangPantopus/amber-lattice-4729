@@ -6,7 +6,9 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import Gates from './AdminGates';
 import { day, dayOf, isKept, nextReview, today, tomorrow, useKept } from './adminWords';
+import { useShown } from './newest';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, TextInput, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Now = crewDays.AdminCrewDayExposure;
@@ -47,8 +49,9 @@ function Standing({ now, toReview = false }: { now: Now; /** The review stands o
   const next = nextOf(now);
   const stops = now.stops ?? [];
   // Each stop stands by itself below.
-  const others = now.reasons.filter((reason) => !stops.some((stop) => stop.text === reason)).join(' ');
-  const body = [others || (stops.length ? '' : tone === 'good' ? 'Within every limit.' : 'What is left is less than a charge needs.'), now.state === 'open' ? '' : 'Homes that already reserved carry on.',
+  const gated = new Set((now.gates ?? []).flatMap((gate) => gate.reasons));
+  const others = now.reasons.filter((reason) => !stops.some((stop) => stop.text === reason) && !gated.has(reason)).join(' ');
+  const body = [others || (stops.length || gated.size ? '' : tone === 'good' ? 'Within every limit.' : 'What is left is less than a charge needs.'), now.state === 'open' ? '' : 'Homes that already reserved carry on.',
     next === 'none' ? '' : "Until this is cleared, their visits can't move to a new date."].filter(Boolean).join(' ');
   return (
     <StateCard tone={tone} title={title} body={body}>
@@ -60,9 +63,9 @@ function Standing({ now, toReview = false }: { now: Now; /** The review stands o
 
 /** Reads it now, every half minute and on coming back: a stop has to show on a page that was left open. */
 function useExposure() {
-  const [now, setNow] = useState<Now | null>(null);
+  const [now, setNow, begin] = useShown<Now | null>(null);
   const [problem, setProblem] = useState('');
-  const load = useCallback(() => crewDays.adminExposure().then((next) => { setNow(next); setProblem(''); }).catch((error) => setProblem(apiError(error).message)), []);
+  const load = useCallback(() => { const turn = begin(); return crewDays.adminExposure().then((next) => { if (turn.show(next)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(apiError(error).message); }); }, [begin]);
   useEffect(() => {
     void load();
     const again = () => { if (document.visibilityState === 'visible') void load(); };
@@ -177,6 +180,8 @@ export function ExposurePage() {
               {!all && counted.length > FEW && <button type="button" className={`${quietButton} -ml-3 mt-1`} onClick={() => setAll(true)}>Show all {counted.length}</button>}
               {total > counted.length && <p className="mt-2 text-sm leading-5 text-app-text-secondary">{counted.length} of {total} are listed. The sum above has all of them.</p>}</>}
           </Card>
+          {now.businesses && now.businesses.length > 0 && <Card title="By crew"><ul className="divide-y divide-app-border-subtle">{now.businesses.map((one) => (
+            <li key={one.business_user_id} className="flex items-baseline justify-between gap-3 py-3 first:pt-0 last:pb-0"><span className="min-w-0"><span className="block text-sm font-semibold leading-5 text-app-text">{one.name ?? 'A crew without a name'}</span><span className="block text-sm leading-5 text-app-text-secondary">{one.charges} {one.charges === 1 ? 'charge' : 'charges'}, {one.share_pct}% of all. {one.own_limit ? `Its own limit is ${formatCents(one.limit_cents)}.` : 'No limit of its own.'}{now.state === 'open' ? ` Room for ${formatCents(Math.max(0, Math.min(one.room_cents, now.room_cents ?? one.room_cents)))}.` : ''}</span></span><span className="flex-none text-sm font-semibold tabular-nums text-app-text">{formatCents(one.outstanding_cents)}</span></li>))}</ul></Card>}
           <Card title="Lost so far">
             <p className="text-2xl font-bold tabular-nums tracking-tight text-app-text">{formatCents(now.loss_cents)}<span className="text-base font-medium text-app-text-secondary">{outOf(limits?.max_loss_cents)}</span></p>
             <p className="mt-1 text-sm leading-5 text-app-text-strong">What Pantopus is out of pocket on, added up from the pilot&apos;s first day. At the limit everything new stops. No review, new month or money put aside makes it smaller: only money that comes back does.</p>
@@ -211,7 +216,7 @@ export function ExposurePage() {
       <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">Every charge counts in full{more ? ` and ${formatCents(more)} more` : ''}, from the moment its card is asked, over all crews together.</p>
       {problem && <div className="mb-5"><Problem>{problem} What you see may be old.</Problem></div>}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
-        <div className="lg:col-start-1 lg:row-start-1"><Standing now={now} toReview={next !== 'none'} /></div>
+        <div className="lg:col-start-1 lg:row-start-1"><Standing now={now} toReview={next !== 'none'} />{now.gates && now.gates.length > 0 && <div className="mt-5"><Gates gates={now.gates} /></div>}</div>
         {next === 'none' ? <>{list}{beside}</> : <>{beside}{list}</>}
       </div>
     </div>
