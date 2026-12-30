@@ -19,7 +19,7 @@ import PrintOrders from '../orders/PrintOrders';
 import QuickStock from '../orders/QuickStock';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
-import { useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
+import { mayNotSee, useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
 type View = 'refunds' | 'new' | 'scheduled' | 'progress' | 'ready' | 'completed';
 const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
@@ -124,6 +124,15 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15}
       onChanged={onChanged} onStale={refresh} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
   );
+  // They handled orders until a moment ago: nothing of a customer stays, on the lists or on a sheet over them.
+  if (mayNotSee(queue.error)) {
+    return (
+      <div className="rounded-2xl border border-app-border bg-app-surface p-8 text-center" role="alert" data-testid="orders-gone">
+        <p className="text-sm text-app-text-secondary">{apiError(queue.error).message}</p>
+        <button type="button" onClick={() => void queue.refetch()} className="mt-3 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
+      </div>
+    );
+  }
   const quiet = 'inline-flex h-10 items-center gap-1.5 rounded-lg border border-app-border-strong px-3 text-sm font-medium text-app-text hover:bg-app-hover';
   const empty = VIEWS.find((row) => row.key === shownView)!.empty;
   // Ordering is on and nothing on the page can be ordered: that is not taking orders.
