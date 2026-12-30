@@ -114,8 +114,9 @@ final class FewFoundModel {
         do {
             try await ask()
         } catch let APIError.clientError(status, message) where status == 400 {
-            // The server's own words: "You can watch for up to 10 things at a time…".
-            problem = APIError.friendlyClientMessage(message) ?? failed
+            // At ten in this app's words, with "Your watches" under them; anything else in the server's own.
+            let isFull = message?.contains("WATCH_LIMIT") == true
+            problem = isFull ? ShopWatches.full : APIError.friendlyClientMessage(message) ?? failed
         } catch {
             problem = failed
         }
@@ -129,12 +130,27 @@ final class FewFoundModel {
         return abs(lat - here.latitude) > degreesAMile || abs(lng - here.longitude) > degreesAMile * 1.4
     }
 
+    /// Its alerts are off: it tells nothing until it goes on.
+    var isPaused: Bool {
+        watch?.notify == false
+    }
+
+    func goOn(_ ask: Ask) async {
+        guard let watch else { return }
+        await change(failed: "That didn\u{2019}t go on. Try again.") {
+            let on = ShopWatchEndpoints.change(id: watch.id, ChangeShopWatchBody(paused: false))
+            _ = try await self.api.request(on, as: ShopWatchAnswerDTO.self)
+        }
+        await readWatch(ask)
+    }
+
     /// "Jan 28".
     var endText: String? {
         watch.flatMap(Self.end)?.formatted(.dateTime.month(.abbreviated).day())
     }
 
     private static func end(of watch: SavedItemSearchDTO) -> Date? {
+        if let ends = StorefrontTime.date(watch.endsAt) { return ends }
         guard let text = watch.createdAt else { return nil }
         // With fractions of a second or without, as the database wrote it.
         let start = (try? Date(text, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))

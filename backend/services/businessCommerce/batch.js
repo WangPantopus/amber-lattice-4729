@@ -144,8 +144,9 @@ const timeRefusal = (window) => ({
 /** Whether an order for now would be ready and picked up inside the window. */
 const fitsNow = (window, prepMinutes, nowMs = Date.now()) => nowMs >= ms(window.from) && nowMs + prepMinutes * MINUTE_MS <= ms(window.until);
 
-/** The refusal of a bag that asks for no later time, or null. */
-const nowRefusal = (window, prepMinutes, nowMs = Date.now()) => (!window ? null : window.clash ? clashRefusal(window) : fitsNow(window, prepMinutes, nowMs) ? null : timeRefusal(window));
+/** The refusal of a bag that asks for no later time, or null. `later`: the shop takes orders for later; else what is in the bag beside a batch can't wait for it. */
+const nowRefusal = (window, prepMinutes, { later = true, nowMs = Date.now() } = {}) => (!window ? null : window.clash ? clashRefusal(window)
+  : fitsNow(window, prepMinutes, nowMs) ? null : !later && window.others.length ? onlyNowRefusal(window) : timeRefusal(window));
 
 // ─── Offering one ──────────────────────────────────────────────────────────
 

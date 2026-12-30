@@ -262,6 +262,10 @@ struct CrewDayDollarBox: View {
     @Binding var cents: Int?
     var placeholder = ""
     var hint: String?
+    /// Nothing at all is an answer here: "$0".
+    var takesZero = false
+    /// Something is typed that is no amount.
+    var isUnread: Binding<Bool>?
     var identifier: String
     @State private var typed = ""
     @FocusState private var isTyping: Bool
@@ -284,7 +288,9 @@ struct CrewDayDollarBox: View {
         .onChange(of: typed) { _, now in
             let amount = now.filter { $0.isNumber || $0 == "." || $0 == "," }
             if amount != now { typed = amount }
-            cents = BusinessMoneyFormat.cents(fromDollars: amount)
+            let isZero = amount.contains("0") && !amount.contains { $0.isNumber && $0 != "0" }
+            cents = takesZero && isZero ? 0 : BusinessMoneyFormat.cents(fromDollars: amount)
+            isUnread?.wrappedValue = !amount.isEmpty && cents == nil
         }
     }
 }

@@ -38,7 +38,8 @@ struct CrewDayShareSheet: View {
             } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(copied ? .check : .copy, size: 15, color: Theme.Color.primaryInk)
-                    Text(copied ? "Link copied" : day.offer.shareUrl)
+                    // Without what the link says about where it came from.
+                    Text(copied ? "Link copied" : String(day.offer.shareUrl.prefix { $0 != "?" }))
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.primaryInk)
                         .multilineTextAlignment(.leading)
