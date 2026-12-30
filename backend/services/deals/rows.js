@@ -17,6 +17,7 @@ const badges = require('./badge');
 const places = require('./places');
 const scope = require('./scope');
 const { dealsOn, itemDealsOn, scopeOn, learningOn } = require('./switches');
+const { releasedGigs } = require('../gigSides');
 const compare = require('./compare');
 const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
@@ -34,7 +35,7 @@ async function readFor(rows, known = null, { telling = false } = {}) {
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
   const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
   const [gigs, bids, booked, talking, yeses, schedules] = await Promise.all([
-    gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
+    gigIds.length ? releasedGigs(GIG_FIELDS).in('id', gigIds) : { data: [] },
     gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
     helperId ? places.bookedOf(helperId) : [],
     require('./talk/brief').countsOf(rows.filter((row) => row.config.level === 'negotiate')),
