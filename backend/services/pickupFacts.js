@@ -6,7 +6,7 @@
  * whom, or adds anybody up. No route calls it, and it writes, sends and stores nothing.
  *
  *   needsUntil(through, { shops })   every pickup order up to a moment, in that report's words
- *   mailBetween(from, to)            what mail earned and paid readers in a time
+ *   mailBetween(from, to)            what mail earned, what it paid readers, and what is or was lost in a dispute
  *
  * A pickup is confirmed only by the customer's code or the shop's own tap (orderTender.wasPickedUp). The clock, an accept or a
  * payment confirms nothing. Money is what stayed, in microdollars: a card payment and a gift card's part less what went back, or
@@ -173,14 +173,27 @@ async function needsUntil(through, { shops = null } = {}) {
 }
 
 /**
- * What mail campaigns earned in [from, to), whole: { reads, settledMail, rewards }. The reader's reward comes out of what the shop
- * paid for the read, so it is a cost of Pantopus's, once, and never the shop's.
+ * What mail campaigns earned in [from, to), whole: { reads, settledMail, rewards, disputed }. The reader's reward comes out of what
+ * the shop paid for the read, so it is a cost of Pantopus's, once, and never the shop's. It is what reached readers' wallets: a
+ * read whose reward could never be paid still counts for the shop. `disputed` is the reads of campaigns whose card payment is with
+ * the bank or was lost there, as known now. It is not in `settledMail`, but its rewards are in `rewards`: they were paid.
  */
 async function mailBetween(from, to) {
-  const rows = await readAllRows((first, last) => supabaseAdmin.from('CampaignLedgerEntry').select('id, amount_cents, metadata', { count: 'exact' })
-    .eq('entry_type', 'read_settled').gte('created_at', from).lt('created_at', to).order('id').range(first, last));
-  const sum = (of) => rows.reduce((total, row) => total + (Number(of(row)) || 0), 0);
-  return { reads: rows.length, settledMail: sum((row) => row.amount_cents) * MICRO, rewards: sum((row) => row.metadata?.resident_reward_cents) * MICRO };
+  const during = (query) => query.gte('created_at', from).lt('created_at', to).order('id');
+  const [reads, credits] = await Promise.all([
+    readAllRows((first, last) => during(supabaseAdmin.from('CampaignLedgerEntry').select('id, campaign_id, amount_cents', { count: 'exact' })
+      .eq('entry_type', 'read_settled')).range(first, last)),
+    readAllRows((first, last) => during(supabaseAdmin.from('WalletTransaction').select('id, amount', { count: 'exact' })
+      .eq('type', 'earn_ad_income').eq('direction', 'credit').eq('status', 'completed')).range(first, last)),
+  ]);
+  const held = new Map();
+  for (const row of await readByIds([...new Set(reads.map((read) => read.campaign_id))], (some) => supabaseAdmin.from('CampaignLedgerEntry')
+    .select('campaign_id, entry_type').in('campaign_id', some).in('entry_type', ['dispute_hold', 'dispute_reversed']))) {
+    held.set(row.campaign_id, (held.get(row.campaign_id) || 0) + (row.entry_type === 'dispute_hold' ? 1 : -1));
+  }
+  const sum = (rows, of) => rows.reduce((total, row) => total + (Number(of(row)) || 0), 0) * MICRO;
+  const [disputed, kept] = [reads.filter((read) => held.get(read.campaign_id) > 0), reads.filter((read) => !(held.get(read.campaign_id) > 0))];
+  return { reads: kept.length, settledMail: sum(kept, (row) => row.amount_cents), rewards: sum(credits, (row) => row.amount), disputed: sum(disputed, (row) => row.amount_cents) };
 }
 
 module.exports = { needsUntil, mailBetween, keyOf };
