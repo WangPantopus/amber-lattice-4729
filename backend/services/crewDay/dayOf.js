@@ -20,6 +20,7 @@ const bookings = require('./bookings');
 const money = require('./money');
 const notices = require('./notices');
 const photos = require('./photos');
+const photoGone = require('./photoGone');
 
 const { CrewDayError, ON_ROUTE } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -281,7 +282,13 @@ async function markDone(bookingId, userId, body = {}) {
 async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   const { booking } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
   if (!buffer?.length) throw invalid('Add a photo.', 'photo');
-  return { path: await photos.store({ booking, purpose, buffer }) };
+  return { path: await photos.store({ booking, purpose, buffer, sender: photoGone.senderOf(booking, crewUserId ? { userId: crewUserId } : who) }) };
 }
 
-module.exports = { here, skip, accessRestored, reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+/** POST /…/uploads/left-out { path }: a photo that whoever sent it doesn't want to be used. */
+async function leaveOut(bookingId, { who, crewUserId = null, path }) {
+  const { booking, day } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
+  return photoGone.leaveOut(day, booking, photoGone.senderOf(booking, crewUserId ? { userId: crewUserId } : who), path, crewUserId ? ['done', 'extra', 'answer'] : ['request', 'problem']);
+}
+
+module.exports = { here, skip, accessRestored, reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload, leaveOut };
