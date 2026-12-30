@@ -8,6 +8,7 @@ import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, outside } from './pilot';
+import PriceFor from './PriceFor';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -305,7 +306,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
               set(own);
               return;
             }
-            set({ service: e.target.value, not_taxed: false, ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+            // Which homes a price is for was said in the last work's own questions.
+            set({ service: e.target.value, not_taxed: false, price_options: form.price_options.map(({ takes: _takes, ...one }) => one), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const tripFields = (
@@ -360,7 +362,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const priceRows = (
     <>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} />)}
+          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
           {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ price_options: [...form.price_options, { label: '', price_cents: null, needs_look: false }] })}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
