@@ -66,8 +66,7 @@ extension InviteeReviewConfirmViewModel {
     }
 
     /// Signal before the customer goes back, including when they use the system Back button.
-    func returnToPicker(_ reason: SlotTakenRelay.Reason) {
-        InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)
-        SlotTakenRelay.shared.signal(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart, reason: reason)
+    func returnToPicker(_ reason: InviteeBookingAttempt.Reason) {
+        attempt.returning = reason
     }
 }

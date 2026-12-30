@@ -38,6 +38,7 @@ final class InviteeIntakeFormViewModel {
     let start: String
     let tz: String
 
+    let attempt: InviteeBookingAttempt
     private let prefill: InviteePrefill?
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
@@ -99,6 +100,7 @@ final class InviteeIntakeFormViewModel {
         self.start = start
         self.tz = tz
         selectedTz = tz
+        attempt = InviteeBookingDraftStore.shared.attempt(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
         self.prefill = prefill
         self.push = push
         self.client = client
@@ -164,7 +166,7 @@ final class InviteeIntakeFormViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard attempt.current, !didLoad else { return }
         didLoad = true
         choice = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
         host = choice?.host
@@ -407,17 +409,15 @@ final class InviteeIntakeFormViewModel {
 
     // MARK: - Navigation
 
-    /// Whether the D2 "Pick another time" unwind should pop this screen too
-    /// (D2 → D1 → C6). Checked on re-appear; the C6 picker consumes the relay
-    /// entry, so this only peeks.
     var shouldUnwindForSlotTaken: Bool {
-        SlotTakenRelay.shared.hasPending(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        attempt.returning != nil
     }
 
     /// Build the draft, stash it for D2, and push the review route.
     func reviewBooking() {
         // A link made for one booking has no page of its own.
-        guard isValid, let event = eventType, page != nil || slug == OneOffBooking.slug else { return }
+        guard attempt.current, !shouldUnwindForSlotTaken, isValid, let event = eventType,
+              page != nil || slug == OneOffBooking.slug else { return }
         var draft = InviteeBookingDraft(
             firstName: firstName.trimmingCharacters(in: .whitespaces),
             lastName: lastName.trimmingCharacters(in: .whitespaces),

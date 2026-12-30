@@ -27,6 +27,12 @@ struct InviteeReviewConfirmView: View {
             .navigationTitle("Review & confirm")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
+            .onChange(of: viewModel.attempt.current) { _, current in
+                if !current {
+                    viewModel.showSlotTakenSheet = false
+                    viewModel.showPolicySheet = false
+                }
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeReviewConfirm")
             .sheet(isPresented: $viewModel.showSlotTakenSheet) { slotTakenSheet }
@@ -40,6 +46,22 @@ struct InviteeReviewConfirmView: View {
 
     @ViewBuilder
     private var content: some View {
+        if !viewModel.attempt.current {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: "This booking or sign-in changed",
+                message: "Go back and check the original booking before trying again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        } else {
+            currentReview
+        }
+    }
+
+    @ViewBuilder
+    private var currentReview: some View {
         switch viewModel.state {
         case .loading:
             loadingScroll
@@ -49,31 +71,6 @@ struct InviteeReviewConfirmView: View {
             recovery
         case let .error(message):
             errorState(message)
-        }
-    }
-
-    private var recovery: some View {
-        let check = viewModel.state == .checkOriginal
-        let bookings = check && BookingPlace.isSignedIn
-        let original = bookings
-            ? "Check My bookings before trying again. We couldn’t verify this appointment."
-            : "Check your confirmation email before trying again. We couldn’t verify this appointment."
-        return ScrollView {
-            ConfirmBanner(
-                tone: .warning,
-                icon: .alertTriangle,
-                title: check ? "Check your original booking" : "This provider is no longer available",
-                message: check ? original : "Review who’s available and choose a time again."
-            )
-            .padding(Spacing.s4)
-            .readableColumn()
-        }
-        .safeAreaInset(edge: .bottom) {
-            ConfirmFooter {
-                ConfirmPrimaryButton(label: bookings ? "My bookings" : "Back to available times", accent: viewModel.accent) {
-                    if bookings { viewModel.push(.customerMyBookings) } else { dismiss() }
-                }
-            }
         }
     }
 
@@ -330,6 +327,31 @@ struct InviteeReviewConfirmView: View {
 }
 
 private extension InviteeReviewConfirmView {
+    var recovery: some View {
+        let check = viewModel.state == .checkOriginal
+        let bookings = check && BookingPlace.isSignedIn
+        let original = bookings
+            ? "Check My bookings before trying again. We couldn’t verify this appointment."
+            : "Check your confirmation email before trying again. We couldn’t verify this appointment."
+        return ScrollView {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: check ? "Check your original booking" : "This provider is no longer available",
+                message: check ? original : "Review who’s available and choose a time again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        }
+        .safeAreaInset(edge: .bottom) {
+            ConfirmFooter {
+                ConfirmPrimaryButton(label: bookings ? "My bookings" : "Back to available times", accent: viewModel.accent) {
+                    if bookings { viewModel.push(.customerMyBookings) } else { dismiss() }
+                }
+            }
+        }
+    }
+
     var reviewScroll: some View {
         ScrollView {
             // Where the screen holds two phone-wide columns: the booking on the left, what it costs and how it's paid

@@ -212,8 +212,24 @@ final class InviteeBookingDraftStore {
 
     private var picks: [String: SlotChoice] = [:]
 
-    func pick(_ choice: SlotChoice, slug: String, eventTypeSlug: String, start: String) {
-        picks[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)] = choice
+    private var attempts: [String: InviteeBookingAttempt] = [:]
+
+    func pick(_ choice: SlotChoice, slug: String, eventTypeSlug: String, start: String) -> InviteeBookingAttempt {
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        attempts[key]?.superseded = true
+        contexts[key] = nil
+        picks[key] = choice
+        let attempt = InviteeBookingAttempt()
+        attempts[key] = attempt
+        return attempt
+    }
+
+    func attempt(slug: String, eventTypeSlug: String, start: String) -> InviteeBookingAttempt {
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        if let attempt = attempts[key] { return attempt }
+        let attempt = InviteeBookingAttempt()
+        attempts[key] = attempt
+        return attempt
     }
 
     func pick(slug: String, eventTypeSlug: String, start: String) -> SlotChoice? {
@@ -252,35 +268,31 @@ final class InviteeBookingDraftStore {
         let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
         contexts[key] = nil
         picks[key] = nil
+        attempts[key] = nil
     }
 }
 
-/// The review signals before Back. Intake skips the stale form and the picker refreshes its times.
+/// Only the picker that started this attempt receives its conflict on Back.
+/// A fresh selection at the same start invalidates the earlier draft.
+@Observable
 @MainActor
-final class SlotTakenRelay {
-    static let shared = SlotTakenRelay()
-
+final class InviteeBookingAttempt {
     enum Reason {
         case taken(String)
         case refresh
     }
 
-    private var pending: (key: String, reason: Reason)?
+    let signedIn = BookingPlace.isSignedIn
+    private let session = AuthManager.shared.requestSessionGeneration
+    var superseded = false
+    var returning: Reason?
 
-    private init() {}
-
-    func signal(slug: String, eventTypeSlug: String, start: String, reason: Reason) {
-        pending = (InviteeBookingDraftStore.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start), reason)
+    var current: Bool {
+        !superseded && session == AuthManager.shared.requestSessionGeneration && signedIn == BookingPlace.isSignedIn
     }
 
-    func hasPending(slug: String, eventTypeSlug: String, start: String) -> Bool {
-        pending?.key == InviteeBookingDraftStore.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
-    }
-
-    func consume(slug: String, eventTypeSlug: String, start: String?) -> Reason? {
-        guard let start, hasPending(slug: slug, eventTypeSlug: eventTypeSlug, start: start) else { return nil }
-        defer { pending = nil }
-        return pending?.reason
+    func checkDispatch() throws {
+        guard current, !signedIn || AuthManager.shared.accessToken?.isEmpty == false else { throw CancellationError() }
     }
 }
 

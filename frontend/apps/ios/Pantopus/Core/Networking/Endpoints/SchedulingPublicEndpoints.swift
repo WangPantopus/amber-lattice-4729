@@ -65,13 +65,15 @@ public enum SchedulingPublicEndpoints {
         slug: String,
         eventTypeSlug: String,
         _ request: PublicBookingCreateRequest,
-        signedIn: Bool = false
+        signedIn: Bool = false,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
     ) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))",
             body: request,
-            authenticated: signedIn
+            authenticated: signedIn,
+            dispatchGuard: dispatchGuard
         )
     }
 

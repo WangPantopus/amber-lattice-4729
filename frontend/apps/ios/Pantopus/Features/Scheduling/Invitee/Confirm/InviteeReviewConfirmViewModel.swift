@@ -29,6 +29,7 @@ final class InviteeReviewConfirmViewModel {
     }
 
     // Route payload
+    let attempt: InviteeBookingAttempt
     let slug: String
     let eventTypeSlug: String
     let tz: String
@@ -87,6 +88,7 @@ final class InviteeReviewConfirmViewModel {
     ) {
         self.slug = slug
         self.eventTypeSlug = eventTypeSlug
+        attempt = InviteeBookingDraftStore.shared.attempt(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
         draftStart = start
         bookingStart = start
         self.tz = tz
@@ -219,8 +221,12 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard attempt.current, !didLoad else { return }
         didLoad = true
+        if attempt.returning != nil {
+            state = .checkOriginal
+            return
+        }
         host = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)?.host
         defer {
             waitsForCredits = mayHaveCredits
@@ -262,14 +268,10 @@ final class InviteeReviewConfirmViewModel {
         await load()
     }
 
-    var needsDetails: Bool {
-        draft.fullName.isEmpty || draft.email.isEmpty
-    }
-
     // MARK: - Confirm
 
     func confirm() async {
-        guard state == .ready, !slotTakenActive, let event = eventType, !needsDetails else { return }
+        guard attempt.current, state == .ready, !slotTakenActive, let event = eventType, !needsDetails else { return }
         inlineBanner = nil
         asksAgain = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
@@ -304,9 +306,10 @@ final class InviteeReviewConfirmViewModel {
                     slug: slug,
                     eventTypeSlug: eventTypeSlug,
                     request,
-                    signedIn: BookingPlace.isSignedIn
-                )
+                    signedIn: attempt.signedIn
+                ) { [attempt] in try attempt.checkDispatch() }
             )
+            guard attempt.current else { return }
             guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
             if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
                 unpaidToken = response.manageToken
@@ -315,8 +318,9 @@ final class InviteeReviewConfirmViewModel {
                 finish(manageToken: response.manageToken)
             }
         } catch let error as SchedulingError {
-            handle(error)
+            if attempt.current { handle(error) }
         } catch {
+            guard attempt.current else { return }
             state = .ready
             heardNothing()
         }
@@ -393,6 +397,10 @@ private extension InviteeReviewConfirmViewModel {
 }
 
 extension InviteeReviewConfirmViewModel {
+    var needsDetails: Bool {
+        draft.fullName.isEmpty || draft.email.isEmpty
+    }
+
     // MARK: - Slot-taken recovery
 
     func presentSlotTaken() {
@@ -401,7 +409,7 @@ extension InviteeReviewConfirmViewModel {
 
     /// A time row updates the review. Only the separate confirmation button can book it.
     func selectAlternative(_ alternative: SchedulingSlotAlternative) {
-        guard showSlotTakenSheet, slotTakenActive, state == .ready, unpaidToken == nil, !settles,
+        guard attempt.current, showSlotTakenSheet, slotTakenActive, state == .ready, unpaidToken == nil, !settles,
               slotTakenAlternatives.contains(alternative), let eventType else { return }
         guard let start = SchedulingTime.parseUTC(alternative.start), start > Date(),
               let end = SchedulingTime.parseUTC(alternative.end),

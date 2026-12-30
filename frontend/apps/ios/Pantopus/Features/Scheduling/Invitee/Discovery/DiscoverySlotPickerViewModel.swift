@@ -42,6 +42,7 @@ final class DiscoverySlotPickerViewModel {
     /// Cleared whenever the user selects a new slot or changes the date.
     private(set) var takenSlotStart: String?
 
+    private var attempt: InviteeBookingAttempt?
     private var didLoad = false
     /// The first read says a customer's page opened (`asked`, `SchedulingPublicEndpoints.slots`).
     private var opened = false
@@ -147,7 +148,11 @@ final class DiscoverySlotPickerViewModel {
 
     func load() async {
         guard !didLoad else {
-            if let reason = SlotTakenRelay.shared.consume(slug: slug, eventTypeSlug: eventTypeSlug, start: selectedSlotStart) {
+            if let reason = attempt?.returning {
+                if attempt?.current == true, let selectedSlotStart {
+                    InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: selectedSlotStart)
+                }
+                attempt = nil
                 selectedSlotStart = nil
                 rangeSlots = []
                 if case let .taken(start) = reason { markSlotTaken(start) }
@@ -345,7 +350,7 @@ extension DiscoverySlotPickerViewModel {
         }
         selectedSlotStart = slot.start
         takenSlotStart = nil
-        InviteeBookingDraftStore.shared.pick(
+        attempt = InviteeBookingDraftStore.shared.pick(
             .init(eventID: eventType.id, host: host, minutes: openingMinutes),
             slug: slug,
             eventTypeSlug: eventTypeSlug,
@@ -359,10 +364,6 @@ extension DiscoverySlotPickerViewModel {
         ))
     }
 
-    /// Called when the confirm flow returns a 409 conflict (the slot was booked
-    /// by someone else between pick and confirm). Marks the slot as just-taken
-    /// so the picker shows the Frame 6 WARN toast and the taken row treatment.
-    /// The booker stays on the picker to pick another time.
     func markSlotTaken(_ slotStart: String) {
         takenSlotStart = slotStart
         selectedSlotStart = nil
