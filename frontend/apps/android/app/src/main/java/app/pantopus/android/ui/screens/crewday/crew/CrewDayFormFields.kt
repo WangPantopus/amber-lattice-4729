@@ -360,6 +360,8 @@ private fun HomeMinutes(
     val form = ui.form
     val fits = ui.fits
     val refused = viewModel.refusedHere(CrewDayEditorViewModel.MINUTES_FIELD)
+    // Without other work nothing of the day is taken.
+    val time = if (ui.otherWork) "the time left" else "these hours"
     CrewDayField(
         label = "Minutes for one home",
         modifier = Modifier.bringIntoViewRequester(rememberPlace(refused)),
@@ -369,8 +371,8 @@ private fun HomeMinutes(
         hint =
             when (fits) {
                 null -> "Your way there included.".takeIf { ui.asksMinutes }
-                0 -> "No home fits in the time left."
-                else -> "$fits ${if (fits == 1) "home fits" else "homes fit"} in the time left."
+                0 -> "No home fits in $time."
+                else -> "$fits ${if (fits == 1) "home fits" else "homes fit"} in $time."
             },
         max = 3,
         testTag = "crewDay.editor.minutes",
