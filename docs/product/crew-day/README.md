@@ -32,6 +32,10 @@ There is no switch: once merged and released it is available, and it does nothin
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
+   A hold that is lost before the work, because it ran out or for any other reason, is never replaced by itself. The bank first
+   says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
+   is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
+   stays silent, after half an hour. Nothing goes back by itself.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
@@ -52,7 +56,14 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
-13. **A saving is shown only** against the crew's own published catalog price for the same work.
+13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
+    them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
+    asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison
+    until it is looked up for each home; the crew reads that. Nor is there one across a block, or for a crew whose page is off.
+    It is read anew each time, said as "if the day goes ahead" until that is sure, and not at all while the day takes no new
+    homes. Homes aren't told why a saving is missing; the crew is. The visit by itself stays possible whatever becomes of the
+    day: the crew's own booking page, or a message nobody has sent yet. Neither books or holds anything
+    (`backend/services/crewDay/compare.js`).
 14. **A request that names no crew goes to the crews that can take it.** Every published business within 25 miles whose
     categories, name, description or catalog say it does the work (or work that goes with it) finds the street in its Crew
     Days and on Business Home. The twelve that fit best also get a notice and an email, three new streets a day at most.

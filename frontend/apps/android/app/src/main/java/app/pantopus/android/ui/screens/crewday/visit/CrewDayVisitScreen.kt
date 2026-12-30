@@ -74,6 +74,7 @@ data class CrewDayVisitActions(
     /** The receipt: the invoice screen the app has. */
     val onOpenInvoice: (invoiceId: String) -> Unit,
     val onOpenBusiness: (businessId: String) -> Unit,
+    val onEditProfile: (() -> Unit)? = null,
 )
 
 /** The steps that open a sheet; the others are done with the tap. */
@@ -197,7 +198,7 @@ fun CrewDayVisitScreen(
                     }
                     CrewDayVisitStage.Receipt -> {
                         Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
-                        HomeSaveRow(viewModel) { open(CrewDayVisitSheet.HomeSave) }
+                        HomeSaveRow(viewModel, actions.onEditProfile) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()
                     }

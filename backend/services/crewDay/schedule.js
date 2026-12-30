@@ -223,7 +223,7 @@ async function runDeadlines({ now = new Date() } = {}) {
     return endFor('missed')(b, day);
   });
 
-  // Saturdays of the pilot nobody accepted by Friday noon.
+  // Days of the pilot nobody was on duty for by noon the day before.
   result.saturdays_off = await require('./duty').run(now).catch((err) => { logger.warn('crewDay.saturdays_later', { error: err.message }); return 0; });
 
   // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.

@@ -219,6 +219,8 @@ export interface MailCampaignInput {
   /** The storefront item this mail is there to sell, and whether it stops charging for reads once that is sold out. */
   sell_item_id?: string | null;
   pause_when_sold_out?: boolean;
+  /** The headline that item brought, so that it goes when the item does. */
+  item_headline?: string | null;
   format: CampaignFormat;
   /** 'own_customers' goes with 'customer_note', and only with it. */
   audience_mode: CampaignAudienceMode;
@@ -308,6 +310,8 @@ export interface MailCampaignComposer {
   /** Absent from a server from before "Sell what I have left". */
   sell_item_id?: string | null;
   pause_when_sold_out?: boolean;
+  /** The headline that item brought, so that it goes when the item does. */
+  item_headline?: string | null;
   format: CampaignFormat;
   audience_mode: CampaignAudienceMode;
   audience_segment: CampaignAudienceSegment;

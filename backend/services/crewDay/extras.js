@@ -140,6 +140,13 @@ function foundFrom(booking, body) {
   return { description, minutes: minutesFrom(body.minutes), photo_paths: paths };
 }
 
+/** Extra work is a new paid commitment: both people at Pantopus have to be on duty for this day. */
+function mustBeCovered(day, booking) {
+  if (!pilot.binds(day) || pilot.dutyStands(day, booking.service_date)) return;
+  require('./checks').refused({ day, booking, gate: 'people' });
+  throw new CrewDayError(409, 'NEEDS_DUTY', 'Extra work can\'t be added right now. Nothing was added, and the agreed work stays as it is.');
+}
+
 /** POST /homes/:id/extra { description, amount_cents, minutes?, photo_paths? }: more work, as a proposal that ends by itself. */
 async function propose(bookingId, userId, body = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
@@ -153,8 +160,9 @@ async function propose(bookingId, userId, body = {}) {
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
   if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
-  await paidRoutes.mustBeOpen('crew', { cents: amount });
+  await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
+  mustBeCovered(day, booking);
   const now = Date.now();
   const spare = await spareMinutes(booking, day, found.minutes || 0, now);
   if (spare < SHORTEST_ANSWER) throw noTime("There isn't enough time left on the route for it. Finish the original work, and offer this for another day.");
@@ -228,10 +236,11 @@ async function answer(bookingId, who, body = {}) {
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }
   pilot.mustAllowExtras(day, 'household');
+  mustBeCovered(day, booking);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
   // Its claim first, then whether there is room (./paidRoutes.js): another server may be approving something this very moment.
   await claims.mustBeSettled(booking.id, 'extra');
-  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
+  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, about: { day, booking }, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
     claim: () => claims.write(booking.id, 'extra', (now) => now.extra?.id === extra.id && now.extra.status === 'open' && ON_ROUTE.includes(now.status)) });
   // Written before the bank is asked. Whoever settles it meanwhile takes the mark away, and then nothing is added here.
   const mine = await claims.asking(booking.id, 'extra', mark);
