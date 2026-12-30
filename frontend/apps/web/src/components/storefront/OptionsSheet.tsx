@@ -6,7 +6,7 @@ import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { formatCents } from '@/components/money/money';
 import { optionsOk } from './bag';
-import { batchOf, closedLine, pickupLine, whyNot } from './batch';
+import { batchOf, closedLine, orderLine, pickupLine, whyNot } from './batch';
 import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
 import type { StorefrontValue } from './Storefront';
@@ -97,6 +97,18 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
   return { body, button };
 }
 
+/** When a batch is picked up, and until when it can be ordered; nothing for an item without one. */
+function BatchTimes({ item }: { item: PublicCatalogItem }) {
+  const batch = batchOf(item);
+  if (!batch) return null;
+  return (
+    <div className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-batch">
+      <p className="font-semibold">{pickupLine(batch)}</p>
+      <p>{orderLine(batch)}</p>
+    </div>
+  );
+}
+
 /**
  * On a business's page: in a sheet of its own. What has sold out, a batch whose last moment to order has passed and one that was taken back
  * say so, by name, with the way to the rest of the shop. `preview`:
@@ -133,12 +145,7 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
         </div>
       ) : (
         <div className="space-y-5">
-          {batch && (
-            <div className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-batch">
-              <p className="font-semibold">{pickupLine(batch)}</p>
-              <p>{batch.order_line}</p>
-            </div>
-          )}
+          <BatchTimes item={item} />
           {unsure && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-unsure">{store.businessName} counted this a while ago, so it may have run out since.</p>}
           {preview ? <fieldset disabled className="contents">{body}</fieldset> : body}
           {/* The bag says where and when. */}
@@ -152,5 +159,5 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
 /** Inside something that is a sheet already (a Moment's viewer). */
 export function OptionsForm({ item, onAdd }: { item: PublicCatalogItem; onAdd: Add }) {
   const { body, button } = useOptions(item, onAdd);
-  return <div className="space-y-5">{body}{button}</div>;
+  return <div className="space-y-5"><BatchTimes item={item} />{body}{button}</div>;
 }

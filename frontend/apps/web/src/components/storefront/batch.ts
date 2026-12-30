@@ -21,8 +21,10 @@ export function whyNot(item: PublicCatalogItem): WhyNot | null {
 /** The same in a few words, on a card and in the bag. */
 export const WHY_NOT_WORDS: Record<WhyNot, string> = { sold_out: 'Sold out', closed: 'Orders closed', off: 'Not offered right now' };
 
-const zoneOf = (batch: ItemBatch) => { const zone = otherZone(batch.timezone, batch.pickup_from); return zone ? ` (${zone})` : ''; };
+const zoneAt = (batch: ItemBatch, when: string) => { const zone = otherZone(batch.timezone, when); return zone ? ` (${zone})` : ''; };
 /** "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM", with the shop's time zone for somebody who reads another clock. */
-export const pickupLine = (batch: ItemBatch) => `${batch.pickup_line}${zoneOf(batch)}`;
+export const pickupLine = (batch: ItemBatch) => `${batch.pickup_line}${zoneAt(batch, batch.pickup_from)}`;
+/** "Order until Fri, Jan 1, 12:00 PM", the same way. */
+export const orderLine = (batch: ItemBatch) => `${batch.order_line}${zoneAt(batch, batch.order_until)}`;
 /** "Orders closed Fri, Jan 1, 12:00 PM", also where the page still has the words from before. */
-export const closedLine = (batch: ItemBatch) => batch.order_line.replace(/^Order until/, 'Orders closed');
+export const closedLine = (batch: ItemBatch) => orderLine(batch).replace(/^Order until/, 'Orders closed');

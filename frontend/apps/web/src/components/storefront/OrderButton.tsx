@@ -2,7 +2,7 @@
 
 import type { PublicCatalogItem } from '@pantopus/api';
 import { setQuantity } from './bag';
-import { batchOf, pickupLine, whyNot, WHY_NOT_WORDS } from './batch';
+import { batchOf, orderLine, pickupLine, whyNot, WHY_NOT_WORDS } from './batch';
 import { useStorefront } from './Storefront';
 import Stepper from './Stepper';
 
@@ -16,13 +16,13 @@ export default function OrderButton({ item }: { item: PublicCatalogItem }) {
   const why = whyNot(item);
   if (why) {
     return (
-      <p className="mt-3 flex h-10 items-center justify-center rounded-lg bg-app-surface-sunken text-sm font-semibold text-app-text-secondary" data-testid={`sold-out-${item.id}`}>
+      <p className="mt-3 flex min-h-[40px] items-center justify-center rounded-lg bg-app-surface-sunken px-1 text-center text-sm font-semibold text-app-text-secondary" data-testid={`sold-out-${item.id}`}>
         {WHY_NOT_WORDS[why]}
       </p>
     );
   }
   const batch = batchOf(item);
-  const when = batch && <p className="mt-2 text-xs text-app-text" data-testid={`batch-${item.id}`}><span className="font-semibold">{pickupLine(batch)}</span><br />{batch.order_line}</p>;
+  const when = batch && <p className="mt-2 text-xs text-app-text" data-testid={`batch-${item.id}`}><span className="font-semibold">{pickupLine(batch)}</span><br />{orderLine(batch)}</p>;
   const mine = store.bag.lines.filter((line) => line.itemId === item.id);
   const count = mine.reduce((sum, line) => sum + line.quantity, 0);
   const options = Boolean(item.modifiers?.length);
