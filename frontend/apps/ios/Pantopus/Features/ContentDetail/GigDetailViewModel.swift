@@ -2157,7 +2157,7 @@ public extension GigDetailViewModel {
     }
 
     struct WorkerAckTarget: Identifiable, Equatable {
-        let id: String
+        public let id: String
         let assignment: WorkerAckBody.Assignment
     }
 
