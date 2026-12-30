@@ -55,19 +55,18 @@ data class CrewDayLimitsDto(
     @Json(name = "horizon_days") val horizonDays: Int = 120,
 )
 
-/** What the first paid days keep to, so a form can say it before anybody taps. Weekdays: 1 is Monday. Hours as "10:00". */
+/** What the first paid days keep to, so a form can say it before anybody taps. Hours as "10:00", for today; [hours] for any date. */
 @JsonClass(generateAdapter = true)
 data class CrewDayPilotDto(
     val on: Boolean = false,
     /** Whether this crew is one of the first. */
     @Json(name = "takes_part") val takesPart: Boolean = false,
     val services: List<String> = emptyList(),
-    val days: List<Int> = emptyList(),
     @Json(name = "days_text") val daysText: String = "",
     val from: String = "",
     val to: String = "",
     @Json(name = "hours_text") val hoursText: String = "",
-    @Json(name = "rain_days") val rainDays: List<Int> = emptyList(),
+    val hours: List<CrewDayPilotHoursDto> = emptyList(),
     @Json(name = "rain_text") val rainText: String? = null,
     @Json(name = "max_radius_m") val maxRadiusM: Int = Int.MAX_VALUE,
     /** Whether this day keeps to it; one opened before doesn't. Null from a server that binds every day. */
@@ -192,6 +191,31 @@ data class CrewDayJobDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
+    /** Null for a crew outside the pilot, and from an older server. */
+    @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
+)
+
+/** Whether a paid day can be on one date, and its hours, "10:00". A hint: the server decides when the day opens. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPilotDayDto(
+    val ok: Boolean = true,
+    val from: String? = null,
+    val to: String? = null,
+    @Json(name = "hours_text") val hoursText: String? = null,
+    /** Why not, or what it still needs. */
+    val why: String? = null,
+    /** What to know about a date that can be picked, like a Saturday that isn't sure yet. */
+    val note: String? = null,
+)
+
+/** The hours of every date from [first] to [last], null for "until now" and "from then on". */
+@JsonClass(generateAdapter = true)
+data class CrewDayPilotHoursDto(
+    val first: String? = null,
+    val last: String? = null,
+    val from: String = "",
+    val to: String = "",
+    val text: String? = null,
 )
 
 /** How a day is doing, for homes: a status and never a number of homes. */

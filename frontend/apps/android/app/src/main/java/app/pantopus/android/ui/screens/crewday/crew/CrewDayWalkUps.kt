@@ -36,6 +36,8 @@ internal fun WalkUps(
     onSave: (on: Boolean, spare: Int) -> Unit,
 ) {
     val now = day.walkUps?.takeIf { day.canEdit && day.status in RUNS } ?: return
+    // Off, and nothing the crew could do about it: a day that can't take place.
+    if (!now.on && !now.canChange && now.why == null) return
     // A refusal is said here too: the page's own place for it is far above.
     var tried by rememberSaveable { mutableStateOf(false) }
     val save = { on: Boolean, spare: Int ->
