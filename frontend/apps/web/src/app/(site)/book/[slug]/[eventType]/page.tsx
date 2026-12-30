@@ -31,6 +31,24 @@ import {
 } from "@/components/scheduling/public/discovery";
 
 type RouteParams = { slug: string; eventType: string };
+type DayParams = { preferredDay?: string | string[]; slot?: string; opening?: string };
+
+// A suggested work day belongs to the provider's calendar. It never describes an instant or a held slot.
+function preferredDayFor({ preferredDay: day, slot, opening }: DayParams, zone?: string | null) {
+  if (!zone || slot !== undefined || opening !== undefined || typeof day !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const at = Date.parse(day);
+  if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== day) return null;
+  try {
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date());
+    // Two years is the largest service horizon. The slots read enforces the actual, often shorter one.
+    return day >= today && at - Date.parse(today) <= 730 * 86_400_000 ? day : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function generateMetadata({
   params,
@@ -69,10 +87,11 @@ export default async function PublicSlotPickerPage({
   searchParams,
 }: {
   params: Promise<RouteParams>;
-  searchParams: Promise<{ host?: string }>;
+  searchParams: Promise<DayParams & { host?: string }>;
 }) {
   const { slug, eventType } = await params;
-  const { host: requestedHost } = await searchParams;
+  const query = await searchParams;
+  const { host: requestedHost } = query;
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
@@ -87,6 +106,7 @@ export default async function PublicSlotPickerPage({
   }
 
   const page = data.page;
+  const preferredDay = page.owner_type === "business" ? preferredDayFor(query, page.timezone) : null;
   const pillar = pillarForOwner(page.owner_type);
   const host = hostNameFrom(page.title, "this host");
 
@@ -150,7 +170,8 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
-          key={requestedHost || "anyone"}
+          key={JSON.stringify([requestedHost, preferredDay])}
+          preferredDay={preferredDay}
           requestedHost={requestedHost || null}
           placeTimezone={page.timezone}
           slug={slug}

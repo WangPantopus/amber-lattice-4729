@@ -38,6 +38,7 @@ interface PublicSlotPickerProps {
   /** The clock at the business or home it is booked with. */
   placeTimezone?: string | null;
   requestedHost?: string | null;
+  preferredDay?: string | null;
 }
 
 /** Two zones whose clocks read the same now (Los Angeles and Vancouver). */
@@ -59,12 +60,14 @@ export default function PublicSlotPicker({
   pillar,
   placeTimezone,
   requestedHost = null,
+  preferredDay = null,
 }: PublicSlotPickerProps) {
   const router = useRouter();
   const tk = pillarTokens(pillar);
   // What happens at a place goes by the clock there: somebody booking from far away arrives by that one. A call goes by
   // the visitor's own. Either can be changed in the picker.
-  const placeTz = eventType.location_mode === "in_person" && placeTimezone ? placeTimezone : null;
+  // A day passed from the provider's calendar uses that zone even for a visit at the customer's home.
+  const placeTz = (preferredDay || eventType.location_mode === "in_person") && placeTimezone ? placeTimezone : null;
   const [tz, setTz] = useState<string>(() => placeTz ?? detectTimezone());
   // Known in the browser only: the server that draws the page first has a clock of its own.
   const [elsewhere, setElsewhere] = useState(false);
@@ -293,6 +296,7 @@ export default function PublicSlotPicker({
 
       {/* The service waitlist cannot restrict an opening to a named person. */}
       <SlotPicker
+        initialDay={tz === placeTz ? preferredDay : null}
         fetchSlots={fetchSlots}
         pillar={pillar}
         tz={tz}
