@@ -44,6 +44,7 @@ const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
 const batches = require('./batch');
+const storefront = require('./storefront');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { payWords } = require('./payWords');
@@ -1702,23 +1703,37 @@ async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) 
 
 // ── Pickup times ─────────────────────────────────────────────
 
+/** Whether an item can be ordered for pickup at this location now, by the rules pricing.price refuses it by. */
+function hadHere(item, locationId) {
+  const places = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
+  const batch = batches.batchOf(item);
+  return item.status === 'active' && item.is_orderable === true && storefront.inStock(item)
+    && (!locationId || ((!places.length || places.includes(locationId)) && (!batch || batch.place_id === locationId)));
+}
+
 /**
  * The later pickup times a published business offers (wire contract 4.2), for anyone. A business that offers none
  * (its choice, ordering off, paused, or no opening hours) answers the same object with no days. `itemIds`: what is in the bag, for a batch
- * among it: then only times that all of it can be picked up at.
+ * among it: then only times that all of it can be picked up at, and none while something in it can't be ordered here, as pricing.price would say.
  */
 async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null, itemIds = [] } = {}) {
   if (locationId !== null && !UUID.test(String(locationId))) throw invalid('location_id', "That pickup location isn't available.");
   const ctx = await context(businessUserId);
   if (!ctx.profile.is_published) throw notFound();
   const location = await pickupLocation(ctx, locationId);
-  let window = null;
+  let [window, none, prep] = [null, false, prepMinutes];
   if (itemIds.length) {
-    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, details').eq('business_user_id', businessUserId).eq('status', 'active').in('id', itemIds);
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, prep_minutes, available_at_location_ids, details')
+      .eq('business_user_id', businessUserId).in('id', itemIds);
     if (error) throw unavailable();
-    window = batches.sharedWindow(data || [], Date.now(), ctx.settings.slot_interval_minutes);
+    const nowMs = Date.now();
+    const rows = data || [];
+    // A batch that is over has no window any more: without this, its bag would get the shop's ordinary times, or another batch's.
+    none = rows.length < new Set(itemIds.map((id) => String(id).toLowerCase())).size || rows.some((item) => !hadHere(item, location?.id));
+    window = batches.sharedWindow(rows, nowMs, ctx.settings.slot_interval_minutes);
+    prep = Math.max(prep || 0, ...rows.map((item) => item.prep_minutes || 0)) || null;
   }
-  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes, window });
+  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes: prep, window, none });
 }
 
 // ── The dashboard and Insights ───────────────────────────────

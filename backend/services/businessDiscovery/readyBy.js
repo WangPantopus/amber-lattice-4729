@@ -40,6 +40,8 @@ function orderBefore(slots, now) {
 async function readyAt({ item, settings, cards, place, from: earliest, by, now, hoursOf }) {
   const prep = item.prep_minutes || settings.default_prep_minutes;
   const nowMs = now.toMillis();
+  // Over, a batch has no time at all, not the shop's ordinary ones.
+  if (batches.isOver(item, nowMs)) return null;
   const window = batches.sharedWindow([item], nowMs);
   const { days } = await pickupSlots.list({
     businessUserId: item.business_user_id, settings, location: { id: place.id, timezone: place.timezone },

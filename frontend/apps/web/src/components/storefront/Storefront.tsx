@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
 import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@pantopus/api';
@@ -382,6 +383,11 @@ export default function StorefrontProvider({ business, username, commerce: seen,
         </ShopNotice>
       )}
       {children}
+      {!signedIn && !isTeam && seen && (
+        <p className="bg-app-surface-raised px-4 pb-8 pt-2 text-center text-sm text-app-text-secondary" data-testid="find-my-order">
+          Ordered here without an account? <Link href="/order" className="font-semibold text-violet-700 hover:underline">Find your order</Link>
+        </p>
+      )}
       {value && <BagBar hidden={bagOpen} />}
       {shop && choosing && (
         <OptionsSheet key={choosing.id} item={choosing} store={shop} preview={isTeam} onClose={() => setChoosing(null)}

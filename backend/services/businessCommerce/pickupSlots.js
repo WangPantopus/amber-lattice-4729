@@ -163,9 +163,9 @@ async function slotCounts(businessUserId, locationId, fromMs, toMs) {
  * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own);
  * `prepMinutes`: what the bag takes to prepare, where the caller knows it is longer than the business's usual (the
  * rule `check` holds a time to), so no time is listed that this bag could not have. `last`: with each time `order_by`, until when it can be ordered.
- * `window`: the one the batches in the bag share (batch.sharedWindow), or null.
+ * `window`: the one the batches in the bag share (batch.sharedWindow), or null. `none`: something in the bag can't be ordered, so there is no time for it.
  */
-async function list({ businessUserId, settings, location, days = null, prepMinutes = null, last = false, nowMs = Date.now(), window = null }) {
+async function list({ businessUserId, settings, location, days = null, prepMinutes = null, last = false, nowMs = Date.now(), window = null, none = false }) {
   const on = (window ? settings.ordering_enabled : settingsOf.scheduleView(settings).scheduled_pickup_enabled) && !settingsOf.pausedUntil(settings, nowMs);
   const read = on ? await hoursOf(businessUserId, location) : null;
   const zone = read?.zone || location?.timezone || null;
@@ -179,7 +179,7 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
     server_time: iso(nowMs),
     ...(window ? { pickup_window: { from: window.from, until: window.until, order_until: window.order_until, no_shared_time: window.clash || onlyNow(settings, window) } } : {}),
   };
-  if (!on || !read || (window && (window.clash || onlyNow(settings, window) || Date.parse(window.order_until) <= nowMs))) return { ...head, days: [] };
+  if (none || !on || !read || (window && (window.clash || onlyNow(settings, window) || Date.parse(window.order_until) <= nowMs))) return { ...head, days: [] };
 
   const step = settings.slot_interval_minutes * MINUTE;
   const wanted = Number.isSafeInteger(days) && days >= 1 ? Math.min(days, settings.max_schedule_days) : settings.max_schedule_days;
@@ -204,8 +204,8 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
 
   // A batch has its own last moment; a shop that is closed until then can answer all the same (check).
   const orderBy = (t) => {
-    const own = byShop ? lastMoment({ open, settings, scheduledMs: t, prepMinutes: prep }) ?? nowMs : t - (settings.accept_timeout_minutes + prep) * MINUTE;
-    return window ? Math.min(own, Date.parse(window.order_until)) : own;
+    if (!window) return lastMoment({ open, settings, scheduledMs: t, prepMinutes: prep }) ?? nowMs;
+    return Math.min(Date.parse(window.order_until), t - (settings.accept_timeout_minutes + prep) * MINUTE, byShop ? t - settings.min_schedule_lead_minutes * MINUTE : Infinity);
   };
   const today = at(nowMs, zone).toISODate();
   const byDay = new Map();
