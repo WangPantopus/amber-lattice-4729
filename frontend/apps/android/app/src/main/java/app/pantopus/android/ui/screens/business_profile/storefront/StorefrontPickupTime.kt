@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +42,8 @@ import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -374,3 +378,20 @@ private const val TIME_GONE = "That pickup time is no longer available. Choose a
 
 /** A long day's windows are drawn this many at a time. */
 private const val SLOTS_AT_ONCE = 12
+
+/** The last moment to order passes while the bag is open: it is priced again then, and says so by itself. */
+@Composable
+internal fun AsksAgainAfter(
+    lastMoment: String?,
+    onPassed: () -> Unit,
+) {
+    val passed by rememberUpdatedState(onPassed)
+    LaunchedEffect(lastMoment) {
+        val left = commerceInstant(lastMoment)?.let { Duration.between(Instant.now(), it).toMillis() } ?: return@LaunchedEffect
+        if (left <= 0) return@LaunchedEffect
+        delay(left + JUST_AFTER_MS)
+        passed()
+    }
+}
+
+private const val JUST_AFTER_MS = 500L

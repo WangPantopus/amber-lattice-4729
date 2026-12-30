@@ -185,6 +185,7 @@ struct StorefrontSheets: ViewModifier {
                 StorefrontCheckoutSheet(target: $0)
             })
             .modifier(ReplacesBag(presenter: presenter))
+            .onReceive(NotificationCenter.default.publisher(for: .storefrontOpens)) { _ in presenter.item = nil }
             .task(id: page?.hasPublicPage == true) {
                 guard let page, page.hasPublicPage else { return }
                 // Whatever the app was showing over the last screen closes first.

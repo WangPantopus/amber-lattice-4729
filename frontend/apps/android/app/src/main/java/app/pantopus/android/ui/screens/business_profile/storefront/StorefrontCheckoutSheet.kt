@@ -91,6 +91,7 @@ internal fun StorefrontCheckoutSheet(
     // While the order is on its way the sheet stays: swiped out of sight, it would still be over the page.
     val placing by rememberUpdatedState(ui.placing)
     val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !placing } }
+    AsksAgainAfter(ui.preview?.pickupWindow?.orderUntil) { if (!placing) viewModel.priceAgain() }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,

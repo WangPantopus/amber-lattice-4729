@@ -107,6 +107,7 @@ struct StorefrontCheckoutSheet: View {
         .dismissesKeyboardOnTapOutside()
         // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
         .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+        .onReceive(NotificationCenter.default.publisher(for: .storefrontOpens)) { _ in if !model.isPlacing { close() } }
         // The last moment to order passes while the bag is open: it says so by itself.
         .task(id: model.lastMoment) {
             guard let end = model.lastMoment, end > Date() else { return }
