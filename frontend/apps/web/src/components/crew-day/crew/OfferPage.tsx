@@ -104,7 +104,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           )}
           {opens && !group && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
-              <p className="text-sm leading-5 text-app-text-strong">{reservable ? 'Check your phone jobs too. Homes that reserved this day are on it at once. Homes that only said it works hear it now, and confirm for themselves.' : 'Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.'}</p>
+              <p className="text-sm leading-5 text-app-text-strong">{reservable ? 'Check your phone jobs too: we can\'t see those. Homes that reserved this day are on it at once.' : 'Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.'}</p>
               <Problem>{problem}</Problem>
               <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success(reservable ? 'The day is open.' : 'The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open this day</Busy></button>
             </div>
