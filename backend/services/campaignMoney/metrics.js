@@ -94,7 +94,7 @@ const withheld = () => ({ count: null, suppressed: true });
  */
 function cellsOf(counts, own, { read, redeemed }) {
   const shown = resultsPage.sift(counts, own);
-  const homes = (n) => (n === undefined ? withheld() : { ...shownCell(n), at_least: n > 0 });
+  const homes = (n) => (n === undefined ? withheld() : { ...shownCell(n), at_least: n > 0 && n !== shown.delivered });
   return {
     delivered: shown.delivered === undefined ? withheld() : shownCell(shown.delivered),
     opened: homes(shown.opened < (shown.paid || 0) ? undefined : shown.opened),

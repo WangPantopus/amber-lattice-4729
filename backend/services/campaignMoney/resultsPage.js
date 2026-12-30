@@ -133,7 +133,7 @@ const line = (label, value, extra = {}) => ({ kind: 'line', label, value, sub: n
 const cell = (label, n, extra = {}) => (n === undefined ? line(label, PRIVATE, { ...extra, private: true }) : line(label, plus(n), extra));
 const bar = (label, n, whole, tone = 'primary') => (n === undefined
   ? line(label, PRIVATE, { kind: 'bar', private: true, fraction: 0, tone })
-  : line(label, n && whole ? `${plus(n)} of ${num(whole)}` : plus(n), { kind: 'bar', fraction: whole ? Math.min(1, n / whole) : n > 0 ? 1 : 0, tone }));
+  : line(label, n && n === whole ? num(n) : n && whole ? `${plus(n)} of ${num(whole)}` : plus(n), { kind: 'bar', fraction: whole ? Math.min(1, n / whole) : n > 0 ? 1 : 0, tone }));
 const RULE = { kind: 'rule' };
 const heading = (label) => ({ kind: 'heading', label });
 
