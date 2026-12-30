@@ -147,6 +147,7 @@ struct CrewDayOffersView: View {
                 requestId: canReserve(request) ? request.id : nil,
                 isClosed: isClosed,
                 isPooled: request.pool != nil,
+                reservation: isBeside ? request.reservation : nil,
                 open: open
             )
             // Two across where there is room: the first beside the second, then below.
@@ -163,6 +164,7 @@ private struct CrewDayOfferCard: View {
     /// New paid bookings are closed: no crew can be asked now, and the page says so.
     let isClosed: Bool
     let isPooled: Bool
+    let reservation: CrewDayRequestDTO.Reservation?
     let open: CrewDayOpen
 
     private var isEnded: Bool {
@@ -196,7 +198,7 @@ private struct CrewDayOfferCard: View {
                     .accessibilityIdentifier("crewDay.offer.reserve")
             }
             if isPooled {
-                CrewDayWorksForMe(offer: offer, model: model, open: open)
+                CrewDayWorksForMe(offer: offer, model: model, open: open, reservation: reservation)
             } else {
                 if let from = offer.chooseText { CrewDayQuietLine(icon: .clock, text: from) }
                 buttons
