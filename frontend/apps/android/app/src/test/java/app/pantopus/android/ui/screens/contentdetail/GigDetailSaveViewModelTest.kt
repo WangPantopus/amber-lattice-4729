@@ -1107,7 +1107,6 @@ class GigDetailSaveViewModelTest {
     @Test
     fun mismatched_completion_receipts_preserve_uploads_for_retry() =
         runTest {
-            val vm = deliveryVm()
             val receipt = requireNotNull(completedProof().gig)
             val invalid =
                 listOf(
@@ -1119,13 +1118,17 @@ class GigDetailSaveViewModelTest {
                     receipt.copy(completionNote = "Different note"),
                     receipt.copy(completionPhotos = listOf("other")),
                 )
-            var response = completedProof()
-            coEvery { repo.markCompleted(any(), any(), any()) } coAnswers { NetworkResult.Success(response) }
             invalid.forEach { changed ->
-                response = MarkCompletedResponse(gig = changed)
+                // A successful retry reloads the assignment. Start each independent
+                // mismatch on a loaded task, then retry on that same view model.
+                val vm = deliveryVm()
+                coEvery { repo.markCompleted(any(), any(), any()) } returnsMany
+                    listOf(
+                        NetworkResult.Success(MarkCompletedResponse(gig = changed)),
+                        NetworkResult.Success(completedProof()),
+                    )
                 val photos = listOf(deliveryPhoto())
                 assertFalse(submitProof(vm, photos))
-                response = completedProof()
                 assertTrue(submitProof(vm, photos))
             }
             coVerify(exactly = invalid.size) { filesRepo.uploadFile(any(), any(), any(), "gig_completion", "private", "g1") }
