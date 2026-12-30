@@ -86,6 +86,46 @@ async function drop(orderId, path) {
   }
 }
 
+/** A photo without any data of its own: { buffer, mimetype, ending }. */
+async function cleaned(buffer) {
+  if (!buffer?.length) throw fail(400, 'VALIDATION', 'Take a photo first.', { field: 'photo' });
+  let clean;
+  try {
+    clean = await removePhotoMetadata(buffer);
+  } catch (err) {
+    if (err instanceof MediaNotCleanedError) throw fail(err.status, err.code, err.message);
+    throw err;
+  }
+  const ending = EXTENSIONS[clean.mimetype];
+  if (!ending) throw fail(415, 'PHOTO_TYPE', 'Send a JPEG, PNG or HEIC photo.');
+  return { ...clean, ending };
+}
+
+/**
+ * Stores a cleaned photo in the private bucket and answers its path: `folder` and a name that says nothing, as it stands in the link. It is
+ * written down as due to be deleted first, so that whatever goes wrong from here it goes. Null when the order takes none any more.
+ */
+async function store(orderId, folder, clean) {
+  const path = `${folder}/${crypto.randomUUID()}.${clean.ending}`;
+  const target = await bucket();
+  const { data: noted, error: notNoted } = await supabaseAdmin.rpc('note_delivery_photo', { p_order_id: orderId, p_path: path });
+  if (notNoted) throw unavailable();
+  if (!noted) return null;
+  const { error: notStored } = await target.upload(path, clean.buffer, { contentType: clean.mimetype, cacheControl: '0', upsert: false });
+  if (notStored) {
+    logger.error('deliveryProof.not_stored', { orderId });
+    await drop(orderId, path);
+    throw unavailable();
+  }
+  return path;
+}
+
+/** After a photo was kept: whatever it replaced, also by somebody else in between, goes now; what can't goes with the worker. */
+async function dropReplaced(order) {
+  const replaced = Object.entries(order.delivery_photos_due || {}).filter(([, since]) => Date.parse(since) === 0).map(([one]) => one);
+  for (const one of replaced) await drop(order.id, one); // eslint-disable-line no-await-in-loop -- seldom more than one
+}
+
 /**
  * Keeps the photo of this trip; one taken before on the same trip is replaced. `body`: { client_request_id, seen, latitude?, longitude?,
  * accuracy_m?, taken_at?, source: 'camera' | 'upload' }. The same request again (its answer was lost) keeps the photo it already kept. Answers the
@@ -99,16 +139,7 @@ async function keep(order, body, buffer) {
   if (isKept(order) && [order.delivery_proof.request, ...(order.delivery_proof.past || [])].includes(request)) return order;
   if (!S.isOut(order) || S.isCalledOff(order)) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t on its way any more. Look at it again.');
   if (Number(body?.seen) !== (order.delivery.rev || 0)) throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
-  if (!buffer?.length) throw fail(400, 'VALIDATION', 'Take a photo first.', { field: 'photo' });
-  let clean;
-  try {
-    clean = await removePhotoMetadata(buffer);
-  } catch (err) {
-    if (err instanceof MediaNotCleanedError) throw fail(err.status, err.code, err.message);
-    throw err;
-  }
-  const ending = EXTENSIONS[clean.mimetype];
-  if (!ending) throw fail(415, 'PHOTO_TYPE', 'Send a JPEG, PNG or HEIC photo.');
+  const clean = await cleaned(buffer);
   const now = Date.now();
   const source = body.source === 'camera' ? 'camera' : 'upload';
   // From the camera of the app alone: a photo chosen from a computer says nothing about where it was taken.
@@ -117,18 +148,8 @@ async function keep(order, body, buffer) {
   const secret = place ? sealed().seal(JSON.stringify(place), order.id) : null;
   if (place && !secret) throw unavailable();
   const near = await nearOf(order, place);
-  // A name that says nothing: it stands in the link. Written down first, so that whatever goes wrong from here it gets deleted.
-  const path = `door/${crypto.randomUUID()}.${ending}`;
-  const target = await bucket();
-  const { data: noted, error: notNoted } = await supabaseAdmin.rpc('note_delivery_photo', { p_order_id: order.id, p_path: path });
-  if (notNoted) throw unavailable();
-  if (!noted) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t on its way any more. Look at it again.');
-  const { error: notStored } = await target.upload(path, clean.buffer, { contentType: clean.mimetype, cacheControl: '0', upsert: false });
-  if (notStored) {
-    logger.error('deliveryProof.not_stored', { orderId: order.id });
-    await drop(order.id, path);
-    throw unavailable();
-  }
+  const path = await store(order.id, 'door', clean);
+  if (!path) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t on its way any more. Look at it again.');
   const proof = { path, request, at: new Date(now).toISOString(), source, ...(near ? { near } : {}), ...(secret ? { shared: true, place: secret } : {}),
     // Its own time only where it waited for a connection: over two minutes and under a day before it came.
     ...(taken < now - 2 * 60 * 1000 && taken > now - LATE_MS ? { taken_at: new Date(taken).toISOString() } : {}) };
@@ -138,9 +159,7 @@ async function keep(order, body, buffer) {
   if (!data.ok || !data.changed) await drop(order.id, path);
   if (data.error === 'TOO_MANY_PHOTOS') throw fail(409, 'TOO_MANY_PHOTOS', 'That’s many photos of one delivery. Use the last one.');
   if (!data.ok) throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
-  // Whatever was replaced, also by somebody else in between, goes now; what can't goes with the worker.
-  const replaced = Object.entries(data.order.delivery_photos_due || {}).filter(([, since]) => Date.parse(since) === 0).map(([one]) => one);
-  for (const one of replaced) await drop(order.id, one); // eslint-disable-line no-await-in-loop -- seldom more than one
+  await dropReplaced(data.order);
   return data.order;
 }
 
@@ -162,8 +181,8 @@ function outline(order) {
   return { at, taken_at: takenAt, source, ...nearWords(order.delivery_proof) };
 }
 
-async function linkOf(order) {
-  const { data, error } = await (await bucket()).createSignedUrl(order.delivery_proof.path, SIGNED_SECONDS);
+async function linkOf(path) {
+  const { data, error } = await (await bucket()).createSignedUrl(path, SIGNED_SECONDS);
   if (error || !data?.signedUrl) throw fail(503, 'UNAVAILABLE', "The photo can't be shown right now. Please try again.");
   return data.signedUrl;
 }
@@ -171,7 +190,7 @@ async function linkOf(order) {
 /** The shop's: the photo by a link that ends, when, and whether it was at the address. Never the place. */
 async function forShop(order) {
   if (!isKept(order)) throw fail(404, 'NOT_FOUND', 'There is no photo.');
-  return { ...outline(order), photo_url: await linkOf(order) };
+  return { ...outline(order), photo_url: await linkOf(order.delivery_proof.path) };
 }
 
 /** The customer's own, once it is delivered: with the place. The route has proven that this is them. */
@@ -180,7 +199,7 @@ async function forBuyer(order) {
   const secret = order.delivery_proof.place;
   const text = secret ? sealed().open(secret, order.id) : null;
   const place = text ? JSON.parse(text) : null;
-  return { ...outline(order), photo_url: await linkOf(order), place: place ? { latitude: place.latitude, longitude: place.longitude } : null };
+  return { ...outline(order), photo_url: await linkOf(order.delivery_proof.path), place: place ? { latitude: place.latitude, longitude: place.longitude } : null };
 }
 
 /** A photo that is being sent at this moment is written down as due already: the worker leaves it this long. */
@@ -204,4 +223,4 @@ async function sweep({ size = 200, nowMs = Date.now() } = {}) {
   }
 }
 
-module.exports = { keep, isKept, outline, forShop, forBuyer, sweep };
+module.exports = { keep, isKept, outline, forShop, forBuyer, sweep, cleaned, store, drop, dropReplaced, linkOf };
