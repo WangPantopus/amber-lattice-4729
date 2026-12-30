@@ -1,6 +1,11 @@
 package app.pantopus.android.ui.screens.crewday
 
+import android.graphics.Color
+import android.os.Build
+import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -85,9 +91,8 @@ internal fun CrewDayPhotoCheckHost(
         }
     }
     Dialog(onDismissRequest = ::back, properties = DialogProperties(decorFitsSystemWindows = false)) {
-        // The whole window, so that the page is behind the phone's own bars too.
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect { window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+        val view = LocalView.current
+        SideEffect { (view.parent as? DialogWindowProvider)?.window?.fillScreen(view) }
         if (covering == photo.path) {
             CrewDayCoverPage(check, photo, drawing) { covering = null }
         } else {
@@ -106,6 +111,20 @@ internal fun CrewDayPhotoCheckHost(
                 ::back,
             )
         }
+    }
+}
+
+/** The page stands behind the phone's own bars too, with dark signs on them. A dialog's window leaves them out by itself. */
+@Suppress("DEPRECATION") // The bars' colors, which phones from before Android 15 still take.
+private fun Window.fillScreen(view: View) {
+    setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attributes = attributes.apply { fitInsetsTypes = 0 }
+    statusBarColor = Color.TRANSPARENT
+    navigationBarColor = Color.TRANSPARENT
+    WindowCompat.getInsetsController(this, view).run {
+        isAppearanceLightStatusBars = true
+        isAppearanceLightNavigationBars = true
     }
 }
 
