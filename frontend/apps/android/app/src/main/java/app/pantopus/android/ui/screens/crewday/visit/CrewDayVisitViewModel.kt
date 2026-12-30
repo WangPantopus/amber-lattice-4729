@@ -113,17 +113,7 @@ class CrewDayVisitViewModel
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
             val began = cardTerms.reading()
             val note = notes.of(id)
-            // The app was closed while the bank's page was open: ask what Stripe says before anything else.
-            val fromBank = kept.get<Boolean>(AT_BANK) == true && _cardAsk.value == null
-            if (fromBank) kept[AT_BANK] = false
-            val number = note?.tryId
-            val answer =
-                when {
-                    fromBank && (note == null || note.kind == CrewDayPayTap.Check.name) -> repository.checkCard(id, number)
-                    // Over, but something else was still open: what may be tapped now and the visit come in one answer.
-                    number != null && note.known -> repository.settleTry(id, number)
-                    else -> null
-                }
+            val answer = askedFirst(note)
             // Only where the page can take it now: else what stands there from before would have its buttons back.
             if (note != null && answer != null) {
                 _payNote.value = note
@@ -137,6 +127,16 @@ class CrewDayVisitViewModel
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
             }
             return result
+        }
+
+        /** What a read asks before the visit itself, where the tap in [note] or the bank's page left something open; null for nothing. */
+        private suspend fun askedFirst(note: CrewDayPayNote?): NetworkResult<CrewDayVisitResponse>? {
+            // The app was closed while the bank's page was open: ask what Stripe says before anything else.
+            val fromBank = kept.get<Boolean>(AT_BANK) == true && _cardAsk.value == null
+            if (fromBank) kept[AT_BANK] = false
+            if (fromBank && (note == null || note.kind == CrewDayPayTap.Check.name)) return repository.checkCard(id, note?.tryId)
+            // Over, but something else was still open: what may be tapped now and the visit come in one answer.
+            return note?.takeIf { it.known }?.tryId?.let { repository.settleTry(id, it) }
         }
 
         // ── A tap that takes money, and whose answer got lost ──
