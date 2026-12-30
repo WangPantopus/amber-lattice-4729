@@ -73,7 +73,7 @@ sealed interface CrewDayCardResult {
  * Stripe's own form, then sent for exactly the quote that was on screen; the server decides what it is needed for.
  */
 @HiltViewModel
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 class CrewDayVisitViewModel
     @Inject
     constructor(
