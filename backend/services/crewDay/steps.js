@@ -12,6 +12,7 @@ const rules = require('./rules');
 const again = require('./again');
 const access = require('./access');
 const words = require('./words');
+const pilot = require('./pilot');
 
 /** What a household says before it reserves; kept with its yes. */
 const PERMISSION = 'I own this home or have permission to arrange this work.';
@@ -68,14 +69,16 @@ function visit(booking, day) {
   const total = m(booking.price_cents);
   const out = [step('reserved', 'Reserved', booking.quote_accepted_at && at(booking.quote_accepted_at), 'done')];
 
+  // Pantopus still looks for its people for that date: nothing here says more than the state above it (./words.js).
+  const unsure = rules.ON_ROUTE.includes(booking.status) && !booking.started_at && pilot.unsure(day, booking.service_date);
   if (!day.confirmed_at) out.push(step('decide', 'Enough homes', `Decided by ${at(day.decide_by)}`, 'now'));
-  else if (day.commitment === 'conditional') out.push(step('decide', 'The day is going ahead', at(day.confirmed_at), 'done'));
+  else if (day.commitment === 'conditional') out.push(step('decide', unsure ? 'Enough homes are in' : 'The day is going ahead', at(day.confirmed_at), 'done'));
 
   const moving = booking.status === 'new_dates' || Boolean(booking.missed_at);
   if (again.held(booking) && !settled) out.push(step('hold', 'Card held', `${total} set aside. Not charged.`, 'done'));
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (booking.hold_state === 'failed') out.push(step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
-  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, day.confirmed_at && !moving ? 'now' : 'next'));
+  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : unsure ? 'Once your day is sure' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, day.confirmed_at && !moving && !unsure ? 'now' : 'next'));
 
   const window = `${rules.formatDay(booking.service_date)}, ${rules.formatWindow(booking.window_start, booking.window_end)}`;
   const halted = Boolean(booking.proposal?.case?.stopped) && booking.problem_status === 'open' && !(booking.proposal.stop?.reason === 'wrong_home' && !booking.started_at);
