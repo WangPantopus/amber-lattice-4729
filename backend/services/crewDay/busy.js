@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * When a crew's open Crew Days take its time, for a booking page. Times and people only: no title,
- * no home, and no id of either is in the answer.
+ * When a crew's open Crew Days take its time, to show free times on a booking page (docs/product/crew-day/README.md). Times and people only:
+ * no title, no home, and no id of either is in the answer.
  *
- * A booking is written first and looks here afterwards, and takes itself back when a day stands there. A day that opens looks at the bookings
- * afterwards (./places.js). So whichever comes second gives way, without a lock.
+ * It decides nothing. When a booking and a day come at the same moment, the database decides under the lock they share: "crew_day_busy", with
+ * the same rules as here.
  */
 
 const { DateTime } = require('luxon');
