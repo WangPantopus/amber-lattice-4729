@@ -13,7 +13,7 @@ import Observation
 @MainActor
 final class CrewDayVisitModel {
     enum Sheet: String, Identifiable {
-        case reserve, card, details, access, dates, report, leave, dropDates, calendar, appeal
+        case reserve, card, details, access, dates, report, leave, dropDates, calendar, appeal, anotherDay
 
         var id: String {
             rawValue
@@ -32,6 +32,8 @@ final class CrewDayVisitModel {
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
     private(set) var stepped = 0
     let card = CrewDayCardFlow()
+    /// The bank gave no clear answer to a yes. The server finishes it once: nobody is asked to pay again meanwhile.
+    private(set) var isPaySettling = false
     /// The reservation opens by itself once, right after a price was asked for.
     private var opensReview: Bool
 
@@ -62,13 +64,20 @@ final class CrewDayVisitModel {
         }
         if opensReview, let visit {
             opensReview = false
-            if visit.quote != nil, visit.actions.contains(where: { $0.key == "reserve" }) { open(.reserve) }
+            if visit.canReserve { open(.reserve) }
         }
     }
 
     private func show(_ visit: CrewDayVisitDTO) {
         phase = .loaded(visit)
     }
+
+    /// The question whose answer was refused last: the reason stands with it.
+    private(set) var failedAsk: String?
+    /// The card said no to another day: a different one can be used, and the same yes given again.
+    private(set) var askNeedsCard = false
+    /// What the page said when "Ask for another day" was opened: the sheet stays while the page reads itself again.
+    private(set) var mayAskDate: CrewDayCanAskDateDTO?
 
     /// The last step was refused for what was left out: an older server wants a report's words with it.
     @ObservationIgnored private var wantsWordsFirst = false
@@ -91,11 +100,14 @@ final class CrewDayVisitModel {
         guard busy == nil else { return false }
         busy = key
         problem = nil
+        failedAsk = nil
+        askNeedsCard = false
         wantsWordsFirst = false
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-            if answer.booking.state != visit?.state { stepped += 1 }
+            // A question that was just asked or answered stands at the top too.
+            if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             took(answer.booking, done: done)
             return true
         } catch {
@@ -103,6 +115,7 @@ final class CrewDayVisitModel {
             if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
             extraNeedsCard = code == "EXTRA_CARD_FAILED"
+            askNeedsCard = code == "CARD_DECLINED" && key == "yes"
             if Self.changed.contains(code) {
                 await readAgain()
             }
@@ -113,7 +126,10 @@ final class CrewDayVisitModel {
     /// What the page showed isn't so any more: it reads again under the reason.
     private static let changed: Set<String> = [
         "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED",
-        "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED", "ALREADY_APPEALED"
+        "ASK_CLOSED", "TIME_TAKEN", "NOT_ASKABLE", "ALREADY_ASKED", "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED",
+        "ALREADY_APPEALED",
+        "NOTHING_TO_PAY",
+        "CARD_DECLINED"
     ]
 
     /// One press pauses the charge; what is wrong is asked after. A server that wants the words first still gets them first.
@@ -125,8 +141,72 @@ final class CrewDayVisitModel {
     }
 
     /// The household's answer to what the crew offers: `accept`, `decline` or `help`.
-    func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String) async {
-        await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer))
+    /// `shown` is the sentence that stood beside a yes, where it asks the card anew.
+    func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String, shown: CrewDayPayDTO? = nil) async {
+        await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown))
+    }
+
+    func askForAnotherDay() {
+        mayAskDate = visit?.canAskDate
+        open(.anotherDay)
+    }
+
+    /// An answer to what is asked, or the household's own question taken back. A yes goes with the card and the sum beside it.
+    func answer(_ ask: CrewDayAskDTO, _ answer: String) async {
+        let endpoint = answer == "end"
+            ? CrewDayEndpoints.endAsk(visit: id, ask: ask.id)
+            : CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer))
+        if await !run(answer, endpoint) { failedAsk = ask.id }
+    }
+
+    /// A photo that comes the usual way answers the crew too.
+    func sendPhotos(_ paths: [String], for ask: CrewDayAskDTO) async {
+        let had = Set((visit?.request?.photos ?? []).compactMap(\.path))
+        let done = Set(paths).isSubset(of: had) ? "Removed, for the crew too." : "Sent to the crew."
+        if await !run("photos", CrewDayEndpoints.photos(visit: id, paths: paths), done: done) { failedAsk = ask.id }
+    }
+
+    /// Approves a payment that waits: this sum, on this card, as the page said it.
+    func pay(_ shown: CrewDayPayDTO) async {
+        guard busy == nil, !card.isWorking, !isPaySettling else { return }
+        busy = "pay"
+        problem = nil
+        card.problem = nil
+        defer { busy = nil }
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.pay(visit: id, shown: shown))
+            let booking = try await card.finish(answer, visitId: id)
+            stepped += 1
+            took(booking, done: nil)
+            // The bank's own approval may have failed: its words stand over what the visit says now.
+            problem = card.problem
+        } catch {
+            problem = CrewDayErrors.message(error)
+            if Self.leavesOpen(error) { settle() }
+            await readAgain()
+            // It went through all the same: only its answer was lost.
+            if visit?.status == "paid" { problem = nil }
+            // Or the page itself says now that it is being checked.
+            if Self.leavesOpen(error), visit?.payBeside("pay") == nil { problem = nil }
+        }
+    }
+
+    /// Whether the charge may still happen: the server couldn't say, or its answer never came.
+    private static func leavesOpen(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .server: true
+        case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
+        default: false
+        }
+    }
+
+    /// "Try again in a few minutes": until then the page reads itself again, and offers no other try.
+    private func settle() {
+        isPaySettling = true
+        Task {
+            try? await Task.sleep(for: .seconds(180))
+            isPaySettling = false
+        }
     }
 
     /// The report was a mistake: the charge goes on, with the time to look it had left.
@@ -183,8 +263,8 @@ final class CrewDayVisitModel {
             took(booking, done: nil)
         } else if card.problem != nil {
             await readAgain()
-            // Nothing is left to reserve (the last spot went, or the crew answered): the page says why.
-            if visit?.quote == nil {
+            // Nothing is left to reserve (the last spot went, nothing fits today, or the crew answered): the page says why.
+            if visit?.canReserve != true {
                 sheet = nil
                 problem = card.problem
             }
@@ -226,7 +306,7 @@ final class CrewDayVisitModel {
         case "report":
             return { Task { await self.pauseAndReport() } }
         case "looks_good":
-            return step(key, CrewDayEndpoints.looksGood(visit: id))
+            return step(key, CrewDayEndpoints.looksGood(visit: id, shown: visit.payBeside("looks_good")))
         case "approve_extra", "decline_extra":
             guard let extra = visit.extra else { return nil }
             return step(key, CrewDayEndpoints.answerExtra(visit: id, extra: extra, approve: key == "approve_extra"))

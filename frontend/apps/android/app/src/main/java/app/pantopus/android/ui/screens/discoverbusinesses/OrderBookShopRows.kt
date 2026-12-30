@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -193,12 +194,20 @@ private fun LazyListScope.placeRows(
 private fun ItemSearchHitDto.facts(): List<String> {
     val shop = listOfNotNull(business.name, business.location?.name)
     val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
-    // The shop's own page says it of an old count too.
-    val unsure = listOfNotNull("May have run out".takeIf { stockUnsure == true })
     val known = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
-    val lines = known + listOf(listOfNotNull(readyText), unsure)
-    return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
+    return known.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
 }
+
+/** When it can be picked up and until when ordered, how sure it is to be there, and what only the shop says of it. */
+private fun ItemSearchHitDto.sentences(): List<String> =
+    listOfNotNull(
+        readyText,
+        orderByText,
+        "Few left".takeIf { lowStock == true },
+        // The shop's own page says it of an old count too.
+        "May have run out".takeIf { stockUnsure == true },
+        saysSoText,
+    ).filter { it.isNotEmpty() }
 
 @Composable
 private fun ItemCard(
@@ -208,6 +217,8 @@ private fun ItemCard(
     ShopCard(
         title = hit.name,
         lines = hit.facts(),
+        sentences = hit.sentences(),
+        wrapsLines = LocalDensity.current.fontScale >= LARGE_TEXT,
         action = hit.leadAction(),
         tag = "orderBookShop.item",
         onClick = onClick,
@@ -252,7 +263,10 @@ private fun PlaceCard(
     ) { BusinessRowMark(place.asPin()) }
 }
 
-/** A row: what it is, a line or two about it, and the one thing to do there. */
+/**
+ * A row: what it is, a line or two about it, and the one thing to do there. [sentences] stand under them and are never cut: a day or an hour is their
+ * point. [wrapsLines]: nor are [lines].
+ */
 @Composable
 private fun ShopCard(
     title: String,
@@ -260,6 +274,8 @@ private fun ShopCard(
     action: ShopAction?,
     tag: String,
     onClick: () -> Unit,
+    sentences: List<String> = emptyList(),
+    wrapsLines: Boolean = false,
     mark: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(Radii.lg)
@@ -289,8 +305,15 @@ private fun ShopCard(
                 overflow = TextOverflow.Ellipsis,
             )
             lines.forEach { line ->
-                Text(line, color = PantopusColors.appTextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    line,
+                    color = PantopusColors.appTextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = if (wrapsLines) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+            sentences.forEach { Text(it, color = PantopusColors.appTextSecondary, fontSize = 13.sp) }
         }
         CommercePill(action?.words ?: "View", action.tone)
     }
@@ -528,3 +551,6 @@ private const val FIRST_ITEMS = 5
 
 /** As the business map names them on its own list. */
 internal const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"
+
+/** From here on a row of its own is too narrow for a shop and its place. */
+private const val LARGE_TEXT = 1.3f

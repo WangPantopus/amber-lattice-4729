@@ -28,7 +28,7 @@ export function NearbyRow({ day }: { day: crewDays.CrewDayNearby }) {
   return (
     <Link href={`/crew-day/${day.code}?via=nearby`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
       <span className="min-w-0 flex-1"><span className="block font-semibold leading-6 text-app-text">{day.title}</span>
-        <span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.date_text].filter(Boolean).join(', ')}</span></span>
+        <span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.date_text].filter(Boolean).join(', ')}</span>{day.standing && <span className="block text-sm leading-5 text-app-text-strong">{day.standing.label}</span>}</span>
       {day.price_from?.price_cents && <span className="flex-none text-right text-sm text-app-text-secondary">from <strong className="text-base text-app-text">{dollars(day.price_from.price_cents)}</strong></span>}
       <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden />
     </Link>

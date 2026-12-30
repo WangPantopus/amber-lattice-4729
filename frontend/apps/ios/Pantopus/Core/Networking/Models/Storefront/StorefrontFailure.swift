@@ -45,10 +45,15 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
     case slotUnavailable = "SLOT_UNAVAILABLE"
     case slotFull = "SLOT_FULL"
+    /// A batch in the bag is picked up in its own window: a time in it has to be chosen.
+    case pickupTimeNeeded = "PICKUP_TIME_NEEDED"
+    /// Two things in the bag are never picked up at one time.
+    case noSharedPickupTime = "NO_SHARED_PICKUP_TIME"
     case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
     case giftCardInvalid = "GIFT_CARD_INVALID"
     case giftCardBalanceChanged = "GIFT_CARD_BALANCE_CHANGED"
     case smsUnsupported = "SMS_UNSUPPORTED"
+    case wrongPickupCode = "WRONG_CODE"
     case codeWrong = "CODE_WRONG"
     case codeExpired = "CODE_EXPIRED"
     case codeStopped = "CODE_STOPPED"
@@ -79,6 +84,9 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     public let verifyWith: [String]
     /// The line of the bag whose options aren't what they were.
     public let chooseAgain: Line?
+    /// Which of them is sold out, where that is why: its name and its id.
+    public let optionSoldOut: String?
+    public let soldOutOptionId: String?
 
     public struct Line: Decodable, Sendable, Hashable {
         public let catalogItemId: String
@@ -94,9 +102,11 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         public let catalogItemId: String
         public let name: String?
         public let available: Int?
+        /// "Orders for Country loaf closed Fri, Jan 1, 12:00 PM.": it isn't sold out, its batch is over.
+        public let closed: String?
 
         private enum CodingKeys: String, CodingKey {
-            case name, available
+            case name, available, closed
             case catalogItemId = "catalog_item_id"
         }
     }
@@ -113,6 +123,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         case retryAfterSeconds = "retry_after_seconds"
         case verifyWith = "verify_with"
         case chooseAgain = "choose_again"
+        case optionSoldOut = "option_sold_out"
+        case soldOutOptionId = "sold_out_option_id"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -128,6 +140,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         retryAfterSeconds = c.lenient(Int.self, forKey: .retryAfterSeconds)
         verifyWith = c.lenient([String].self, forKey: .verifyWith) ?? []
         chooseAgain = c.lenient(Line.self, forKey: .chooseAgain)
+        optionSoldOut = c.lenient(String.self, forKey: .optionSoldOut)
+        soldOutOptionId = c.lenient(String.self, forKey: .soldOutOptionId)
     }
 }
 

@@ -21,11 +21,13 @@ struct StorefrontItem: Hashable, Identifiable {
     /// Counted by hand a while ago: it may have run out since.
     var stockUnsure = false
     var prepMinutes: Int?
-    let options: [StorefrontModifierGroupDTO]
+    private(set) var options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     var soldAt: [String]?
     /// "Only at Downtown, Camas".
     var onlyAt: String?
+    /// Its pickup window and last moment to order, where it is offered as a batch.
+    var batch: ItemBatchDTO?
 
     var id: String {
         service.id
@@ -38,9 +40,56 @@ struct StorefrontItem: Hashable, Identifiable {
     func matches(_ words: SearchWords) -> Bool {
         words.match(name, service.detail, category)
     }
+
+    /// With this option sold out: the server just said so, and the page it was read from may be a few minutes old.
+    func soldOut(_ optionId: String?) -> Self {
+        guard let optionId else { return self }
+        var item = self
+        item.options = options.map { group in
+            StorefrontModifierGroupDTO(
+                id: group.id,
+                name: group.name,
+                required: group.required,
+                maxSelect: group.maxSelect,
+                options: group.options.map { option in
+                    var option = option
+                    if option.id == optionId { option.soldOut = true }
+                    return option
+                }
+            )
+        }
+        return item
+    }
 }
 
 extension StorefrontItem {
+    /// Why it can't be had.
+    enum WhyNot: Hashable {
+        case soldOut
+        /// Its batch's last moment to order has passed.
+        case closed
+        /// The shop stopped its batch.
+        case off
+
+        /// On its row, and in the bag.
+        var words: String {
+            switch self {
+            case .soldOut: "Sold out"
+            case .closed: "Orders closed"
+            case .off: "Not offered right now"
+            }
+        }
+    }
+
+    /// Nil while it can be had.
+    var whyNot: WhyNot? {
+        switch batch?.state() {
+        case .closed: .closed
+        case .off: .off
+        case .open, nil: inStock ? nil : .soldOut
+        }
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -60,7 +109,8 @@ extension StorefrontItem {
             prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
-            onlyAt: SoldAt.words(fields?.soldAt, of: places)
+            onlyAt: SoldAt.words(fields?.soldAt, of: places),
+            batch: fields?.batch
         )
     }
 }
@@ -70,6 +120,8 @@ struct Storefront: Hashable {
         let id: String
         let name: String
         let address: String?
+        /// Where its clock is, when it says so.
+        var timezone: String?
     }
 
     let commerce: StorefrontCommerceDTO
