@@ -89,7 +89,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   asking.current = bank !== null;
 
   /** What the server says of a tap. True once a new one may be offered. */
-  const hear = useCallback((tap: SentTap, heard: Heard) => {
+  const endTap = useCallback((tap: SentTap, heard: Heard) => {
     const end = endOf(tap, heard.booking, tryOf(heard), Boolean(heard.byPage));
     if (end === 'over') { dropTap(id, who, tap); if (doubt.current?.tap.id === tap.id) setDoubt(null); return true; }
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? null });
@@ -125,12 +125,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
       if (turn.show(booking)) setBank(null);
-      if (tap && doubt.current?.tap.id === tap.id) hear(tap, heard);
+      if (tap && doubt.current?.tap.id === tap.id) endTap(tap, heard);
     } catch (error) {
       const gone = goneLink(error);
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
-  }, [id, who, onGone, begin, hear, lookUp]);
+  }, [id, who, onGone, begin, endTap, lookUp]);
   // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
   const asksToLeave = visit.actions.some((action) => action.key === 'leave');
   useEffect(() => {
@@ -250,18 +250,22 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       // The bank's own page ended without a yes, and no word of it went to us: its number is closed before anything else is offered.
       if (tap.numbered && error instanceof BankRefused) {
         const heard = await crewDays.settleTap(id, tap.id, who).catch(() => null);
-        if (heard && hear(tap, heard)) throw error;
+        if (heard) setVisit(heard.booking);
+        if (heard && endTap(tap, heard)) throw error;
         throw await open();
       }
       const became = tryOf(error);
       if (tap.numbered ? became?.id !== tap.id || !became.known : nobodyKnows(error)) throw await open(became?.text ?? (apiError(error).status === 503 ? apiError(error).message : null));
-      if (became?.known && !became.again) setDoubt({ tap: endedTap(id, who, tap), text: became.text }); else dropTap(id, who, tap);
+      // A refusal carries no visit. The note goes together with the page as it stands now, or the old one would offer its button and its old terms again.
+      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      if (now) { setVisit(now); if (now.yes?.card || !cardFor.yes) setCardFor(now); }
+      if (now && (became ? became.again : true)) dropTap(id, who, tap); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
       throw error;
     }
     // The bank said yes and the payment isn't there yet: not a refusal.
     const unheard = tap.numbered ? answer.try?.id !== tap.id || !answer.try.known : way === 'card-check' && about === 'pay' && answer.booking.status === 'payment_failed';
     if (unheard) { setVisit(answer.booking); throw await open(answer.try?.text); }
-    if (tap.numbered) hear(tap, answer); else dropTap(id, who, tap);
+    if (tap.numbered) endTap(tap, answer); else dropTap(id, who, tap);
     return answer;
   };
   /** The bank's own page, a step with a number of its own. */
@@ -287,7 +291,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       const { tap, heard } = await lookUp(asks, true);
       setVisit(heard.booking);
       if (doubt.current?.tap.id !== tap.id) { setBusy(''); return; }
-      if (hear(tap, heard)) {
+      if (endTap(tap, heard)) {
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid') setProblem(heard.try.text);
         showStanding();

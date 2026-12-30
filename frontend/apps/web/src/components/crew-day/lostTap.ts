@@ -66,7 +66,8 @@ export function dropTap(visitId: string, who: crewDays.CrewDayHousehold, tap: Se
 export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDays.CrewDayTry | null, byPage: boolean): 'over' | 'ended' | 'open' {
   if (['paid', 'refunded'].includes(visit.status) && !/^(paid|refunded)\|/.test(tap.was)) return 'over';
   if (became?.id === tap.id) return !became.known ? 'open' : became.again ? 'over' : 'ended';
-  return byPage && standing(visit) !== tap.was ? 'over' : 'open';
+  // A tap without a number that was refused waits only for the page to be read.
+  return byPage && ((tap.ended && !tap.numbered) || standing(visit) !== tap.was) ? 'over' : 'open';
 }
 /** The end is known and the note stays, so that a reload brings no button back. A note that went meanwhile isn't written anew. */
 export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap): SentTap {
