@@ -83,6 +83,8 @@ interface Form {
   /** The item this mail is there to sell ("Sell what I have left"), and whether it pauses once that is sold out. */
   sellItemId: string | null;
   pauseSoldOut: boolean;
+  /** The headline that item brought: it goes when the item does. */
+  itemHeadline: string;
   /** Once the draft has had one, taking it back is said too. */
   hadItem: boolean;
   /** A postcard's or a note's button: its words and the link it opens. Both, or neither. */
@@ -102,7 +104,7 @@ function blankForm(business: BusinessUser, locations: BusinessLocation[]): Form 
     codePrefix: initialsOf(business.name || '').slice(0, 4), headline: '', subline: '', body: '', finePrint: '', ownFinePrint: false,
     expiry: '14', expiresOn: '', audienceMode: 'radius', locationId: primary?.id ?? null, radius: 2, zipcodes: '', segment: 'all',
     budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER,
-    sellItemId: null, pauseSoldOut: true, hadItem: false, ctaLabel: '', ctaUrl: '',
+    sellItemId: null, pauseSoldOut: true, itemHeadline: '', hadItem: false, ctaLabel: '', ctaUrl: '',
   };
 }
 
@@ -146,6 +148,7 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
     orderTarget: offer?.order_target ? { type: offer.order_target.type, id: offer.order_target.id ?? null } : COUNTER,
     sellItemId: c.sell_item_id ?? null,
     hadItem: Boolean(c.sell_item_id),
+    itemHeadline: c.item_headline ?? '',
     pauseSoldOut: c.sell_item_id ? c.pause_when_sold_out === true : base.pauseSoldOut,
     ctaLabel: c.creative.cta?.label ?? '',
     ctaUrl: c.creative.cta?.url ?? '',
@@ -231,7 +234,7 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
     if (step >= 3) input.budget_total_cents = form.budgetCents;
   }
   // Said only for mail about an item, or to take one back: a server from before it wouldn't know the words.
-  if (!note && (form.sellItemId || form.hadItem)) { input.sell_item_id = form.sellItemId; input.pause_when_sold_out = Boolean(form.sellItemId) && form.pauseSoldOut; }
+  if (!note && (form.sellItemId || form.hadItem)) { input.sell_item_id = form.sellItemId; input.pause_when_sold_out = Boolean(form.sellItemId) && form.pauseSoldOut; input.item_headline = form.sellItemId ? form.itemHeadline || null : null; }
   if (form.format === 'coupon') {
     const offer: mailCampaigns.CampaignOfferInput = {
       discount_type: form.discountType, redemption_mode: form.mode,
@@ -283,7 +286,7 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, onOrderingSettings = null, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, sellItemId = null, onOrderingSettings = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
@@ -294,6 +297,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   openOn?: mailCampaigns.CampaignDraftStep | null;
   /** What a new one starts as, when the button that opened it was for that ("Write them a free note"). */
   startAs?: Form['format'] | null;
+  /** What a new one is about, when a link said it ("Draft a mail for my squash"): an item with a count that can be ordered now. */
+  sellItemId?: string | null;
   /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
   madeFrom?: string | null;
   /** The kind of coupon a new draft starts with, when the totals page suggested one. */
@@ -341,24 +346,29 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const formatLocked = Boolean(saved) && Boolean(draft);
   const left = help?.remaining?.items.length ? help.remaining : null;
   const [choosingLeft, setChoosingLeft] = useState(false);
+  // Once, as soon as the list is here: chosen as if tapped, and theirs to change.
+  const [takenUp, setTakenUp] = useState(false);
   const sellItem = left?.items.find((item) => item.id === form.sellItemId) ?? null;
   /** The mail as it starts for one item that is left: its words unless they wrote their own, and what it opens. */
   const forItem = (f: Form, item: RemainingItem): Form => {
-    const ours = !f.headline.trim() || Boolean(left?.items.some((other) => other.headline === f.headline));
+    const ours = !f.headline.trim() || f.headline.trim() === f.itemHeadline;
     return {
-      ...f, goal: 'sell_remaining', sellItemId: item.id, hadItem: true, headline: ours ? item.headline : f.headline, segment: 'all',
+      ...f, goal: 'sell_remaining', sellItemId: item.id, hadItem: true, itemHeadline: item.headline, headline: ours ? item.headline : f.headline, segment: 'all',
       orderTarget: { type: 'catalog_item', id: item.id }, ...(f.format === 'postcard' ? { ctaLabel: 'Order now', ctaUrl: item.url } : {}),
     };
   };
+  const asked = !draft && !takenUp ? help?.remaining?.items.find((item) => item.id === sellItemId) : undefined;
+  if (asked) {
+    setTakenUp(true);
+    setForm((f) => (f.sellItemId ? f : forItem(f, asked)));
+  }
   /** The mail without its item again: what choosing it brought goes with it, words of their own stay. */
   const withoutItem = (f: Form): Form => {
     const id = f.sellItemId;
     if (!id) return f;
     const brought = f.ctaUrl.includes(id);
-    // One that sold out isn't in the list any more: its headline is known by its ending.
-    const itsWords = left?.items.some((item) => item.headline === f.headline) || (!left?.items.some((item) => item.id === id) && f.headline.endsWith(', while it lasts'));
     return {
-      ...f, sellItemId: null, headline: itsWords ? '' : f.headline,
+      ...f, sellItemId: null, itemHeadline: '', headline: f.itemHeadline && f.headline.trim() === f.itemHeadline ? '' : f.headline,
       orderTarget: f.orderTarget.type === 'catalog_item' && f.orderTarget.id === id ? COUNTER : f.orderTarget,
       ...(brought ? { ctaLabel: '', ctaUrl: '' } : {}),
     };

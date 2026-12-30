@@ -208,31 +208,85 @@ async function lapseOffers({ gigId = null, userId = null } = {}) {
   return lapsed.length;
 }
 
+// During checkout the task is still open and its other offers are still pending. Read the offer and
+// competing selections together. A reservation can also precede checkout (deals/reserve.js).
+async function waitingForPick(batch) {
+  const ids = batch.map((bid) => bid.gig_id);
+  const [claims, tasks] = await Promise.all([
+    supabaseAdmin.from('DealClaim').select('subject_id, state, expires_at')
+      .eq('kind', 'item').eq('subject_kind', 'gig').in('subject_id', ids).in('state', ['held', 'firm']),
+    supabaseAdmin.from('Gig').select('id, user_id, title, deadline, undo_expires_at, scope_version, '
+      + 'offer:GigBid!inner(id, expires_at, updated_at, starts_at, scope_version), chosen:GigBid(id), paying:GigPaymentAcceptance(id)')
+      .in('id', ids).eq('status', 'open').is('accepted_by', null).is('cancelled_at', null)
+      .is('accepted_at', null).is('payment_id', null)
+      .in('offer.id', batch.map((bid) => bid.id)).eq('offer.status', 'pending').not('offer.posted_price', 'is', null)
+      .in('chosen.status', ['pending_payment', 'accepted', 'assigned'])
+      .in('paying.state', ['initializing', 'pending', 'canceling']),
+  ]);
+  if (claims.error || tasks.error || !Array.isArray(claims.data) || !Array.isArray(tasks.data)) {
+    throw new Error('Could not check task selections');
+  }
+  const now = Date.now();
+  // Only a timed hold can lapse. A firm choice or a checkout without an expiry must be released.
+  const taken = new Set(claims.data.filter((claim) => claim.state !== 'held' || !(Date.parse(claim.expires_at) <= now))
+    .map((claim) => claim.subject_id));
+  return tasks.data.filter((gig) => !taken.has(gig.id) && gig.offer?.length === 1
+    && gig.chosen?.length === 0 && gig.paying?.length === 0);
+}
+
 /** Tells a poster, once per task and offer, that the time to pick is nearly up. */
 async function remindToPick() {
   const now = Date.now();
-  const { data: bids, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, expires_at')
-    .eq('status', 'pending').not('posted_price', 'is', null)
-    .gt('expires_at', new Date(now).toISOString()).lt('expires_at', new Date(now + REMIND_HOURS * HOUR_MS).toISOString())
-    .order('expires_at', { ascending: true }).limit(1000);
-  if (error) throw new Error(error.message);
+  const from = new Date(now).toISOString();
+  const until = new Date(now + REMIND_HOURS * HOUR_MS).toISOString();
   const first = new Map();
-  for (const bid of bids || []) if (!first.has(bid.gig_id)) first.set(bid.gig_id, bid);
-  if (!first.size) return 0;
-  const { data: gigs, error: gigError } = await supabaseAdmin.from('Gig').select('id, user_id, title').in('id', [...first.keys()]).eq('status', 'open');
-  if (gigError) throw new Error(gigError.message);
-  for (const gig of gigs || []) {
-    await tellPoster(gig, {
-      type: 'bid_expiring',
-      title: 'Someone is waiting for your answer',
-      body: `Pick someone for "${gig.title}" soon. The first offer lapses within ${REMIND_HOURS} hours.`,
-      icon: '⏳',
-      link: `/gigs/${gig.id}`,
-      metadata: { gig_id: gig.id },
-      idempotencyKey: `gig-pick-reminder:${first.get(gig.id).id}`,
-    });
+  // Pending offers can leave the window mid-sweep. Resume after the last pair,
+  // including ties at the page boundary, and keep one earliest offer across pages.
+  let cursor;
+  const pageSize = 500;
+  for (;;) {
+    let query = supabaseAdmin.from('GigBid').select('id, gig_id, expires_at, updated_at')
+      .eq('status', 'pending').not('posted_price', 'is', null)
+      .gt('expires_at', from).lt('expires_at', until)
+      .order('expires_at').order('id').limit(pageSize);
+    if (cursor) {
+      query = query.or(`expires_at.gt.${cursor.expires_at},and(expires_at.eq.${cursor.expires_at},id.gt.${cursor.id})`);
+    }
+    const { data: bids, error } = await query;
+    if (error || !Array.isArray(bids)) throw new Error('Could not check expiring offers');
+    for (const bid of bids) if (!first.has(bid.gig_id)) first.set(bid.gig_id, bid);
+    if (bids.length < pageSize) break;
+    cursor = bids[bids.length - 1];
   }
-  return (gigs || []).length;
+  const candidates = [...first.values()];
+  let reminded = 0;
+  // Keep both ID lists short and recheck close to the notice, even in a busy sweep.
+  const batchSize = 10;
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const gigs = await waitingForPick(candidates.slice(i, i + batchSize));
+    for (const gig of gigs) {
+      const [bid] = gig.offer;
+      const original = first.get(gig.id);
+      const at = Date.now();
+      if (!original || !gig.user_id || !bid?.id || bid.id !== original.id || bid.updated_at !== original.updated_at
+        || bid.expires_at !== original.expires_at || !(Date.parse(bid.expires_at) > at)
+        || (bid.scope_version === null ? 1 : bid.scope_version) !== gig.scope_version
+        || (bid.starts_at !== null && !(Date.parse(bid.starts_at) > at))
+        || (gig.deadline !== null && !(Date.parse(gig.deadline) > at))
+        || (gig.undo_expires_at !== null && !(Date.parse(gig.undo_expires_at) <= at))) continue;
+      await tellPoster(gig, {
+        type: 'bid_expiring',
+        title: 'Someone is waiting for your answer',
+        body: `Pick someone for "${gig.title}" soon. The first offer lapses within ${REMIND_HOURS} hours.`,
+        icon: '⏳',
+        link: `/gigs/${gig.id}`,
+        metadata: { gig_id: gig.id },
+        idempotencyKey: `gig-pick-reminder:${bid.id}`,
+      });
+      reminded++;
+    }
+  }
+  return reminded;
 }
 
 module.exports = {
