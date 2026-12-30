@@ -130,6 +130,8 @@ struct CrewDaySheet<Content: View, Dock: View>: View {
     var holdsWork = false
     var isBusy = false
     var detents: Set<PresentationDetent> = [.medium, .large]
+    /// False while the dock has nothing in it: an empty bar would cover the page's last rows.
+    var hasDock = true
     let onClose: @MainActor () -> Void
     @ViewBuilder let content: () -> Content
     @ViewBuilder let dock: () -> Dock
@@ -138,7 +140,7 @@ struct CrewDaySheet<Content: View, Dock: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var pinsDock: Bool {
-        Dock.self != EmptyView.self && !typeSize.isAccessibilitySize
+        Dock.self != EmptyView.self && hasDock && !typeSize.isAccessibilitySize
     }
 
     var body: some View {

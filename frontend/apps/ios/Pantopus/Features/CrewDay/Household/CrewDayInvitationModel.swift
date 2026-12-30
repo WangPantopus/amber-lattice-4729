@@ -20,6 +20,7 @@ final class CrewDayInvitationModel {
     }
 
     let code: String
+    private let via: CrewDayVia?
     private(set) var phase = CrewDayPhase<CrewDayInvitationDTO>.loading
     var sheet: Sheet?
     private(set) var isSending = false
@@ -28,8 +29,9 @@ final class CrewDayInvitationModel {
     /// The last request sent and its name: the same one pressed again is the same request, changed words are a new one.
     private var attempt: (body: CrewDayDetailsBody, id: String)?
 
-    init(code: String) {
+    init(code: String, via: CrewDayVia?) {
         self.code = code.lowercased()
+        self.via = via
     }
 
     var day: CrewDayInvitationDTO? {
@@ -70,6 +72,7 @@ final class CrewDayInvitationModel {
         attempt = (request, id ?? UUID().uuidString.lowercased())
         var body = request
         body.clientRequestId = attempt?.id
+        body.via = via?.rawValue
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.start(code: code, body))
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)

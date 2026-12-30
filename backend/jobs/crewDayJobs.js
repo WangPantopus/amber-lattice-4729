@@ -11,6 +11,9 @@ const season = require('../services/crewDay/season');
 const walkUp = require('../services/crewDay/walkUp');
 const payouts = require('../services/crewDay/payouts');
 const claims = require('../services/crewDay/claims');
+const alarms = require('../services/crewDay/alarms');
+const checks = require('../services/crewDay/checks');
+const paidRoutes = require('../services/crewDay/paidRoutes');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -19,11 +22,31 @@ const logged = (name, run) => async () => {
 };
 
 module.exports = {
-  crewDayExtras: logged('crewDayExtras', async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run() })),
-  crewDayHolds: logged('crewDayHolds', () => money.runHolds()),
+  // The alarms beside the rest: nothing that takes long or fails keeps somebody from being woken.
+  crewDayExtras: logged('crewDayExtras', async () => {
+    const [alarm, rest] = await Promise.allSettled([alarms.run(), (async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run(), ...await paidRoutes.run() }))()]);
+    if (alarm.status === 'rejected') logger.error('crewDay.alarms_not_run', { error: alarm.reason?.message });
+    if (rest.status === 'rejected') throw rest.reason;
+    return { ...rest.value, ...alarm.value };
+  }),
+  // First what waits for a bank to let an earlier hold go: only then a card may be asked again (services/crewDay/askDate.js).
+  crewDayHolds: logged('crewDayHolds', async () => {
+    const moves = await require('../services/crewDay/askDate').finishMoves().catch((err) => { logger.error('crewDay.moves_not_run', { error: err.message }); return {}; });
+    return { ...moves, ...await money.runHolds() };
+  }),
   crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
-  crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
+  crewDayReminders: logged('crewDayReminders', async () => {
+    const ratings = await require('../services/crewDay/guestRating').run().catch((err) => { logger.error('crewDay.ratings_not_run', { error: err.message }); return {}; });
+    return { ...ratings, ...await schedule.runReminders() };
+  }),
   // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.
   crewDaySeasons: logged('crewDaySeasons', () => season.run()),
-  crewDayDeadlines: logged('crewDayDeadlines', () => schedule.runDeadlines()),
+  // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
+  crewDayDeadlines: logged('crewDayDeadlines', async () => {
+    // Whatever the deadlines do: somebody was told that a photo goes.
+    const [deadlines, photos] = await Promise.all([schedule.runDeadlines().then((done) => ({ done }), (err) => ({ err })), require('../services/crewDay/photoGone').run().catch((err) => { logger.error('crewDay.photos_not_run', { error: err.message }); return {}; })]);
+    if (deadlines.err) throw deadlines.err;
+    const result = deadlines.done;
+    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
+  }),
 };

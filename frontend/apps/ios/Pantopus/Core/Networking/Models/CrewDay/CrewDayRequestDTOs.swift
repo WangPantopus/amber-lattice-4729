@@ -9,14 +9,6 @@
 
 import Foundation
 
-/// What helps a crew tell which visits go together. Nil is "Not sure".
-struct CrewDayFit: Codable, Hashable {
-    var stories: Int?
-    var guards: Bool?
-    /// `any`, `weekday` or `weekend`.
-    var days: String?
-}
-
 /// A day this person asked for, or joined.
 struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     struct Opened: Decodable, Hashable {
@@ -40,12 +32,37 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         }
     }
 
+    /// The last crew that was chosen and said no, or never answered.
+    struct LastNo: Decodable, Hashable {
+        @Kept var text: String
+        @KeptPart var note: String?
+    }
+
+    /// What else a home can do while no offer fits it.
+    struct Alternative: Decodable, Hashable {
+        /// `day`, `months`, `neighbors` or `ask_others`.
+        @Kept var key: String
+        @Kept var title: String
+        @Kept var text: String
+        /// The open day's, where it is one.
+        @KeptPart var code: String?
+    }
+
+    /// By when it hears again, in the server's words. No app works out such a time.
+    struct NextWord: Decodable, Hashable {
+        @Kept var text: String
+    }
+
     @Kept var id: String
     @Kept var service: String
     @Kept var serviceLabel: String
     @Kept var streetLabel: String
     @Kept var status: String
     @Kept var statusText: String
+    @KeptPart var lastNo: LastNo?
+    /// The best first; empty when there is nothing, or an offer fits.
+    @KeptList var alternatives: [Alternative]
+    @KeptPart var nextWord: NextWord?
     @KeptPart var answerNote: String?
     @KeptPart var crew: CrewDayCrewDTO?
     /// The day that answers it, once it is open.
@@ -63,7 +80,8 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can
+        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives
+        case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case statusText = "status_text"
@@ -71,6 +89,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         case monthsText = "months_text"
         case homesText = "homes_text"
         case endsText = "ends_text"
+        case lastNo = "last_no"
     }
 }
 
@@ -123,6 +142,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @Kept var windowText: String
     @Kept var needsText: String
     @Kept var taxIncluded: Bool
+    /// The crew's own word that this work isn't taxed; nil from a server that doesn't say, and then nobody knows here.
+    @KeptPart var notTaxed: Bool?
     @KeptList var priceOptions: [Price]
     @KeptList var addOns: [Price]
     @Kept var included: [String]
@@ -133,6 +154,10 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var rainDate: Rain?
     @KeptPart var expiresText: String?
     @KeptPart var confirmByText: String?
+    /// Chosen, but Pantopus still looks for somebody on duty that day: the crew's time to answer hasn't begun.
+    @Kept var waitsForPantopus: Bool
+    /// "5+ homes fit this offer", for the crew that made it.
+    @KeptPart var fitsText: String?
     @Kept var fitsMyHome: Bool
     @KeptPart var recommendedText: String?
     @Kept var recommendedByMe: Bool
@@ -151,6 +176,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case windowText = "window_text"
         case needsText = "needs_text"
         case taxIncluded = "tax_included"
+        case notTaxed = "not_taxed"
         case priceOptions = "price_options"
         case addOns = "add_ons"
         case outsideOnly = "outside_only"
@@ -158,6 +184,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case rainDate = "rain_date"
         case expiresText = "expires_text"
         case confirmByText = "confirm_by_text"
+        case waitsForPantopus = "waits_for_pantopus"
+        case fitsText = "fits_text"
         case fitsMyHome = "fits_my_home"
         case recommendedText = "recommended_text"
         case recommendedByMe = "recommended_by_me"
@@ -176,6 +204,7 @@ struct CrewDayNearbyRequestDTO: Decodable, Hashable, Identifiable {
     }
 
     @Kept var id: String
+    @Kept var service: String
     @Kept var serviceLabel: String
     @Kept var areaText: String
     @Kept var title: String
@@ -185,7 +214,7 @@ struct CrewDayNearbyRequestDTO: Decodable, Hashable, Identifiable {
     @KeptList var myHomes: [Home]
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, line, joined
+        case id, service, title, line, joined
         case serviceLabel = "service_label"
         case areaText = "area_text"
         case joinedText = "joined_text"
@@ -235,6 +264,17 @@ struct CrewDayAskBody: Encodable {
     private enum CodingKeys: String, CodingKey {
         case service, months, note, neighbors, fit
         case businessId = "business_id"
+        case homeId = "home_id"
+    }
+}
+
+/// "Count me in", for one home, with what it says about itself.
+struct CrewDayInterestBody: Encodable, Hashable {
+    let homeId: String
+    let fit: CrewDayFit
+
+    private enum CodingKeys: String, CodingKey {
+        case fit
         case homeId = "home_id"
     }
 }
