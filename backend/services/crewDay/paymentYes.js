@@ -25,8 +25,8 @@ const m = rules.formatReceipt;
 const TERMS = '2026-12-30';
 const CURRENCY = 'usd';
 
-/** Whether its card may be asked by now: each trip has its own hours, and one that is decided by cards that hold asks them before it is sure (./rules.js). */
-const near = (b, day) => rules.holdsCards(day) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.holdHours(day);
+/** Whether its card may be asked by now: each trip has its own hours, and one that is decided by cards that hold asks them before it is sure (./rules.js). None is asked for a date that nobody at Pantopus is there for yet (./pilot.js). */
+const near = (b, day) => rules.holdsCards(day) && !require('./pilot').unsure(day, b.service_date) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.holdHours(day);
 const CHARGED = `It's charged after the work, ${cards.WHEN}`;
 /** When a card is held that isn't yet: now, or as soon as enough homes are in (./cards.js, consentText). */
 const from = (day) => (day.confirmed_at ? 'now' : 'as soon as enough homes are in, which can be now');
