@@ -350,7 +350,7 @@ async function sendInvoice({
   }
 
   // The fee comes out of the business's share; the customer pays the subtotal and its tax (and a tip, if they add one).
-  const basis = knownBasis || await shared.feeBasisFor({ businessUserId: businessId, customerUserId: recipient_user_id, lead: Boolean(gig_id) });
+  const basis = knownBasis || await shared.feeBasisFor({ businessUserId: businessId, customerUserId: recipient_user_id, gigId: gig_id });
   const fee_cents = await feeEstimate(businessId, 'invoice', basis, subtotal_cents, taxCents);
   const invoiceRow = {
     business_user_id: businessId,
