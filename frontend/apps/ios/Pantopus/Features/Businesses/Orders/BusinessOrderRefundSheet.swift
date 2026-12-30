@@ -278,7 +278,7 @@ struct BusinessOrderRefundSheet: View {
                 leadingText: "$"
             )
         }
-        if let reward { rewardLine(reward) }
+        if let reward { RewardBackLine(reward: reward, givesReward: $givesReward, identifier: "businessOrders.refund.reward") }
         PantopusTextField(
             "Why? (optional)",
             text: $note,
@@ -291,22 +291,6 @@ struct BusinessOrderRefundSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("businessOrders.refund.endsOrder")
-        }
-    }
-
-    private func rewardLine(_ reward: BusinessOrderDTO.RewardBack) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            PantopusCheckbox(
-                isChecked: reward.canGive ? $givesReward : .constant(false),
-                label: reward.title,
-                isEnabled: reward.canGive,
-                accessibilityIdentifier: "businessOrders.refund.reward"
-            )
-            Text(reward.text)
-                .scaledFont(13)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 22 + Spacing.s2)
         }
     }
 
@@ -330,5 +314,48 @@ struct BusinessOrderRefundSheet: View {
 private extension BusinessOrderDTO {
     var leftToRefund: Int {
         max(0, core.totalCents - core.refundedCents)
+    }
+}
+
+/// "Give their $5 reward back too": with a refund of all that is left of an order they used a punch-card reward on. Its words
+/// grow with the text size, which the shared checkbox's own label doesn't.
+@MainActor
+struct RewardBackLine: View {
+    let reward: BusinessOrderDTO.RewardBack
+    @Binding var givesReward: Bool
+    let identifier: String
+
+    private var isOn: Bool {
+        reward.canGive && givesReward
+    }
+
+    var body: some View {
+        Button { givesReward.toggle() } label: {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                PlanCheckbox(isOn: isOn)
+                    .opacity(reward.canGive ? 1 : 0.5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reward.title)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(reward.canGive ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                    Text(reward.text)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Spacing.s0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!reward.canGive)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(reward.title)
+        .accessibilityValue(isOn ? "Checked" : "Not checked")
+        .accessibilityHint(reward.text)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(identifier)
     }
 }
