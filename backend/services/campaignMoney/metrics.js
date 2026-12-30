@@ -22,28 +22,29 @@ const resultsPage = require('./resultsPage');
 const { must, money, K_ANON_MIN } = shared;
 
 /**
- * How many coupons count as used though the whole sale went back. Such a coupon is its home's again (offerRedemptions.giveBackFor),
- * unless it had ended by then: it stays used for the home, and brought the business nothing. One the bank took back in a dispute
- * was used, and so was one on a booking that is still on or an order whose gift card part the business kept.
+ * The coupons that count as used though the whole sale went back: { count, booked_cents }, the second what bookings among them had paid.
+ * Such a coupon is its home's again (offerRedemptions.giveBackFor), unless it had ended by then: it stays used for the home, and brought
+ * the business nothing. One the bank took back in a dispute was used, and so was one on a booking of which only the deposit went back,
+ * or an order whose gift card part the business kept.
  */
 async function salesBack(campaignId) {
   const { readAllRows, readByIds } = require('../businessMoney/shared');
+  const { onlyADepositBack } = require('../coupons/offerRedemptions');
   const rows = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption')
-    .select('id, booking_id, payment:payment_id!inner(payment_status, dispute_id)', { count: 'exact' })
+    .select('id, booking_id, payment:payment_id!inner(id, amount_total, tip_cents, payment_status, dispute_id, metadata)', { count: 'exact' })
     .eq('campaign_id', campaignId).eq('status', 'redeemed').is('verified_by_user_id', null)
     .eq('payment.payment_status', 'refunded_full').is('payment.dispute_id', null).order('id').range(from, to));
-  if (!rows.length) return 0;
-  const [bookings, orders] = await Promise.all([
-    readByIds(rows.map((row) => row.booking_id), (some) => supabaseAdmin.from('Booking').select('id, status').in('id', some)),
-    readByIds(rows.map((row) => row.id), (some) => supabaseAdmin.from('BusinessOrder').select('id, coupon_redemption_id, gift_card_id, gift_card_applied_cents')
-      .in('coupon_redemption_id', some).eq('status', 'completed').gt('gift_card_applied_cents', 0)),
-  ]);
+  const orders = await readByIds(rows.map((row) => row.id), (some) => supabaseAdmin.from('BusinessOrder').select('id, coupon_redemption_id, gift_card_id, gift_card_applied_cents')
+    .in('coupon_redemption_id', some).eq('status', 'completed').gt('gift_card_applied_cents', 0));
   const gifts = await require('../businessCommerce/orderTender').refundedOf(orders);
-  const stands = new Set([
-    ...bookings.filter((booking) => !['cancelled', 'declined'].includes(booking.status)).map((booking) => booking.id),
-    ...orders.filter((order) => (gifts.get(order.id) || 0) < order.gift_card_applied_cents).map((order) => order.coupon_redemption_id),
-  ]);
-  return rows.filter((row) => !stands.has(row.id) && !stands.has(row.booking_id)).length;
+  const kept = new Set(orders.filter((order) => (gifts.get(order.id) || 0) < order.gift_card_applied_cents).map((order) => order.coupon_redemption_id));
+  const back = { count: 0, booked_cents: 0 };
+  for (const { id, booking_id: booking, payment } of rows) {
+    if (kept.has(id) || (booking && await onlyADepositBack({ ...payment, booking_id: booking }))) continue;
+    back.count += 1;
+    if (booking) back.booked_cents += Math.max(0, payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata?.tax_cents) || 0));
+  }
+  return back;
 }
 
 /**
@@ -63,7 +64,7 @@ async function rollupCampaign(campaignId) {
     viewed_count: n('opened'), // "Opened": the table had this column before Wave E; the spec adds no opened_count.
     verified_read_count: n('verified_read'),
     clipped_count: n('clipped'),
-    redeemed_online_count: Math.max(0, n('redeemed_online') - back),
+    redeemed_online_count: Math.max(0, n('redeemed_online') - back.count),
     redeemed_instore_count: n('redeemed_in_store'),
     attributed_sales_cents: n('sales_cents'),
     missing_amount_count: n('missing_amounts'),
@@ -72,7 +73,7 @@ async function rollupCampaign(campaignId) {
     dismissed_count: n('dismissed'),
     opt_out_count: n('stopped'),
     // Everything else the results page is written from (resultsPage.js), exact and for the server alone.
-    results_counts: { ...counted, sales_back: back },
+    results_counts: { ...counted, sales_back: back.count, booked_back_cents: back.booked_cents },
   };
   must(await supabaseAdmin.from('AdCampaign').update(fields).eq('id', campaignId), 'rollup.write');
   return fields;

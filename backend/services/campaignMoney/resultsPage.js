@@ -41,6 +41,8 @@ const INSIDE = {
   clipped: ['opened', 'shown', 'delivered'], code: ['clipped', 'opened', 'shown', 'delivered'],
   order: ['clipped', 'opened', 'shown', 'delivered'],
   uses: ['clipped', 'opened', 'shown', 'delivered'], uses_in_store: ['code'], uses_online: ['order'],
+  // With those whose sale went back: the page says how many they are, too.
+  used: ['clipped', 'opened', 'shown', 'delivered'], used_online: ['order'],
   either: ['opened', 'shown', 'delivered'], directions: ['either', 'opened', 'shown', 'delivered'],
   profile: ['either', 'opened', 'shown', 'delivered'], website: ['opened', 'shown', 'delivered'],
   shared: ['opened', 'shown', 'delivered'], dismissed: ['shown', 'delivered'], stopped: ['shown', 'delivered'],
@@ -123,6 +125,11 @@ function countsOf(campaign, { note, coupon, budget }) {
     counts.uses_online = Number(campaign.redeemed_online_count) || 0;
     counts.uses = counts.uses_in_store + counts.uses_online;
     own.push('uses', 'uses_in_store', 'uses_online');
+    const back = n('sales_back');
+    if (back) {
+      Object.assign(counts, { used: counts.uses + back, used_online: counts.uses_online + back });
+      own.push('used', 'used_online');
+    }
   }
   return { counts, own, counted };
 }
@@ -176,7 +183,7 @@ function read(campaign, budget, now = new Date()) {
       refunded: Number(campaign.refunded_sales_cents) || 0,
       collected: Number(extra.collected_cents ?? sales) || 0,
       open: Number(campaign.booked_open_cents) || 0,
-      booked: Number(extra.booked_cents) || 0,
+      booked: Math.max(0, (Number(extra.booked_cents) || 0) - (Number(extra.booked_back_cents) || 0)),
       bookings: Number(extra.bookings) || 0,
       discount: Number(extra.discount_cents) || 0,
       discountsUnknown: Number(extra.discounts_unknown) || 0,
@@ -317,7 +324,7 @@ function happenedOf(c) {
   const missing = sales.missing
     ? `${plural(sales.missing, 'in-store use')} had no amount typed in, so real sales are higher.` : null;
   if (!uses && c.back) {
-    return { text: `${plural(reads, 'home')} read it. ${plural(c.back, 'coupon was', 'coupons were')} used, and ${c.back === 1 ? 'that sale' : 'those sales'} went back in full.`, note: null, tiles: [] };
+    return { text: `${reads ? `${plural(reads, 'home')} read it. ` : ''}${plural(c.back, 'coupon was', 'coupons were')} used, and ${c.back === 1 ? 'that sale' : 'those sales'} went back in full.`, note: null, tiles: [] };
   }
   if (!uses) {
     if (!reads) return { text: c.ended ? 'No home read it.' : 'No home has read it yet.', note: null, tiles: [] };
@@ -523,6 +530,7 @@ function salesSection(c) {
   if (!c.coupon || !uses) return null;
   const least = (text) => (sales.least ? `At least ${text}` : text);
   const gave = sales.discountsUnknown > 0 ? (sales.discount > 0 ? `At least ${cash(sales.discount)}` : 'Not known') : cash(sales.discount);
+  const wentBack = c.back ? `${plural(c.back, 'sale')} went back in full, so ${c.back === 1 ? 'its coupon isn’t' : 'their coupons aren’t'} counted as used` : null;
   const used = line('Coupons used', num(uses), { strong: true, sub: `${num(counts.uses_in_store)} in store · ${num(counts.uses_online)} on Pantopus` });
   const cost = [
     RULE, line('Advertising', cash(spent)),
@@ -535,7 +543,7 @@ function salesSection(c) {
       rows: [
         used, line('Booked', cash(sales.booked), { sub: 'After the discount' }), line('Discounts you gave', gave), RULE,
         line('Collected', cash(sales.collected), { sub: 'Deposits, and visits already paid' }),
-        ...(sales.refunded > 0 ? [line('Refunded', `− ${cash(sales.refunded)}`), line('Collected, after refunds', cash(sales.net), { strong: true })] : []),
+        ...(sales.refunded > 0 ? [line('Refunded', `− ${cash(sales.refunded)}`, { sub: wentBack }), line('Collected, after refunds', cash(sales.net), { strong: true })] : []),
         RULE, line('Still to collect', cash(sales.open), { sub: 'Booked, less what was collected' }), ...cost,
       ],
       note: { icon: 'info', text: 'Booked work counts as sales once it’s paid for.' },
@@ -549,7 +557,7 @@ function salesSection(c) {
       used,
       line('Recorded sales', withAmount > 0 ? least(cash(sales.net)) : 'No amount yet', { strong: true, sub: sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
       ...(sales.missing ? [line('Uses with no amount', num(sales.missing))] : []),
-      line('Discounts you gave', gave, { sub: c.back ? 'Also on the sales that went back' : null }), line('Refunds', cash(sales.refunded), { sub: c.back ? `${plural(c.back, 'sale')} went back in full, so ${c.back === 1 ? 'its coupon isn’t' : 'their coupons aren’t'} counted as used` : null }), ...cost,
+      line('Discounts you gave', gave, { sub: c.back ? 'Also on the sales that went back' : null }), line('Refunds', cash(sales.refunded), { sub: wentBack }), ...cost,
     ],
     note: null,
   };
