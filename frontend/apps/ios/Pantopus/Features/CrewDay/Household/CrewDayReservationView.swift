@@ -34,8 +34,8 @@ struct CrewDayReservationView: View {
             }
         }
         .readsAgain(every: .seconds(30)) { if model.preview == nil { await model.load() } }
-        // Each step starts at its top, also when other words take the place of those that were read.
-        .crewDayShowsPartsAtTop(press: model.preview.hashValue, missing: Self.top)
+        .hidesTabBar(model.mine == nil && model.canPick)
+        .crewDayShowsPartsAtTop(press: model.step.hashValue, missing: Self.top)
         .swipeBackDisabled(model.isSending || model.preview != nil || model.isBackToMine, onlyStepsBack: !model.isSending)
         .crewDayToast($model.toast)
         .accessibilityElement(children: .contain)
@@ -116,6 +116,13 @@ struct CrewDayReservationView: View {
     }
 }
 
+extension View {
+    /// Where a step of a reservation starts, with the page's own margin over it.
+    func crewDayStepStarts() -> some View {
+        padding(.top, Spacing.s4).id(CrewDayReservationView.top).padding(.top, -Spacing.s4)
+    }
+}
+
 /// The words, whole, as they are kept with the visit.
 private struct CrewDayReservationWords: View {
     let preview: CrewDayReservationPreviewDTO
@@ -142,7 +149,7 @@ private struct CrewDayReservationWords: View {
             if let home = model.homeLabel, !home.isEmpty { CrewDayWords(text: "It is for \(home).") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .id(CrewDayReservationView.top)
+        .crewDayStepStarts()
         .crewDaySection(.leading, 0)
         ForEach(Array(preview.alternatives.enumerated()), id: \.element.id) { index, one in
             CrewDayPanel {
@@ -164,7 +171,12 @@ private struct CrewDayReservationWords: View {
         .id(consentId)
         .crewDaySection(.trailing, 10)
         CrewDayPanel(title: "Your card", identifier: "crewDay.reservation.card") {
-            CrewDayWords(text: "We save it now. Nothing is held until 24 to 48 hours before your visit.", isQuiet: true)
+            // The card it has is saved already.
+            CrewDayWords(
+                text: (model.keptCard == nil || model.wantsOtherCard ? "We save it now. " : "")
+                    + "Nothing is held until 24 to 48 hours before your visit.",
+                isQuiet: true
+            )
             if let kept = model.keptCard {
                 CrewDayChoice(title: "Use \(kept)", isOn: !model.wantsOtherCard) { model.wantsOtherCard = false }
                 CrewDayChoice(title: "Use another card", isOn: model.wantsOtherCard) { model.wantsOtherCard = true }
@@ -214,6 +226,7 @@ private struct CrewDayReservationStands: View {
                 PrimaryButton(title: "Back to my street") { onBack() }.accessibilityIdentifier("crewDay.reservation.back")
             }
         }
+        .crewDayStepStarts()
         .crewDaySection(.leading, 0)
         if !mine.alternatives.isEmpty {
             CrewDayPanel(title: "What you agreed to", identifier: "crewDay.reservation.alternatives") {

@@ -138,10 +138,22 @@ struct CrewDayRequestView: View {
             .crewDaySection(.leading, 1)
         } else if reservation.id != closedReservation {
             CrewDayPanel(identifier: "crewDay.request.reservationEnded") {
-                CrewDayWords(text: reservation.title)
-                if let text = reservation.text, !text.isEmpty { CrewDayWords(text: text, isQuiet: true) }
-                CrewDayQuietButton(title: "Close") { closedReservation = reservation.id }
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        Text(reservation.title)
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let text = reservation.text, !text.isEmpty { CrewDayWords(text: text, isQuiet: true) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { closedReservation = reservation.id } label: {
+                        Icon(.x, size: 16, color: Theme.Color.appTextSecondary).hitArea().pointerHighlight()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
                     .accessibilityIdentifier("crewDay.request.reservationEnded.close")
+                }
             }
             .crewDaySection(.leading, 1)
         }

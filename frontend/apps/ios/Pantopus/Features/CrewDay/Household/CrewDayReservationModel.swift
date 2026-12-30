@@ -90,9 +90,9 @@ final class CrewDayReservationModel {
         page?.can?.match == true
     }
 
-    /// The home it is for, where it has a name.
-    var homeLabel: String? {
-        page?.homes.first { $0.id == homeId }?.label
+    /// What the page is on now: each starts at its top, also when other words take the place of those that were read.
+    var step: String {
+        mine != nil ? "mine" : preview?.version ?? "picking"
     }
 
     var offers: [CrewDayReservationPageDTO.Offer] {
@@ -373,6 +373,20 @@ final class CrewDayReservationModel {
         (isPicking, preview, hasAgreed) = (page.mine == nil, nil, false)
         toast = ToastMessage(text: done, kind: .success)
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+}
+
+extension CrewDayReservationModel {
+    /// Each home once, also where it asked for the work and joined a neighbor's request too.
+    var homes: [CrewDayReservationPageDTO.Home] {
+        (page?.homes ?? []).reduce(into: []) { homes, home in
+            if !homes.contains(where: { $0.id == home.id }) { homes.append(home) }
+        }
+    }
+
+    /// The home it is for, where it has a name.
+    var homeLabel: String? {
+        homes.first { $0.id == homeId }?.label
     }
 }
 

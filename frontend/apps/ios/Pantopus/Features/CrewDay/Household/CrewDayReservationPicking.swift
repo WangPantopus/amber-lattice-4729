@@ -16,11 +16,11 @@ struct CrewDayReservationPicking: View {
             CrewDayWords(text: CrewDayReservationView.nothingHeld)
             if model.canMatch { modes }
             // A change stays with the home it was made for.
-            if page.homes.count > 1, !model.isChanging { homes }
+            if model.homes.count > 1, !model.isChanging { homes }
             CrewDayHeading(text: model.mode == .matchMe ? "Which days are fine for you?" : "Which crew and day?")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .id(CrewDayReservationView.top)
+        .crewDayStepStarts()
         .crewDaySection(.leading, 0)
         ForEach(Array(page.offers.enumerated()), id: \.element.id) { index, offer in
             CrewDayReservationOffer(offer: offer, model: model)
@@ -32,7 +32,7 @@ struct CrewDayReservationPicking: View {
     private var homes: some View {
         CrewDayPicker(
             label: "Which home?",
-            choices: page.homes.map { ($0.id, $0.label) },
+            choices: model.homes.map { ($0.id, $0.label) },
             selection: Binding(get: { model.homeId ?? "" }, set: { use(home: $0) }),
             identifier: "crewDay.reservation.home"
         )

@@ -68,14 +68,7 @@ struct CrewDayOffersView: View {
             }
             .crewDaySection(.leading, 1)
         }
-        if canReserve(request), offers.filter({ $0.can?.reserve == true }).count > 1 {
-            CrewDayPanel(title: "Don't want to wait for one crew?") {
-                CrewDayWords(text: "Say which of these days are fine, and Pantopus puts you with one of them.", isQuiet: true)
-                GhostButton(title: "Let Pantopus match me") { open(.crewDay(.reservation(requestId: request.id))) }
-                    .accessibilityIdentifier("crewDay.offers.match")
-            }
-            .crewDaySection(.leading, 1)
-        }
+        if !offers.contains(where: { $0.openDay != nil }) { matching(offers, of: request).crewDaySection(.leading, 1) }
         lists(offers, of: request, isClosed: closed != nil)
     }
 
@@ -108,6 +101,18 @@ struct CrewDayOffersView: View {
         }
     }
 
+    /// Above the offers that it is about.
+    @ViewBuilder
+    private func matching(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO) -> some View {
+        if canReserve(request), offers.filter({ $0.can?.reserve == true }).count > 1 {
+            CrewDayPanel(title: "Don't want to wait for one crew?") {
+                CrewDayWords(text: "Say which of these days are fine, and Pantopus puts you with one of them.", isQuiet: true)
+                GhostButton(title: "Let Pantopus match me") { open(.crewDay(.reservation(requestId: request.id))) }
+                    .accessibilityIdentifier("crewDay.offers.match")
+            }
+        }
+    }
+
     /// Open days first in a street that shares its offers. Beside a reservation nothing between them asks for a yes.
     @ViewBuilder
     private func lists(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool) -> some View {
@@ -120,6 +125,7 @@ struct CrewDayOffersView: View {
                     VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .crewDaySection(.leading, 20)
+                    matching(running, of: request).crewDaySection(.leading, 21)
                 }
                 cards(running, of: request, isClosed: false, from: 22)
             }

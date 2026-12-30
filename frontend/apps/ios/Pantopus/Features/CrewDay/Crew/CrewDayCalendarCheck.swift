@@ -146,6 +146,11 @@ struct CrewDayCalendarCheckView: View {
             )
             .crewDaySection(.leading, 0)
         }
+        if let reserved = offer.reserved.text, !reserved.isEmpty {
+            CrewDayQuietLine(icon: .users, text: "\(reserved).")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .crewDaySection(.leading, 0)
+        }
         // A yes whose answer was lost on the way: the day is there all the same.
         if let dayId = offer.crewDayId {
             PrimaryButton(title: "Open your Crew Day") { open(.replacing(.crewDay(businessId: businessId, dayId: dayId))) }
