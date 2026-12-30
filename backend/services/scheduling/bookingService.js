@@ -861,6 +861,8 @@ async function assertOriginalCheckout(booking, eventType, startMs, requested) {
     || selectedHostOnly(booking) !== Boolean(chosen) || (chosen && chosen.userId !== booking.host_user_id)) throw checkoutChanged();
   const policy = booking.policy_snapshot;
   const payable = originalCharge(eventType, policy, requested);
+  // Only an exact match can reach the existing timeout for a checkout that never started.
+  if (isUnstarted(booking)) return;
   if (!booking.payment_id) throw stillBooking();
   const { data: payment, error } = await supabaseAdmin.from('Payment')
     .select('id, booking_id, payment_type, sold_type, sold_id, payer_id, is_guest, payee_id, amount_subtotal, amount_total, currency, tip_cents, metadata')
@@ -973,9 +975,27 @@ async function sweepUnstarted({ limit = 100 } = {}) {
     logger.warn('[bookingService] unstarted bookings unread', { error: error.message });
     return 0;
   }
-  const left = (data || []).filter(isUnstarted);
-  for (const booking of left) await giveBackTime(booking, NOT_STARTED);
-  return left.length;
+  let released = 0;
+  for (const booking of (data || []).filter(isUnstarted)) {
+    if (await releaseUnstarted(booking)) released += 1;
+  }
+  return released;
+}
+
+// A payment is written before its id is set on Booking. Keep a partial link for repair.
+// Recheck the original row version, payment and package in the release itself.
+async function releaseUnstarted(booking) {
+  if (!isUnstarted(booking) || !booking.updated_at) return false;
+  const { data: linked, error: readError } = await supabaseAdmin.from('Payment').select('id')
+    .or(`booking_id.eq.${booking.id},and(sold_type.eq.booking,sold_id.eq.${booking.id})`).limit(1);
+  if (readError || !Array.isArray(linked) || linked.length) return false;
+  const { data, error } = await supabaseAdmin.from('Booking')
+    .update({ status: 'cancelled', cancel_reason: NOT_STARTED, ics_sequence: (booking.ics_sequence || 0) + 1, updated_at: new Date().toISOString() })
+    .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('status', 'pending')
+    .is('payment_id', null).is('package_credit_id', null).select('id').maybeSingle();
+  if (error || !data) return false;
+  await syncCohostSiblings(booking.id, { status: 'cancelled' });
+  return true;
 }
 
 /** A booking with no payment left to make or give back is let go, quietly; a coupon still held for it is its customer's again. */
@@ -996,8 +1016,8 @@ const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package
  */
 async function payingFor(booking) {
   if (isUnstarted(booking)) {
-    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
-    await giveBackTime(booking, NOT_STARTED);
+    const age = Date.now() - Date.parse(booking.created_at);
+    if (!Number.isFinite(age) || age < NEVER_STARTED_MS || !(await releaseUnstarted(booking))) throw stillBooking();
     return { booking, closed: true };
   }
   const settled = await settlePaidBooking(booking.id);
