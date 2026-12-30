@@ -33,7 +33,7 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
 }
 
 function Form({ setupId, consent, permission, consentTo, button, terms: now, note, bankNote, page, bookingId, who, send, onDone, onUnsure, onOver }: {
-  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string; terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
+  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onUnsure?: (error: unknown) => void; onOver?: (message: string) => void;
 }) {
   const stripe = useStripe();
@@ -120,7 +120,7 @@ function Form({ setupId, consent, permission, consentTo, button, terms: now, not
         <Problem>{problem || missing}</Problem>
         {note && !problem && !missing && <p className="text-center text-sm font-medium leading-5 text-app-text">{note}</p>}
         {terms && !waits && <p className="text-center text-sm font-medium leading-5 text-app-text">{terms.text}</p>}
-        {!waits && <button type="submit" className={primaryButton} disabled={busy || !stripe || !elements}><Busy on={busy}>{busy ? 'One moment' : button}</Busy></button>}
+        {!waits && <button type="submit" className={primaryButton} disabled={busy || !stripe || !elements}><Busy on={busy}>{busy ? 'One moment' : typeof button === 'function' ? button(terms) : button}</Busy></button>}
       </div>
     </form>
   );
@@ -131,7 +131,7 @@ function Form({ setupId, consent, permission, consentTo, button, terms: now, not
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
 export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, onDone, onUnsure, onOver }: {
-  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; button: string;
+  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; /** A payment nobody has an answer about: whoever opened the form says so, and offers no other try. */ onUnsure?: (error: unknown) => void;
