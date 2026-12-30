@@ -65,6 +65,12 @@ const FREE = 'Nothing is held or charged now. I can leave free until the crew st
 
 // ── Reading ────────────────────────────────────────────────────
 
+/** Places left on each offer that is with its crew as a group. */
+async function placesOf(list) {
+  const checking = list.filter((offer) => tripGroups().isGroup(offer));
+  const taken = await Promise.all(checking.map(async (offer) => (await waitingFor(offer.id)).filter(({ reservation }) => reservation.status === 'assigned').length));
+  return new Map(checking.map((offer, i) => [String(offer.id), offer.capacity - taken[i]]));
+}
 /** This person's homes on the street, and every offer to it: { request, homes, list: [{ offer, asked }], facts, paid }. */
 async function about(requestId, userId) {
   const request = await store.getDay(requestId, { kind: 'request' });
@@ -75,8 +81,8 @@ async function about(requestId, userId) {
   const rows = await offers().rowsOf(street.map((one) => one.id));
   const askedOf = new Map(street.map((one) => [String(one.id), one]));
   const list = [...rows].flatMap(([id, some]) => some.map((offer) => ({ offer, asked: askedOf.get(String(id)) })));
-  const [facts, paid] = await Promise.all([store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household')]);
-  return { request, homes, list, facts, paid };
+  const [facts, paid, places] = await Promise.all([store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household'), placesOf(list.map(({ offer }) => offer))]);
+  return { request, homes, list, facts, paid, places };
 }
 
 /** The reservation of a home for a kind of work that isn't deleted yet, the live one before the ended, with its alternatives. By address: a home is one, whoever lives there. */
@@ -109,10 +115,12 @@ const nameOf = (facts, offer) => facts.get(String(offer.business_user_id))?.name
 const needsText = (offer) => (offer.commitment !== 'conditional' ? 'Comes for one home' : offer.min_homes ? `Goes ahead with ${offer.min_homes} homes` : 'Goes ahead once enough work is booked on this street.');
 
 /** Why this home can't reserve this offer, or null. `kept`: offers it has agreed to whose day is open by now and still takes it. */
-function whyNot({ offer, asked }, home, { facts, paid, kept = new Set() }) {
+function whyNot({ offer, asked }, home, { facts, paid, places, kept = new Set() }) {
   if (kept.has(String(offer.id))) return null;
-  if (offers().standing(offer) === 'chosen') return 'The crew is checking its calendar right now.';
-  if (offers().standing(offer) !== 'pending') return 'This offer has ended.';
+  // With its crew as a group: a home may still reserve a place that is left, and is on the day once the crew says yes.
+  if (offers().standing(offer) === 'chosen') {
+    if (!(places.get(String(offer.id)) > 0)) return 'This day has all the homes it can take for now.';
+  } else if (offers().standing(offer) !== 'pending') return 'This offer has ended.';
   if (!pool.reaches(offer, asked, home)) return 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.';
   if (!paid.open) return paid.text;
   const taken = pilot.within(paid, 'household', { ...offers().dayOf(offer, asked), status: 'draft' });
@@ -139,7 +147,7 @@ async function view(requestId, userId, homeId = null) {
   const mine = theirs.get(home.address_key) || null;
   const [visit, labels, yeses, kept] = await Promise.all([hasVisit(home.address_key, found.request.service), labelsOf(homes), pool.yesesTo(list.map(({ offer }) => offer.id)), keptBy(mine, userId)]);
   const own = mine && String(mine.user_id) === String(userId) ? mine : null;
-  const shown = list.filter(({ offer }) => offers().standing(offer) === 'pending' || kept.has(String(offer.id))).map((one) => {
+  const shown = list.filter(({ offer }) => ['pending', 'chosen'].includes(offers().standing(offer)) || kept.has(String(offer.id))).map((one) => {
     const { offer, asked } = one;
     const why = whyNot(one, home, { ...found, kept });
     const suits = pool.priceFor(offer, home, asked.service)?.id;
@@ -194,7 +202,7 @@ function parse(found, body = {}, kept = new Set()) {
     const row = found.list.find(({ offer }) => String(offer.id) === String(one?.offer_id));
     if (!row) throw invalid('Pick one of the offers.', `options.${i}.offer_id`);
     const why = whyNot(row, home, { ...found, kept });
-    if (why) throw refuse(offers().standing(row.offer) === 'pending' ? found.paid.open ? 'NOT_POSSIBLE' : 'PAID_ROUTES_PAUSED' : 'OFFER_ENDED', why, { field: `options.${i}` });
+    if (why) throw refuse(['pending', 'chosen'].includes(offers().standing(row.offer)) ? found.paid.open ? 'NOT_POSSIBLE' : 'PAID_ROUTES_PAUSED' : 'OFFER_ENDED', why, { field: `options.${i}` });
     let quote;
     try { quote = quoteOf(row.offer, one.option_id, one.add_on_ids || []); } catch (err) { throw err.extra?.field ? invalid(err.message, `options.${i}.${err.extra.field}`) : err; }
     if (quote.needs_look || !quote.price_cents) throw invalid('The crew prices your home first.', `options.${i}.option_id`);
@@ -415,7 +423,8 @@ async function visitOf(reservation) {
 async function forPage(request, homes, list, facts, paid, userId) {
   const mine = await brief(request, homes, userId);
   const free = mine === null || mine.status === 'ended';
-  return { mine, can: new Set(free && homes.length ? list.filter((offer) => !whyNot({ offer, asked: request }, homes[0], { facts, paid })).map((offer) => String(offer.id)) : []) };
+  const places = await placesOf(list);
+  return { mine, can: new Set(free && homes.length ? list.filter((offer) => !whyNot({ offer, asked: request }, homes[0], { facts, paid, places })).map((offer) => String(offer.id)) : []) };
 }
 async function brief(request, homes, userId) {
   if (!homes.length) return null;

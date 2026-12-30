@@ -269,10 +269,25 @@ async function mustBeRead(offer, request, body = {}) {
 
 // ── The clock ──────────────────────────────────────────────────
 
+/** A group a server left behind: one that was never told to its crew is undone, and one with nobody in it any more is over. */
+async function settle(offer) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', KINDS.sent).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
+  if (error) throw store.unavailable('groups_sent', error);
+  const members = await membersOf(offer);
+  if (data.length) {
+    if (!members.length) await over(offer, await store.getDay(offer.request_id, { kind: 'request' }), 'left');
+    return;
+  }
+  for (const { reservation } of members) await reservations().back(reservation, ['assigned']); // eslint-disable-line no-await-in-loop -- eight at most
+  await offers().move(offer, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null });
+}
 /** Goes on where a server stopped, and asks crews whose offers have their homes by now, also in the morning after a night. */
 async function run(now = new Date()) {
   const result = { groups_sent: 0 };
   if (!isOn()) return result;
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'chosen').eq('pooled', true).gt('confirm_by', nowIso()).lt('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()).limit(200);
+  if (error) throw store.unavailable('groups_checking', error);
+  for (const offer of data) await settle(offer).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message })); // eslint-disable-line no-await-in-loop -- few are with a crew at a time
   const waiting = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayReservation').select('id, request_id').eq('status', 'open'), 'groups_run');
   const requests = await store.daysById([...new Set(waiting.map((one) => one.request_id).filter(Boolean))]);
   const seen = new Set();
@@ -282,10 +297,6 @@ async function run(now = new Date()) {
     seen.add(key);
     result.groups_sent += await form(request, now).catch((err) => { logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }); return 0; }); // eslint-disable-line no-await-in-loop
   }
-  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'chosen').eq('pooled', true).gt('confirm_by', nowIso()).lt('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()).limit(200);
-  if (error) throw store.unavailable('groups_checking', error);
-  // eslint-disable-next-line no-await-in-loop -- few are with a crew at a time
-  for (const offer of data) if (!(await membersOf(offer)).length) await over(offer, await store.getDay(offer.request_id, { kind: 'request' }), 'left').catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message }));
   return result;
 }
 
