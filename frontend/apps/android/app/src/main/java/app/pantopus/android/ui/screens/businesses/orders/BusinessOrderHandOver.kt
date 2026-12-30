@@ -141,7 +141,7 @@ private fun CodeEntry(
     // Above the box: the keypad opens again after a wrong code and can cover what stands under it.
     if (problem != null && code.isEmpty()) {
         Text(
-            "$problem Nothing was handed over.",
+            problem,
             color = CommerceTone.Bad.colors().ink,
             fontSize = 14.sp,
             lineHeight = 20.sp,
