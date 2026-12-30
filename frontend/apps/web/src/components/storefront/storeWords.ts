@@ -28,6 +28,9 @@ export function clockTime(iso: string | null | undefined, now = new Date(), time
   }
 }
 
+/** A moment that hasn't come yet. */
+export const isAhead = (at: string) => Date.parse(at) > Date.now();
+
 /** "Pacific Time", when this browser's clock reads another time there than here. */
 export function otherZone(timezone: string | null | undefined, sample: string | null | undefined): string | null {
   if (!timezone || !sample) return null;

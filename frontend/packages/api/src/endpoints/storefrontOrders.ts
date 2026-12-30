@@ -70,8 +70,18 @@ export interface StorefrontCommerce {
   catalog_unread?: boolean;
 }
 
+/** What an item says of its delivery, while its shop really delivers and brings it. `next`: the first time it can come; ordered until `order_by`. */
+export interface ItemDelivery {
+  /** "$5.00", or "Free". */
+  fee_text: string;
+  is_free: boolean;
+  free_from_text: string | null;
+  min_order_text: string | null;
+  next: { text: string; timezone: string; scheduled_for_at: string; order_by: string };
+}
+
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; batch?: ItemBatch };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; batch?: ItemBatch; delivery?: ItemDelivery };
 
 // ---- The business's settings ----
 

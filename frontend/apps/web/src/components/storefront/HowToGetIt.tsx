@@ -1,17 +1,18 @@
 'use client';
 
-import { Clock, Store } from 'lucide-react';
+import { Clock, Store, Truck } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
+import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { soldAt } from './bag';
 import { batchOf } from './batch';
 import { usePickupSlots } from './PickupTime';
-import { commerceAt, noticeText, otherZone, pausedNow, pausedText } from './storeWords';
+import { commerceAt, isAhead, noticeText, otherZone, pausedNow, pausedText } from './storeWords';
 import type { StorefrontValue } from './Storefront';
 
 /**
  * "How you can get it", in an item's sheet: where and when it can be picked up, how far ahead it has to be ordered, and until
- * when an order can be called off. All of it as the shop set it; what the shop doesn't say isn't here.
+ * when an order can be called off; and what it costs brought, while the shop brings it. All of it as the shop set it; what the shop doesn't say isn't here.
  */
 export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
   // Where the bag is, unless this isn't sold there.
@@ -36,11 +37,21 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const street = place ? [store.places.length > 1 ? place.label : null, streetLine(place), place.city].filter(Boolean).join(', ') : '';
   const cancel = commerce.accepts_at_once ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
     : `Cancel free until ${store.businessName} accepts.`;
-  const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
+  // A delivery has a notice of its own.
+  const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a ${(item as ShopItem).delivery ? 'pickup ' : ''}time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
+
+  // Only there while the shop really brings it. A first time whose last moment to order has passed since isn't said any more.
+  const delivery = (item as ShopItem).delivery;
+  const comes = delivery && !paused && isAhead(delivery.next.order_by) ? delivery.next : null;
+  const comesZone = comes && otherZone(comes.timezone, comes.scheduled_for_at);
+  const brought = delivery && [
+    comes && `${comes.text}${comesZone ? ` (${comesZone})` : ''}`,
+    delivery.free_from_text && `Free from ${delivery.free_from_text}`, delivery.min_order_text && `${delivery.min_order_text} smallest order`,
+  ].filter(Boolean).join(' · ');
 
   const row = (Icon: typeof Clock, title: string, lines: string[]) => (
     <li className="flex gap-3 py-3">
-      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-violet-700" aria-hidden />
+      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-violet-700 dark:text-violet-300" aria-hidden />
       <div className="min-w-0">
         <p className="text-sm font-semibold text-app-text">{title}</p>
         {lines.filter(Boolean).map((line) => <p key={line} className="text-xs leading-5 text-app-text-secondary">{line}</p>)}
@@ -52,6 +63,7 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
       <h4 id={`get-${item.id}`} className="mb-2 text-sm font-semibold text-app-text">How you can get it</h4>
       <ul className="divide-y divide-app-border-subtle rounded-xl border border-app-border px-3">
         {row(Store, 'Pickup, free', [when, street])}
+        {delivery && row(Truck, `Delivery, ${delivery.is_free ? 'free' : delivery.fee_text}`, [brought || ''])}
         {row(Clock, ahead ?? 'Changed your mind?', [cancel])}
       </ul>
     </section>
