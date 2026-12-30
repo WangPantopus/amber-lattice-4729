@@ -135,7 +135,12 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
   const [many, setMany] = useState(PART);
   const [at, setAt] = useState<string | null>(null);
   const cents = list.reduce((sum, one) => sum + one.cents, 0);
-  const backTo = (one: Difference) => requestAnimationFrame(() => document.getElementById(`crew-day-why-${one.mark}`)?.focus());
+  const backTo = (one: Difference) => {
+    const there = () => document.getElementById(`crew-day-why-${one.mark}`)?.focus();
+    requestAnimationFrame(there);
+    // The list is read again after a cause was written, and the button may be a new one by then. Only when the keyboard has gone nowhere else.
+    for (const wait of [500, 1500]) setTimeout(() => { if (document.activeElement === document.body) there(); }, wait);
+  };
   const late = list.filter((one) => one.late).length;
   return (
     <li className="py-3 first:pt-0 last:pb-0"><details className="group" open={list.length === 1 || undefined}>
