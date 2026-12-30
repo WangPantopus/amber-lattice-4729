@@ -149,6 +149,8 @@ async function invitation(code, user = null) {
     const crew = (await days.crewAccess(day.business_user_id, user.id)).hasAccess;
     const mine = rows.filter((b) => String(b.household_user_id) === String(user.id) && rules.LIVE.includes(b.status));
     viewer = { role: crew ? 'crew' : mine.length ? 'household' : 'none', booking_id: mine[0]?.id || null, booking_ids: mine.map((b) => b.id) };
+    // Ask Pantopus is offered only where it may read this day for this person. What can't be told now is left out, like a no.
+    if (await require('./namedReads').mayExplain(user.id, { day, rows, crew }).catch(() => false)) viewer.may_ask = true;
   }
   const [title, body] = CLOSED_WORDS[status] || [];
   const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day), rows });

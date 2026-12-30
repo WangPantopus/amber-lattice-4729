@@ -402,6 +402,12 @@ const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
 
 const OWN = ['batch', 'batch_past'];
 
+/** An item's `details` about to be written, with its batch as `stored` has it: none that was sent, and never without the one it has. */
+const ownDetails = (details, stored) => ({
+  ...Object.fromEntries(Object.entries(details || {}).filter(([key]) => !OWN.includes(key))),
+  ...Object.fromEntries(OWN.filter((key) => stored?.[key]).map((key) => [key, stored[key]])),
+});
+
 /**
  * Rows about to be written by something else (the item form, an import), each with the batch its item has at this moment: one that was sent, or read a
  * while ago, is never written.
@@ -411,10 +417,10 @@ async function keepOwn(businessUserId, rows) {
   const { readByIds } = require('../businessMoney/shared');
   const ids = rows.map(({ id }) => id).filter(Boolean);
   const stored = ids.length ? await readByIds(ids, (some) => supabaseAdmin.from(TABLE).select('id, details').eq('business_user_id', businessUserId).in('id', some)) : [];
-  const own = new Map(stored.map((row) => [row.id, Object.fromEntries(OWN.filter((key) => row.details?.[key]).map((key) => [key, row.details[key]]))]));
-  return rows.map((row) => ({ ...row, details: { ...Object.fromEntries(Object.entries(row.details || {}).filter(([key]) => !OWN.includes(key))), ...(own.get(row.id) || {}) } }));
+  const own = new Map(stored.map((row) => [row.id, row.details]));
+  return rows.map((row) => ({ ...row, details: ownDetails(row.details, own.get(row.id)) }));
 }
 
 module.exports = {
-  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, readItem, ordersOf, keepOwn,
+  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, readItem, ordersOf, ownDetails, keepOwn,
 };
