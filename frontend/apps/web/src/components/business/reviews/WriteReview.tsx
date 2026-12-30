@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import * as api from '@pantopus/api';
 import type { businessReviews } from '@pantopus/api';
 import { useReviewEligibility } from '@/components/reviews/useReviewOpening';
 
@@ -38,9 +39,10 @@ export default function WriteReview({ businessId, viewerId, openNow = false, onS
   const opening = asked ?? answered;
   // What the sheet stands open for, as it was at that moment. It stays that until the sheet is closed, whatever the page reads meanwhile.
   const about = { businessId, viewerId };
-  const [open, setWriting] = useState<{ opening: ReviewOpening; inPrivate: boolean; about: typeof about } | null>(null);
-  // Another person, or another business, never finds it. While the page reads who is signed in once more, it stays.
-  const writing = open && open.about.businessId === businessId && (!viewerId || open.about.viewerId === viewerId) ? open : null;
+  const [writing, setWriting] = useState<{ opening: ReviewOpening; inPrivate: boolean; about: typeof about } | null>(null);
+  // Nobody but its writer ever finds it: signed out, or somebody else or another business here, and it is thrown away. While the page only reads once
+  // more who is signed in it is kept out of sight. (A session that ends or changes also takes the whole page's state with it, lib/query-provider.tsx.)
+  if (writing && (!api.getAuthToken() || writing.about.businessId !== businessId || (viewerId && writing.about.viewerId !== viewerId))) setWriting(null);
   // A link or a notice asks for the sheet: that opens what the server offers, and never what was answered in private.
   const [wanted, setWanted] = useState(openNow);
   useEffect(() => { if (openNow) setWanted(true); }, [openNow]);
@@ -67,7 +69,7 @@ export default function WriteReview({ businessId, viewerId, openNow = false, onS
       ) : mine && (
         <p className="mt-2 text-xs text-app-text-secondary">You reviewed this on {new Date(mine.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.</p>
       )}
-      {writing && <ReviewSheet businessId={businessId} opening={writing.opening} over={overNow(writing, eligibility)} onClose={() => setWriting(null)} onPosted={(result) => onRated?.(result.business)} />}
+      {writing && <ReviewSheet businessId={businessId} opening={writing.opening} over={overNow(writing, eligibility)} hidden={writing.about.viewerId !== viewerId} onClose={() => setWriting(null)} onPosted={(result) => onRated?.(result.business)} />}
     </>
   );
 }

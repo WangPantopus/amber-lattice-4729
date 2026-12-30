@@ -20,17 +20,22 @@ const GONE = new Set(['OWN_BUSINESS', 'REVIEW_NOT_FOUND', 'REVIEW_NOT_ALLOWED'])
 type Posted = Awaited<ReturnType<typeof api.businessReviews.postReview>>;
 
 /** Writing a review of a business one paid: stars, and words and photos for those who want to add them. */
-export default function ReviewSheet({ businessId, opening, over, stars = 0, onClose, onPosted }: {
+export default function ReviewSheet({ businessId, opening, over, hidden = false, stars = 0, onClose, onPosted }: {
   businessId: string;
   opening: businessReviews.ReviewOpening;
   /** Why this opening can't be reviewed any more, once that is known. The words stay, and nothing is sent. */
   over?: string;
+  /** Shows nothing and sends nothing, and keeps what was written: while the page doesn't know who is looking. */
+  hidden?: boolean;
   /** The stars already picked where the sheet was opened from. */
   stars?: number;
   onClose: () => void;
   onPosted?: (result: Posted) => void;
 }) {
   const queryClient = useQueryClient();
+  // What is written here is this session's alone. After a sign-out or a switch, here or in another tab, nothing more goes out and nothing is said.
+  const [session] = useState(() => api.authSessionMarker());
+  const isTheirs = () => api.authSessionMarker() === session;
   const [rating, setRating] = useState(stars);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<{ file: File; url: string }[]>([]);
@@ -63,7 +68,7 @@ export default function ReviewSheet({ businessId, opening, over, stars = 0, onCl
   const stopped = !posted && !busy ? over : undefined;
 
   const post = async () => {
-    if (stopped) return;
+    if (stopped || hidden || !isTheirs()) return;
     if (!posted && !rating) { setProblem('Pick how many stars.'); return; }
     setBusy(true);
     setProblem('');
@@ -71,9 +76,11 @@ export default function ReviewSheet({ businessId, opening, over, stars = 0, onCl
     if (!result) {
       try {
         result = await api.businessReviews.postReview(opening, { rating, ...(comment.trim() ? { comment: comment.trim() } : {}) });
+        if (!isTheirs()) return;
         setPosted(result);
         unread.current = true;
       } catch (error) {
+        if (!isTheirs()) return;
         const refused = apiError(error);
         // Not (or no longer) theirs to review: the offer goes away, with the server's reason. Anything else keeps the words.
         if (refused.status === 409 || GONE.has(refused.code || '')) {
@@ -92,6 +99,7 @@ export default function ReviewSheet({ businessId, opening, over, stars = 0, onCl
         // The same files again are safe: the server keeps the ones it already has.
         await api.upload.uploadReviewMedia(result.review.id, photos.map((photo) => photo.file));
       } catch (error) {
+        if (!isTheirs()) return;
         const refused = apiError(error);
         setProblem(refused.status && refused.status < 500 ? `Your review is posted. ${refused.message}`
           : 'Your review is posted, but its photos didn’t upload. Check your connection and try again.');
@@ -99,7 +107,7 @@ export default function ReviewSheet({ businessId, opening, over, stars = 0, onCl
         return;
       }
     }
-    finish(result, true);
+    if (isTheirs()) finish(result, true);
   };
 
   const close = () => {
@@ -120,6 +128,7 @@ export default function ReviewSheet({ businessId, opening, over, stars = 0, onCl
     if (taken.length) setPhotos([...photos, ...taken.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
   };
 
+  if (hidden) return null;
   return (
     <BottomSheet open onClose={close} title={opening.prompt} subhead={opening.detail_text || undefined}
       footer={(
