@@ -269,6 +269,17 @@ private fun PickupTimeUi.blocks(
         else -> true
     }
 
+/** The store takes only the other way: the bag moves over to it, and is priced that way. */
+private fun otherWay(
+    prepaid: Boolean,
+    modes: OrderPaymentModesDto,
+): String? =
+    when {
+        prepaid && !modes.prepaid && modes.payAtPickup -> OrderPaymentMode.PAY_AT_PICKUP
+        !prepaid && !modes.payAtPickup && modes.prepaid -> OrderPaymentMode.PREPAID
+        else -> null
+    }
+
 private const val CANT_ORDER = "This can't be ordered right now."
 
 /** The ways of verifying, as the server names them. */
@@ -707,17 +718,6 @@ class StorefrontCheckoutViewModel
                 is TipChoice.Custom -> MoneyText.centsFromDollars(tip.text) ?: 0
             }
         }
-
-        /** The store takes only the other way: the bag moves over to it, and is priced that way. */
-        private fun otherWay(
-            prepaid: Boolean,
-            modes: OrderPaymentModesDto,
-        ): String? =
-            when {
-                prepaid && !modes.prepaid && modes.payAtPickup -> OrderPaymentMode.PAY_AT_PICKUP
-                !prepaid && !modes.payAtPickup && modes.prepaid -> OrderPaymentMode.PREPAID
-                else -> null
-            }
 
         private fun show(preview: OrderPreviewDto) {
             val sent = _ui.value.pickup.chosen
