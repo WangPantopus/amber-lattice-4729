@@ -140,7 +140,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       )}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
       {order.returned_note && <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="returned-note">{order.returned_note}</p>}
-      {order.pickup_proof === 'unconfirmed' && <p className="mt-2 text-sm text-app-text-secondary">Closed after a day without a pickup code.</p>}
+      {order.pickup_proof === 'unconfirmed' && <p className="mt-2 text-sm text-app-text-secondary">Closed after a day: nobody marked it as picked up.</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
       {order.external_sync && (
         <p className={`mt-2 text-xs ${order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`}>

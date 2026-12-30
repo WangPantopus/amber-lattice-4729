@@ -284,12 +284,11 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
   }
 }
 
-/** "Picked up at 7:42 AM · $6.25". Nobody who closes an order is noted, and the sweeper closes one a day after (orders.sweepStale). */
+/** "Picked up at 7:42 AM · $6.25", or that nobody said so (orderViews.unconfirmed). */
 function receiptLine(order, { zone, now }) {
   if (order.status !== 'completed' || !order.completed_at) return null;
-  const due = Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map((at) => Date.parse(at)));
   const done = inZone(order.completed_at, zone);
-  if (!(done.toMillis() < due + DAY_MS)) return `Not marked as picked up · ${money(order.total_cents)}`;
+  if (views.unconfirmed(order)) return `Not marked as picked up · ${money(order.total_cents)}`;
   const local = DateTime.fromJSDate(now, { zone });
   return `Picked up ${daysFrom(done, local) === 0 ? `at ${fullClock(done)}` : dayAndTime(done, local)} · ${money(order.total_cents)}`;
 }
