@@ -414,11 +414,12 @@ async function lastText(reservation) {
   if (error) throw store.unavailable('reservation_last', error);
   return data[0]?.data.text || null;
 }
+/** `tone` beside the words, for the page's color and button: `good` only for a visit that is sure and whose card is right, `warn` where its card needs the home, else `info`. */
 async function mineView(mine, { facts }) {
-  const base = { id: mine.id, mode: mine.mode, status: mine.status, home_id: mine.home_id, last_text: null, card: null, alternatives: [], assigned_offer_id: null, answer_by: null, answer_by_text: null, ends_text: null, booking_id: null, ended_reason: null, can: { change: false, leave: false, renew: false }, leave_text: null };
+  const base = { id: mine.id, mode: mine.mode, status: mine.status, tone: 'info', home_id: mine.home_id, last_text: null, card: null, alternatives: [], assigned_offer_id: null, answer_by: null, answer_by_text: null, ends_text: null, booking_id: null, ended_reason: null, can: { change: false, leave: false, renew: false }, leave_text: null };
   if (mine.status === 'ended') {
     const [title, text] = ENDED[mine.ended_reason] || ENDED.no_crew;
-    return { ...base, title, text, ended_reason: mine.ended_reason };
+    return { ...base, ...(mine.ended_reason === 'card' ? { tone: 'warn' } : {}), title, text, ended_reason: mine.ended_reason };
   }
   const [stand, last, visit] = await Promise.all([standOf(mine.options, [mine]), lastText(mine), mine.status === 'visit' ? visitOf(mine) : null]);
   const more = await store.crewFacts([...stand.values()].filter((one) => one.offer && !facts.has(String(one.offer.business_user_id))).map((one) => one.offer.business_user_id));
@@ -445,7 +446,8 @@ async function mineView(mine, { facts }) {
     const booked = visit || assigned || { price_cents: 0 };
     const { unsure } = require('./steps');
     const sure = !on || Boolean(on.confirmed_at);
-    return { ...whole, last_text: null, title: !visit ? 'Your visit is booked' : `${visitCrew} ${sure ? 'comes on' : 'said yes to'} ${rules.formatDay(visit.service_date, { long: true })}`,
+    const tone = visit?.hold_state === 'failed' ? 'warn' : visit && sure && !visit.proposal?.letting_go?.lost ? 'good' : 'info';
+    return { ...whole, tone, last_text: null, title: !visit ? 'Your visit is booked' : `${visitCrew} ${sure ? 'comes on' : 'said yes to'} ${rules.formatDay(visit.service_date, { long: true })}`,
       text: `${sure ? '' : `${unsure(on)} `}${on ? cards.heldLine(on, { ...mine, ...visit, price_cents: booked.price_cents }) : `We hold ${rules.formatMoney(booked.price_cents)} on ${label} before the visit. You don't have to do anything.`}`, booking_id: visit?.id || null };
   }
   // A new yes to the same days starts its time anew: PATCH with what it has.
