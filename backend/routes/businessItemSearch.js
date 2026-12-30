@@ -105,7 +105,7 @@ router.get('/:businessId/items/:itemId/elsewhere', optionalAuth, elsewhereLimite
     const found = await elsewhere({ businessId, itemId, locationId: ID.test(req.query.location_id) ? req.query.location_id : null, userId });
     // Whom they blocked is left out, so the answer is theirs alone.
     res.set('Cache-Control', 'private, no-store');
-    return res.json({ item: found && userId ? saleOrigin.marked([found], { channel: 'search', userId })[0] : found });
+    return res.json({ item: found && userId ? saleOrigin.marked([found], { channel: 'elsewhere', userId })[0] : found });
   } catch (err) {
     logger.warn('Item elsewhere not read', { error: err.message });
     return res.status(503).json({ error: "We couldn't look at other shops right now.", code: 'UNAVAILABLE' });

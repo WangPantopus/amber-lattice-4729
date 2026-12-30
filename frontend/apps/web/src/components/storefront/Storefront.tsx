@@ -65,12 +65,14 @@ function takeStorefrontLink() {
   // the price that was shown. Without its mark, neither is read.
   const suggested = url.searchParams.get('source') === 'assistant'
     ? { location: url.searchParams.get('location'), seen: /^\d{1,7}$/.test(url.searchParams.get('seen') ?? '') ? Number(url.searchParams.get('seen')) : null } : null;
+  // Named beside something sold out at another shop (./Elsewhere.tsx).
+  const elsewhere = url.searchParams.get('source') === 'elsewhere';
   if (!order && !bag && !offer && !prefill) return null;
-  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source', 'location', 'seen'] : [])]) url.searchParams.delete(key);
+  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source', 'location', 'seen'] : elsewhere ? ['source'] : [])]) url.searchParams.delete(key);
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* The address keeps it; asking twice does no harm. */ }
-  return { order, bag, offer, itemId, prefill, pickupAt, suggested };
+  return { order, bag, offer, itemId, prefill, pickupAt, suggested, elsewhere };
 }
 
 type StorefrontLink = NonNullable<ReturnType<typeof takeStorefrontLink>>;
@@ -172,7 +174,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   // Pantopus suggested ordering here: a bag started on this visit says so, and the thing it suggested goes on to the bag.
   // (`at`: the place it was suggested at, for a bag that begins with it. An empty bag keeps nothing.)
   const suggested = useRef<{ itemId: string | null; at?: string | null } | null>(null);
-  const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : wayInOf(getSource())), [getSource]);
+  const elsewhere = useRef(false);
+  const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : elsewhere.current ? 'elsewhere' : wayInOf(getSource())), [getSource]);
   const put = useCallback((item: PublicCatalogItem, quantity: number, optionIds: string[], note: string) => {
     const at = bagOf(businessId).lines.length ? null : suggested.current?.at;
     if (!addToBag(businessId, { itemId: item.id, name: item.name, quantity, optionIds, note }, wayIn())) {
@@ -348,6 +351,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       return;
     }
     if (link.suggested) suggested.current = { itemId: null };
+    elsewhere.current = link.elsewhere;
     if (link.suggested || link.prefill || again) {
       void openHanded(link, again);
       return;

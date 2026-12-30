@@ -3,6 +3,8 @@
 /**
  * Whether Pantopus really showed a shop to the person who then bought from it, noted down beside each sale so it can be
  * compared with what the app says (`way_in`). A note only: the fee, the price and every answer are what they are without it.
+ * One exception: another shop named beside something sold out (`elsewhere`). Its link says so and is worth nothing by itself; only
+ * with that shop's own mark does the sale count as found in search (shownElsewhere, asked by pricing.js).
  *
  *  - The mark: item search hands one out with each shop it lists. It is signed, names the shop, the place, the channel, the
  *    signed-in person and the moment, and is good for a week. It is kept with the bag on their device: never in an address,
@@ -22,7 +24,7 @@ const PURPOSE = 'pantopus:sale-origin:v1:';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MARK = /^[A-Za-z0-9_-]{20,500}\.[A-Za-z0-9_-]{43}$/;
 /** The channels a mark is handed out for; more follow with their pages. */
-const CHANNELS = new Set(['search', 'global_search']);
+const CHANNELS = new Set(['search', 'global_search', 'elsewhere']);
 
 const same = (one, other) => String(one || '').toLowerCase() === String(other || '').toLowerCase();
 const mac = (key, text) => crypto.createHmac('sha256', key).update(`${PURPOSE}${text}`).digest('base64url');
@@ -71,6 +73,16 @@ function readMark(mark, { businessId, userId, locationId = null, now = Date.now(
   return { outcome: 'shown', channel };
 }
 
+/** Whether this very person was shown this very shop, at this place, as the other one that has something. Anything unsure is no. */
+function shownElsewhere(mark, sale) {
+  try {
+    const { outcome, channel } = readMark(mark, sale);
+    return outcome === 'shown' && channel === 'elsewhere';
+  } catch {
+    return false;
+  }
+}
+
 /** How the evidence stands for a sale whose app says `wayIn`. A coupon counts by its delivery and its redemption together. */
 function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
   if (!discovered) return { channel: wayIn, outcome: 'direct' };
@@ -79,7 +91,9 @@ function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
   }
   // Shown in search is no evidence for a sale that says the map: neither takes the other's place.
   const read = readMark(mark, sale);
-  return { channel: wayIn, outcome: read.outcome === 'shown' && read.channel !== wayIn ? 'other_channel' : read.outcome };
+  // The other shop beside something sold out is the item search's own answer.
+  const fits = read.channel === wayIn || (read.channel === 'elsewhere' && wayIn === 'search');
+  return { channel: wayIn, outcome: read.outcome === 'shown' && !fits ? 'other_channel' : read.outcome };
 }
 
 /** The same sale has the same id, whoever asks again. */
@@ -107,4 +121,4 @@ async function observe({ kind, saleId, at = null, ...sale }) {
   }
 }
 
-module.exports = { EVENT, WEEK_MS, markFor, marked, readMark, evidenceFor, eventId, observe };
+module.exports = { EVENT, WEEK_MS, markFor, marked, readMark, shownElsewhere, evidenceFor, eventId, observe };

@@ -144,7 +144,9 @@ export interface OrderLineInput {
 export type OrderWayIn =
   | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct'
   /** Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md, section 5). */
-  | 'assistant';
+  | 'assistant'
+  /** Another shop named beside something sold out: the shop's own page, unless `origin_mark` shows the server named it. */
+  | 'elsewhere';
 
 export interface OrderInput {
   location_id?: string | null;
@@ -157,7 +159,7 @@ export interface OrderInput {
   coupon_code?: string | null;
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
-  /** What the server gave with the shop in a search: it notes that it showed it, and nothing depends on it. */
+  /** What the server gave with the shop in a search: it notes that it showed it. Only an order from `elsewhere` depends on it. */
   origin_mark?: string | null;
   /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
   apply_loyalty_reward?: boolean;

@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { businesses } from '@pantopus/api';
-import { itemHref } from './ItemResults';
+import { elsewhereHref } from './ItemResults';
 import { keepOrigin } from './originMark';
 
 /** `placeId`: the place of this shop it was looked for at; how far the other one is is counted from there. */
@@ -25,7 +25,7 @@ export default function Elsewhere({ businessId, itemId, placeId, shopName }: { b
   return (
     <section aria-label="Another shop" className="space-y-2" data-testid="item-elsewhere">
       <h4 className="text-sm font-semibold text-app-text">Another shop has something like it</h4>
-      <Link href={itemHref(shop.username, item, 'search')} onClick={() => keepOrigin(shop.id, shop.origin_mark)}
+      <Link href={elsewhereHref(shop.username, item.id)} onClick={() => keepOrigin(shop.id, shop.origin_mark)}
         className="flex items-center gap-3 rounded-xl border border-app-border p-3 hover:bg-app-hover" data-testid="item-elsewhere-open">
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="flex items-baseline gap-1.5 text-sm font-semibold text-app-text"><span className="min-w-0 break-words">{item.name}</span>{item.price_text && <span className="shrink-0">{item.price_text}</span>}</span>
