@@ -158,7 +158,11 @@ private fun chooseAgainOf(details: JSONObject): ChooseAgain? {
     val json = details.optJSONObject("choose_again") ?: return null
     val item = json.text("catalog_item_id") ?: return null
     val options = json.optJSONArray("modifier_option_ids")
-    return ChooseAgain(item, (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet(), details.text("option_sold_out"))
+    return ChooseAgain(
+        itemId = item,
+        optionIds = (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet(),
+        soldOut = details.text("option_sold_out"),
+    )
 }
 
 private fun refundQuestion(json: JSONObject): RefundQuestion? {
