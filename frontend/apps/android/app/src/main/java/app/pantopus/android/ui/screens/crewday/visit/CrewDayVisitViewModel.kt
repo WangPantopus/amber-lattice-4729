@@ -132,6 +132,8 @@ class CrewDayVisitViewModel
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: repository.visit(id)
             if (result is NetworkResult.Success) {
                 paidMeanwhile(result.data, note)
+                // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
+                if (note == null && mayRefresh) _payNote.value = notes.of(id)
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
             }
             return result
@@ -172,7 +174,10 @@ class CrewDayVisitViewModel
             val over = note.isOver(answer)
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
-            if (free) notes.forget(id, note) else if (over && !note.known) notes.known(id, note)
+            when {
+                free -> notes.forget(id, note)
+                over && !note.known -> notes.known(id, note)
+            }
             // Another page of this visit may have noted a newer tap meanwhile: then that one stands here.
             _payNote.value = notes.of(id)
             return over
