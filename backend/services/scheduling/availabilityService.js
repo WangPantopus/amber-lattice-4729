@@ -939,15 +939,16 @@ async function withAvailableResources(businessId, eventType, slots, excludeBooki
   const after = options.after * MIN_MS;
   const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
   const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
-  let query = supabaseAdmin.from('BusinessResourceClaim')
-    .select('unit_id, guard_start, guard_end', { count: 'exact' })
-    .eq('business_id', businessId).is('released_at', null)
-    .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
-  // A route claim has no booking id. A plain inequality would also
-  // discard those claims when checking a move.
-  if (excludeBookingId) query = query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`);
+  const claims = await calendarRows(() => {
+    const query = supabaseAdmin.from('BusinessResourceClaim')
+      .select('id, unit_id, guard_start, guard_end', { count: 'exact' })
+      .eq('business_id', businessId).is('released_at', null)
+      .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
+    // A route has no booking id. Keep its holds on every page when moving an appointment.
+    return excludeBookingId ? query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`) : query;
+  });
   const busy = new Map();
-  for (const row of checked(await query)) {
+  for (const row of claims) {
     const start = Date.parse(row.guard_start);
     const end = Date.parse(row.guard_end);
     if (!row.unit_id || !(end > start)) throw scheduleUnavailable();
