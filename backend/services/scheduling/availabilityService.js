@@ -181,10 +181,14 @@ function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { 
   try {
     const zone = timezone && DateTime.fromMillis(anchorMs, { zone: timezone }).isValid ? timezone : 'UTC';
     const anchorWall = DateTime.fromMillis(anchorMs, { zone });
-    // A personal midnight-to-midnight block repeats for the whole local day.
-    // Timed events still use their elapsed duration, even when it is 24 hours.
-    const allDay = personalBlock && anchorMs === anchorWall.startOf('day').toMillis()
-      && anchorMs + durationMs === anchorWall.plus({ days: 1 }).startOf('day').toMillis();
+    // Older web clients stored All day as local 00:00–23:59. Recognize that exact pair
+    // in the authored zone, not a duration: timed and overnight blocks keep elapsed time.
+    const storedEnd = anchorMs + durationMs;
+    const midnight = personalBlock && anchorMs === anchorWall.startOf('day').toMillis()
+      ? anchorWall.plus({ days: 1 }).startOf('day').toMillis() : null;
+    const allDay = midnight !== null && (storedEnd === midnight ||
+      (timezone && anchorWall.hour === 0 && storedEnd === anchorWall.set({ hour: 23, minute: 59 }).toMillis()));
+    const anchorEnd = allDay ? midnight : storedEnd;
     const dtstart = new Date(Date.UTC(
       anchorWall.year, anchorWall.month - 1, anchorWall.day,
       anchorWall.hour, anchorWall.minute, anchorWall.second
@@ -215,8 +219,8 @@ function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { 
       if (e > fromMs && s < toMs) out.push({ start: s, end: e });
     }
     // Always include the anchor occurrence itself if it overlaps the window.
-    if (anchorMs + durationMs > fromMs && anchorMs < toMs) {
-      out.push({ start: anchorMs, end: anchorMs + durationMs });
+    if (anchorEnd > fromMs && anchorMs < toMs) {
+      out.push({ start: anchorMs, end: anchorEnd });
     }
     return mergeIntervals(out);
   } catch {

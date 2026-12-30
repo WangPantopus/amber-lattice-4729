@@ -34,6 +34,14 @@ function matchesLocalTime(d: Date, date: string, time: string) {
     d.getMinutes() === Number(time.slice(3, 5));
 }
 
+// Date chooses the earlier instant when the clock repeats. Check the later offset too,
+// including zones that move back by less than an hour.
+function repeatsLocalTime(d: Date, date: string, time: string) {
+  const later = new Date(d.getTime() + 24 * 60 * 60_000);
+  const minutes = later.getTimezoneOffset() - d.getTimezoneOffset();
+  return minutes > 0 && matchesLocalTime(new Date(d.getTime() + minutes * 60_000), date, time);
+}
+
 export default function BlockOffForm({
   onCreate,
   creating,
@@ -84,6 +92,9 @@ export default function BlockOffForm({
       until.setHours(0, 0, 0, 0);
     } else if (!matchesLocalTime(from, date, start) || !matchesLocalTime(until, date, end)) {
       setError("The clock changes that day. Choose a time that exists in your time zone.");
+      return;
+    } else if (repeatsLocalTime(from, date, start) || repeatsLocalTime(until, date, end)) {
+      setError("The clock shows that time twice. Choose a start and end that each occur once.");
       return;
     }
     if (!(until > from) || toISODate(from) !== date) {
