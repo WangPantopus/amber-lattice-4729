@@ -14,6 +14,7 @@ import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from '.
 import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
+import { useShown } from './newest';
 import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
@@ -28,7 +29,7 @@ type Ready = { missing: string | null; total: number | null; answer: crewDays.Cr
  */
 export default function Invitation({ day: given }: { day: crewDays.CrewDayInvitation }) {
   const router = useRouter();
-  const [day, setDay] = useState(given);
+  const [day, setDay, begin] = useShown(given);
   const [step, setStep] = useState<Step>('offer');
   const [draft, setDraft] = useState<HomeDraft>(emptyDraft);
   const [ready, setReady] = useState<Ready>({ missing: 'Enter your address, then pick it from the list.', total: null, answer: null });
@@ -51,17 +52,17 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const onTheDay = Boolean(day.today);
   useEffect(() => {
     if (!onTheDay || step !== 'offer') return;
-    const look = () => { if (document.visibilityState === 'visible') crewDays.invitation(code).then(setDay).catch(() => {}); };
+    const look = () => { if (document.visibilityState === 'visible') crewDays.invitation(code).then(begin().show).catch(() => {}); };
     const timer = setInterval(look, 60_000);
     document.addEventListener('visibilitychange', look);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
-  }, [code, onTheDay, step]);
+  }, [code, onTheDay, step, begin]);
 
   useEffect(() => {
     rememberVia(code);
     void crewDays.opened(code).catch(() => {});
     // Read again as whoever is signed in: their own visit, or their own crew's day.
-    if (getAuthToken() !== null) crewDays.invitation(code).then(setDay).catch(() => {});
+    if (getAuthToken() !== null) crewDays.invitation(code).then(begin().show).catch(() => {});
     const back = () => setStep((Object.keys(HASH) as Step[]).find((key) => HASH[key] === window.location.hash) ?? 'offer');
     window.addEventListener('popstate', back);
     // The page was read again (a phone drops a tab while someone reads their email): back to the code, with nothing lost.
@@ -77,7 +78,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     if (again) { setStep('price'); window.history.replaceState(window.history.state, '', `${window.location.pathname}${HASH.price}`); }
     else if (window.location.hash && !(kept?.sent && window.location.hash === HASH.code)) window.history.replaceState(window.history.state, '', window.location.pathname);
     return () => window.removeEventListener('popstate', back);
-  }, [code]);
+  }, [code, begin]);
 
   const signedIn = Boolean(day.viewer);
   const { data: homesReply } = useQuery({ ...myHomesQuery(), enabled: signedIn && step === 'price' });
@@ -114,7 +115,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     } catch (error) {
       setProblem(apiError(error).message);
       const now = apiError(error).code;
-      if (now === 'BOOKING_CLOSED') crewDays.invitation(code).then(setDay).catch(() => {});
+      if (now === 'BOOKING_CLOSED') crewDays.invitation(code).then(begin().show).catch(() => {});
       // The last opening went while they were typing: the invitation says so, and what they can do.
       if (now === 'NO_TIME_TODAY') {
         const fresh = await crewDays.invitation(code).catch(() => null);

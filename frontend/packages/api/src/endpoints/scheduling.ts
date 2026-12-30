@@ -645,6 +645,7 @@ export function rsvpBooking(
 export function createRecurringBookings(
   data: {
     event_type_id: string;
+    client_request_id?: string;
     sessions: string[];
     invitee_name?: string;
     invitee_email?: string;
