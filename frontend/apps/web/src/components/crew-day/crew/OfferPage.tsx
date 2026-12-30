@@ -49,6 +49,15 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const [resting, setResting] = useState(false);
   const keepSeen = useCallback((next: crewDays.CrewDayOfferCheck) => { const { group } = next.offer; setSeen((was) => (group ? was ?? groupKey(group) : null)); }, []);
   const [heard, setHeard] = useState('');
+  // When the homes' cards are held, in the server's words, by how the trip goes ahead. Without them nothing is said about it.
+  const [holds, setHolds] = useState<crewDays.CrewDayList['hold_texts']>(null);
+  const hasGroup = Boolean(now?.offer.group);
+  useEffect(() => {
+    if (!hasGroup) return undefined;
+    let here = true;
+    crewDays.crewList(businessId).then((list) => { if (here) setHolds(list.hold_texts); }).catch(() => {});
+    return () => { here = false; };
+  }, [hasGroup, businessId]);
   // Why it couldn't be read goes with the next reading that is answered; what a step here was refused for stays.
   const unread = useRef(false);
   const load = useCallback(() => {
@@ -81,6 +90,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   // Its homes are ready, and the day still can't open: the server says why. A job at that time has its own words above.
   const waits = Boolean(group ? group.waits_for_pantopus : offer.waits_for_pantopus);
   const stuck = Boolean(group) && !waits && !now.can_confirm && !now.clash;
+  // Coming for fewer than the trip needed is coming anyway.
+  const held = group && holds?.[offer.commitment === 'conditional' && group.can.accept ? 'conditional' : 'guaranteed'];
   const changed = Boolean(group && seen !== null && seen !== groupKey(group));
   // Chosen without a group: while Pantopus still looks for somebody the crew can look at its calendar, or say no.
   const deciding = !group && (offer.can.confirm || waits);
@@ -110,7 +121,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           {(opens || (group && !now.clash && !stuck && !waits) || (deciding && offer.can.confirm && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
           {group && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
-              {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. Read how it stands now before you answer.</p> : !stuck && !waits && !now.clash && <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.</p>}
+              {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. Read how it stands now before you answer.</p> : !stuck && !waits && !now.clash && <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it.{held && ` ${held}`}</p>}
               <Problem>{problem}</Problem>
               {changed && <button type="button" className={crewButton} onClick={() => { setProblem(''); setSeen(groupKey(group)); setResting(true); setTimeout(() => setResting(false), 900); groupTop.current?.scrollIntoView({ block: 'start' }); groupTop.current?.focus({ preventScroll: true }); }}>Read it again</button>}
               {!changed && !stuck && !waits && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.version ? { version: group.version } : {}), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
