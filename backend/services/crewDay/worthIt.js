@@ -24,7 +24,6 @@ const publicly = require('./publicly');
 const { CrewDayError } = rules;
 const MOST_TRIP_MINUTES = 240;
 const LEAST_DAYS = 3;
-const YEARS = 2;
 const m = rules.formatReceipt;
 const signed = (cents) => (cents < 0 ? `-${m(-cents)}` : m(cents));
 const homesText = (n) => `${n} ${n === 1 ? 'home' : 'homes'}`;
@@ -49,9 +48,8 @@ function tripOf(raw, before, field) {
 
 // ── What its own days show ─────────────────────────────────────
 
-/** Days of this work that rain ended: moved for rain, and nobody was worked for or is still to be. */
-async function rainedOut(businessId, service) {
-  const since = new Date(Date.now() - YEARS * 365 * 86400000).toISOString().slice(0, 10);
+/** Days of this work that rain ended, over the same time as the finished ones: moved for rain, and nobody was worked for or is still to be. */
+async function rainedOut(businessId, service, since) {
   const { data, error } = await supabaseAdmin.from('CrewDay').select('id, moved:CrewDayEvent!inner(id), visits:CrewDayBooking(status, done_at)').eq('moved.kind', 'day_moved').eq('kind', 'offer').eq('business_user_id', businessId).eq('service', service).gte('service_date', since).limit(100);
   if (error) throw store.unavailable('worth_rain', error);
   return (data || []).filter((day) => day.visits.length && !day.visits.some((b) => b.done_at || rules.LIVE.includes(b.status))).length;
@@ -61,7 +59,7 @@ async function rainedOut(businessId, service) {
 async function historyOf(businessId, service) {
   const knows = await grow.learned(businessId, service);
   if (!knows) return null;
-  const [costs, rained] = await Promise.all([require('./results').costsOf(knows.day_ids), rainedOut(businessId, service)]);
+  const [costs, rained] = await Promise.all([require('./results').costsOf(knows.day_ids), rainedOut(businessId, service, knows.since)]);
   // An average only of three days or more that say it, as with everything here.
   const mean = (key, of) => { const some = knows.day_ids.filter((id) => costs.get(String(id))?.[key] != null); return some.length < LEAST_DAYS ? null : some.reduce((sum, id) => sum + costs.get(String(id))[key], 0) / some.reduce((sum, id) => sum + of(id), 0); };
   return { ...knows, rain: rained / (knows.days + rained), rained, work_cents: mean('work_cents', (id) => knows.homes_of[id]), trip_cents: mean('trip_cents', () => 1) };
