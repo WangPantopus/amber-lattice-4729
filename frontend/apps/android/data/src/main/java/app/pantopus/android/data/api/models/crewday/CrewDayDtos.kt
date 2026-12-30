@@ -407,6 +407,13 @@ data class CrewDayCaseLineDto(
     val text: String = "",
 )
 
+/** Whose turn a case is: [text] "Your answer", [byText] "by Sun, Jan 17 at 5 PM". */
+@JsonClass(generateAdapter = true)
+data class CrewDayCaseNextDto(
+    val text: String = "",
+    @Json(name = "by_text") val byText: String? = null,
+)
+
 /** What this reader may do about a problem now. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCaseCanDto(
@@ -435,6 +442,12 @@ data class CrewDayProblemDto(
     val offer: CrewDayOfferToSettleDto? = null,
     /** The agreed return visit. */
     @Json(name = "return") val comingBack: CrewDayReturnDto? = null,
+    /** The case's number, as support finds it. */
+    @Json(name = "case_no") val caseNo: String? = null,
+    /** Whose turn it is; null once the case is closed. */
+    val next: CrewDayCaseNextDto? = null,
+    /** "Pantopus support" once it has the case; null while both sides settle it. */
+    @Json(name = "owner_text") val ownerText: String? = null,
     val history: List<CrewDayCaseLineDto> = emptyList(),
     val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
     /** One line on where the money stands. */

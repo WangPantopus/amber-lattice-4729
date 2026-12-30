@@ -45,6 +45,8 @@ const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6'
 /** An order's page: in the app for someone signed in, on its own for someone without an account. */
 const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
 
+const GUEST_ENDED = 'Your last order here ended. Open it and confirm your email to see how your card stands. Then you can order again.';
+
 // The mark of a request that went out with more than one bag and was never answered: no bag is known to be its own.
 const UNSURE = '?';
 
@@ -103,7 +105,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('');
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string; orderId?: string } | null>(null);
   const [paying, setPaying] = useState<Paying | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   // Its options aren't what they were: they are chosen again over the bag.
@@ -284,6 +286,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     const charged = became(order) === 'charged';
     if (became(order) === 'over' || (charged && toldOf.current === order.id)) { letGoOf(businessId, order.id); return null; }
     if (charged) toldOf.current = order.id;
+    // Only its own page may say how a guest's card stands, once they confirmed their email there (a link to it goes along).
+    if (order.payment_state === undefined) return GUEST_ENDED;
     return charged ? 'Your last order here ended, and your payment isn’t back yet: Orders, bookings & rewards says how it stands. To order again all the same, tap once more.'
       : 'Your last order here ended, and its card hold is still being let go. Try again in a minute.';
   };
@@ -311,8 +315,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // Nobody authorized a card for it: it is given up for the new one.
     if (order && became(order) === 'open') order = await callOff(made, token);
     if (!order || became(order) === 'open') return MAYBE_ORDERED;
+    if (token && !keptPurchase(`order:${made}`)) keepPurchase(`order:${made}`, { requestId: purchase.requestId, what: made, email: '', name: '', receiptToken: token });
     if (became(order) === 'in') {
-      if (token) keepPurchase(`order:${made}`, { requestId: purchase.requestId, what: made, email: '', name: '', receiptToken: token });
       letGoOf(businessId, made, false);
       return wentThrough(guest);
     }
@@ -368,8 +372,13 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own, unless
       // that one still has their card.
       if (cameToNothing(made.order)) {
-        const why = whyNotAfter(made.order);
-        if (why) { setMessage({ tone: 'error', text: why }); return; }
+        const before = made.order.id;
+        if (guest && !keptPurchase(`order:${before}`) && purchase.receiptToken) keepPurchase(`order:${before}`, { requestId: purchase.requestId, what: before, email: '', name: '', receiptToken: purchase.receiptToken });
+        // Its own page may have been opened with their digits since: then all of it is known.
+        const stands = guest ? await asItIs(before, purchase.receiptToken ?? null) ?? made.order : made.order;
+        if (!cameToNothing(stands)) { setMessage({ tone: 'error', text: MAYBE_ORDERED }); return; }
+        const why = whyNotAfter(stands);
+        if (why) { setMessage({ tone: 'error', text: why, ...(why === GUEST_ENDED ? { orderId: before } : {}) }); return; }
         purchase = { requestId: requestId(), what, email, name, contents };
         firstTry = true;
         made = await send();
@@ -400,7 +409,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         return;
       }
       const problem = orderProblem(error);
-      if (problem.code === 'ORDER_REQUEST_REUSED') { setMessage({ tone: 'error', text: await reused(purchase, problem.details) }); return; }
+      if (problem.code === 'ORDER_REQUEST_REUSED') { const text = await reused(purchase, problem.details); setMessage({ tone: 'error', text, ...(text === GUEST_ENDED ? { orderId: problem.details?.order_id ?? purchase.orderId } : {}) }); return; }
       if (problem.code === 'COUPON_INVALID') { setTypedCode(null); loseCoupon(businessId); }
       if (problem.code.startsWith('SLOT_')) loseSlot(problem.text, problem.code);
       if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
@@ -522,7 +531,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
 
   // Beside the button that was tapped: at the end of a long bag it would be out of sight.
-  const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}</p>;
+  const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}{message.orderId && <> <Link href={orderPage(message.orderId, true)} className="font-semibold underline">See that order</Link></>}</p>;
 
   return (
     <Drawer title="Your bag · Pickup" onClose={onClose} locked={busy} footer={lines.length > 0 && (

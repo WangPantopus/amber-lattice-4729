@@ -15,6 +15,10 @@ export interface GuestPurchase {
   name: string;
   /** Opens the receipt, once the payment was started. */
   receiptToken?: string;
+  /** An order's: that its email was confirmed here. Good for this order only, and for twelve hours. */
+  proof?: string;
+  /** When the proof runs out, by this device's clock. */
+  proofUntil?: number;
   /** What the server made of it, once it answered. */
   orderId?: string;
   /** A mark of the bag it was sent with: one that is another by now isn't emptied for it. */
@@ -94,6 +98,7 @@ export function keptPurchase(scope: string): GuestPurchase | null {
     return {
       requestId: kept.requestId, what: String(kept.what ?? ''), email: String(kept.email ?? ''), name: String(kept.name ?? ''),
       ...(typeof kept.receiptToken === 'string' && kept.receiptToken ? { receiptToken: kept.receiptToken } : {}),
+      ...(typeof kept.proof === 'string' && kept.proof ? { proof: kept.proof, ...(typeof kept.proofUntil === 'number' ? { proofUntil: kept.proofUntil } : {}) } : {}),
       ...(typeof kept.orderId === 'string' && kept.orderId ? { orderId: kept.orderId } : {}),
       ...(typeof kept.contents === 'string' ? { contents: kept.contents } : {}),
     };

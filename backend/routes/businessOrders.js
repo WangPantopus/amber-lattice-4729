@@ -22,7 +22,9 @@
  *
  * buyerRouter, mounted at /api/orders:
  *   GET   /mine                                       the signed-in buyer's orders
- *   POST  /guest-receipt                              { guest_receipt_token }: a guest's order by its token alone
+ *   POST  /guest-receipt                              { guest_receipt_token, guest_proof? }: a guest's order by its token
+ *   POST  /guest-proof/send                           { guest_receipt_token }: six digits to the email it was ordered with
+ *   POST  /guest-proof/check                          { guest_receipt_token, code }: { guest_proof, guest_proof_expires_at, order }
  *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
@@ -30,7 +32,8 @@
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
  * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
- * and never read from a query string. Every answer is private (no-store, noindex) but the pickup times, which are
+ * and never read from a query string. The token alone answers an outline with `needs_proof`: the shop and how far the order is.
+ * The rest needs the proof as well, as body `guest_proof` or header X-Guest-Proof (services/guestProof.js). Every answer is private (no-store, noindex) but the pickup times, which are
  * the same for everyone.
  */
 
@@ -45,6 +48,7 @@ const { isStripeFault } = require('../services/businessMoney/shared');
 const { checkBusinessPermission, getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
 const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
+const guestProof = require('../services/guestProof');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
 const orderableItems = require('../services/businessCommerce/orderableItems');
@@ -127,6 +131,11 @@ const giftCodeLimiter = rateLimit({
 
 const guestTokenOf = (req) => {
   const sent = req.body?.guest_receipt_token || req.get('X-Guest-Receipt-Token');
+  return typeof sent === 'string' ? sent : null;
+};
+
+const proofOf = (req) => {
+  const sent = req.body?.guest_proof || req.get('X-Guest-Proof');
   return typeof sent === 'string' ? sent : null;
 };
 
@@ -404,13 +413,53 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
   try {
     const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
     if (!order) return res.status(404).json(NOT_FOUND);
-    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: guestCheckout.isClaimed('order', order),
+    if (!guestProof.proven(order, proofOf(req))) {
+      return res.json({ order: await orders.outlineForGuest(order), needs_proof: true, claimed: guestCheckout.isClaimed('order', order) });
+    }
+    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: false,
       // Saving an order to an account asks for a charged card: one a gift card paid in full is not offered it.
-      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order }) : {}) });
+      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order, proof: proofOf(req) }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
   }
 });
+
+// By network, which people share: each order's own limits (guest_order_proof) are the ones that hold a guess back.
+const proofLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `guest-proof:${clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please wait a few minutes and try again.', code: 'RATE_LIMITED' },
+});
+
+buyerRouter.post('/guest-proof/send', proofLimiter, async (req, res) => {
+  try {
+    const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
+    if (!order) return res.status(404).json(NOT_FOUND);
+    res.json(await guestProof.send(order, (await orders.outlineForGuest(order)).business.name));
+  } catch (err) {
+    sendError(res, err, 'Guest digits error');
+  }
+});
+
+buyerRouter.post('/guest-proof/check', proofLimiter, async (req, res) => {
+  try {
+    const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
+    if (!order) return res.status(404).json(NOT_FOUND);
+    const made = await guestProof.check(order, req.body?.code);
+    res.json({ ...made, order: await orders.viewForBuyer(order, await giftView(req)) });
+  } catch (err) {
+    sendError(res, err, 'Guest digits check error');
+  }
+});
+
+/** What this reader may see of an order they may open: all of it, or for a guest without the proof its outline. */
+async function buyerAnswer(req, order) {
+  if (req.user || guestProof.proven(order, proofOf(req))) return { order: await orders.viewForBuyer(order, await buyerSees(req)) };
+  return { order: await orders.outlineForGuest(order), needs_proof: true };
+}
 
 /** The buyer's own order, or the one their guest token opens; anything else is "not found". */
 async function buyerOrder(req, res) {
@@ -423,7 +472,7 @@ buyerRouter.get('/:orderId', knownViewer, tokenLimiter, async (req, res) => {
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(order, await buyerSees(req)) });
+    res.json(await buyerAnswer(req, order));
   } catch (err) {
     sendError(res, err, 'Order read error');
   }
@@ -433,7 +482,7 @@ buyerRouter.post('/:orderId/confirm-auth', knownViewer, tokenLimiter, async (req
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await buyerSees(req)) });
+    res.json(await buyerAnswer(req, await orders.confirmAuth(order)));
   } catch (err) {
     sendError(res, err, 'Order confirm error');
   }
@@ -443,7 +492,9 @@ buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res)
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await buyerSees(req)) });
+    // A checkout that was never finished is its page's to call off; an order that was sent is the proven buyer's.
+    if (!req.user && order.status !== 'pending_payment' && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await orders.buyerCancel(order)));
   } catch (err) {
     sendError(res, err, 'Order cancel error');
   }
