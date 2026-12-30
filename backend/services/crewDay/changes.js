@@ -40,7 +40,8 @@ function parseDates(day, body, min) {
   const last = DateTime.fromISO(today).plus({ days: MAX_AHEAD_DAYS }).toISODate();
   const dates = list.map((d, i) => {
     const date = String(d?.date || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= today || date > last) {
+    // The rain date a day has had from the start is taken however far ahead it is: the homes agreed to the day knowing it.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= today || (date > last && date !== day.pilot?.rain_date?.date)) {
       throw invalid(`Pick dates in the next ${MAX_AHEAD_DAYS} days, after today.`, `dates.${i}.date`);
     }
     const start = parseTime(d.window_start ?? day.window_start, `dates.${i}.window_start`);
