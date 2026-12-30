@@ -735,20 +735,30 @@ private fun PlaceButton(
             minHeight = 54.dp,
             modifier = Modifier.fillMaxWidth().testTag("checkout.place"),
         )
-        Text(
-            words ?: payNote(ui),
-            color = commercePalette.textSecondary,
-            fontSize = 12.5.sp,
-            lineHeight = 17.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        payNote(ui, words)?.let {
+            Text(
+                it,
+                color = commercePalette.textSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
-/** What an older server leaves to the app to say beside the button. */
-private fun payNote(ui: StorefrontCheckoutUi): String =
+/**
+ * Beside the button: the server's [words], or what an older server leaves to the app to say. Nothing until a pickup time is chosen: it isn't
+ * known until when the shop would answer.
+ */
+private fun payNote(
+    ui: StorefrontCheckoutUi,
+    words: String?,
+): String? =
     when {
+        ui.pickup.owesTime -> null
+        words != null -> words
         ui.nothingDue -> "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
         ui.isPrepaid -> "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
         else -> "Nothing is paid online. ${ui.businessName} confirms your order before making it."

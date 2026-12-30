@@ -405,7 +405,8 @@ extension StorefrontCheckoutSheet {
             .disabled(!model.canPlace && !asksTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
-            if let words = model.preview?.beforeYouPay?.bag {
+            // Until a pickup time is chosen it isn't known until when the shop would answer.
+            if !model.needsTime, let words = model.preview?.beforeYouPay?.bag {
                 Text(words)
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
