@@ -55,6 +55,10 @@ async function saveRegisterOptions(businessUserId, itemId, options, same) {
   return !unchanged;
 }
 
+/** Options without their marks: what an import read a while ago says nothing about what is sold out by now. */
+const unmarked = (modifiers) => (Array.isArray(modifiers) ? modifiers : [])
+  .map((group) => ({ ...group, options: (group.options || []).map(({ sold_out: _was, ...option }) => option) }));
+
 /** An import's rows: new items as they are, and those that are here already one by one, with the batch and the marks they have by then. Throws when one couldn't be written. */
 async function saveImported(businessUserId, rows) {
   const { readByIds } = require('../businessMoney/shared');
@@ -70,7 +74,7 @@ async function saveImported(businessUserId, rows) {
     // eslint-disable-next-line no-await-in-loop -- a few at a time
     await Promise.all(known.slice(i, i + AT_ONCE).map(async ({ id, business_user_id: _own, updated_at: _at, ...row }) => {
       const { data, error } = await saveUnchanged({ businessUserId, itemId: id, columns: 'details, modifiers', select: 'id',
-        write: (now) => ({ ...row, modifiers: storefront.keepSoldOut(row.modifiers, now.modifiers), details: batches.ownDetails(row.details, now.details) }) });
+        write: (now) => ({ ...row, modifiers: storefront.keepSoldOut(unmarked(row.modifiers), now.modifiers), details: batches.ownDetails(row.details, now.details) }) });
       if (error) throw error;
       if (!data) throw new Error('An item of this import is gone');
     }));
