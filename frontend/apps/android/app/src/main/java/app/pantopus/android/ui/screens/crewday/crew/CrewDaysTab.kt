@@ -347,7 +347,8 @@ private fun MyOffer(
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
         if (offer.waitsForHomes) WhatHomesSay(offer) { onCalendar(offer.id) }
-        if (offer.can.confirm) {
+        if (offer.group != null) GroupWaits(offer) { onCalendar(offer.id) }
+        if (offer.can.confirm && offer.group == null) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
         }
         if (offer.can.withdraw) {

@@ -27,7 +27,7 @@ internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pool
 internal val CrewDayMyOfferDto.waitsForHomes: Boolean get() = pooled && status == "pending"
 
 /** Enough homes said yes for what it needs. */
-internal val CrewDayMyOfferDto.ready: Boolean get() = waitsForHomes && enough && canOpen
+internal val CrewDayMyOfferDto.ready: Boolean get() = group != null || (waitsForHomes && enough && canOpen)
 
 /** Where homes answer one by one an offer needs no payouts yet: they read that this crew can't be booked so far. */
 internal fun CrewDayListDto.mayOffer(request: CrewDayRequestDto): Boolean {
@@ -63,6 +63,13 @@ internal fun CrewDayMyOfferDto.whatOpeningDoes(): String =
                 "total for itself."
         else -> "Opening it books nobody. Each home checks its own price and decides."
     }
+
+/** Homes that reserved are ready for this offer: answered on its calendar's page, where all of the group stands. */
+@Composable
+internal fun GroupWaits(
+    offer: CrewDayMyOfferDto,
+    onOpen: () -> Unit,
+) = CrewDayButton("Check your calendar", onOpen, Modifier.testTag("crewDays.offer.group.${offer.id}"))
 
 /** The crew may open its day from its calendar now. */
 internal val CrewDayCalendarCheckDto.opens: Boolean
