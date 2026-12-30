@@ -269,8 +269,7 @@ open class StorefrontOrdersRepository
             itemId: String,
             inStock: Boolean,
             option: ItemOptionRef? = null,
-        ): NetworkResult<ItemStockDto> =
-            safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
+        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
 
         /** Lets people order [itemIds]; answers how many changed, with the settings counted again. */
         open suspend fun makeOrderable(

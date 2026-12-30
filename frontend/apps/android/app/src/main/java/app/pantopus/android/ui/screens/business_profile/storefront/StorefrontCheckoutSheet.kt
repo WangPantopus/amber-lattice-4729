@@ -364,7 +364,7 @@ private fun BagLineRow(
             }
         }
         val soldOut = gone != null && (gone.available ?: 0) <= 0
-        if (notHere != null || changed || soldOut) {
+        if (notHere != null || changed != null || soldOut) {
             CommerceButton(
                 title = "Take out",
                 onClick = { onStep(-line.quantity) },
