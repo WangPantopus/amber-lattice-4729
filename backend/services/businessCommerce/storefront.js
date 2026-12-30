@@ -16,7 +16,7 @@ const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 const { soldAtOf } = require('./soldAt');
 const batches = require('./batch');
-const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS } = require('./orderableItems');
+const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
@@ -118,7 +118,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         is_orderable: item.is_orderable === true && at?.length !== 0,
         // Null: at every location.
         sold_at_location_ids: at,
-        fulfillment_modes: Array.isArray(item.fulfillment_modes) ? item.fulfillment_modes : ['pickup'],
+        fulfillment_modes: publicModes(item.fulfillment_modes),
         in_stock: inStock(item),
         track_inventory: item.track_inventory === true,
         // "Few left" is a promise about a number, so not one that nobody has looked at for a week.
