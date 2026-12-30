@@ -605,6 +605,8 @@ export interface OneOffLinkInput {
 
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
+  /** Public business service as shown for review. Absent on older servers. */
+  terms_revision?: string;
   id: string;
   /** Whether someone without an account can pay for it. Absent from older servers. */
   guest_checkout?: { available: boolean };
@@ -698,6 +700,8 @@ export interface PublicOneOff {
 
 /** Body for POST /public/book/:slug/:eventTypeSlug (and the one-off variant). */
 export interface PublicBookingInput {
+  /** Echo the reviewed service on regular bookings. A change returns 409 BOOKING_TERMS_CHANGED. */
+  terms_revision?: string;
   start_at: string;
   duration_min?: number;
   name: string;

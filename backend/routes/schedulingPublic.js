@@ -14,6 +14,7 @@
 // guest-reserve precedent: dedicated write limiter, optionalAuth, and email-match identity binding.
 // ============================================================
 
+const { createHash } = require('node:crypto');
 const express = require('express');
 const Joi = require('joi');
 
@@ -140,14 +141,22 @@ function publicEventTypeView(et) {
 }
 
 /** Event types as customers see them; a business's, while scheduling is on, with where each is done. */
-async function publicEventTypeViews(eventTypes) {
+async function publicEventTypeViews(eventTypes, forReview = false) {
   const places = await placesFor(eventTypes);
-  return eventTypes.map((et) => ({
-    ...publicEventTypeView(et),
-    ...(et.owner_type === 'business' && schedulingOn() ? eventTypeWhere(et, places) : {}),
-  }));
+  return eventTypes.map((et) => {
+    const view = publicEventTypeView(et);
+    if (et.owner_type !== 'business' || !schedulingOn()) return view;
+    Object.assign(view, eventTypeWhere(et, places));
+    if (forReview) {
+      // Compare the customer-facing offer, including price_text for pay-at-visit services
+      // whose price_cents is zero. No staff, calendar, guest or payment records go into it.
+      const terms = JSON.stringify([et.visibility, view]);
+      view.terms_revision = createHash('sha256').update(terms).digest('hex');
+    }
+    return view;
+  });
 }
-const publicEventType = async (et) => (await publicEventTypeViews([et]))[0];
+const publicEventType = async (et, forReview) => (await publicEventTypeViews([et], forReview))[0];
 
 /** What a business's customer pays when they book and after, worked out here and drawn as it is. */
 function payTerms(et) {
@@ -235,7 +244,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
       // Whether its packages can be bought without an account.
       ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
-    eventTypes: await publicEventTypeViews(eventTypes || []),
+    eventTypes: await publicEventTypeViews(eventTypes || [], true),
     packages: await packagesOnSale(page, eventTypes || []),
   });
 }));
@@ -294,7 +303,7 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
     viewerTimezone: tz,
     durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
   });
-  const [slots, view] = await Promise.all([times(from, to), publicEventType(eventType)]);
+  const [slots, view] = await Promise.all([times(from, to), publicEventType(eventType, true)]);
   noteNoTimes(req, { eventType, slots, tz, times });
   // Who could host is internal. A service shared out among several people names them, by an id of this service's own.
   res.json({
@@ -308,6 +317,7 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
 // ---------- POST /book/:slug/:eventTypeSlug ----------
 
 const createSchema = Joi.object({
+  terms_revision: Joi.string().hex().length(64),
   start_at: Joi.string().isoDate().required(),
   duration_min: Joi.number().integer().min(5).max(1440),
   name: Joi.string().trim().min(1).max(200).required(),
@@ -612,14 +622,22 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
-  const address = addressOr422(eventType, req, res);
-  if (address === undefined) return undefined;
   const inviteeEmail = emailOf(req);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
 
   let host = null;
   try {
     await bookingService.assertMayBook(eventType, req.user);
+    // A revision is a review check, never authority to book, take a slot or set a price.
+    // Reject before creating a guest checkout or changing an existing coupon or hold.
+    if (req.body.terms_revision && req.body.terms_revision !== (await publicEventType(eventType, true)).terms_revision) {
+      return res.status(409).json({
+        error: 'BOOKING_TERMS_CHANGED',
+        message: 'The service changed. Review the current price, terms and available times before booking.',
+      });
+    }
+    const address = addressOr422(eventType, req, res);
+    if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);
     const guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);

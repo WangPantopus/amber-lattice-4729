@@ -140,6 +140,7 @@ export default function ConfirmFlow({
   }, [conflict]);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
+  const [termsChanged, setTermsChanged] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
   const [emailFull, setEmailFull] = useState(false);
@@ -381,6 +382,7 @@ export default function ConfirmFlow({
           // Paying is the account's, whatever was typed.
           {
             ...(paidEnabled && me?.email ? { ...body, email: me.email } : body),
+            ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
             ...(couponOff ? { offer_redemption_id: couponOff.offer_redemption_id } : {}),
             // A session is the account's too.
             ...(credit ? { credit_id: credit.id, ...(me?.email ? { email: me.email } : {}) } : {}),
@@ -417,7 +419,9 @@ export default function ConfirmFlow({
       } catch (err) {
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
-        if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
+        if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
+          setTermsChanged(decoded.message);
+        } else if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
           setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
         } else if (c) {
           // Only offer a different time for the duration they reviewed.
@@ -455,6 +459,7 @@ export default function ConfirmFlow({
       conflict,
       submitting,
       eventType.default_duration,
+      eventType.terms_revision,
       values,
       durationMin,
       tz,
@@ -504,8 +509,8 @@ export default function ConfirmFlow({
 
   const shownErrors = showErrors ? errors : {};
 
-  // Missing slot params → send them back to pick a time.
-  if (!slot.start || !slot.end) {
+  // A changed offer requires a fresh choice, never a retry of the old review.
+  if (termsChanged || !slot.start || !slot.end) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-16 text-center">
         <CalendarSearch
@@ -513,10 +518,10 @@ export default function ConfirmFlow({
           aria-hidden
         />
         <p className="mt-3 text-sm font-semibold text-app-text">
-          Pick a time first
+          {termsChanged ? "Review the service again" : "Pick a time first"}
         </p>
         <p className="mt-1 text-xs text-app-text-secondary">
-          Choose a slot and we&rsquo;ll bring your details here.
+          {termsChanged || "Choose a slot and we’ll bring your details here."}
         </p>
         <button
           type="button"
@@ -527,7 +532,7 @@ export default function ConfirmFlow({
             tk.textOn,
           )}
         >
-          See available times
+          {termsChanged ? "Review service and times" : "See available times"}
         </button>
       </div>
     );
