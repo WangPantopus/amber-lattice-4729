@@ -18,6 +18,7 @@ import type {
 import { getAuthToken, publicBooking } from "@pantopus/api";
 import {
   SlotPicker,
+  TerminalState,
   decodeError,
   asSlotConflict,
   type Pillar,
@@ -47,15 +48,20 @@ import StateRouter from "./StateRouter";
 import CheckoutPanel from "../confirm/CheckoutPanel";
 import {
   durationLabel,
-  eventTypeSummary,
+  money,
   formatRange,
   locationIcon,
   viewerTimezone,
 } from "./edgeUtils";
 
-type Step = "pick" | "intake" | "conflict" | "checkout" | "used";
+type Step = "pick" | "intake" | "conflict" | "checkout" | "used" | "original";
+
+function slotMinutes(slot: BookingSlot) {
+  return (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000;
+}
 
 interface CreatedState {
+  slot: BookingSlot;
   manageToken: string;
   clientSecret: string;
 }
@@ -133,19 +139,30 @@ export default function OneOffLanding({
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
   // Who does it, where the customer may choose: the times are then the ones that person is free.
+  const [lengths, setLengths] = useState<number[]>([]);
   const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
   const [hostId, setHostId] = useState<string | null>(null);
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
       const res = await publicBooking.getOneOff(token, range);
       setHosts(res.hosts ?? []);
-      const slots = res.slots ?? [];
-      return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
+      // The same time can be listed twice, or offered in two different lengths.
+      const slots = [...new Map((res.slots ?? []).map((s) => [s.start + "/" + s.end, s])).values()];
+      const available = hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
+      setLengths([...new Set(available.map(slotMinutes).filter((minutes) => Number.isInteger(minutes) && minutes > 0))]);
+      return available;
     },
     [token, hostId],
   );
 
   const create = async (slot: BookingSlot) => {
+    if (submitting) return;
+    const durationMin = slotMinutes(slot);
+    if (!Number.isInteger(durationMin) || durationMin <= 0 ||
+        !(eventType.durations ?? [eventType.default_duration]).includes(durationMin)) {
+      setSubmitError("That visit length is no longer offered. Please ask the provider for another time.");
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     setEmailFull(false);
@@ -153,7 +170,7 @@ export default function OneOffLanding({
     setConflict(null);
     try {
       const renewed = await renewSignIn();
-      const body = { ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
+      const body = { ...buildBookingInput(values, { startAt: slot.start, durationMin, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
       // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a corrected
       // email or another person changes the one that holds the time.
       const guest = asGuest && !renewed;
@@ -163,11 +180,22 @@ export default function OneOffLanding({
       if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
       const res = await publicBooking.createOneOffBooking(token, guest ? { ...body, guest_email: body.email, client_request_id: guestRequestId }
         : priced && me?.email ? { ...body, email: me.email } : body);
+      // A replay can refer to an older appointment at the same start.
+      // Keep payment, the receipt and the return link tied to the reviewed visit.
+      const booking = res?.booking;
+      if (!booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
+          (booking.status !== "confirmed" && booking.status !== "pending") ||
+          Date.parse(booking.start_at) !== Date.parse(slot.start) ||
+          Date.parse(booking.end_at) !== Date.parse(slot.end)) {
+        setStep("original");
+        setSubmitting(false);
+        return;
+      }
       if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
       keepLinkBooking(token, res.manageToken);
       if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
-        setCreated({ manageToken: res.manageToken, clientSecret: res.clientSecret });
+        setCreated({ slot, manageToken: res.manageToken, clientSecret: res.clientSecret });
         setStep("checkout");
         setSubmitting(false);
       } else {
@@ -177,8 +205,16 @@ export default function OneOffLanding({
     } catch (err) {
       setSubmitting(false);
       const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
+        setStep("original");
+        return;
+      }
       const c = asSlotConflict(d);
       if (c) {
+        if (created) {
+          setStep("original");
+          return;
+        }
         setConflict(c);
         setStep("conflict");
         return;
@@ -212,6 +248,24 @@ export default function OneOffLanding({
     create(picked);
   };
 
+  if (step === "original") {
+    return (
+      <TerminalState
+        icon={Ticket}
+        pillar={pillar}
+        title="Check your original booking"
+        body={signedIn
+          ? "Check the time and payment status in My bookings before trying again."
+          : "Check your confirmation email or ask the provider before trying again."}
+      >
+        {signedIn && (
+          <button type="button" onClick={() => router.push("/app/scheduling/my-bookings")}
+            className="text-sm font-semibold text-app-personal underline">See my bookings</button>
+        )}
+      </TerminalState>
+    );
+  }
+
   if (step === "used") {
     return (
       <StateRouter
@@ -241,6 +295,9 @@ export default function OneOffLanding({
         <p className="mt-1 text-sm text-app-text-muted">
           {eventType.name} · {payNowText(eventType)}
         </p>
+        <p className="mt-1 text-sm font-semibold text-app-text">
+          {formatRange(created.slot.start, created.slot.end, tz)}
+        </p>
         <div className="mt-4 space-y-3">
           <RefundText eventType={eventType} />
           <CheckoutPanel
@@ -263,7 +320,8 @@ export default function OneOffLanding({
   }
 
   // ── Pick / intake / conflict ──────────────────────────────────────────
-  const price = priceLine(eventType);
+  const price = priceLine(eventType) || (eventType.price_cents > 0 ? money(eventType.price_cents, eventType.currency) : null);
+  const minutes = picked && step === "intake" ? [slotMinutes(picked)] : lengths;
   const summary = (
     <div className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-app-personal-bg text-app-personal">
@@ -273,10 +331,11 @@ export default function OneOffLanding({
         <p className="truncate text-sm font-semibold text-app-text">
           {eventType.name}
         </p>
-        <p className="mt-0.5 truncate text-xs text-app-text-secondary">
-          {eventTypeSummary(eventType) ||
-            durationLabel(eventType.default_duration)}
-        </p>
+        {minutes.length > 0 && (
+          <p className="mt-0.5 text-xs text-app-text-secondary">
+            {minutes.map(durationLabel).join(" · ")}
+          </p>
+        )}
         {price && <p className="mt-0.5 text-xs font-medium text-app-text">{price}</p>}
       </div>
       <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-app-surface-muted px-2 py-1 text-[10px] font-bold uppercase text-app-text-muted">
@@ -292,6 +351,7 @@ export default function OneOffLanding({
         {step === "intake" ? (
           <button
             type="button"
+            disabled={submitting}
             aria-label={created ? "Back to payment" : "Back to times"}
             onClick={() => setStep(created ? "checkout" : "pick")}
             className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
@@ -323,7 +383,8 @@ export default function OneOffLanding({
             pillar={pillar}
             onPick={(slot) => {
               setPicked(slot);
-              create(slot);
+              setConflict(null);
+              setStep("intake");
             }}
             onPickAnother={() => {
               setConflict(null);
@@ -340,6 +401,7 @@ export default function OneOffLanding({
                 {/* A time that is held is the link's one booking: the link has no others to offer. */}
                 {!created && <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setStep("pick")}
                   className="inline-flex items-center gap-1 text-xs font-bold text-app-personal"
                 >
@@ -395,8 +457,9 @@ export default function OneOffLanding({
             pillar={pillar}
             tz={tz}
             onTzChange={setTz}
-            selected={picked?.start ?? null}
+            selected={picked}
             onPick={(slot) => {
+              setSubmitError(null);
               setPicked(slot);
               setStep("intake");
             }}

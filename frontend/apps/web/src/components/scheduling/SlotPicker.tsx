@@ -68,8 +68,8 @@ interface SlotPickerProps {
   tz?: string;
   onTzChange?: (tz: string) => void;
   onPick: (slot: BookingSlot) => void;
-  /** Currently selected slot start (ISO) for highlight. */
-  selected?: string | null;
+  /** An ISO start, or the exact selection when two visits can start together. */
+  selected?: string | Pick<BookingSlot, "start" | "end"> | null;
   pillar?: Pillar;
   /** Disable picking (e.g. past the reschedule cutoff). */
   disabled?: boolean;
@@ -204,6 +204,7 @@ const FOCUS_BASE =
 //   When the slot is in takenSlots: strikethrough time + "Just taken" WARN pill.
 function SlotRow({
   slot,
+  label,
   isSel,
   isTaken,
   disabled,
@@ -212,6 +213,7 @@ function SlotRow({
   pillar,
 }: {
   slot: BookingSlot;
+  label: string;
   isSel: boolean;
   isTaken: boolean;
   disabled?: boolean;
@@ -219,7 +221,6 @@ function SlotRow({
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
-  const { label } = slotParts(slot);
   const isDisabled = disabled || isTaken;
   return (
     <button
@@ -304,13 +305,19 @@ function SlotGroup({
   title: string;
   slots: BookingSlot[];
   onPick: (s: BookingSlot) => void;
-  selected?: string | null;
+  selected?: SlotPickerProps["selected"];
   disabled?: boolean;
   takenSlots?: Set<string>;
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
   if (slots.length === 0) return null;
+  const ends = new Map<string, string>();
+  const sharedStarts = new Set<string>();
+  for (const slot of slots) {
+    if (ends.has(slot.start) && ends.get(slot.start) !== slot.end) sharedStarts.add(slot.start);
+    ends.set(slot.start, slot.end);
+  }
   return (
     <div role="group" aria-label={`${title} times`}>
       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-app-text-muted">
@@ -318,12 +325,17 @@ function SlotGroup({
       </p>
       <div className="flex flex-col gap-2">
         {slots.map((slot) => {
-          const isSel = selected === slot.start;
+          const isSel = typeof selected === "string"
+            ? selected === slot.start
+            : selected?.start === slot.start && selected.end === slot.end;
+          const { label } = slotParts(slot);
+          const minutes = (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000;
           const isTaken = !!(takenSlots?.has(slot.start));
           return (
             <SlotRow
               key={`${slot.start}-${slot.end}`}
               slot={slot}
+              label={sharedStarts.has(slot.start) ? `${label} · ${minutes} min` : label}
               isSel={isSel}
               isTaken={isTaken}
               disabled={disabled}

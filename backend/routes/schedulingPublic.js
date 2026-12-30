@@ -514,7 +514,8 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) {
       return res.status(400).json({ error: 'BAD_DURATION', message: 'Unsupported duration.' });
     }
-    if (!offered.some((s) => Date.parse(s.end) === requested + minutes * 60000)) {
+    const ends = new Set(offered.map((s) => Date.parse(s.end)));
+    if ((!req.body.duration_min && ends.size > 1) || !ends.has(requested + minutes * 60000)) {
       return res.status(409).json({ error: 'SLOT_NOT_OFFERED', message: 'That visit length does not match the offer. Please check the time with the provider.' });
     }
   }
