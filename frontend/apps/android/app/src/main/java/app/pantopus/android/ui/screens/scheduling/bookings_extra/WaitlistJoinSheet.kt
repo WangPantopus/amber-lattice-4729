@@ -20,127 +20,190 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.scheduling.resources.ResourceTimePickerDialog
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 const val WAITLIST_JOIN_TAG = "scheduling.waitlistJoin"
 
-/**
- * E13 (invitee) Waitlist Join sheet — a host-branded bottom sheet shown when an
- * event/slot is full. Collects a name + email (+ optional preferred time) and
- * joins the public waitlist; on success it swaps to an A18-style "you're on the
- * waitlist" confirmation. Stateless: the public flow drives it via
- * [WaitlistJoinViewModel].
- */
+private val dateLabel = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+private val timeLabel = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+private const val INITIAL_FINISH_HOUR = 18
+
 @Composable
 internal fun WaitlistJoinSheet(
-    state: WaitlistJoinUiState,
-    sheetState: SheetState,
+    args: WaitlistJoinArgs,
     accent: Color,
-    onName: (String) -> Unit,
-    onEmail: (String) -> Unit,
-    onPreferredTime: (String) -> Unit,
-    onJoin: () -> Unit,
     onDismiss: () -> Unit,
+    viewModel: WaitlistJoinViewModel = hiltViewModel(),
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(args) { viewModel.start(args) }
+    if (state.args != args) return
+    val sheet =
+        rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { it != SheetValue.Hidden || !viewModel.state.value.joining },
+        )
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        onDismissRequest = {
+            if (!viewModel.state.value.joining) {
+                viewModel.setConsent(false)
+                onDismiss()
+            }
+        },
+        sheetState = sheet,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules().testTag(WAITLIST_JOIN_TAG),
     ) {
-        if (state.alreadyJoined) {
-            AlreadyJoinedState(accent = accent, onDone = onDismiss)
-        } else if (state.didJoin) {
-            JoinedConfirmation(accent = accent, onDone = onDismiss)
+        if (state.didJoin) {
+            JoinedConfirmation(args, state, onDismiss)
         } else {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Spacing.s4, vertical = Spacing.s2),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s4),
             ) {
                 FullyBookedPill()
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                    Text(
-                        text =
-                            state.windowLabel.ifBlank {
-                                "This time is full"
-                            },
-                        style = ExtrasType.header,
-                        color = PantopusColors.appText,
-                    )
-                    Text(
-                        text = "Join the waitlist and we'll text you the moment a spot opens.",
-                        style = ExtrasType.body125,
-                        color = PantopusColors.appTextSecondary,
-                    )
+                    Text(text = "Join the waitlist", style = ExtrasType.header, color = PantopusColors.appText)
+                    Text(text = args.serviceName, style = PantopusTextStyle.body, color = PantopusColors.appText)
+                    val price = args.listedPrice?.let { "Full price $it" } ?: "Price not listed"
+                    Text(text = "${args.hostName} · $price", style = ExtrasType.body13, color = PantopusColors.appTextSecondary)
                 }
-                if (state.timezoneLabel.isNotBlank()) {
-                    TimezoneChip(label = state.timezoneLabel)
+                LabeledField("Which times would work?") {
+                    Text(text = args.day.format(dateLabel), style = PantopusTextStyle.body, color = PantopusColors.appText)
+                    TimezoneChip(label = args.timezone)
+                    TimeChoice("Start from", state.start, state.start, state.editable, viewModel::setStart)
+                    TimeChoice("Finish by", state.finish, LocalTime.of(INITIAL_FINISH_HOUR, 0), state.editable, viewModel::setFinish)
+                    if (state.editable) state.windowError?.let { ExtrasInlineError(message = it) }
                 }
-
-                LabeledField("Your name") {
+                LabeledField("Your name (optional)") {
                     ExtrasInputField(
                         value = state.name,
-                        onValueChange = onName,
+                        onValueChange = viewModel::setName,
                         placeholder = "Full name",
                         leadingIcon = PantopusIcon.User,
                         accent = accent,
                     )
                 }
-                LabeledField("Mobile") {
+                LabeledField("Email") {
                     ExtrasInputField(
                         value = state.email,
-                        onValueChange = onEmail,
-                        placeholder = "For a text when a spot opens",
-                        leadingIcon = PantopusIcon.Phone,
+                        onValueChange = viewModel::setEmail,
+                        placeholder = "For a notice if a time opens",
+                        leadingIcon = PantopusIcon.Mail,
                         accent = accent,
-                        keyboardType = KeyboardType.Phone,
+                        keyboardType = KeyboardType.Email,
                     )
+                    state.contactError?.let { ExtrasInlineError(message = it) }
                 }
-                LabeledField("Preferred time") {
-                    ExtrasInputField(
-                        value = state.preferredTime,
-                        onValueChange = onPreferredTime,
-                        placeholder = "Any morning works (optional)",
-                        leadingIcon = PantopusIcon.Clock,
-                        accent = accent,
-                    )
-                }
-
-                state.error?.let { ExtrasInlineError(message = it) }
-
-                PrimaryButton(
-                    title = "Join waitlist",
-                    onClick = onJoin,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s4),
-                    isLoading = state.joining,
-                    isEnabled = state.canJoin,
+                Text(
+                    text = "Others may hear too. An opening isn't guaranteed. Nothing is held, booked or charged when you join.",
+                    style = ExtrasType.body13,
+                    color = PantopusColors.appTextSecondary,
                 )
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth().toggleable(
+                            value = state.consent,
+                            enabled = state.editable,
+                            role = Role.Checkbox,
+                            onValueChange = viewModel::setConsent,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                ) {
+                    Checkbox(checked = state.consent, onCheckedChange = null, enabled = state.editable)
+                    Text(
+                        text = "Notify me if a full-price time opens with anyone available. I'll decide whether to book.",
+                        style = PantopusTextStyle.small,
+                        color = PantopusColors.appText,
+                    )
+                }
+                state.error?.let { ExtrasInlineError(message = it) }
+                if (state.unconfirmed) {
+                    GhostButton(title = "Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s4))
+                } else {
+                    PrimaryButton(
+                        title = "Join the waitlist",
+                        onClick = { viewModel.join(args) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s4),
+                        isLoading = state.joining,
+                        isEnabled = state.canJoin,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun TimeChoice(
+    label: String,
+    time: LocalTime?,
+    initial: LocalTime,
+    enabled: Boolean,
+    onSelect: (LocalTime) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    GhostButton(
+        title = "$label · " + (time?.format(timeLabel) ?: "Choose a time"),
+        onClick = { picking = true },
+        modifier = Modifier.fillMaxWidth(),
+        isEnabled = enabled,
+    )
+    if (picking) {
+        ResourceTimePickerDialog(
+            initial = time ?: initial,
+            onSelect = {
+                onSelect(it)
+                picking = false
+            },
+            onDismiss = { picking = false },
+        )
     }
 }
 
@@ -168,7 +231,7 @@ private fun FullyBookedPill() {
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         PantopusIconImage(icon = PantopusIcon.UsersRound, contentDescription = null, size = 13.dp, tint = PantopusColors.warning)
-        Text(text = "Fully booked", style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.warning)
+        Text(text = "No open times", style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.warning)
     }
 }
 
@@ -188,63 +251,14 @@ private fun TimezoneChip(label: String) {
     }
 }
 
-/**
- * E13 Frame 3 — FrameAlready. Shown when the invitee's contact is already on the
- * waitlist (409 from the join API). Design: clock icon on accentBg disc,
- * 'You're already waiting' title, 'Leave waitlist' ghost CTA.
- * Join date is omitted: the 409 response carries no waitlist entry data.
- */
-@Composable
-private fun AlreadyJoinedState(
-    accent: Color,
-    onDone: () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s6),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(74.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = ACCENT_DISC_ALPHA))
-                    .border(1.dp, accent.copy(alpha = ACCENT_RING_ALPHA), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            PantopusIconImage(icon = PantopusIcon.Clock, contentDescription = null, size = 34.dp, tint = accent)
-        }
-        Text(
-            text = "You're already waiting",
-            style = ExtrasType.header.copy(fontSize = 17.5.sp),
-            color = PantopusColors.appText,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = "We'll text you the moment a spot opens.",
-            style = ExtrasType.body13,
-            color = PantopusColors.appTextSecondary,
-            textAlign = TextAlign.Center,
-        )
-        GhostButton(
-            title = "Leave waitlist",
-            onClick = onDone,
-            modifier = Modifier.fillMaxWidth().padding(top = Spacing.s2, bottom = Spacing.s4),
-        )
-    }
-}
-
-private const val ACCENT_DISC_ALPHA = 0.12f
-private const val ACCENT_RING_ALPHA = 0.25f
-
 @Composable
 private fun JoinedConfirmation(
-    accent: Color,
+    args: WaitlistJoinArgs,
+    state: WaitlistJoinUiState,
     onDone: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s6),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4, vertical = Spacing.s6),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
@@ -266,17 +280,22 @@ private fun JoinedConfirmation(
             textAlign = TextAlign.Center,
         )
         Text(
-            text = "We'll text you the moment a spot frees up.",
+            text =
+                args.serviceName + " · " + args.hostName + "\n" +
+                    args.day.format(dateLabel) + " · " + args.timezone + "\n" +
+                    state.start.format(timeLabel) + " – " + state.finish?.format(timeLabel),
+            style = PantopusTextStyle.small,
+            color = PantopusColors.appText,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "You don't have an appointment yet. A notice is only an invitation to book. Keep other plans open.",
             style = ExtrasType.body13,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,
         )
-        // Design (waitlist-frames.jsx:154) specifies 'Leave waitlist' ghost CTA.
-        // No backend leave-waitlist endpoint exists yet; the button dismisses the
-        // sheet. When the leave endpoint ships, wire onDone to a dedicated onLeave
-        // callback that calls DELETE /waitlist/:id.
         GhostButton(
-            title = "Leave waitlist",
+            title = "Done",
             onClick = onDone,
             modifier = Modifier.fillMaxWidth().padding(top = Spacing.s2, bottom = Spacing.s4),
         )
