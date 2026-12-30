@@ -22,7 +22,7 @@ export default function BusinessCrewDays({ businessId, canAsk }: { businessId: s
         setDays(r.days);
         holds = Math.min(...r.days.map((day) => (day.until ? Date.parse(day.until) : Infinity)));
         if (Number.isFinite(holds)) again(holds); else clearTimeout(timer);
-      }).catch(() => { if (!live) return; if (Date.now() >= holds) setDays([]); if (Number.isFinite(holds)) again(Math.max(holds, Date.now() + 60_000)); });
+      }).catch(() => { if (!live) return; if (Date.now() >= holds) setDays([]); if (Number.isFinite(holds)) again(Date.now() < holds ? holds : Date.now() + 60_000); });
     }
     const back = () => { if (document.visibilityState === 'visible') load(); };
     load();
