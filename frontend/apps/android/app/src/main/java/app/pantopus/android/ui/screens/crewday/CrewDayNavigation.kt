@@ -328,6 +328,7 @@ private fun NavGraphBuilder.householdPages(
         CrewDayRequestScreen(
             onBack = back,
             onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
+            onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
         )
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {

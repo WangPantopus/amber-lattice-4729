@@ -28,17 +28,13 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 
 private val CrewDayCompareOfferDto.crewName: String get() = crew?.name ?: "this crew"
 
-/** One crew's offer, line by line in the same order as the next one's, so two can be compared. */
+/** One crew's offer, line by line in the same order as the next one's, so two can be compared; [answers] is what can be said to it. */
 @Composable
 internal fun OfferToCompare(
     offer: CrewDayCompareOfferDto,
-    /** New paid visits aren't paused: only then can a crew be asked to confirm. */
-    taking: Boolean,
-    busy: String?,
-    viewModel: CrewDayRequestViewModel,
-    /** Each home answers for itself: its own yes stands in place of choosing for the street. */
-    each: (@Composable () -> Unit)?,
-    onChoose: () -> Unit,
+    /** Each home answers for itself; else one of them chooses for the street. */
+    each: Boolean = true,
+    answers: @Composable () -> Unit,
 ) {
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
         offer.crew?.let { CrewDayCrewLine(it, onOpen = null) }
@@ -58,15 +54,33 @@ internal fun OfferToCompare(
         offer.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
-        if (offer.fitsMyHome == false) CrewDayQuiet("Your home may need its own price from this crew.")
-        offer.recommendedText?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
-        if (each != null) {
-            each()
-        } else {
-            offer.chooseText?.let { CrewDayQuiet(it) }
-            Answers(offer, taking, busy, viewModel, onChoose)
+        if (offer.fitsMyHome == false) {
+            if (each) {
+                CrewDayStateCard("neutral", "Your home is outside this day", "Its area or day doesn't fit what you said about your home.")
+            } else {
+                CrewDayQuiet("Your home may need its own price from this crew.")
+            }
         }
+        offer.recommendedText?.let {
+            // Where each home answers for itself it says that the day suits others too, and nothing about the crew.
+            CrewDayIconLine(PantopusIcon.ThumbsUp, if (each) "Works for other homes too" else it, style = PantopusTextStyle.small)
+        }
+        answers()
     }
+}
+
+/** One home chooses for its street. */
+@Composable
+internal fun OfferToChoose(
+    offer: CrewDayCompareOfferDto,
+    /** New paid visits aren't paused: only then can a crew be asked to confirm. */
+    taking: Boolean,
+    busy: String?,
+    viewModel: CrewDayRequestViewModel,
+    onChoose: () -> Unit,
+) = OfferToCompare(offer, each = false) {
+    offer.chooseText?.let { CrewDayQuiet(it) }
+    Answers(offer, taking, busy, viewModel, onChoose)
 }
 
 @Composable

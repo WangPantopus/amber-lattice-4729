@@ -185,14 +185,15 @@ fun CrewDaysTab(
                 CreateButton(businessId, actions)
             }
             val mayOffer = list.mayOffer()
-            Section("Streets that want a crew", list.requests) { request ->
+            // A street where enough homes said yes waits for this crew to open its day: it comes first.
+            Section("Streets that want a crew", list.requests.sortedByDescending { it.myOffer?.ready == true }) { request ->
                 AskingStreet(
                     request,
                     offer = {
                         MyOffer(
                             request,
                             busy,
-                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { mayOffer && request.canOffer },
+                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { (mayOffer || list.mayOfferEarly(request)) && request.canOffer },
                             onCalendar = { actions.onCalendar(businessId, it) },
                             onWithdraw = viewModel::withdrawOffer,
                         )
@@ -299,6 +300,19 @@ private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
 /** The server takes an offer only from a crew whose documents were checked. */
 private fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
 
+/** Where homes answer one by one, an offer needs no payouts yet: they read that this crew can't be booked so far. */
+private fun CrewDayListDto.mayOfferEarly(request: CrewDayRequestDto): Boolean =
+    request.eachAnswers && readiness.missing == listOf("set_up_payouts") && readiness.documentsVerified != false
+
+/** Its homes answer one by one, by either of the server's words for it. */
+internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pooled || myOffer?.pooled == true
+
+private val CrewDayMyOfferDto.waitsForHomes: Boolean get() = pooled && status == "pending"
+private val CrewDayMyOfferDto.ready: Boolean get() = waitsForHomes && enough && canOpen
+
+/** One home alone is never told, so "nobody" would say too much. */
+internal const val FEW_YET = "You read it here once several homes with a listed price say this works."
+
 @Composable
 private fun OffersWait(list: CrewDayListDto) {
     if (list.requests.isEmpty() || !list.readiness.ready || list.mayOffer()) return
@@ -343,13 +357,21 @@ private fun MyOffer(
         CrewDayStateCard(
             if (offer.can.confirm) "warn" else "info",
             offer.title ?: "Your offer for ${offer.dateText}",
-            offer.text,
+            offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
-        listOfNotNull(offer.worksText, offer.openText).forEach { CrewDayQuiet(it) }
-        if (offer.pooled && offer.canOpen) {
-            // By way of its calendar, which looks once more at that day's other jobs.
-            CrewDayButton("Open this day", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.open.${offer.id}"))
+        if (offer.waitsForHomes) {
+            Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
+            if (offer.bookingOpen == false) offer.openText?.let { CrewDayQuiet(it) }
+            if (offer.canOpen) {
+                // By way of its calendar, which looks once more at that day's other jobs.
+                CrewDayButton(
+                    "Open this day",
+                    { onCalendar(offer.id) },
+                    Modifier.testTag("crewDays.offer.open.${offer.id}"),
+                    if (offer.enough) CrewDayButtonStyle.Primary else CrewDayButtonStyle.Secondary,
+                )
+            }
         }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))

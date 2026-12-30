@@ -128,6 +128,9 @@ data class CrewDayMyOfferDto(
     val pooled: Boolean = false,
     /** "5+ homes say this works". */
     @Json(name = "works_text") val worksText: String? = null,
+    /** Enough homes for what this offer needs. */
+    val enough: Boolean = false,
+    @Json(name = "booking_open") val bookingOpen: Boolean? = null,
     @Json(name = "can_open") val canOpen: Boolean = false,
     @Json(name = "open_text") val openText: String? = null,
 )
@@ -143,6 +146,8 @@ data class CrewDayCalendarCheckDto(
     val offer: CrewDayMyOfferDto = CrewDayMyOfferDto(),
     val jobs: List<CrewDayJobDto> = emptyList(),
     @Json(name = "can_confirm") val canConfirm: Boolean = false,
+    /** Another job at that time. */
+    val clash: CrewDayJobDto? = null,
     /** What was found, and that jobs taken by phone can't be seen. */
     val text: String? = null,
 )

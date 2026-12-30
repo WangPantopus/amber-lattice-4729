@@ -71,7 +71,17 @@ class CrewDayRequestViewModel
             key: String,
             notice: String?,
             body: CrewDayRequestChangeBody,
-        ) = step(key, notice) { repository.changeRequest(id, body) }
+        ) = elsewhere(key, notice) { repository.changeRequest(id, body) }
+
+        /** A step that isn't about one offer: what goes wrong is said at the top again. */
+        private fun elsewhere(
+            key: String,
+            notice: String? = null,
+            call: suspend () -> NetworkResult<CrewDayRequestPageDto>,
+        ) {
+            said = null
+            step(key, notice, call)
+        }
 
         fun answer(answers: CrewDayAnswers) =
             change(ANSWERS, "Saved.", CrewDayRequestChangeBody(fit = answers.fit(), months = answers.monthsAsked()))
@@ -87,32 +97,38 @@ class CrewDayRequestViewModel
             on: Boolean,
         ) = step("recommend$offerId") { repository.recommend(offerId, on) }
 
+        /** The offer that was answered last: what goes wrong with it is said there. */
+        var said: String? = null
+            private set
+
         fun sayWorks(
             offerId: String,
             body: CrewDayWorksBody,
         ) {
-            val said =
+            if (busy.value != null) return
+            val done =
                 when {
                     body.on == false -> "Taken back."
                     body.first == true -> "Saved as your first choice. Nothing is booked."
                     else -> "Saved. Nothing is booked."
                 }
-            step("works$offerId", said) { repository.sayWorks(offerId, body) }
+            said = offerId
+            step("works$offerId", done) { repository.sayWorks(offerId, body) }
         }
 
         fun join(
             homeId: String?,
             answers: CrewDayAnswers,
-        ) = step(JOIN, "You're counted in. Nothing is booked.") {
+        ) = elsewhere(JOIN, "You're counted in. Nothing is booked.") {
             thenRead(repository.join(id, CrewDayInterestBody(homeId, answers.monthsAsked(), answers.fit())))
         }
 
         /** Taken back, left or not wanted: it leaves this person's list, and the page closes. */
-        fun withdraw() = step(GONE) { thenPage(repository.withdrawRequest(id)) }
+        fun withdraw() = elsewhere(GONE) { thenPage(repository.withdrawRequest(id)) }
 
-        fun leave() = step(GONE) { thenPage(repository.unjoin(id)) }
+        fun leave() = elsewhere(GONE) { thenPage(repository.unjoin(id)) }
 
-        fun notInterested() = step(GONE) { thenPage(repository.notInterested(id)) }
+        fun notInterested() = elsewhere(GONE) { thenPage(repository.notInterested(id)) }
 
         private suspend fun thenRead(result: NetworkResult<Unit>): NetworkResult<CrewDayRequestPageDto> =
             when (result) {
@@ -141,6 +157,7 @@ class CrewDayRequestViewModel
 fun CrewDayRequestScreen(
     onBack: () -> Unit,
     onOpenInvitation: (code: String) -> Unit,
+    onOpenVisit: (bookingId: String) -> Unit,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -179,7 +196,7 @@ fun CrewDayRequestScreen(
             request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
                 CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
             }
-            if (choosing == null && !answering) CrewDayProblem(problem)
+            if (choosing == null && !answering && viewModel.said == null) CrewDayProblem(problem)
             request.offer?.let { opened ->
                 CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, Modifier.testTag("crewDays.request.day"))
             }
@@ -204,7 +221,10 @@ fun CrewDayRequestScreen(
                     busy = busy == "ask_others",
                 )
             }
-            if (request.offers.isNotEmpty()) {
+            if (request.pool != null) {
+                val wrong = viewModel.said?.let { id -> problem?.let { id to it } }
+                EachAnswers(request, busy, wrong, viewModel, onOpenInvitation, onOpenVisit)
+            } else if (request.offers.isNotEmpty()) {
                 CrewDayPaused(page.paidRoutes)
                 // One that ran out stays readable, but nobody comes for it.
                 val live = request.offers.count { it.status != "expired" }
@@ -215,13 +235,9 @@ fun CrewDayRequestScreen(
                         else -> "$live crews can come"
                     },
                 )
-                if (live > 0) CrewDayQuiet(request.pool?.text ?: "Choosing a crew doesn't book your visit or anyone else's.")
+                if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
-                request.offers.forEach { offer ->
-                    val each: (@Composable () -> Unit)? =
-                        request.pool?.let { { WorksForMe(offer, busy, viewModel, onOpenInvitation) } }
-                    OfferToCompare(offer, taking, busy, viewModel, each) { choosing = offer.id }
-                }
+                request.offers.forEach { offer -> OfferToChoose(offer, taking, busy, viewModel) { choosing = offer.id } }
             }
             OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
             request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
@@ -277,14 +293,17 @@ private fun RequestHead(request: CrewDayRequestDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         CrewDayHeading(listOfNotNull(request.serviceLabel, request.monthsText).joinToString(", "), style = PantopusTextStyle.h2)
         val where = listOf(request.streetLabel, request.city).filter(String::isNotBlank).joinToString(", ")
-        CrewDayQuiet(listOf(where, "Interested, not booked.").filter(String::isNotBlank).joinToString(". "))
+        val open = request.openDays.isNotEmpty()
+        CrewDayQuiet(listOf(where, if (open) "" else "Interested, not booked.").filter(String::isNotBlank).joinToString(". "))
         request.homesText?.let { CrewDayQuiet("$it nearby. Each decides alone.") }
     }
+    val openDays = request.openDays
+    if (openDays.isNotEmpty()) return OpenDayState(openDays)
     request.statusText?.let { status ->
         CrewDayStateCard(
             if (request.offer != null || request.offers.any { it.can.choose }) "good" else "info",
             status,
-            request.answerNote,
+            if (request.offers.any { it.can.works }) "Say which days work for you, as many as you like." else request.answerNote,
             deadline = request.endsText,
         )
     }

@@ -286,7 +286,7 @@ private fun Template(
 }
 
 private val OFFER_HOURS = listOf(12, 18, 24)
-private val OFFER_DAYS = 3..14
+private val OFFER_DAYS = listOf(14, 10, 7, 5, 3)
 
 /** What the homes read beside the terms, and how long the offer stands. */
 @Composable

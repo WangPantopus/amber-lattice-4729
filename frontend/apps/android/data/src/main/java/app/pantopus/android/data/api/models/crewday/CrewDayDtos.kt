@@ -718,6 +718,8 @@ data class CrewDayVisitCardDto(
 data class CrewDayRequestOfferDto(
     val code: String = "",
     val title: String? = null,
+    /** This person's own visit on that day, once there is one. */
+    @Json(name = "booking_id") val bookingId: String? = null,
 )
 
 /** What homes are asked for each kind of work, in the server's own words and order. A service it doesn't ask about has none. */
@@ -824,6 +826,8 @@ data class CrewDayCompareOfferDto(
     @Json(name = "booking_text") val bookingText: String? = null,
     /** Its day, once each home can confirm there. */
     @Json(name = "open_day") val openDay: CrewDayRequestOfferDto? = null,
+    /** False: this crew can't be booked yet, and [bookingText] says what a yes means then. */
+    @Json(name = "booking_open") val bookingOpen: Boolean? = null,
 )
 
 /** `GET /api/crew-days/requests/:id`; [role] `starter`, `joined` or `nearby`. */
