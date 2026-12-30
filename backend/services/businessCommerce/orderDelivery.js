@@ -5,12 +5,12 @@
  * tax, and what is stored with the order. fulfillmentPrice.js adds up, orderAddress.js keeps the address, shared.orderTaxTerms checks the
  * tax; this puts them together for orders.js and decides nothing they decide.
  *
- * Closed, and closed twice. Two answers have no source yet: how much tax and who collects it (taxDecision), and how far an address is
- * from the shop (milesTo). Until both are given, and while no key keeps an address, no such order can be placed. Nothing here takes a
+ * Closed, and closed twice. Two answers have no source yet: how much tax and who collects it (taxDecision), and whether the
+ * shop goes as far as an address (reaches). Until both are given, and while no key keeps an address, no such order can be placed. Nothing here takes a
  * missing answer for a yes, for zero, or for near enough.
  *
  * The shop's settings are `delivery` in commerce_settings: { enabled, fee_cents, free_from_cents, min_order_cents, max_miles,
- * days: [{ weekday: 1 (Monday) to 7, from: '11:00', to: '13:00' }], notice_minutes }.
+ * times: [{ day: 0 (Sunday) to 6, from: '11:00', to: '13:00' }], notice_minutes }, the last one a day where it isn't set.
  */
 
 const crypto = require('crypto');
@@ -28,9 +28,9 @@ const fail = (status, code, message, extra = {}) => Object.assign(new Error(mess
 /**
  * The two answers that come from elsewhere. Each gets what it needs and answers null for "not known".
  *  taxDecision({ order, lines, destination }) - the shared contract's decision for exactly this order, with its tax_cents and total_cents.
- *  milesTo({ location, address }) - the way from the shop's own place, in miles.
+ *  reaches({ businessUserId, stored, location, address }) - whether the shop goes that far from its own place: true or false, never the miles.
  */
-const sources = { taxDecision: async () => null, milesTo: async () => null };
+const sources = { taxDecision: async () => null, reaches: async () => null };
 
 /** Which way a request asks for: 'pickup' or 'local_delivery'. Shipping isn't offered. */
 function asked(body) {
@@ -64,8 +64,8 @@ function wayOf(ctx) {
   const raw = ctx.profile?.commerce_settings?.delivery;
   const price = fulfillment.waysOf({ delivery: raw }).local_delivery;
   if (!price || !ctx.settings.ordering_enabled || !whole(raw.max_miles, 1, 50)) return null;
-  const days = Array.isArray(raw.days) ? raw.days : [];
-  if (!days.length || days.length > 21 || !days.every((d) => whole(d?.weekday, 1, 7) && CLOCK.test(d.from) && CLOCK.test(d.to) && d.from < d.to)) return null;
+  const days = Array.isArray(raw.times) ? raw.times : [];
+  if (!days.length || days.length > 21 || !days.every((d) => whole(d?.day, 0, 6) && CLOCK.test(d.from) && CLOCK.test(d.to) && d.from < d.to)) return null;
   const notice = raw.notice_minutes === undefined || raw.notice_minutes === null ? 24 * 60 : raw.notice_minutes;
   if (!whole(notice, 60, 7 * 24 * 60)) return null;
   return { ...price, miles: raw.max_miles, days, noticeMinutes: notice };
@@ -93,7 +93,7 @@ function times({ way, settings, location, prepMinutes, nowMs = Date.now() }) {
   const out = [];
   for (let i = 0; i <= DAYS_AHEAD; i += 1) {
     const day = today.plus({ days: i });
-    for (const one of way.days.filter((d) => d.weekday === day.weekday)) {
+    for (const one of way.days.filter((d) => d.day === day.weekday % 7)) {
       const [start, end] = [one.from, one.to].map((clock) => day.set({ hour: Number(clock.slice(0, 2)), minute: Number(clock.slice(3)) }));
       const by = start.minus({ milliseconds: ahead });
       if (by.toMillis() <= nowMs || end <= start) continue;
@@ -126,9 +126,9 @@ function pricer({ ctx, way, location, address, day }) {
         : refusal('item_not_deliverable', way, [...new Set(lines.filter((l) => price.blocked_item_ids.includes(l.catalog_item_id)).map((l) => l.name))]);
     }
     if (!address) return out;
-    const miles = await sources.milesTo({ location, address }).catch(() => null);
-    if (!Number.isFinite(miles) || miles < 0) { out.refusal = out.refusal || refusal('distance_unknown'); return out; }
-    if (miles > way.miles) { out.refusal = out.refusal || refusal('too_far', way); return out; }
+    const near = await sources.reaches({ businessUserId: ctx.business.id, stored: ctx.profile.commerce_settings, location, address }).catch(() => null);
+    if (near !== true && near !== false) { out.refusal = out.refusal || refusal('distance_unknown'); return out; }
+    if (!near) { out.refusal = out.refusal || refusal('too_far', way); return out; }
     // A new number for every decision: another bag, discount, tip or address never meets an earlier one.
     const order = { quote_id: crypto.randomUUID(), business_user_id: ctx.business.id, location_id: location.id, order_day: day, payment_mode: 'prepaid', fulfillment_mode: MODE,
       subtotal_cents: subtotalCents, discount_cents: discountCents, fulfillment_fee_cents: out.feeCents, item_charges_cents: out.chargesCents, tip_cents: tipCents };
