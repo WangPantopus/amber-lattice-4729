@@ -9,6 +9,8 @@ import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
+import SameWork, { askAgain } from './SameWork';
+import WorthIt from './WorthIt';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -58,23 +60,26 @@ export function Lines({ label, hint, values, onChange, max, placeholder, disable
  * rounded down. */
 export const keeps = (total: number, taxBp: number, feePct: number) => { const net = taxBp > 0 ? Math.round((total * 10000) / (10000 + taxBp)) : total; return total - Math.floor((net * Math.round(feePct * 100)) / 10000); };
 
-export function PriceRow({ price, usual, onChange, onRemove, kind, index, keep }: { keep: (cents: number) => number | null; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
+export function PriceRow({ price, usual, onChange, onRemove, kind, index, keep, asks = true, untaxed = false }: { /** The crew said that this work isn't taxed. */ untaxed?: boolean; /** Whether the crew can say here that a catalog service is the same work: on a day, not on a template. */ asks?: boolean; keep: (cents: number) => number | null; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
   // A saving is only ever shown against the crew's own published price for the same work.
-  const higher = price.price_cents === null ? [] : usual.filter((item) => item.price_cents > (price.price_cents ?? 0));
+  const higher = price.price_cents === null ? [] : usual.filter((item) => item.price_cents > (price.price_cents ?? 0) || item.id === price.usual_item_id);
+  const against = higher.find((item) => item.id === price.usual_item_id);
   const kept = price.price_cents ? keep(price.price_cents) : null;
   return (
     <div className="space-y-3 rounded-xl border border-app-border p-3">
       <div className="grid grid-cols-[1fr_auto] gap-3 sm:grid-cols-[1fr_9rem_auto]">
-        <TextInput className="col-span-2 sm:col-span-1" aria-label={`${kind} ${index + 1}, name`} value={price.label} maxLength={60} placeholder={kind === 'Home' ? 'One story' : 'Gutter guards'} onChange={(e) => onChange({ ...price, label: e.target.value })} />
+        <TextInput className="col-span-2 sm:col-span-1" aria-label={`${kind} ${index + 1}, name`} value={price.label} maxLength={60} placeholder={kind === 'Home' ? 'One story' : 'Gutter guards'} onChange={(e) => onChange({ ...askAgain(price), label: e.target.value })} />
         {price.needs_look ? <span className="grid h-12 place-items-center rounded-xl bg-app-surface-sunken px-3 text-sm font-medium text-app-text-secondary">Private quote</span>
-          : <DollarInput aria-label={`${kind} ${index + 1}, total with tax`} cents={price.price_cents} parse={parseDollars} placeholder="176" onCents={(cents) => onChange({ ...price, price_cents: cents })} />}
+          : <DollarInput aria-label={`${kind} ${index + 1}, total with tax`} cents={price.price_cents} parse={parseDollars} placeholder="176" onCents={(cents) => onChange({ ...askAgain(price), price_cents: cents })} />}
         {onRemove && <button type="button" aria-label={`Remove ${price.label || kind}`} className="grid h-12 w-12 place-items-center rounded-xl border border-app-border-strong text-app-text-secondary hover:bg-app-hover" onClick={onRemove}><Trash2 className="h-4 w-4" aria-hidden /></button>}
       </div>
       {!price.needs_look && price.price_cents && kept !== null ? <p className="text-sm leading-5 text-app-text-secondary">You keep <strong className="font-semibold text-app-text">{dollars(kept)}</strong></p> : null}
       <Choice crew type="checkbox" checked={price.needs_look} onChange={() => onChange({ ...price, needs_look: !price.needs_look, price_cents: null, usual_item_id: undefined })} title="I look at each one and send a private quote" />
       {kind === 'Home' && !price.needs_look && higher.length > 0 && (
-        <Field label="Show a saving against" hint="Only your own catalog price for the same work.">{(p) => <select {...p} className={inputClass} value={price.usual_item_id ?? ''} onChange={(e) => onChange({ ...price, usual_item_id: e.target.value || undefined })}><option value="">Don&apos;t show a saving</option>{higher.map((item) => <option key={item.id} value={item.id}>{item.name}, {dollars(item.price_cents)}</option>)}</select>}</Field>
+        <Field label="Show a saving against" hint="Only your own catalog price for the same work.">{(p) => <select {...p} className={inputClass} value={price.usual_item_id ?? ''} onChange={(e) => onChange({ ...askAgain(price), usual_item_id: e.target.value || undefined })}><option value="">Don&apos;t show a saving</option>{higher.map((item) => <option key={item.id} value={item.id}>{item.name}, {dollars(item.price_cents)}</option>)}</select>}</Field>
       )}
+      {asks && kind === 'Home' && !price.needs_look && against && <SameWork item={against} price={price} untaxed={untaxed} onChange={onChange} />}
+      {asks && !price.needs_look && price.id && price.usual_item_id && !against && price.usual && <p className="text-sm leading-5 text-app-text-secondary">{price.usual.text}</p>}
     </div>
   );
 }
@@ -359,8 +364,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               set(own);
               return;
             }
-            // Which homes a price is for was said in the last work's own questions.
-            set({ service: e.target.value, not_taxed: false, price_options: form.price_options.map(({ takes: _takes, ...one }) => one), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+            // Which homes a price is for was said in the last work's own questions, and so was what it is compared with.
+            set({ service: e.target.value, not_taxed: false, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, ...one }) => askAgain(one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const tripFields = (
@@ -416,11 +421,12 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const priceRows = (
     <>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
+          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} untaxed={said.none} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
           {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ price_options: [...form.price_options, { label: '', price_cents: null, needs_look: false }] })}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
+        {!pantopus && businessId && <WorthIt businessId={businessId} form={form} taxBp={rateOf(tax) ?? 0} onPrices={(price_options) => set({ price_options })} />}
     </>
   );
   const taxAndReply = (
