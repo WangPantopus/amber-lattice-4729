@@ -61,7 +61,7 @@ internal fun CrewDayBoardSheets(
                 if (rain != null) {
                     RainMove(rain, day.rainCheck, busy == CrewDayBoardViewModel.MOVE, problem, viewModel::move)
                 } else {
-                    // Only an older server moves a day that was opened without a rain date.
+                    // A day from before the pilot can still move to other dates.
                     CrewDayDatesForm(
                         min = 2,
                         windowStart = day.windowStart,
