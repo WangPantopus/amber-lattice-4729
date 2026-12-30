@@ -89,9 +89,13 @@ final class CrewDayFormModel {
     private(set) var saved: CrewDayDetailDTO?
     var draft = Draft()
     private(set) var original = Draft()
-    private(set) var jobs: [CrewDayJobsDTO.Job]?
+    /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
+    var onDate: CrewDayJobsDTO?
     /// The crew's other jobs on the rain date, to say whether it is free; nil until they are read.
-    private(set) var rainJobs: [CrewDayJobsDTO.Job]?
+    var onRainDate: CrewDayJobsDTO?
+    /// The hours the form began with, and the last ones a date brought: as long as they stand, nobody chose any.
+    var startHours: [String] = []
+    var givenHours: [String] = []
     private(set) var step = Step.work
     private(set) var busy: String?
     var problem: String?
@@ -172,6 +176,7 @@ final class CrewDayFormModel {
         draft.included = included(for: draft.service, in: list).map(Line.init(text:))
         draft.capacity = min(draft.capacity, max(list.limits.capacity, 1))
         startInsideHours(list.pilot)
+        startHours = [CrewDayClock.hour(draft.from), CrewDayClock.hour(draft.until)]
         startFromUsual(list)
     }
 
@@ -457,30 +462,6 @@ extension CrewDayFormModel {
         draft.city = address.city ?? ""
         draft.state = address.state ?? ""
         draft.center = CrewDayPoint(latitude: latitude, longitude: longitude)
-    }
-
-    /// The crew's other jobs on the day, as hours, so only the time left is offered.
-    func readJobs() async {
-        jobs = nil
-        guard draft.hasOtherWork, can("busy"), let date = draft.date else { return }
-        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
-            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
-        )
-        guard !Task.isCancelled else { return }
-        jobs = read?.jobs ?? []
-        if draft.busy.isEmpty {
-            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
-        }
-    }
-
-    func readRainJobs() async {
-        rainJobs = nil
-        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return }
-        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
-            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
-        )
-        guard !Task.isCancelled else { return }
-        rainJobs = read?.jobs
     }
 
     /// How many homes fit in the time left, to say as they fill it in; the server has the last word.

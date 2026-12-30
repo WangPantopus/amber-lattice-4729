@@ -184,7 +184,7 @@ private struct CrewDayFormPlace: View {
             }
             if model.draft.hasOtherWork { CrewDayFormOtherWork(model: model) }
         }
-        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readJobs() }
+        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readDate() }
     }
 
     private var reach: [(value: Int, words: String)] {

@@ -43,7 +43,7 @@ struct CrewDayFormRain: View {
                 }
             }
         }
-        .task(id: "\(model.draft.hasRainDate) \(model.draft.rainDate?.timeIntervalSince1970 ?? 0)") { await model.readRainJobs() }
+        .task(id: [model.draft.hasRainDate ? model.draft.rainDate : nil, model.draft.date]) { await model.readRainDate() }
     }
 
     private var free: String {
