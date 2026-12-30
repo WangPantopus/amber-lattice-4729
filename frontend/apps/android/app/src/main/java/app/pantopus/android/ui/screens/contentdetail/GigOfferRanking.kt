@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.contentdetail
 
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.data.api.models.gigs.GigBidDto
+import app.pantopus.android.data.api.models.gigs.GigCreator
+import app.pantopus.android.data.api.models.gigs.GigScoredOfferDto
 import java.util.Locale
 
 /**
@@ -24,9 +26,33 @@ data class GigOfferRanking(
 private const val MAX_RATING = 5.0
 
 /** Raw account or ranking totals are not evidence of a paid job, including when the total is zero. */
+internal fun GigCreator.verifiedPaidCount(isNew: Boolean?): Int? {
+    val count = paidTaskCount ?: return null
+    return count.takeIf { it >= 0 && it == gigsCompleted && isNew == (it == 0) }
+}
+
+/** Recommendations compare everyone. A partial or legacy response still supplies manual offers and reviews. */
+internal fun List<GigScoredOfferDto>.offerRankings(): Map<String, GigOfferRanking> {
+    val ranked =
+        all { offer ->
+            val paid = offer.bidder?.verifiedPaidCount(offer.bidderIsNew) ?: return@all false
+            val hasScore = offer.matchScore?.isFinite() == true && (offer.matchRank ?: 0) > 0
+            hasScore && offer.isRecommended != null && offer.trustCapsule?.gigsCompleted == paid
+        }
+    return associate { offer ->
+        offer.id to
+            GigOfferRanking(
+                matchScore = offer.matchScore.takeIf { ranked },
+                matchRank = offer.matchRank.takeIf { ranked },
+                isRecommended = ranked && offer.isRecommended == true,
+                averageRating = offer.trustCapsule?.averageRating,
+                reviewCount = offer.trustCapsule?.reviewCount,
+            )
+    }
+}
+
 private fun GigBidDto.paidHistory(): String? {
-    val count = bidder?.paidTaskCount ?: return null
-    if (count < 0 || count != bidder?.gigsCompleted || bidderIsNew != (count == 0)) return null
+    val count = bidder?.verifiedPaidCount(bidderIsNew) ?: return null
     return if (count == 0) "New here" else "$count completed ${if (count == 1) "job" else "jobs"}"
 }
 

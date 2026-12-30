@@ -1005,17 +1005,7 @@ class GigDetailViewModel
             if (usesScoredOffers(gig)) {
                 val scored = gigsV2Repo.scoredOffers(gigId)
                 if (scored is NetworkResult.Success) {
-                    _offerRankings.value =
-                        scored.data.offers.associate { offer ->
-                            offer.id to
-                                GigOfferRanking(
-                                    matchScore = offer.matchScore,
-                                    matchRank = offer.matchRank,
-                                    isRecommended = offer.isRecommended == true,
-                                    averageRating = offer.trustCapsule?.averageRating,
-                                    reviewCount = offer.trustCapsule?.reviewCount,
-                                )
-                        }
+                    _offerRankings.value = scored.data.offers.offerRankings()
                     _bidsReadError.value = null
                     val offers = scored.data.offers.map { it.asBid() }
                     return if (gig.requirements.isNullOrEmpty()) offers else withBadges(offers)

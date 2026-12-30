@@ -546,7 +546,11 @@ private fun GigOwnerBidsPanel(
                 )
             }
         } else {
+            // The rows and their ranking arrive separately on refresh. Never recommend from a stale comparison.
+            val showRecommendation =
+                !refreshing && readError == null && bids.all { it.bidder?.verifiedPaidCount(it.bidderIsNew) != null }
             bids.forEach { bid ->
+                val ranking = rankings[bid.id]
                 GigOwnerBidRow(
                     bid = bid,
                     busy = actionInFlightBidId != null,
@@ -554,7 +558,8 @@ private fun GigOwnerBidsPanel(
                     onCounter = { onCounter(bid) },
                     onReject = { onReject(bid) },
                     onWithdrawCounter = { onWithdrawCounter(bid) },
-                    ranking = rankings[bid.id],
+                    ranking = ranking,
+                    recommended = showRecommendation && ranking?.isRecommended == true,
                     word = word,
                 )
             }
@@ -588,6 +593,7 @@ private fun GigOwnerBidRow(
     onReject: () -> Unit,
     onWithdrawCounter: () -> Unit,
     ranking: GigOfferRanking? = null,
+    recommended: Boolean = false,
     word: String = "bid",
 ) {
     val identity = bid.bidderIdentity()
@@ -628,7 +634,7 @@ private fun GigOwnerBidRow(
                         )
                     }
                 }
-                if (largeText && ranking?.isRecommended == true) BestMatchPill(bid.id)
+                if (largeText && recommended) BestMatchPill(bid.id)
                 relativeAgeLabel(bid.createdAt)?.let { age ->
                     Text(text = age, fontSize = 11.sp, color = PantopusColors.appTextMuted)
                 }
@@ -641,7 +647,7 @@ private fun GigOwnerBidRow(
                     )
                 }
             }
-            if (!largeText && ranking?.isRecommended == true) BestMatchPill(bid.id)
+            if (!largeText && recommended) BestMatchPill(bid.id)
             Text(
                 text = formatBidAmount(amount),
                 fontSize = 16.sp,
