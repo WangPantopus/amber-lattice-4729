@@ -1043,13 +1043,13 @@ class GigDetailViewModel
                 proofDenied = true
                 withholdDetail("Your account changed. Reopen this task to continue.")
             }
-            return allowed
+            return allowed && !refreshQueued
         }
 
         private suspend fun readDetail(revision: Long) {
-            if (!detailIsCurrent(revision) || refreshQueued) return
+            if (!detailIsCurrent(revision)) return
             val result = repo.detail(gigId)
-            if (!detailIsCurrent(revision) || refreshQueued) return
+            if (!detailIsCurrent(revision)) return
             when {
                 result is NetworkResult.Success && (gigId.isBlank() || result.data.gig.id != gigId) -> {
                     proofDenied = true
@@ -1062,7 +1062,7 @@ class GigDetailViewModel
                     loadViewerBid(gig)
                     val historicalTip = hasHistoricalTipEntry(gig)
                     val actsForBusiness = viewerActsForPostingBusiness(gig)
-                    if (!detailIsCurrent(revision) || refreshQueued) return
+                    if (!detailIsCurrent(revision)) return
                     val previous = rawGig
                     if (previous == null || previous.acceptedBy != gig.acceptedBy || previous.acceptedAt != gig.acceptedAt) {
                         _fulfillment.value = null
