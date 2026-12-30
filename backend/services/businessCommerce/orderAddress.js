@@ -71,10 +71,27 @@ async function keep(order, body) {
 }
 
 const COMPARED = ['recipient', 'street', 'unit', 'city', 'state', 'zip', 'phone', 'way_in'];
+/** The building itself: what the tax and the way there were settled for. Capitals and spaces don't make it another one. */
+const placeOf = (address) => [address.street, address.city, address.state, address.zip.slice(0, 5)].map((part) => part.toLowerCase().replace(/\s+/g, ' ').trim()).join('|');
+
 /**
- * The buyer puts it right before it leaves, or after it came back (deliverySteps.changeAddress). The same ZIP code and state only: the tax and
- * how far it is were settled for those. The database writes it over the very one that was read, and only while nobody is on the way with it.
- * Answers the order then, or null when it is the same address.
+ * Whether an order may go to another building: only when the shop still goes there and the tax comes out the same, asked anew for exactly this order
+ * (orderDelivery.stillFits). Not known is no.
+ */
+async function mayMoveTo(order, address) {
+  try {
+    return (await require('./orderDelivery').stillFits(order, address)) === true;
+  } catch (err) {
+    logger.warn('orderAddress.place_not_checked', { orderId: order.id, code: err.code });
+    return false;
+  }
+}
+
+/**
+ * The buyer puts it right before it leaves, or after it came back (deliverySteps.changeAddress). Who it is for, the apartment, the phone and the way in
+ * are theirs to change. Another street, city or ZIP code can be another tax and too far for the shop: only where mayMoveTo says that nothing changes.
+ * The database writes it over the very one that was read, and only while nobody is on the way with it. Answers the order then, or null when it is the
+ * same address.
  */
 async function correct(order, body) {
   const address = checked(body);
@@ -82,8 +99,8 @@ async function correct(order, body) {
   if (!row?.address_sealed) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
   const before = opened(row);
   if (COMPARED.every((key) => (address[key] || '') === (before[key] || ''))) return null;
-  if (address.zip.slice(0, 5) !== before.zip.slice(0, 5) || address.state !== before.state) {
-    throw fail(422, 'ANOTHER_ZIP', "Another ZIP code can change the tax and the way there, so it needs a new order. Ask the shop to call this one off: all of your money goes back.", { field: 'zip' });
+  if (placeOf(address) !== placeOf(before) && !(await mayMoveTo(order, address))) {
+    throw fail(422, 'ANOTHER_PLACE', 'Another street can change the tax and the way there, so it needs a new order. Ask the shop to call this one off: all of your money goes back.', { field: 'street' });
   }
   const { data, error } = await supabaseAdmin.rpc('correct_order_address', { p_order_id: order.id, p_sealed: sealed().seal(JSON.stringify(address), order.id), p_before: row.address_sealed });
   if (error || !data) {
