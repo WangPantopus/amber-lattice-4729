@@ -15,9 +15,27 @@ import Observation
 final class CrewDayCardFlow {
     private(set) var isWorking = false
     var problem: String?
+    /// The code of the last refusal, where the server gave one.
+    private(set) var refusal: String?
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
     private let sheet = StripePaymentSheetPresenter()
+
+    /// A new card was typed and is saved. What it may be used for is another yes.
+    var isChosen: Bool {
+        saved != nil
+    }
+
+    /// Only the card, in Stripe's own sheet. Nothing is held or charged.
+    func choose(visitId: String) async {
+        guard !isWorking else { return }
+        isWorking = true
+        let before = saved
+        (problem, refusal, saved) = (nil, nil, nil)
+        // Closed without another one: the card chosen before stays.
+        defer { (isWorking, saved) = (false, saved ?? before) }
+        do { _ = try await card(for: visitId, button: "Save this card") } catch { problem = CrewDayErrors.message(error) }
+    }
 
     /// The visit once the card did its work; nil when it didn't, with `problem` saying why (nothing when the person
     /// closed the card sheet).
@@ -27,7 +45,7 @@ final class CrewDayCardFlow {
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
-        problem = nil
+        (problem, refusal) = (nil, nil)
         defer { isWorking = false }
         do {
             guard let setup = try await card(for: visitId) else { return nil }
@@ -36,8 +54,9 @@ final class CrewDayCardFlow {
             return try await finish(answer, visitId: visitId)
         } catch {
             problem = CrewDayErrors.message(error)
+            refusal = CrewDayErrors.code(error)
             // Another card is needed: the sheet is for a new one again.
-            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(CrewDayErrors.code(error) ?? "") { saved = nil }
+            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
         }
     }
@@ -49,10 +68,10 @@ final class CrewDayCardFlow {
     }
 
     func forget() {
-        saved = nil
+        (saved, refusal) = (nil, nil)
     }
 
-    private func card(for visitId: String) async throws -> String? {
+    private func card(for visitId: String, button: String = "Use this card") async throws -> String? {
         if let saved { return saved }
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
         let outcome = await sheet.presentAddCard(
@@ -61,7 +80,7 @@ final class CrewDayCardFlow {
             customer: "",
             ephemeralKey: "",
             publishableKey: setup.publishableKey,
-            buttonLabel: "Use this card"
+            buttonLabel: button
         )
         switch outcome {
         case .completed:

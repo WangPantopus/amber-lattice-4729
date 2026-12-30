@@ -272,13 +272,24 @@ final class CrewDayVisitModel {
         if booking != nil { problem = card.problem }
     }
 
-    func changeCard() async {
+    /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
+    func changeCard(_ yes: CrewDayYes?) async {
         let visitId = id
         let booking = await card.run(visitId: visitId) { setupId in
-            try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, setupIntentId: setupId))
+            try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes)))
         }
-        if let booking { took(booking, done: nil) }
-        if booking != nil { problem = card.problem }
+        if let booking {
+            took(booking, done: nil)
+            problem = card.problem
+        } else if ["QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING"].contains(card.refusal ?? "") {
+            // Nothing was asked of the bank. The terms as they are now, for another tap.
+            await readAgain()
+            // Another card isn't offered any more: the page says why.
+            if yes != nil, card.refusal != "HOLD_CHANGING", visit?.yes?.card == nil {
+                sheet = nil
+                problem = card.problem
+            }
+        }
     }
 
     /// Answers what went wrong, or nil.
