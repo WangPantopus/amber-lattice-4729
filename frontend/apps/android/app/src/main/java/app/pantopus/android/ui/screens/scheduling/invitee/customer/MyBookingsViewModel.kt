@@ -8,8 +8,10 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
@@ -27,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +37,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection.HTTP_CONFLICT
+import java.net.HttpURLConnection.HTTP_FORBIDDEN
+import java.net.HttpURLConnection.HTTP_NOT_FOUND
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -58,6 +64,7 @@ class MyBookingsViewModel
         /** Which finished visits can be reviewed now; without it none is offered. */
         private val reviews: ReviewsRepository? = null,
         network: NetworkMonitor? = null,
+        private val auth: AuthRepository? = null,
     ) : ViewModel() {
         val online: StateFlow<Boolean> = network?.isOnline ?: MutableStateFlow(true)
 
@@ -110,6 +117,38 @@ class MyBookingsViewModel
         var opensToPay = false
             private set
 
+        private fun customerId(): String? = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user?.id?.takeIf { it.isNotBlank() }
+
+        private var customer = customerId()
+        private var waitlistRead: Job? = null
+        private val _waitlist = MutableStateFlow(customer?.let { MyWaitlistState() })
+        internal val waitlist = _waitlist.asStateFlow()
+
+        init {
+            if (auth != null) {
+                viewModelScope.launch {
+                    auth.state.collect {
+                        val next = customerId()
+                        if (next != customer) {
+                            customer = next
+                            waitlistRead?.cancel()
+                            _waitlist.value = next?.let { MyWaitlistState() }
+                            reviewsJob?.cancel()
+                            openJob?.cancel()
+                            reviewable = emptyMap()
+                            _openManage.value = null
+                            _toast.value = null
+                            _tab.value = MyBookingsTab.Upcoming
+                            _query.value = ""
+                            _newTimes.value = emptyList()
+                            all = null
+                            if (started) load()
+                        }
+                    }
+                }
+            }
+        }
+
         fun start() {
             NewTimeFirst.take()?.let { firstNewTime = it }
             if (started) {
@@ -129,6 +168,66 @@ class MyBookingsViewModel
         fun refresh() {
             readJob?.cancel()
             readJob = viewModelScope.launch { fetch() }
+            if (_tab.value == MyBookingsTab.Waiting) refreshWaitlist()
+        }
+
+        internal fun refreshWaitlist() {
+            val owner = customer ?: return
+            if (owner != customerId() || _waitlist.value?.leaving == true || _tab.value != MyBookingsTab.Waiting) return
+            waitlistRead?.cancel()
+            if (!online.value) {
+                _waitlist.value = MyWaitlistState(needsRefresh = true)
+                return
+            }
+            _waitlist.value = MyWaitlistState(loading = true)
+            waitlistRead =
+                viewModelScope.launch {
+                    val result = repo.getMyWaitlist()
+                    ensureActive()
+                    if (owner != customerId() || owner != customer || _tab.value != MyBookingsTab.Waiting) return@launch
+                    val rows = (result as? NetworkResult.Success)?.data?.waitlist
+                    _waitlist.value =
+                        when {
+                            rows != null && rows.none { it.id.isBlank() } && rows.distinctBy { it.id }.size == rows.size ->
+                                MyWaitlistState(rows = rows)
+                            (result as? NetworkResult.Failure)?.error?.code == HTTP_FORBIDDEN ->
+                                MyWaitlistState(message = "Waitlists are unavailable right now.", needsRefresh = true)
+                            else -> MyWaitlistState(message = "Couldn't check your waitlist.", needsRefresh = true)
+                        }
+                }
+        }
+
+        internal fun reviewWaitlist(row: MyWaitlistEntryDto?) {
+            val shown = _waitlist.value ?: return
+            if (customer != customerId() || shown.leaving || _tab.value != MyBookingsTab.Waiting) return
+            if (row != null && shown.rows.none { it === row }) return
+            _waitlist.value = shown.copy(selected = row)
+        }
+
+        /** The only write. A missed reply or a missing row is never a receipt for this customer's request. */
+        internal fun leaveWaitlist(row: MyWaitlistEntryDto) {
+            val owner = customer ?: return
+            val shown = _waitlist.value ?: return
+            if (shown.selected !== row || shown.leaving || !online.value) return
+            if (owner != customerId() || _tab.value != MyBookingsTab.Waiting) return
+            val sending = shown.copy(leaving = true)
+            _waitlist.value = sending
+            viewModelScope.launch {
+                val result = repo.leaveMyWaitlist(row.id)
+                if (owner != customerId() || _waitlist.value !== sending) return@launch
+                val receipt = (result as? NetworkResult.Success)?.data?.waitlist
+                if (receipt?.id == row.id && receipt.status == "cancelled") {
+                    _waitlist.value = MyWaitlistState(rows = shown.rows.filterNot { it.id == row.id }, message = "You left the waitlist.")
+                } else {
+                    val message =
+                        when ((result as? NetworkResult.Failure)?.error?.code) {
+                            HTTP_CONFLICT -> "This request changed. An opening notice may already be on its way."
+                            HTTP_NOT_FOUND -> "That waitlist request isn't available."
+                            else -> "We couldn't confirm whether you left. Check your waitlist again."
+                        }
+                    _waitlist.value = MyWaitlistState(message = message, needsRefresh = true)
+                }
+            }
         }
 
         private suspend fun fetch() {
@@ -241,7 +340,14 @@ class MyBookingsViewModel
 
         fun selectTab(tab: MyBookingsTab) {
             if (tab == _tab.value) return
+            if (tab == MyBookingsTab.Waiting && _waitlist.value == null) return
             _tab.value = tab
+            if (tab == MyBookingsTab.Waiting) {
+                refreshWaitlist()
+            } else {
+                waitlistRead?.cancel()
+                if (_waitlist.value?.leaving == false) _waitlist.value = MyWaitlistState()
+            }
             rebuild()
         }
 
@@ -277,7 +383,7 @@ class MyBookingsViewModel
 
         private fun rebuild() {
             val bookings = all ?: return
-            if (bookings.isEmpty()) {
+            if (bookings.isEmpty() && _tab.value != MyBookingsTab.Waiting) {
                 _state.value = MyBookingsUiState.Empty
                 return
             }
@@ -302,6 +408,7 @@ class MyBookingsViewModel
             val groups =
                 when (_tab.value) {
                     MyBookingsTab.Upcoming -> upcomingGroups(upcoming, now, zone)
+                    MyBookingsTab.Waiting -> upcomingGroups(upcoming, now, zone).filter { it.attention }
                     MyBookingsTab.Past -> pastGroups(past, now, zone)
                 }
             _state.value = MyBookingsUiState.Loaded(_tab.value, groups, toPay.map { it.toRow(zone) })
