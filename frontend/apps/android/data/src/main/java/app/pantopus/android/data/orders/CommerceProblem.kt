@@ -150,17 +150,15 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
         confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
         refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
-        chooseAgain = details?.optJSONObject("choose_again")?.let { chooseAgainOf(it, details.text("option_sold_out")) },
+        chooseAgain = details?.let(::chooseAgainOf),
     )
 }
 
-private fun chooseAgainOf(
-    json: JSONObject,
-    soldOut: String?,
-): ChooseAgain? {
+private fun chooseAgainOf(details: JSONObject): ChooseAgain? {
+    val json = details.optJSONObject("choose_again") ?: return null
     val item = json.text("catalog_item_id") ?: return null
     val options = json.optJSONArray("modifier_option_ids")
-    return ChooseAgain(item, (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet(), soldOut)
+    return ChooseAgain(item, (0 until (options?.length() ?: 0)).mapNotNull { options?.optString(it) }.toSet(), details.text("option_sold_out"))
 }
 
 private fun refundQuestion(json: JSONObject): RefundQuestion? {
