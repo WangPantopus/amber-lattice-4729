@@ -73,7 +73,7 @@ const offers = (statuses) => read(supabaseAdmin.from('CrewDay').select('*').eq('
 
 async function dayCards(days) {
   const [rowsOf, facts] = await Promise.all([store.bookingsByDay(days.map((d) => d.id)), store.crewFacts(days.map((d) => d.business_user_id))]);
-  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null }));
+  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null, still_working: require('./pilot').stillWorking(day, rowsOf.get(String(day.id))) }));
 }
 
 async function caseWhole(b, day, userId, staff) {
@@ -104,7 +104,7 @@ async function list(tab, { userId, find = null } = {}) {
   const reader = { userId, staff: ['problems', 'payments'].includes(chosen) ? await caseFile.staff() : [] };
   const found = find !== null && chosen === 'problems' ? await caseFile.find(find) : null;
   const items = {
-    waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
+    waiting: () => dayCards(waiting), open: async () => (await dayCards(open)).sort((a, b) => Number(Boolean(b.still_working)) - Number(Boolean(a.still_working))), done: () => dayCards(done.reverse().slice(0, 100)),
     problems: async () => {
       const cases = found || troubled;
       const [dayOf, people] = await Promise.all([store.daysById(cases.map((b) => b.crew_day_id)), households(cases)]);

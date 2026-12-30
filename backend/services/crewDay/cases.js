@@ -65,6 +65,8 @@ function returnVisit(day, body) {
   const [start, end] = [String(body.window_start || ''), String(body.window_end || '')];
   if (!time.test(start) || !time.test(end) || end <= start) throw invalid('Give the hours you come between, like 09:00 to 11:00.', 'window_start');
   if (rules.localInstant(date, end, day.timezone) <= DateTime.now()) throw invalid('Pick hours that are still ahead.', 'window_end');
+  // Free, but somebody at Pantopus is on duty for it: the pilot's days and hours, and no Friday.
+  if (require('./payouts').applies(day)) require('./pilot').mayComeBack({ date, window_start: start, window_end: end });
   return { date, window_start: start, window_end: end };
 }
 
@@ -146,7 +148,10 @@ async function answer(bookingId, who, body = {}) {
   if (visit?.status === 'reported' && offer.status !== 'open') return afterReturn(day, booking, who, body.answer, body.charge_ok);
   if (offer.status !== 'open') throw refuse('OFFER_CLOSED', 'This offer is no longer open. Refresh to see where it stands.');
   if (body.answer === 'decline') {
-    const declined = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'declined', answered_at: nowIso() } }) }, sameOffer(offer));
+    // A return visit has few days in the pilot. A home that none of them suits isn't left with a no: support takes it on, and the crew can still offer another.
+    const stuck = offer.kind === 'finish' && require('./payouts').applies(day) && !caseOf(booking).with_support_at;
+    const declined = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'declined', answered_at: nowIso() }, ...(stuck ? { with_support_at: nowIso() } : {}) }) }, sameOffer(offer));
+    if (stuck) await notices.caseNeedsSupport(day, declined, 'A return visit\'s day doesn\'t suit the home').catch(() => {});
     return heard(day, declined, who, 'problem_offer_declined', offer, 'The household declined your offer', 'The report is still open. Make another offer, or Pantopus support answers it.');
   }
   if (offer.kind === 'finish') {

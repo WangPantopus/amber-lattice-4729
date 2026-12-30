@@ -83,6 +83,10 @@ function mustFit(to, { rain = false, field = 'service_date' } = {}) {
 function mayBeOn(date, field) {
   if (!RULES.days.includes(DateTime.fromISO(date).weekday)) throw new CrewDayError(422, 'PILOT_HOURS', `For now, visits are ${DAYS_TEXT}, ${HOURS_TEXT}. Name one of those days.`, { field });
 }
+/** Refuses another day or hour for coming back to finish. A rain date is no day for that. */
+function mayComeBack(to) {
+  if (!fits(to)) throw new CrewDayError(422, 'PILOT_HOURS', `In the pilot, you can come back ${DAYS_TEXT}, ${HOURS_TEXT}. If no such day works, offer a lower price or explain. Pantopus support steps in when nothing is agreed.`, { field: 'date' });
+}
 function mustAllowExtras(reader = 'crew') {
   if (!setting.extras()) throw new CrewDayError(409, 'PILOT_EXTRAS', reader === 'crew' ? 'Extra work isn\'t part of the pilot. Finish what was agreed, or offer another visit.' : 'Extra work can\'t be added right now. Nothing was added, and your original agreement stands.');
 }
@@ -90,10 +94,17 @@ function mustAllowExtras(reader = 'crew') {
 /** For the crew's form and its day, so that it can say the limits before anybody taps. */
 const view = (businessUserId) => ({ on: true, takes_part: takesPart(businessUserId), services: [...setting.services()], days: RULES.days, days_text: DAYS_TEXT, from: RULES.from, to: RULES.to, hours_text: HOURS_TEXT,
   rain_days: RULES.rain_days, rain_text: RAIN_TEXT, max_radius_m: RULES.radius_m, extras: setting.extras() });
+/** Homes of this day that are still being worked on after the pilot's hours, for whoever is on duty until the last one is done. */
+function stillWorking(day, rows, now = DateTime.now()) {
+  const at = now.setZone(day.timezone);
+  if (!['open', 'in_progress'].includes(day.status) || at.toFormat('HH:mm') < RULES.to) return null;
+  const homes = rows.filter((b) => b.service_date === at.toISODate() && rules.ON_ROUTE.includes(b.status) && !b.missed_at && !b.cant_get_in_at && !rules.asking(b)).length;
+  return homes ? { homes, text: `Still working after ${DateTime.fromFormat(RULES.to, 'HH:mm').toFormat('h a')}: ${homes === 1 ? '1 home' : `${homes} homes`} to go.` } : null;
+}
 /** For staff: what the founder has set, and what is missing. */
 function configured() {
   const [crews, services] = [[...setting.crews()], [...setting.services()]];
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, whyNot, mustTake, within, takesPart, forCrew, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, whyNot, mustTake, within, takesPart, forCrew, stillWorking, mustFit, mayBeOn, mayComeBack, mustAllowExtras, view, configured };
