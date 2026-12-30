@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.orders.LeaveOutRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
+import app.pantopus.android.data.api.models.orders.SealPhotoDto
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
@@ -24,6 +25,7 @@ import retrofit2.http.Path
  * An order the shop brings, after it was placed (`backend/routes/businessOrders.js`). The address goes in a body or an answer, never in a
  * path or a query.
  */
+@Suppress("TooManyFunctions") // one function per route
 interface OrderDeliveryApi {
     /** Where the buyer's own order goes, while it is kept. */
     @GET("api/orders/{orderId}/address")
@@ -55,6 +57,29 @@ interface OrderDeliveryApi {
     @Multipart
     @POST("api/businesses/{businessId}/orders/{orderId}/delivery-photo")
     suspend fun sendPhoto(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part photo: MultipartBody.Part,
+    ): BusinessOrderResponse
+
+    /** What was packed and its seal, for the buyer, once it is delivered. */
+    @GET("api/orders/{orderId}/delivery-seal")
+    suspend fun ownSeal(
+        @Path("orderId") orderId: String,
+    ): SealPhotoDto
+
+    /** The same for the shop, with what was reported missing (`orders.manage`). */
+    @GET("api/businesses/{businessId}/orders/{orderId}/delivery-seal")
+    suspend fun seal(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+    ): SealPhotoDto
+
+    /** `orders.manage`: seals an order that is still at the shop. The same `client_request_id` again changes nothing. */
+    @Multipart
+    @POST("api/businesses/{businessId}/orders/{orderId}/delivery-seal")
+    suspend fun sendSeal(
         @Path("businessId") businessId: String,
         @Path("orderId") orderId: String,
         @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,

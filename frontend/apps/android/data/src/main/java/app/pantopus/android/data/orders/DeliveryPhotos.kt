@@ -62,6 +62,8 @@ data class WaitingPhoto(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val accuracyM: Int? = null,
+    /** What they said of its seal, for one that has one. */
+    val seal: String? = null,
     /** The server has the photo; that it is delivered is still to be said. */
     val sent: Boolean = false,
     /** Why the server didn't take it: the photo is gone, and another one is needed. */
@@ -156,6 +158,7 @@ class DeliveryPhotos
             jpeg: ByteArray,
             takenAt: Long,
             place: Triple<Double, Double, Int>?,
+            seal: String?,
         ): Boolean {
             val me = account() ?: return false
             val photo =
@@ -172,6 +175,7 @@ class DeliveryPhotos
                     latitude = place?.first,
                     longitude = place?.second,
                     accuracyM = place?.third,
+                    seal = seal,
                 )
             val kept =
                 disk.withLock {
@@ -260,7 +264,7 @@ class DeliveryPhotos
                 // Neither photo nor place is needed here any more.
                 replace(photo.copy(sent = true, latitude = null, longitude = null, accuracyM = null))
             }
-            val step = DeliveryStepRequest(DeliveryStepRequest.DONE, photo.seen, how = DeliveryStepRequest.AT_DOOR)
+            val step = DeliveryStepRequest(DeliveryStepRequest.DONE, photo.seen, how = DeliveryStepRequest.AT_DOOR, seal = photo.seal)
             val done = deliveries.move(photo.businessId, photo.orderId, step)
             return when {
                 !isStill(photo) -> true

@@ -136,7 +136,7 @@ fun OrderTrackerScreen(
                             renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
                             car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
-                            place = { OrderDeliveryCard(order, goesTo, address) },
+                            place = { OrderDeliveryCard(order, goesTo, address, help::pickItems) },
                             actions =
                                 OrderTrackerActions(
                                     message = {

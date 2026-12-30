@@ -101,11 +101,11 @@ internal fun NoCameraSheet(
         title = "A photo is needed",
         text =
             when (why) {
-                NoCamera.NotAllowed -> "Pantopus can't use the camera. Allow it in Settings, then take a photo of the order at the door."
-                NoCamera.NoneHere -> "This device has no camera. Use a phone to say that it was left at the door."
+                NoCamera.NotAllowed -> "Pantopus can't use the camera. Allow it in Settings, then take the photo."
+                NoCamera.NoneHere -> "This device has no camera. Use a phone to take the photo."
             },
         onDismiss = onClose,
-        tag = "doorPhoto.noCamera",
+        tag = "deliveryPhoto.noCamera",
     ) {
         if (why == NoCamera.NotAllowed) {
             CommerceButton("Open Settings", { context.openAppSettings() }, modifier = Modifier.fillMaxWidth())
@@ -123,11 +123,10 @@ private fun Context.openAppSettings() {
 internal fun DoorPhotoSheet(
     door: DoorPhoto,
     viewModel: BusinessOrderDeliveryViewModel,
-    onAgain: () -> Unit,
 ) {
     // Neither a screenshot nor the list of recent apps keeps a picture of a customer's door.
     SecureScreenEffect()
-    val customer = door.customer
+    val customer = door.shot.customer
     val picture = remember(door.takenAt) { BitmapFactory.decodeByteArray(door.jpeg, 0, door.jpeg.size)?.asImageBitmap() }
     val reading = door.spot == DoorSpot.Reading
     OrdersSheetFrame(
@@ -146,18 +145,19 @@ internal fun DoorPhotoSheet(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(Radii.lg)),
             )
         }
+        door.shot.toCheck?.let { SealAtDoor(it, door, viewModel::saySeal) }
         Spot(door.spot, viewModel)
         CommerceButton(
             title = "Mark as delivered",
             onClick = viewModel::markAtDoor,
             loading = door.saving,
-            enabled = !reading,
+            enabled = !reading && (door.shot.toCheck == null || door.seal != null),
             minHeight = 54.dp,
             modifier = Modifier.fillMaxWidth().testTag("doorPhoto.send"),
         )
         CommerceButton(
             title = "Take it again",
-            onClick = onAgain,
+            onClick = viewModel::again,
             style = CommerceButtonStyle.Outline,
             enabled = !reading && !door.saving,
             modifier = Modifier.fillMaxWidth().testTag("doorPhoto.again"),

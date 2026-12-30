@@ -107,6 +107,8 @@ internal fun OrderDeliveryCard(
     order: BuyerOrderDto,
     ui: OrderAddressUi,
     address: OrderAddressViewModel,
+    /** "What was missing?", item by item. */
+    onMissing: (reason: String) -> Unit,
 ) {
     val delivery = order.delivery ?: return
     val nowhere = order.goesNowhere(delivery)
@@ -134,10 +136,7 @@ internal fun OrderDeliveryCard(
                     Place(order, delivery, ui, address::read, address::change)
                 }
             }
-            delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let {
-                HorizontalDivider(color = commercePalette.borderSubtle)
-                DeliveryPhotoRow(it, "orderTracker.delivery.photo", load = address::photo)
-            }
+            if (order.status == OrderStatus.COMPLETED) AfterDelivery(order, delivery, address, onMissing)
         }
         if (!nowhere && leftOut.isNotEmpty()) HorizontalDivider(color = commercePalette.borderSubtle)
         if (leftOut.isNotEmpty()) {
@@ -152,6 +151,33 @@ internal fun OrderDeliveryCard(
                 }
             }
         }
+    }
+}
+
+/** The photo at the door, what was packed and its seal, and for a day what was missing. */
+@Composable
+private fun AfterDelivery(
+    order: BuyerOrderDto,
+    delivery: OrderDeliveryDto,
+    address: OrderAddressViewModel,
+    onMissing: (reason: String) -> Unit,
+) {
+    delivery.proof?.let {
+        HorizontalDivider(color = commercePalette.borderSubtle)
+        DeliveryPhotoRow(it, "orderTracker.delivery.photo", load = address::photo)
+    }
+    delivery.seal?.let {
+        HorizontalDivider(color = commercePalette.borderSubtle)
+        OrderSealRow(it, "orderTracker.delivery.seal", load = address::seal)
+    }
+    order.help?.takeIf { it.isChoosing }?.itemsReason?.let { reason ->
+        CommerceButton(
+            "Report something missing",
+            { onMissing(reason.key) },
+            style = CommerceButtonStyle.Outline,
+            minHeight = 44.dp,
+            modifier = Modifier.testTag("orderTracker.delivery.missing"),
+        )
     }
 }
 

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.LeaveOutLine
 import app.pantopus.android.data.api.models.orders.OrderHelpDto
 import app.pantopus.android.data.api.models.orders.OrderHelpReasonDto
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
@@ -35,6 +36,9 @@ sealed interface OrderHelpStep {
     /** The exact words for one of them, and what can be done with them. */
     data class Words(val reason: String) : OrderHelpStep
 
+    /** What was missing, item by item. */
+    data class Items(val reason: String) : OrderHelpStep
+
     /** The shop was told, and nothing else was asked. */
     data class Told(val title: String) : OrderHelpStep
 }
@@ -43,11 +47,15 @@ data class OrderHelpUi(
     val step: OrderHelpStep? = null,
     /** What was typed, by the reason it was typed for: kept while they look at another choice. */
     val typed: Map<String, String> = emptyMap(),
+    /** How many of each item weren't there, by its line's id. */
+    val missing: Map<String, Int> = emptyMap(),
     /** [OrderHelpDto.ASK_REFUND], [OrderHelpDto.TELL_SHOP] or [OrderHelpDto.TAKE_BACK]: being sent. */
     val busy: String? = null,
     val problem: String? = null,
 ) {
-    val own: String get() = (step as? OrderHelpStep.Words)?.let { typed[it.reason] }.orEmpty()
+    val own: String get() = reason?.let { typed[it] }.orEmpty()
+
+    val reason: String? get() = (step as? OrderHelpStep.Words)?.reason ?: (step as? OrderHelpStep.Items)?.reason
 }
 
 /**
@@ -89,6 +97,26 @@ class OrderHelpViewModel
             _ui.update { it.copy(step = OrderHelpStep.Words(reason), problem = null) }
         }
 
+        fun pickItems(reason: String) {
+            rest()
+            _ui.update { it.copy(step = OrderHelpStep.Items(reason), problem = null) }
+        }
+
+        fun missing(
+            lineId: String,
+            count: Int,
+        ) = _ui.update { it.copy(missing = it.missing + (lineId to count), problem = null) }
+
+        /** What was missing, chosen from what was brought; their own words may stay out. */
+        fun sendMissing(
+            orderId: String,
+            ask: Boolean,
+        ) {
+            val reason = (_ui.value.step as? OrderHelpStep.Items)?.reason ?: return
+            val items = _ui.value.missing.filterValues { it > 0 }.map { LeaveOutLine(it.key, it.value) }.ifEmpty { return }
+            post(orderId, OrderHelpRequest(reason, _ui.value.own.trim().ifEmpty { null }, ask, items))
+        }
+
         /** Back from the words to the choices. */
         fun back() {
             if (_ui.value.busy == null) open()
@@ -102,7 +130,7 @@ class OrderHelpViewModel
 
         fun type(words: String) =
             _ui.update { ui ->
-                val reason = (ui.step as? OrderHelpStep.Words)?.reason ?: return@update ui
+                val reason = ui.reason ?: return@update ui
                 ui.copy(typed = ui.typed + (reason to words.take(MOST_WORDS)), problem = null)
             }
 
@@ -115,6 +143,14 @@ class OrderHelpViewModel
             // To a question only the answer goes along: the server puts the reason's own words before it.
             val typed = _ui.value.own.trim()
             val words = (if (reason.question != null && typed.isNotEmpty()) typed else reason.words ?: typed).ifEmpty { return }
+            post(orderId, OrderHelpRequest(reason.key, words, ask))
+        }
+
+        private fun post(
+            orderId: String,
+            request: OrderHelpRequest,
+        ) {
+            val ask = request.ask
             run(
                 orderId,
                 if (ask) OrderHelpDto.ASK_REFUND else OrderHelpDto.TELL_SHOP,
@@ -122,9 +158,9 @@ class OrderHelpViewModel
                 done = { order ->
                     // Asked: the page itself says how it stands. Told: that is all there is to it.
                     val told = OrderHelpStep.Told(order.help?.toldLine ?: "${order.businessName} has your note")
-                    _ui.update { it.copy(step = told.takeUnless { ask }, typed = if (ask) emptyMap() else it.typed) }
+                    _ui.update { it.copy(step = told.takeUnless { ask }, typed = if (ask) emptyMap() else it.typed, missing = emptyMap()) }
                 },
-            ) { orders.askHelp(orderId, OrderHelpRequest(reason.key, words, ask)) }
+            ) { orders.askHelp(orderId, request) }
         }
 
         fun takeBack(orderId: String) =

@@ -198,15 +198,32 @@ private fun ShownPhoto(
     photo: DeliveryPhotoDto,
     timezone: String?,
 ) {
+    DeliveryPhotoImage(photo.photoUrl, "The photo of your order at the door", "orderDeliveryPhoto.image")
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        wholeWords(photo.proof, timezone).forEach { Text(it, color = commercePalette.text, fontSize = 15.sp, lineHeight = 21.sp) }
+        photo.nearText?.let {
+            Text(it, color = commercePalette.text, fontSize = 15.sp, modifier = Modifier.testTag("orderDeliveryPhoto.near"))
+        }
+    }
+    photo.place?.let { Spot(it) }
+}
+
+/** A photo by a link that ends: in memory only, and large on a tap. */
+@Composable
+internal fun DeliveryPhotoImage(
+    url: String,
+    label: String,
+    tag: String,
+) {
     val context = LocalContext.current
     var large by remember { mutableStateOf(false) }
     val request =
-        remember(photo.photoUrl) {
-            ImageRequest.Builder(context).data(photo.photoUrl).diskCachePolicy(CachePolicy.DISABLED).crossfade(true).build()
+        remember(url) {
+            ImageRequest.Builder(context).data(url).diskCachePolicy(CachePolicy.DISABLED).crossfade(true).build()
         }
     SubcomposeAsyncImage(
         model = request,
-        contentDescription = "The photo of your order at the door",
+        contentDescription = label,
         contentScale = ContentScale.Fit,
         loading = { Shimmer(width = 328.dp, height = 320.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) },
         error = {
@@ -223,17 +240,10 @@ private fun ShownPhoto(
                 .heightIn(max = 460.dp)
                 .clip(RoundedCornerShape(Radii.lg))
                 .clickable(role = Role.Button, onClickLabel = "Open it large") { large = true }
-                .testTag("orderDeliveryPhoto.image"),
+                .testTag(tag),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        wholeWords(photo.proof, timezone).forEach { Text(it, color = commercePalette.text, fontSize = 15.sp, lineHeight = 21.sp) }
-        photo.nearText?.let {
-            Text(it, color = commercePalette.text, fontSize = 15.sp, modifier = Modifier.testTag("orderDeliveryPhoto.near"))
-        }
-    }
-    photo.place?.let { Spot(it) }
     if (large) {
-        MediaViewerDialog(listOf(PostMediaItem("door", PostMediaKind.Image, photo.photoUrl)), startIndex = 0, onDismiss = { large = false })
+        MediaViewerDialog(listOf(PostMediaItem(tag, PostMediaKind.Image, url)), startIndex = 0, onDismiss = { large = false })
     }
 }
 

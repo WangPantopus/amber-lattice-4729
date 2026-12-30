@@ -10,15 +10,28 @@ import app.pantopus.android.data.api.models.orders.LeaveOutRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
+import app.pantopus.android.data.api.models.orders.SealPhotoDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.OrderDeliveryApi
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** One request for one photo with one number: sent again after a lost answer, it changes nothing. */
+class PackedPhoto(
+    val requestId: String,
+    val orderId: String,
+    val number: String,
+    val jpeg: ByteArray,
+    /** The order's step, and how often something had been left out, on the screen it was taken from. */
+    val seen: Int,
+    val leftOut: Int,
+)
 
 /** Orders a shop brings itself. Nothing here keeps or logs what it carries: where a customer lives is in the answer alone. */
 @Singleton
@@ -60,10 +73,37 @@ open class OrderDeliveryRepository
                     photo.latitude?.let { "latitude" to it.toString() },
                     photo.longitude?.let { "longitude" to it.toString() },
                     photo.accuracyM?.let { "accuracy_m" to it.toString() },
-                ).associate { (name, value) -> name to value.toRequestBody("text/plain".toMediaType()) }
-            val part = MultipartBody.Part.createFormData("photo", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
-            return safeApiCall { api.sendPhoto(photo.businessId, photo.orderId, fields, part).order }
+                )
+            return safeApiCall { api.sendPhoto(photo.businessId, photo.orderId, parts(fields), part(jpeg)).order }
         }
+
+        open suspend fun ownSeal(orderId: String): NetworkResult<SealPhotoDto> = safeApiCall { api.ownSeal(orderId) }
+
+        open suspend fun seal(
+            businessId: String,
+            orderId: String,
+        ): NetworkResult<SealPhotoDto> = safeApiCall { api.seal(businessId, orderId) }
+
+        /** What was packed, and the number of the seal it was closed with. */
+        open suspend fun sendSeal(
+            businessId: String,
+            packed: PackedPhoto,
+        ): NetworkResult<BusinessOrderDto> {
+            val fields =
+                listOf(
+                    "client_request_id" to packed.requestId,
+                    "number" to packed.number,
+                    "seen" to packed.seen.toString(),
+                    "seen_left_out" to packed.leftOut.toString(),
+                )
+            return safeApiCall { api.sendSeal(businessId, packed.orderId, parts(fields), part(packed.jpeg)).order }
+        }
+
+        private fun parts(fields: List<Pair<String, String>>): Map<String, RequestBody> =
+            fields.associate { (name, value) -> name to value.toRequestBody("text/plain".toMediaType()) }
+
+        private fun part(jpeg: ByteArray): MultipartBody.Part =
+            MultipartBody.Part.createFormData("photo", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
 
         open suspend fun people(businessId: String): NetworkResult<List<DeliveryPersonDto>> =
             safeApiCall { api.people(businessId).people.orEmpty() }

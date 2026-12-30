@@ -15,12 +15,14 @@ import app.pantopus.android.data.api.models.orders.LeaveOutRefundDto
 import app.pantopus.android.data.api.models.orders.LeaveOutRequest
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.data.api.models.orders.SealPhotoDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomeLocationProof
 import app.pantopus.android.data.orders.AtDoor
 import app.pantopus.android.data.orders.DeliveryPhotos
 import app.pantopus.android.data.orders.OrderDeliveryRepository
+import app.pantopus.android.data.orders.PackedPhoto
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.WaitingPhoto
 import app.pantopus.android.data.orders.commerceProblem
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.ceil
@@ -97,6 +100,8 @@ data class OrderDeliveryUi(
     val leaving: LeavingOut = LeavingOut(),
     /** Taken just now, and not marked as delivered yet. */
     val door: DoorPhoto? = null,
+    /** What was packed, taken just now, and the number of its seal. */
+    val sealing: Sealing? = null,
     /** Photos of the door that the server doesn't have yet, by order, and the one on its way. */
     val photos: Map<String, WaitingPhoto> = emptyMap(),
     val sendingPhoto: String? = null,
@@ -122,23 +127,81 @@ data class TicketDeliveryActions(
     val dropPhoto: () -> Unit = {},
     /** The photo it was left at the door with. */
     val openPhoto: suspend () -> NetworkResult<DeliveryPhotoDto> = { NetworkResult.Failure(NetworkError.NotFound) },
+    /** A photo of what is packed, and the number of the seal. */
+    val seal: () -> Unit = {},
+    val openSeal: suspend () -> NetworkResult<SealPhotoDto> = { NetworkResult.Failure(NetworkError.NotFound) },
 )
+
+/** What the camera was opened for. The phone may close the app behind it, so this is kept: never where anybody lives. */
+data class CameraFor(
+    val seals: Boolean,
+    val of: AtDoor,
+    val customer: String,
+    /** How often something had been left out of it. */
+    val leftOut: Int,
+    /** The number of the seal they have to say something of at the door. */
+    val toCheck: String?,
+) {
+    fun kept(): ArrayList<String> =
+        arrayListOf(
+            "$seals",
+            of.orderId,
+            of.orderNumber,
+            "${of.rev}",
+            "${of.trip}",
+            of.by.orEmpty(),
+            customer,
+            "$leftOut",
+            toCheck.orEmpty(),
+        )
+
+    companion object {
+        fun of(kept: List<String>?): CameraFor? =
+            kept?.let {
+                runCatching {
+                    val next = it.iterator()
+                    CameraFor(
+                        seals = next.next().toBoolean(),
+                        of = AtDoor(next.next(), next.next(), next.next().toInt(), next.next().toInt(), next.next().ifEmpty { null }),
+                        customer = next.next(),
+                        leftOut = next.next().toInt(),
+                        toCheck = next.next().ifEmpty { null },
+                    )
+                }.getOrNull()
+            }
+    }
+}
+
+/** A photo of what was packed, in memory until the server has it with its number. */
+class Sealing(
+    val shot: CameraFor,
+    val jpeg: ByteArray,
+    val number: String = "",
+    /** The request's own, for this photo with this number: another choice is another request. */
+    val requestId: String = UUID.randomUUID().toString(),
+    val sending: Boolean = false,
+    val problem: String? = null,
+) {
+    override fun toString(): String = "Sealing(hidden)"
+}
 
 /** A photo of an order at the door, in memory until it is marked as delivered. */
 class DoorPhoto(
-    val of: AtDoor,
-    val customer: String,
+    val shot: CameraFor,
     val jpeg: ByteArray,
     val takenAt: Long,
     val spot: DoorSpot = DoorSpot.NotAsked,
+    /** How the seal is, for one that left with a seal. */
+    val seal: String? = null,
     val saving: Boolean = false,
     val problem: String? = null,
 ) {
     fun with(
         spot: DoorSpot = this.spot,
+        seal: String? = this.seal,
         saving: Boolean = this.saving,
         problem: String? = this.problem,
-    ) = DoorPhoto(of, customer, jpeg, takenAt, spot, saving, problem)
+    ) = DoorPhoto(shot, jpeg, takenAt, spot, seal, saving, problem)
 
     override fun toString(): String = "DoorPhoto(hidden)"
 }
@@ -181,6 +244,11 @@ class BusinessOrderDeliveryViewModel
         private val _notices = MutableSharedFlow<OrdersNotice>(extraBufferCapacity = 4)
         val notices: SharedFlow<OrdersNotice> = _notices.asSharedFlow()
 
+        private val _cameras = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** Open the phone's camera now; what for is kept here. */
+        val cameras: SharedFlow<Unit> = _cameras.asSharedFlow()
+
         /** Sent without an answer, by order: for as long as this screen is there. What it leaves behind, the server finishes. */
         private val unsettled = mutableMapOf<String, SentLeaveOut>()
         private var priceJob: Job? = null
@@ -218,13 +286,18 @@ class BusinessOrderDeliveryViewModel
             val byId = open.associateBy { it.id }
             queue = byId
             val before = _ui.value.asked
-            val photoOf = _ui.value.door?.of
+            val photoOf = (_ui.value.door?.shot ?: _ui.value.sealing?.shot)?.of
             _ui.update { ui ->
                 val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.delivery?.rev == shown.rev }
-                val door = ui.door?.takeIf { it.saving || byId[it.of.orderId]?.delivery?.rev == it.of.rev }
-                ui.copy(addresses = kept, asked = ui.asked.takeUnless { hasMoved(it, byId, ui) }, door = door)
+                val door = ui.door?.takeIf { it.saving || byId[it.shot.of.orderId]?.delivery?.rev == it.shot.of.rev }
+                val sealing =
+                    ui.sealing?.takeIf {
+                        val now = byId[it.shot.of.orderId]?.delivery
+                        it.sending || now?.rev == it.shot.of.rev && now.leftOut.orEmpty().size == it.shot.leftOut
+                    }
+                ui.copy(addresses = kept, asked = ui.asked.takeUnless { hasMoved(it, byId, ui) }, door = door, sealing = sealing)
             }
-            if (photoOf != null && _ui.value.door == null) say(movedWords(photoOf.orderNumber))
+            if (photoOf != null && _ui.value.door == null && _ui.value.sealing == null) say(movedWords(photoOf.orderNumber))
             if (before != null && _ui.value.asked == null) {
                 say(
                     movedWords(byId[before.orderId]?.orderNumber ?: "This order"),
@@ -327,13 +400,15 @@ class BusinessOrderDeliveryViewModel
             why: String? = null,
             how: String? = null,
             by: DeliveryPersonDto? = null,
+            seal: String? = null,
         ) {
             if (order.id in _ui.value.working) return
+            val sent = DeliveryStepRequest(step, seen, by?.id, why, how, seal)
             _ui.update { it.copy(working = it.working + order.id) }
             viewModelScope.launch {
                 // Also when the screen is left meanwhile: it left, or it didn't.
                 val result =
-                    withContext(NonCancellable) { deliveries.move(businessId, order.id, DeliveryStepRequest(step, seen, by?.id, why, how)) }
+                    withContext(NonCancellable) { deliveries.move(businessId, order.id, sent) }
                 when (result) {
                     is NetworkResult.Success -> {
                         // Handed to somebody else, or over: this person needs the address no longer.
@@ -353,7 +428,7 @@ class BusinessOrderDeliveryViewModel
                     is NetworkResult.Failure ->
                         refused(
                             order,
-                            DeliveryStepRequest(step, seen, by?.id, why, how),
+                            sent,
                             by?.firstName,
                             result.error,
                         )
@@ -379,54 +454,104 @@ class BusinessOrderDeliveryViewModel
             say(error.commerceProblem(FAILED).message, bad = error.code != CONFLICT)
         }
 
-        // ---- left at the door ----
-
-        /** The camera opens; the phone may close the app behind it, so which order it is for is kept. */
-        fun atDoor(asked: AskedDelivery) {
-            val order = queue[asked.orderId] ?: return
-            opened(AtDoor(order.id, order.orderNumber, asked.rev, order.delivery?.trips ?: 0, order.delivery?.by?.id), nameOf(order))
-            _ui.update { it.copy(asked = null) }
-        }
-
-        /** Another photo of the same door. */
-        fun again() {
-            _ui.value.door?.let { opened(it.of, it.customer) }
-        }
-
-        private fun opened(
-            door: AtDoor,
-            customer: String,
+        /** The camera opens, for the door or for what is packed. */
+        fun camera(
+            order: BusinessOrderDto,
+            rev: Int,
+            seals: Boolean = false,
         ) {
-            savedStateHandle[DOOR] = arrayListOf(door.orderId, door.orderNumber, "${door.rev}", "${door.trip}", door.by.orEmpty(), customer)
+            val delivery = order.delivery ?: return
+            val of = AtDoor(order.id, order.orderNumber, rev, delivery.trips, delivery.by?.id)
+            val toCheck = delivery.seal?.takeIf { it.isToCheck }?.number
+            savedStateHandle[CAMERA] = CameraFor(seals, of, nameOf(order), delivery.leftOut.orEmpty().size, toCheck).kept()
+            _ui.update { it.copy(asked = null) }
+            _cameras.tryEmit(Unit)
+        }
+
+        /** Another photo of the same. */
+        fun again() {
+            savedStateHandle[CAMERA] = (_ui.value.door?.shot ?: _ui.value.sealing?.shot ?: return).kept()
+            _cameras.tryEmit(Unit)
         }
 
         /** Made small enough to send, without anything the camera wrote into it; the camera's own file goes. */
         fun taken(file: File) {
-            val kept = savedStateHandle.get<ArrayList<String>>(DOOR)?.takeIf { it.size == DOOR_PARTS }
-            if (kept == null) {
+            val shot = CameraFor.of(savedStateHandle.get<ArrayList<String>>(CAMERA))
+            if (shot == null) {
                 file.delete()
                 return
             }
-            // A doorstep often has no signal: nothing is asked for here. The queue, once it is there, says whether the order moved.
-            val (orderId, orderNumber) = kept
-            val (rev, trip, by) = kept.drop(2)
-            val door = AtDoor(orderId, orderNumber, rev.toInt(), trip.toInt(), by.ifEmpty { null })
             viewModelScope.launch {
                 val jpeg =
                     withContext(Dispatchers.IO) {
                         runCatching { ListingPhotoProcessor.uploadData(file.readBytes()) }.getOrNull().also { file.delete() }
                     }
-                val now = queue[door.orderId]
+                // A doorstep often has no signal: nothing is asked for here. The queue, once it is there, says whether the order moved.
+                val now = queue[shot.of.orderId]
                 when {
                     jpeg == null -> say("That photo couldn't be read. Take it again.", bad = true)
-                    now != null && now.delivery?.rev != door.rev -> {
-                        _ui.update { it.copy(door = null) }
-                        say(movedWords(door.orderNumber))
+                    now != null && now.delivery?.rev != shot.of.rev -> {
+                        _ui.update { it.copy(door = null, sealing = null) }
+                        say(movedWords(shot.of.orderNumber))
                     }
-                    else -> _ui.update { it.copy(door = DoorPhoto(door, kept.last(), jpeg, System.currentTimeMillis())) }
+                    shot.seals -> _ui.update { it.copy(sealing = Sealing(shot, jpeg, it.sealing?.number.orEmpty())) }
+                    else -> _ui.update { it.copy(door = DoorPhoto(shot, jpeg, System.currentTimeMillis())) }
                 }
             }
         }
+
+        // ---- packed and sealed ----
+
+        fun closeSealing() = _ui.update { if (it.sealing?.sending == true) it else it.copy(sealing = null) }
+
+        /** As it stands on the seal. Another number is another request. */
+        fun sealNumber(typed: String) {
+            val number = typed.uppercase(Locale.US).filter { it in SEAL_LETTERS }.take(MOST_OF_A_SEAL)
+            _ui.update { ui ->
+                val now = ui.sealing?.takeIf { !it.sending && it.number != number } ?: return@update ui
+                ui.copy(sealing = Sealing(now.shot, now.jpeg, number))
+            }
+        }
+
+        fun sendSeal() {
+            val now = _ui.value.sealing ?: return
+            if (now.sending || now.number.isEmpty()) return
+            val packed = PackedPhoto(now.requestId, now.shot.of.orderId, now.number, now.jpeg, now.shot.of.rev, now.shot.leftOut)
+            _ui.update { it.copy(sealing = now.but(sending = true)) }
+            viewModelScope.launch {
+                when (val result = withContext(NonCancellable) { deliveries.sendSeal(businessId, packed) }) {
+                    is NetworkResult.Success -> {
+                        _ui.update { it.copy(sealing = null) }
+                        _changed.emit(result.data)
+                        say("${now.shot.of.orderNumber} is sealed with ${result.data.delivery?.seal?.number ?: now.number}.")
+                    }
+                    is NetworkResult.Failure -> notSealed(now, result.error)
+                }
+            }
+        }
+
+        private suspend fun notSealed(
+            now: Sealing,
+            error: NetworkError,
+        ) {
+            val problem = error.commerceProblem(FAILED)
+            val refused = (error.code ?: 0).let { it in REFUSALS && it != TIMED_OUT }
+            val moved = refused && problem.code == MOVED_ON
+            if (refused) readAgain(now.shot.of.orderId)?.let { _changed.emit(it) }
+            _ui.update { it.copy(sealing = if (moved) null else now.but(problem = if (refused) problem.message else LOST)) }
+            if (moved) say(movedWords(now.shot.of.orderNumber))
+        }
+
+        private fun Sealing.but(
+            sending: Boolean = false,
+            problem: String? = null,
+        ) = Sealing(shot, jpeg, number, requestId, sending, problem)
+
+        suspend fun seal(orderId: String): NetworkResult<SealPhotoDto> = deliveries.seal(businessId, orderId)
+
+        // ---- left at the door ----
+
+        fun saySeal(said: String) = _ui.update { it.copy(door = it.door?.with(seal = said)) }
 
         fun closeDoor() = _ui.update { if (it.door?.saving == true) it else it.copy(door = null) }
 
@@ -463,11 +588,11 @@ class BusinessOrderDeliveryViewModel
         /** Kept on this phone and on its way: the ticket shows how far it is. */
         fun markAtDoor() {
             val door = _ui.value.door ?: return
-            if (door.saving) return
+            if (door.saving || door.shot.toCheck != null && door.seal == null) return
             _ui.update { it.copy(door = door.with(saving = true, problem = null)) }
             viewModelScope.launch {
                 val place = (door.spot as? DoorSpot.Shared)?.let { Triple(it.latitude, it.longitude, it.accuracyM) }
-                val kept = photos.keep(businessId, door.of, door.jpeg, door.takenAt, place)
+                val kept = photos.keep(businessId, door.shot.of, door.jpeg, door.takenAt, place, door.seal)
                 _ui.update { it.copy(door = if (kept) null else door.with(problem = NO_ROOM)) }
             }
         }
@@ -575,9 +700,10 @@ class BusinessOrderDeliveryViewModel
             const val PRICE_AFTER_MS = 250L
             val REFUSALS = 400..499
 
-            /** Which order the camera was opened for, and at which step. */
-            const val DOOR = "door"
-            const val DOOR_PARTS = 6
+            /** What the camera was opened for. */
+            const val CAMERA = "camera"
+            const val MOST_OF_A_SEAL = 20
+            val SEAL_LETTERS = ('A'..'Z') + ('0'..'9') + '-'
             const val EXACT_ENOUGH_M = 100.0
             const val TOO_ROUGH = "Place not shared: your phone knows only roughly where it is. The photo counts without it."
             const val STILL_THERE_MS = 3 * 60_000L
