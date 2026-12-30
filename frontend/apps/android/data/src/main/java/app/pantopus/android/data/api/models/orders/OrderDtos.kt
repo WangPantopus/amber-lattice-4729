@@ -232,12 +232,12 @@ data class BusinessOrderDto(
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */
     @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
+    /** The punch-card reward the customer used on it, for who may refund. A live message leaves it out. */
+    @Json(name = "reward_back") val rewardBack: RewardBackDto? = null,
     /** Its customer asks for the money back, or left a note. */
     @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
     /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
     @Json(name = "returned_note") val returnedNote: String? = null,
-    /** The punch-card reward the customer used on it, for who may refund. A live message leaves it out. */
-    @Json(name = "reward_back") val rewardBack: RewardBackDto? = null,
 ) {
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
