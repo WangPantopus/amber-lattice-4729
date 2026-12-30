@@ -434,7 +434,14 @@ async function applyDetails(day, booking, who, details) {
   mustBeTaking(day);
   // What the crew asked goes on: only the sharing is said anew here, for this address.
   const asked = details.proposal === undefined ? {} : { proposal: asks.carried(booking, details.proposal?.share_address === true, !details.address_key || details.address_key === booking.address_key) };
-  const placed = await transition(booking, [booking.status], { ...details, ...asked, ...await placeFor(day, { ...booking, ...details }, { hasPlace: rules.ASKING.includes(booking.status) }) });
+  const place = await placeFor(day, { ...booking, ...details }, { hasPlace: rules.ASKING.includes(booking.status) });
+  // A place from the line is kept for a day, however often its home scans the code or sends the form again: others wait behind it.
+  if (['price_offered', 'price_pending'].includes(place.status) && await offeredFromLine([booking.id])) {
+    const sooner = (...times) => times.filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+    if (place.quote_expires_at) place.quote_expires_at = sooner(place.quote_expires_at, booking.quote_expires_at, answerBy(day, WAITLIST_ANSWER_HOURS));
+    if (place.reply_due_at) place.reply_due_at = sooner(place.reply_due_at, booking.reply_due_at);
+  }
+  const placed = await transition(booking, [booking.status], { ...details, ...asked, ...place });
   await afterPlaced(day, placed, { actorUserId: who.userId || null });
   return placed;
 }
@@ -656,29 +663,39 @@ async function release(bookingId, userId, body = {}) {
   return released;
 }
 
-/** Spots that opened go to the homes that waited longest: each gets its price, or asks the crew for one. */
+/**
+ * Spots that opened go to the homes that waited longest: each gets its price, or asks the crew for one.
+ *
+ * One home at a time, and everything is read anew for each: first the line, then who was asked from it, then who has a place. So two that look at
+ * once never ask two homes about one spot: whoever loses the first in line finds it among those that were asked, and stops.
+ */
 async function offerSpots(dayId) {
-  const day = await store.getDay(dayId);
-  if (!day || !isTaking(day)) return 0;
-  const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
-    .order('created_at').limit(rules.CAPACITY.max);
-  if (error) throw store.unavailable('waitlist', error);
-  if (!waiting?.length) return 0;
-  const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
-  if (askingError) throw store.unavailable('waitlist_asking', askingError);
-  let free = day.capacity - await committedCount(day.id) - await offeredFromLine(asking.map((b) => b.id));
+  const passed = new Set();
   let offered = 0;
-  for (const booking of waiting || []) {
-    if (free <= 0) break;
+  /* eslint-disable no-await-in-loop -- each step stands on what the one before left */
+  for (let left = 3 * rules.CAPACITY.max; left > 0; left -= 1) {
+    const day = await store.getDay(dayId);
+    if (!day || !isTaking(day)) return offered;
+    const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
+      .order('created_at').order('id').limit(rules.CAPACITY.max + passed.size);
+    if (error) throw store.unavailable('waitlist', error);
+    const next = waiting.find((b) => !passed.has(b.id));
+    if (!next) return offered;
+    const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
+    if (askingError) throw store.unavailable('waitlist_asking', askingError);
+    const asked = await offeredFromLine(asking.map((b) => b.id));
+    if (day.capacity - asked - await committedCount(day.id) <= 0) return offered;
     try {
-      const placed = await transition(booking, ['waitlisted'], await placeFor(day, booking, { spotOpened: true })); // eslint-disable-line no-await-in-loop
-      await afterPlaced(day, placed, { spotOpened: true }); // eslint-disable-line no-await-in-loop
-      free -= 1;
-      offered += 1;
+      const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
+      offered += placed.status === 'waitlisted' ? 0 : 1;
+      if (placed.status === 'waitlisted') passed.add(next.id);
+      else await afterPlaced(day, placed, { spotOpened: true });
     } catch (err) {
-      logger.warn('crewDay.waitlist_home_skipped', { bookingId: booking.id, error: err.message });
+      // Somebody else asked it, or it just changed: looked at again. Any other fault is its own, and the next in line has its turn.
+      if (err.code !== 'CHANGED') { passed.add(next.id); logger.warn('crewDay.waitlist_home_skipped', { bookingId: next.id, error: err.message }); }
     }
   }
+  /* eslint-enable no-await-in-loop */
   return offered;
 }
 
