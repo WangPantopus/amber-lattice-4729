@@ -32,6 +32,8 @@ const notices = require('./notices');
 const interest = require('./interest');
 const paidRoutes = require('./paidRoutes');
 
+const pool = () => require('./pool');
+
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
 const nowIso = () => new Date().toISOString();
@@ -350,6 +352,7 @@ async function waitingFor(businessUserId) {
   const offersOf = require('./offers');
   const [rows, keys, offers, again] = await Promise.all([interest.rowsOf(everyone.map((r) => r.id)), interest.keysOf(everyone), offersOf.rowsOf(everyone.map((r) => r.id)), offersOf.askedAgain(everyone.map((r) => r.id))]);
   // For each offer of its own that still runs: how many homes of that street and around it really fit it (./fits.js).
+  const [works, inPool] = [await offersOf.worksFor([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), await paidRoutes.view('crew')), pool().takesPart(businessUserId)];
   const fitting = await offersOf.fitting([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), everyone, rows, keys);
   return [...named.data.map((request) => [{ request, meters: null }]), ...byStreet(open).slice(0, 30)].map((street) => {
     const { request: r, meters } = street[0];
@@ -375,7 +378,7 @@ async function waitingFor(businessUserId) {
       fit_text: interest.fitText(asked.flatMap((o) => [o.pilot?.fit, ...(rows.get(String(o.id)) || []).map((row) => row.fit)]), r.service), offer_from: offersOf.firstDates(r),
       any_crew: meters !== null, homes: interest.band(here.size), homes_text: interest.bandText(here.size),
       // Only whether there is room for an offer: a crew never learns that another sent one, or its price.
-      my_offer: mine && { ...offersOf.forItsCrew(mine, place), fits_text: fitting.get(String(mine.id)) || null }, asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by), detail: detail.filter(Boolean).join(' '),
+      my_offer: mine && { ...offersOf.forItsCrew(mine, place), fits_text: fitting.get(String(mine.id)) || null, ...(works.get(String(mine.id)) || {}) }, asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by) && (inPool || !asked.some((o) => pool().isPooled(o))), detail: detail.filter(Boolean).join(' '),
       // While the crew sets up the day for it.
       setup_note: [told, notes ? `They said: \u201C${notes}\u201D` : null].filter(Boolean).join(' '),
       // Where a day would start from: the street, to the nearest hundred meters or so, never the house.
@@ -450,7 +453,19 @@ async function answerFrom(day) {
   const answered = await answeredBy(day);
   const joined = await interest.rowsOf([...answered.keys()]);
   const told = new Set([...answered.values()].map((request) => String(request.created_by)));
+  const { data: fromOffer, error: unread } = await supabaseAdmin.from('CrewDayProposal').select('id').eq('crew_day_id', day.id).limit(1).maybeSingle();
+  if (unread) throw store.unavailable('request_offer', unread);
   for (const request of answered.values()) {
+    // A pooled street isn't used up by a day (./pool.js): it stays open, and whoever asked hears of the day like everybody else.
+    if (pool().isPooled(request)) {
+      // A day that came from an offer there tells its own street, with other words for whoever said yes (./offers.js).
+      if (fromOffer) continue; // eslint-disable-line no-continue
+      for (const id of new Set([request.created_by, ...joined.get(String(request.id)).filter((one) => interest.suits(one, day)).map((one) => one.user_id)].filter(Boolean).map(String))) {
+        // eslint-disable-next-line no-await-in-loop
+        if (!await blockService.isBlocked(id, day.business_user_id)) await notices.interestAnswered(request, day, id).catch(() => {});
+      }
+      continue; // eslint-disable-line no-continue
+    }
     // eslint-disable-next-line no-await-in-loop
     const { data, error } = await supabaseAdmin.from('CrewDay').update({ status: 'offer_ready', fulfilled_by: day.id, review_note: null, reviewed_at: nowIso(), updated_at: nowIso() })
       .eq('id', request.id).eq('status', 'requested').select('*').maybeSingle();
@@ -505,6 +520,11 @@ async function withdraw(requestId, userId) {
   if (!request || String(request.created_by) !== String(userId)) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that request.");
   if (await handOn(request)) return { withdrawn: true };
   const started = [request.fulfilled_by, ...((await storiesOf([request.id])).get(String(request.id)).started.values())];
+  // Offers to a pool belong to the street: they go to another request of it, with every yes they have.
+  if (pool().isPooled(request)) {
+    const [, next] = await pool().street(request);
+    if (next) await supabaseAdmin.from('CrewDayProposal').update({ request_id: next.id, updated_at: nowIso() }).eq('request_id', request.id);
+  }
   const { error } = await supabaseAdmin.from('CrewDay').delete().eq('id', request.id).eq('kind', 'request');
   if (error) throw store.unavailable('request_withdraw', error);
   if (request.status === 'requested') {
@@ -533,6 +553,7 @@ async function handOn(request) {
   if (error || !data) throw store.unavailable('request_hand_on', error || new Error('it changed'));
   await supabaseAdmin.from('CrewDayInterest').delete().eq('id', next.id);
   await supabaseAdmin.from('CrewDayInterest').delete().eq('request_id', request.id).eq('user_id', request.created_by);
+  await pool().forget(request.id, request.created_by);
   return true;
 }
 
@@ -652,18 +673,38 @@ async function page(requestId, userId) {
   return { role: starter ? 'starter' : 'joined', request: (await pages([request], userId)).get(String(request.id)) };
 }
 
+/** The same way in a pool: nobody chooses for the street, and it isn't over when one day opens. */
+function poolSteps(steps, offers) {
+  const [yes, open] = [offers.some((o) => o.works), offers.some((o) => o.status === 'opened')];
+  const all = [...steps.slice(0, 3).map((step) => ({ title: step.title, text: step.text, done: step.state === 'done' })), { title: 'You say what works', text: yes ? 'You did. Change it any time.' : 'As many days as you like', done: yes }, { title: 'A crew opens its day', text: open ? 'One is open' : 'We tell you', done: open }, { title: 'You confirm, if you like', text: 'The day, the work, the total and your card', done: false }];
+  if (offers.length) all[2] = { ...all[2], text: count(offers.filter((o) => o.status === 'pending').length, 'offer'), done: true };
+  const now = all.findIndex((step) => !step.done);
+  return all.map(({ title, text }, i) => ({ title, text, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
+}
+
 /** These requests as this person reads them, by id: whole for whoever asked, without the asker's own words for a home that joined. */
 async function pages(list, userId) {
   const offersOf = require('./offers');
   const ids = list.map((r) => r.id);
   const [rows, keys, offers, again, stories, dayOf, paid] = await Promise.all([interest.rowsOf(ids), interest.keysOf(list), offersOf.rowsOf(ids), offersOf.askedAgain(ids), storiesOf(ids), store.daysById(list.map((r) => r.fulfilled_by)), paidRoutes.view('household')]);
+  // In a pool a home reads every offer to its street, and its own yeses.
+  const pools = new Map();
+  for (const r of list.filter((one) => pool().isPooled(one))) {
+    /* eslint-disable no-await-in-loop -- a person's one or two streets */
+    const all = await pool().street(r);
+    const theirs = [...(await offersOf.rowsOf(all.map((one) => one.id))).values()].flat().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    offers.set(String(r.id), theirs);
+    pools.set(String(r.id), { homes: await pool().homesOf(all, userId), yeses: await pool().yesesTo(theirs.map((o) => o.id)), dayOfOffer: await store.daysById(theirs.map((o) => o.crew_day_id)) });
+    /* eslint-enable no-await-in-loop */
+  }
   const [facts, nos, untaxed] = await Promise.all([store.crewFacts([...list.map((r) => r.business_user_id), ...[...offers.values()].flat().map((o) => o.business_user_id)]), offersOf.lastNo(ids, offers), offersOf.untaxedOf([...offers.values()].flat())]);
   return new Map(list.map((r) => {
     const id = String(r.id);
     const starter = String(r.created_by) === String(userId);
     const own_ = rows.get(id).filter((row) => String(row.user_id) === String(userId));
-    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid, starterKey: keys.get(id) });
+    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid, starterKey: keys.get(id), pooled: pools.get(id) || null });
     const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
+    if (pools.has(id)) Object.assign(whole, { pool: { text: pool().EACH_TEXT }, answer_note: shown.some((o) => o.can.works) ? 'Say which days work for you, as many as you like.' : whole.answer_note, steps: poolSteps(whole.steps, shown) });
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];

@@ -201,6 +201,7 @@ router.post('/requests/:id/offers', verifyToken, answer('offer_send', async (req
 const chooses = (where, fn) => answer(`offer_${where}`, async (req) => requestPage(await fn(req.params.id, req.user.id, req.body || {}), req.user.id));
 router.post('/offers/:id/choose', verifyToken, chooses('choose', offers.choose));
 router.post('/offers/:id/change-mind', verifyToken, chooses('change_mind', offers.changeMind));
+router.post('/offers/:id/works', verifyToken, chooses('works', offers.works));
 router.post('/offers/:id/recommend', verifyToken, chooses('recommend', offers.recommend));
 router.post('/offers/:id/ask-again', verifyToken, chooses('ask_again', offers.askAgain));
 router.get('/offers/:id/calendar', verifyToken, answer('offer_calendar', (req) => offers.calendar(req.params.id, req.user.id)));
