@@ -536,7 +536,7 @@ export interface AdminCrewDayDuty {
   primary: AdminCrewDayOnDuty | null; backup: AdminCrewDayOnDuty | null; reserved: number; note: string | null; decide_by_text?: string | null; least_until_text?: string | null; text: string;
 }
 /** What has to be open before anything new that is paid: money, people, product. Each by itself, with what is missing. */
-export interface AdminCrewDayGate { key: string; open: boolean; reasons: string[] }
+export interface AdminCrewDayGate { key: string; open: boolean; reasons: string[]; /** The gate is open for homes on open days, but no day can be opened: why. */ no_new_day?: string | null }
 export interface AdminCrewDayList {
   duty?: AdminCrewDayDuty[] | null;
   tab: AdminCrewDayTab; counts: Record<Exclude<AdminCrewDayTab, 'payments'>, number> & { payments?: number }; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; /** To whom a case may be handed. */ staff?: AdminCrewDayPerson[]; summary: Record<string, number>;
