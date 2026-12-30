@@ -119,7 +119,7 @@ final class StorefrontPresenter {
     }
 
     private func open(itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        if let found = page.storefront?.item(itemId), found.canOrder, found.inStock {
+        if let found = page.storefront?.item(itemId), found.canOrder {
             item = found
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
