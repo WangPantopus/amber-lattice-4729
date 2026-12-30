@@ -190,7 +190,11 @@ struct CrewDayPageView: View {
                 .crewDaySection(.leading, 4 + index)
         }
         if isWaitingForHomes(day) { noHomes(day).crewDaySection(.leading, 20) }
-        if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed).crewDaySection(.trailing, 21) }
+        if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed) {
+            open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))
+        }
+        .crewDaySection(.trailing, 21)
+        }
         facts(day).crewDaySection(.trailing, 22)
         if let walkUps = day.walkUps, walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)

@@ -313,6 +313,7 @@ struct CrewDayProblemButton: View {
 struct CrewDayMoneyCard: View {
     let money: CrewDayMoneyDTO
     let isOn: Bool
+    let onStatement: @MainActor () -> Void
 
     private var real: [CrewDayRows.Row] {
         [
@@ -352,6 +353,7 @@ struct CrewDayMoneyCard: View {
             } else {
                 CrewDayRows(rows: real)
             }
+            CrewDayQuietButton(title: "See every dollar", perform: onStatement).accessibilityIdentifier("crewDay.money.statement")
         }
     }
 }

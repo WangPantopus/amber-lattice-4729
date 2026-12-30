@@ -73,6 +73,28 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/message-all", body: ["text": text])
     }
 
+    /// `GET /business/:id/results?before=`: how finished days went, for whoever may see money there.
+    static func results(businessId: String, before: String? = nil) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/results", query: before.map { ["before": $0] } ?? [:])
+    }
+
+    static func result(day id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/\(id)/result")
+    }
+
+    static func setCosts(day id: String, _ body: CrewDayOwnCostsBody) -> Endpoint {
+        Endpoint(method: .put, path: "\(base)/\(id)/own-costs", body: body)
+    }
+
+    static func statement(day id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/\(id)/statement")
+    }
+
+    /// The same as a file.
+    static func statementFile(day id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/\(id)/statement.csv", headers: ["Accept": "text/csv"])
+    }
+
     /// `PUT /:id/walk-ups`: whether homes may join on the day itself.
     static func walkUps(day id: String, isOn: Bool, spareMinutes: Int) -> Endpoint {
         Endpoint(method: .put, path: "\(base)/\(id)/walk-ups", body: WalkUps(on: isOn, spareMinutes: spareMinutes))

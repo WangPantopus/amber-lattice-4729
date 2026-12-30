@@ -31,6 +31,9 @@ public enum CrewDayRoute: Hashable, Sendable {
     case crewHome(homeId: String, opens: CrewDayHomeOpening? = nil, hidesMoney: Bool = false)
     case newDay(businessId: String, start: CrewDayStart)
     case editDay(businessId: String, dayId: String)
+    /// How finished days went, opened on one of them; and every dollar of one day.
+    case results(businessId: String, dayId: String? = nil)
+    case statement(businessId: String, dayId: String)
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
 }
@@ -163,6 +166,12 @@ struct CrewDayScreen: View {
                 .environment(\.mainButtonKind, .business)
         case let .editDay(businessId, dayId):
             CrewDayFormView(businessId: businessId, editing: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .results(businessId, dayId):
+            CrewDayResultsView(businessId: businessId, dayId: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .statement(businessId, dayId):
+            CrewDayStatementView(businessId: businessId, dayId: dayId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         case let .calendarCheck(businessId, offerId):
             CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
