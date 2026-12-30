@@ -10,8 +10,10 @@ import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
+import EconomicsLink, { CaseMinutes } from './AdminEconomics';
 import Exposure from './AdminExposure';
 import PayoutsLink from './AdminPayouts';
+import HoldProof from './AdminProof';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -67,6 +69,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">{open ? 'First decision' : 'Closed'}: {!charged && !visit.refunded_cents && visit.problem.resolution === 'partial_refund' ? 'price lowered' : visit.problem.resolution.replace('_', ' ')}</p>}</div>}
       {hold && (hold.ended || hold.before_due ? <div className="mt-3"><StateCard tone="warn" title={hold.text} body={hold.ended ? 'The household has to approve the payment again.' : 'That is before our deadline. After it, the household has to approve the payment again.'} /></div> : <p className="mt-3 text-sm leading-5 text-app-text-strong">{hold.text}.</p>)}
+      {(visit.proof || ['on_the_way', 'done'].includes(visit.status)) && <HoldProof visitId={visit.id} given={visit.proof} auto={visit.status === 'done'} />}
       {visit.payment_waits && <div className="mt-3"><StateCard tone={visit.payment_waits.unanswered ? 'warn' : 'info'} title={visit.payment_waits.text} body={visit.payment_waits.since_text} /></div>}
       {visit.case && <CaseFacts problem={{ ...visit.case, case_no: visit.case.case_no ?? visit.case_no, owner_text: null }} className="mt-3" />}
       {(visit.case?.can?.take || visit.case?.can?.hand_over || visit.case?.owner) && <CaseOwner visit={visit} staff={staff} onChange={onChange} />}
@@ -81,6 +84,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
         </div>
       )}
       <div className="mt-3 space-y-2">{visit.done_note && <p className="text-sm leading-5 text-app-text-strong">{visit.done_note}</p>}<Photos photos={visit.photos ?? []} label="Photo of the work" /><Photos photos={visit.problem_photos ?? []} label="Photo from the report" /></div>
+      <CaseMinutes visitId={visit.id} />
       </div>
       {(open || visit.can_refund) && (
         <div className="mt-3 space-y-3 border-t border-app-border pt-3 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
@@ -131,7 +135,7 @@ function CaseOwner({ visit, staff, onChange }: { visit: crewDays.AdminCrewDayVis
 
 const NUMBERS: [string, string, 'n' | 'money' | 'min'][] = [['invitations_opened', 'Invitations opened', 'n'], ['quotes_sent', 'Quotes', 'n'], ['reserved', 'Reserved', 'n'], ['jobs_done', 'Jobs done', 'n'], ['problems', 'Problems', 'n'], ['collected_cents', 'Collected', 'money'], ['fee_cents', 'Pantopus fee', 'money'], ['card_fees_cents', 'Card fees', 'money'], ['travel_minutes_saved', 'Crew travel saved', 'min'], ['support_minutes', 'Support time', 'min'], ['outreach_minutes', 'Outreach time', 'min']];
 
-type Queue = { problems: crewDays.AdminCrewDayVisit[]; /** Those nobody answered for a day. */ payments: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
+type Queue = { problems: crewDays.AdminCrewDayVisit[]; /** Those nobody answered for a day, and holds or notices a person has to look at. */ payments: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
 
 /** One line of the queue: what it is, by when, and where it is answered. */
 function QueueRow({ href, title, line, chip, tone, mark = null }: { href: string; title: string; line: string; chip: string | null; tone: crewDays.Tone; /** What comes before everything else here. */ mark?: string | null }) {
@@ -155,7 +159,8 @@ function QueueList({ queue }: { queue: Queue }) {
     <div className="space-y-6">
       {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.stop ? `Crew stopped: ${visit.stop.reason_text}` : visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={[visit.urgent ? 'Now' : null, visit.problem?.due_text ? `by ${visit.problem.due_text}` : null].filter(Boolean).join(', ').replace(/^b/, 'B') || null} tone="warn" mark={visit.hold_ends && (visit.hold_ends.ended || visit.hold_ends.before_due) ? `${visit.hold_ends.text}${visit.hold_ends.ended ? '' : ', before our deadline'}` : null}
         line={[visit.day_title, visit.case?.with_support ? 'asked us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null, visit.hold_ends && !visit.hold_ends.ended && !visit.hold_ends.before_due ? visit.hold_ends.text.replace(/^T/, 't') : null].filter(Boolean).join(', ')} />))}
-      {part('Payments not answered', payments.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`Payment, ${visit.who.name ?? 'no name'}`} chip={visit.payment_waits?.since_text ?? null} tone="warn" line={[visit.day_title, visit.payment_waits?.text].filter(Boolean).join('. ')} />))}
+      {part('Holds and notices to check', payments.filter((visit) => visit.proof).map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.proof?.untold ? "Home doesn't know the work is done" : 'Card hold'}, ${visit.who.name ?? 'no name'}`} chip={visit.proof?.sum?.ends_text ?? null} tone="warn" mark={visit.proof?.sum && visit.proof.sum.verdict !== 'covers' ? visit.proof.sum.text : null} line={[visit.day_title, visit.case_no].filter(Boolean).join(', ')} />))}
+      {part('Payments not answered', payments.filter((visit) => !visit.proof).map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`Payment, ${visit.who.name ?? 'no name'}`} chip={visit.payment_waits?.since_text ?? null} tone="warn" line={[visit.day_title, visit.payment_waits?.text].filter(Boolean).join('. ')} />))}
       {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
       {part('Homes that want a crew', asked.map((request) => <QueueRow key={request.id} href={matchHref(request.id)} title={`${request.title}, ${request.city}`} chip={request.next_update ? `${request.next_update.late ? 'Late: ' : ''}${request.next_update.text}` : null} tone={request.next_update?.late ? 'warn' : 'neutral'} line={request.crews_told ? `${request.crews_told} ${request.crews_told === 1 ? 'crew' : 'crews'} told` : 'No crew asked yet.'} />))}
     </div>
@@ -189,7 +194,7 @@ export default function AdminCrewDays() {
       const payments = problems.counts.payments ? (await crewDays.adminList('payments')).items as crewDays.AdminCrewDayVisit[] : [];
       if (asked.current !== mine) return;
       setList(problems);
-      setQueue({ problems: problems.items as Queue['problems'], payments: payments.filter((visit) => visit.payment_waits?.unanswered), waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
+      setQueue({ problems: problems.items as Queue['problems'], payments: payments.filter((visit) => visit.proof || visit.payment_waits?.unanswered), waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
       setProblem('');
     }).catch(failed);
   }, []);
@@ -226,6 +231,7 @@ export default function AdminCrewDays() {
           <div className="space-y-4">
             <Exposure />
             <PayoutsLink />
+            <EconomicsLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>
@@ -262,6 +268,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
       </Card>
       {day.status === 'pending_review' && <Card title="Open this day?"><div className="space-y-3"><Field label="Note to the crew" hint="Needed when you ask for changes.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><div className="flex gap-2.5"><button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('yes', () => crewDays.adminReview(day.id, true, note.trim()))}><Busy on={busy === 'yes'}>Approve and open</Busy></button><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => void run('no', () => crewDays.adminReview(day.id, false, note.trim()))}><Busy on={busy === 'no'}>Ask for changes</Busy></button></div></div></Card>}
       <Card title="Money"><Rows rows={([['Homes pay', money.customer_total_cents], ...(money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]] : [['Pantopus fee', money.commission_cents], ['Card fees the crew pays', money.card_fee_cents]]) as [string, number][], ['Projected to the crew', money.projected_net_cents], ['Collected', money.collected_cents], ['Awaiting payout', money.awaiting_payout_cents], ['Paid out', money.paid_out_cents], ['Refunded', money.refunded_cents]] as const).map(([label, cents]) => ({ label, value: formatCents(cents) }))} /></Card>
+      <Link href={`/app/admin/crew-days/economics?day=${day.id}`} className={`${secondaryButton} !w-auto`}>What this day leaves Pantopus</Link>
       <Card title="Pilot notes"><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setBusy('pilot'); crewDays.adminPilot(day.id, { travel_minutes_saved: Number(pilot.travel_minutes_saved || 0), support_minutes: Number(pilot.support_minutes || 0), outreach_minutes: Number(pilot.outreach_minutes || 0), note: pilot.note || '' }).then(() => toast.success('Saved.')).catch((error) => toast.error(apiError(error).message)).finally(() => setBusy('')); }}>
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
