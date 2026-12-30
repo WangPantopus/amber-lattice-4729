@@ -686,7 +686,7 @@ async function answersFor(userId, now = Date.now()) {
 async function waitingUntil(order) {
   if (!order.customer_user_id) return null;
   const [request] = await read('Refund request', supabaseAdmin.from('AgentRequest').select('due_at').eq('id', idOf(order.id)).eq('status', 'waiting'));
-  return request ? Date.parse(request.due_at) + BEFORE_PAYOUT_MS : null;
+  return request ? require('./pickupSlots').msOf(request.due_at) + BEFORE_PAYOUT_MS : null;
 }
 
 /** The requests that wait at these businesses: business id → [{ request, order }], the first to end first. */

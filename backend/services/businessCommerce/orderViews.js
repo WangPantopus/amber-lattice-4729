@@ -40,7 +40,7 @@ const iso = (at) => {
   return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
 };
 const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
-const ms = (at) => (at ? Date.parse(at) : NaN);
+const ms = (at) => pickupSlots().msOf(at);
 const pickupSlots = () => require('./pickupSlots');
 const tender = () => require('./orderTender');
 const delivery = () => require('./deliverySteps');
