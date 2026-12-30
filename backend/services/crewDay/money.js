@@ -404,28 +404,69 @@ const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds'].fil
 const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filter((other) => other.invoice_id !== one.invoice_id), one];
 
 /**
- * The bank gave a hold, and meanwhile its visit can't take it any more: missed, cancelled, moved or priced anew. It has to go, and the bank may be silent just
- * then. So the visit remembers it first (`letting_go`, with `lost`), and then the bank is asked: until it has answered the hold counts with what is
- * promised, no other card is asked, and the clock asks again, also after a restart. While another one is being let go it stands beside that, in
- * `proposal.late_holds`: a server from before this knows only the mark, and leaves the rest where it is.
+ * Writes on the visit that the bank is asked to let go of these holds, before anybody asks it: the row then, or null when it kept changing. While another one is being let go they
+ * stand beside that, in `proposal.late_holds`: a server from before this knows only the mark, and leaves the rest where it is. `claim`: the claim that ends with it.
  */
-async function cameTooLate(booking, invoice) {
+async function remember(bookingId, invoices, claim = {}) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
-    const now = await readBooking(booking.id);
-    if (!now) break;
-    const mark = now.proposal?.letting_go;
-    const one = { invoice_id: invoice.id, since: nowIso(), cents: invoice.total_cents };
-    const marks = !mark ? { letting_go: { ...one, lost: true } } : mark.invoice_id === invoice.id ? {} : { late_holds: besides(now, one) };
-    const kept = await patch(now.id, { proposal: { ...(now.proposal || {}), ...marks }, ...(now.invoice_id === invoice.id ? { invoice_id: null } : {}),
-      ...(booking.hold_claimed_at && now.hold_claimed_at === booking.hold_claimed_at ? { hold_claimed_at: null } : {}) }, (q) => q.eq('updated_at', now.updated_at));
-    if (kept) { await finishLost(kept); return readBooking(booking.id); }
+    const now = await readBooking(bookingId);
+    if (!now) return null;
+    const known = [now.proposal?.letting_go?.invoice_id, ...(now.proposal?.late_holds || []).map((one) => one.invoice_id)];
+    const late = invoices.filter((invoice) => !known.includes(invoice.id)).map((invoice) => ({ invoice_id: invoice.id, since: nowIso(), cents: invoice.total_cents }));
+    const [first, ...rest] = now.proposal?.letting_go ? [null, ...late] : late;
+    const beside = [...(now.proposal?.late_holds || []), ...rest];
+    const marks = { ...(first ? { letting_go: { ...first, lost: true } } : {}), ...(beside.length ? { late_holds: beside } : {}) };
+    const ends = Object.fromEntries(Object.entries(claim).filter(([key, at]) => at && now[key] === at).map(([key]) => [key, null]));
+    const kept = await patch(now.id, { proposal: { ...(now.proposal || {}), ...marks }, ...(invoices.some((invoice) => invoice.id === now.invoice_id) ? { invoice_id: null } : {}), ...ends }, (q) => q.eq('updated_at', now.updated_at));
+    if (kept) return kept;
     /* eslint-enable no-await-in-loop */
   }
-  // It kept changing, or isn't there: asked for without a mark, and what stays is found by the clock (releaseStrays).
-  await closeInvoice(invoice.id);
-  await patch(booking.id, { hold_claimed_at: null }, own(booking));
+  return null;
+}
+
+/**
+ * The bank gave a hold, and meanwhile its visit can't take it any more: missed, cancelled, moved or priced anew. It has to go, and the bank may be silent just
+ * then. So the visit remembers it first (`letting_go`, with `lost`), and only then is the bank asked: until it has answered the hold counts with what is
+ * promised, no other card is asked, and the clock asks again, also after a restart. When that can't be written, nothing is let go and nothing is cleared: the claim
+ * under which the card was asked stays, it counts as well (./paidRoutes.js), and the clock takes the visit up from there (takeUpClaims).
+ */
+async function cameTooLate(booking, invoice) {
+  const kept = await remember(booking.id, [invoice], { hold_claimed_at: booking.hold_claimed_at });
+  if (!kept) {
+    logger.error('crewDay.hold_not_remembered', { bookingId: booking.id, invoiceId: invoice.id });
+    throw store.unavailable('hold_late', new Error('its visit kept changing'));
+  }
+  await finishLost(kept);
   return readBooking(booking.id);
+}
+
+/**
+ * Visits whose card was being asked when that came to a stop: a server that went away, or one that couldn't write down what came of it. Whatever the visit doesn't name is
+ * remembered first and let go then. A card that is being asked right now is left alone; extra work and a reservation under way have a claim of their own (./claims.js).
+ */
+async function takeUpClaims() {
+  const since = staleBefore();
+  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id').or(`hold_claimed_at.lt.${since},charge_claimed_at.lt.${since}`)
+    .is('proposal->claim', null).is('extra->claim', null), 'claims_left');
+  await clock.through('claims_left', rows, async (row) => {
+    const booking = await claimToLetGo(row.id);
+    if (!booking) return;
+    const written = await writtenFor(booking);
+    const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('crew_day_booking_id', booking.id), 'claims_left_holds');
+    // One that is over holds nothing any more, whatever it still names.
+    const named = rules.ENDED.includes(booking.status) ? [] : invoicesOf(booking);
+    const left = invoices.filter((one) => one.status !== 'paid' && !named.includes(one.id) && !isClosed(one, written));
+    const claim = { hold_claimed_at: booking.hold_claimed_at, charge_claimed_at: booking.charge_claimed_at };
+    // It stays claimed when this can't be written either: the next run comes back to it.
+    const kept = left.length ? await remember(booking.id, left, claim) : null;
+    if (kept) await finishLost(kept);
+    else if (!left.length) {
+      await quietPatch(booking.id, { hold_claimed_at: null, charge_claimed_at: null }, own(booking));
+      // Approved with its bank meanwhile, and nobody could write it down: looked at once more (checkCard).
+      if (rules.ON_ROUTE.includes(booking.status) && booking.invoice_id && booking.hold_state !== 'placed') await checkCard(booking.id);
+    }
+  }, { ms: RUN_MS, later: later.claims });
 }
 
 /**
@@ -1189,7 +1230,7 @@ const RUN_MS = 150 * 1000;
 // Letting go comes after the new holds, in the time that is left.
 const STRAYS_MS = 30 * 1000;
 // What went wrong here for something other than the card, until it goes well.
-const later = { holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
+const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
 /**
@@ -1237,6 +1278,8 @@ async function correctHold(booking) {
 
 /** Every ten minutes: homes whose visit is near enough (rules.holdHours) have their card held, on days that go ahead or are decided by it. The soonest first. */
 async function runHolds({ now = new Date() } = {}) {
+  // What was left halfway comes first: until then its home gets no other hold.
+  await takeUpClaims().catch((err) => logger.warn('crewDay.claims_left_unread', { error: err.message }));
   const at = DateTime.fromJSDate(now);
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
     .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()), 'holds_due');
