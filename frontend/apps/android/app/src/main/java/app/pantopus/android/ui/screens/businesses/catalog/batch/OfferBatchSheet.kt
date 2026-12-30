@@ -574,7 +574,10 @@ private fun StopQuestion(
                     onStop(ordinary)
                 },
                 modifier = Modifier.testTag("offerBatch.stop.yes"),
-            ) { Text(if (ordinary) "Sell it without a batch" else "Stop orders", color = if (ordinary) commercePalette.accent else commercePalette.down) }
+            ) {
+                val palette = commercePalette
+                Text(if (ordinary) "Sell it without a batch" else "Stop orders", color = if (ordinary) palette.accent else palette.down)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

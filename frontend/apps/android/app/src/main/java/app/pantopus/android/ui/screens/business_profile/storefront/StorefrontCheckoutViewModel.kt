@@ -327,7 +327,11 @@ class StorefrontCheckoutViewModel
                     // The page's word that the store takes no orders for later now (switched off, or paused) wins over
                     // what was read before.
                     pickup =
-                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered || time.batchBag.isNotEmpty()) } ?: fresh)
+                        (
+                            kept?.pickup?.takeIf { time ->
+                                time.offered && (commerce == null || fresh.offered || time.batchBag.isNotEmpty())
+                            } ?: fresh
+                        )
                             // Until its window is read, a link that asked for one isn't an order for now.
                             .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
                     giftCode = kept?.giftCode,
@@ -469,8 +473,8 @@ class StorefrontCheckoutViewModel
         }
 
         /**
-         * The server says whether a batch is in the bag, and when it can be picked up: its window's times are read, for this very bag. One that
-         * was in it and isn't any more leaves the store's own times, or none.
+         * The server says whether a batch is in the bag, and when it can be picked up: its window's times are read, for this very bag.
+         * One that was in it and isn't any more leaves the store's own times, or none.
          */
         private fun knowWindow(preview: OrderPreviewDto) {
             val window = preview.pickupWindow

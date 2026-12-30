@@ -77,8 +77,8 @@ data class PickupTimeUi(
     /** Two things in the bag are never picked up at one time: one has to go first. */
     val apart: Boolean = false,
     /**
-     * The window was chosen for a batch that isn't one any more, at a store that takes no orders for later: only a yes makes it an order for
-     * now.
+     * The window was chosen for a batch that isn't one any more, at a store that takes no orders for later: only a yes makes it an
+     * order for now.
      */
     val dropped: Boolean = false,
 ) {
@@ -228,7 +228,11 @@ private fun DroppedTime(
     enabled: Boolean,
     onNow: () -> Unit,
 ) {
-    CommerceBanner("The pickup time you chose isn't offered any more.", CommerceTone.Wait, modifier = Modifier.testTag("checkout.when.gone")) {
+    CommerceBanner(
+        "The pickup time you chose isn't offered any more.",
+        CommerceTone.Wait,
+        modifier = Modifier.testTag("checkout.when.gone"),
+    ) {
         CommerceButton(
             "Pick it up as soon as it's ready",
             onNow,

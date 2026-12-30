@@ -375,7 +375,8 @@ private fun BagLineRow(
             }
             gone?.takeIf { notHere == null }?.let {
                 val left = it.available ?: 0
-                CommercePill(if (left > 0) "Only $left left" else if (it.closed != null) "Not offered any more" else "Sold out", tone)
+                val over = if (it.closed != null) "Not offered any more" else "Sold out"
+                CommercePill(if (left > 0) "Only $left left" else over, tone)
             }
         }
         val soldOut = gone != null && (gone.available ?: 0) <= 0

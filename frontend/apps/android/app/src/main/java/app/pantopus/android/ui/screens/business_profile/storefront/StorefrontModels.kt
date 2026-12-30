@@ -42,6 +42,9 @@ data class StorefrontItem(
     /** It can go in a bag now. */
     val canAdd: Boolean get() = orderable && whyNot == null && priceCents != null
 
+    /** Its link opens its sheet: it can be had, or it is a batch, whose sheet says why it can't. */
+    val opensByLink: Boolean get() = canAdd || (orderable && batch != null)
+
     /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
     val whyNot: String?
         get() =

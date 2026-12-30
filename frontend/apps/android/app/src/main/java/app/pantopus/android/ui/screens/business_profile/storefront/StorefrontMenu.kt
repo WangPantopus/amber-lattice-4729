@@ -275,7 +275,8 @@ private fun StorefrontRowControl(
     actions: StorefrontActions?,
 ) {
     when {
-        item.orderable && item.whyNot != null -> CommercePill(item.whyNot.orEmpty(), if (item.inStock) CommerceTone.Plain else CommerceTone.Bad)
+        item.orderable && item.whyNot != null ->
+            CommercePill(item.whyNot.orEmpty(), if (item.inStock) CommerceTone.Plain else CommerceTone.Bad)
         actions == null -> Unit
         item.canAdd && item.hasChoices -> RowButton("Options", "storefront.options.${item.id}") { actions.onOpen(item) }
         item.canAdd -> RowButton("Add", "storefront.add.${item.id}", PantopusIcon.Plus) { actions.onAdd(item) }

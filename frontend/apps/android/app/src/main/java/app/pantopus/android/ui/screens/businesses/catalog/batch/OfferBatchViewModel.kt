@@ -67,9 +67,9 @@ data class OfferBatchUi(
 }
 
 /**
- * "Offer a batch": so many of one thing, for one pickup window, until a last moment to order. Choose it, say when, look at it as a customer,
- * put it on the page; and once it is there, how it stands, to change it, stop its orders or offer it again. Nothing opens by itself, and the
- * server decides everything.
+ * "Offer a batch": so many of one thing, for one pickup window, until a last moment to order. Choose it, say when, look at it as a
+ * customer, put it on the page; and once it is there, how it stands, to change it, stop its orders or offer it again. Nothing opens by
+ * itself, and the server decides everything.
  *
  * iOS twin: `Features/Businesses/Catalog/Batch/OfferBatchModel.swift`. Web: `business/catalog/OfferBatch.tsx`.
  */
@@ -138,7 +138,10 @@ class OfferBatchViewModel
         fun back(): Boolean {
             val ui = _ui.value
             if (ui.busy) return true
-            val toList = ui.copy(step = BatchStep.What, item = null, now = null, secondName = null, problem = null).takeUnless { ui.startsWithItem }
+            val toList =
+                ui
+                    .copy(step = BatchStep.What, item = null, now = null, secondName = null, problem = null)
+                    .takeUnless { ui.startsWithItem }
             val before =
                 when (ui.step) {
                     BatchStep.What -> null
