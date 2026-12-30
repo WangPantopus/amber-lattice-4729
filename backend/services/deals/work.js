@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGigs } = require('../gigSides');
 const stripeService = require('../../stripe/stripeService');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
@@ -67,7 +68,7 @@ async function openNearby(userId, home, terms) {
   if (!visible.length) return [];
   const ids = visible.map((gig) => gig.id);
   const [{ data: gigs, error }, { data: bids, error: bidsError }] = await Promise.all([
-    supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', ids).eq('status', 'open'),
+    releasedGigs(GIG_FIELDS).in('id', ids).eq('status', 'open'),
     supabaseAdmin.from('GigBid').select('gig_id').eq('user_id', userId).in('gig_id', ids).in('status', ACTIVE_BIDS),
   ]);
   if (error || bidsError) throw new Error(`Tasks read failed: ${(error || bidsError).message}`);
@@ -190,7 +191,7 @@ function matchView(item, terms, now) {
     gig_id: gig.id, title: gig.title, fit: item.fit,
     when_line: [words.taskWhen(gig, item.zone, now), length].filter(Boolean).join(', '),
     price_line: priced ? `They pay ${words.dollars(Number(gig.price) * 100)}` : 'You name the price',
-    pay_line: item.perHour != null ? `About $${Math.floor(item.perHour / 100)} an hour after travel`
+    pay_line: item.perHour != null ? `About $${Math.floor(item.perHour / 100)} an hour ${takeHome.travelText(terms.trip_minutes, item.sums.travel)}`
       : item.least ? `${words.dollars(item.least)} or more reaches your ${words.dollars(terms.min_net_cents_per_hour)} an hour` : null,
     place_line: `${item.miles} mi`,
     why: item.why || null,

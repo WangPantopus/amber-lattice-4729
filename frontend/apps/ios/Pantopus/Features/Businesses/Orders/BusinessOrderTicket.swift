@@ -19,6 +19,8 @@ struct BusinessOrderTicket: View {
         let onRefund: @MainActor () -> Void
         /// "We can't refund this", to a customer who asked.
         let onDeclineRefund: @MainActor () -> Void
+        /// An order with a pickup code: the counter's money and the code.
+        let handOver: BusinessOrderHandOver.Actions
         /// "Not picked up?", asked at the ticket's own button on a big screen; phones ask from the screen.
         let missedQuestion: @MainActor (DialogPlace) -> OrderMissedQuestion
     }
@@ -161,7 +163,10 @@ struct BusinessOrderTicket: View {
                 )
             }
         } else if !order.status.isOpen {
-            StatusChip(Self.ended(order.status), variant: order.status == .completed ? .success : .neutral)
+            StatusChip(
+                order.isUnconfirmed ? "Closed after a day" : Self.ended(order.status),
+                variant: order.status == .completed && !order.isUnconfirmed ? .success : .neutral
+            )
         }
     }
 
@@ -230,6 +235,8 @@ struct BusinessOrderTicket: View {
             if order.allows(.ready), !order.isHeldForLater {
                 main("Ready for pickup", fill: Theme.Color.successSolid) { actions.onMove(.ready) }
                     .accessibilityIdentifier("businessOrders.ready")
+            } else if order.needsPickupCode {
+                BusinessOrderHandOver(order: order, isBusy: isBusy, actions: actions.handOver)
             } else if order.allows(.completed), !order.isHeldForLater {
                 main(prepaid ? "Picked up" : "Picked up and paid \(order.totalText)") { actions.onMove(.completed) }
                     .accessibilityIdentifier("businessOrders.completed")

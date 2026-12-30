@@ -130,7 +130,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
       <CampaignComposer key={draft?.id || 'new'} businessId={businessId} business={business} verified={verified} locations={locations}
         draft={draft} openOn={searchParams.get('step') === 'audience' ? 'audience' : searchParams.get('step') === 'offer' ? 'offer' : null}
         startAs={searchParams.get('format') === 'customer_note' ? 'customer_note' : null}
-        startWith={searchParams.get('offer')} onOrderingSettings={onOrderingSettings}
+        startWith={searchParams.get('offer')} sellItemId={searchParams.get('sell')} onOrderingSettings={onOrderingSettings}
         madeFrom={madeFrom && madeFrom.id === draftId ? madeFrom.said : null} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
     );
   }
@@ -204,7 +204,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
                     </span>
                     {campaign.results?.result ? <span className="mt-0.5 block text-[13px] font-semibold tabular-nums text-app-text">{campaign.results.result}</span> : null}
                   </span>
-                  <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : unpaid ? 'Waiting for payment · continue' : campaignStatusWords(campaign.status)}</span>
+                  <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : unpaid ? 'Waiting for payment · continue' : (campaign.status === 'disputed' && campaign.results?.status) || campaignStatusWords(campaign.status)}</span>
                   <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
                 </button>
               </li>

@@ -2,8 +2,8 @@
 
 /**
  * What a receipt says (Phase A, PA-06), for its PDF and its email: one document for a payment of a business's invoice,
- * pay-link or counter payment, a booking, a session package or a plan spot; the invoice itself before it is paid; and a
- * quote. Read here only; who may see it is decided before (routes, receiptAccess).
+ * pay-link or counter payment, a booking, a session package, a plan spot or a shop order; the invoice itself before it is
+ * paid; and a quote. Read here only; who may see it is decided before (routes, receiptAccess).
  *
  * It is the payer's paper: the business's name and, for a storefront, its address (a home-based or service-area business
  * gives its city and state only), what was bought, and every amount as it was charged. Never Pantopus's fee, the staff's
@@ -18,7 +18,7 @@ const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const { validTimezone } = require('../../utils/timezone');
 
 const { money } = shared;
-const KINDS = ['invoice', 'booking', 'package', 'plan'];
+const KINDS = ['invoice', 'booking', 'package', 'plan', 'order'];
 const CAPTURED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial',
   'refunded_full', 'disputed']);
 // Where a business serves people at its own door, so its street address is part of who it is.
@@ -198,7 +198,41 @@ async function forPlan(id) {
   };
 }
 
-const READERS = { invoice: forInvoice, booking: forBooking, package: forPackage, plan: forPlan };
+/**
+ * A shop order paid in the app, by card or gift card, as it was charged and with what has gone back since. One to be paid at
+ * the counter has none: it closes by itself a day later, so nothing here says that the money was taken. A guest's order has
+ * none either: its own page is their receipt. Saved to an account later, it has one once the email it was ordered with was
+ * proven (guestProof); one saved with its link alone, as before that check, has none.
+ */
+async function forOrder(id) {
+  const order = await one(supabaseAdmin.from('BusinessOrder').select('*').eq('id', id));
+  if (!order?.customer_user_id || order.payment_mode !== 'prepaid' || !(order.total_cents > 0)) return null;
+  if (order.guest_token_hash && !require('../guestProof').emailProven(order)) return null;
+  const views = require('../businessCommerce/orderViews');
+  const [payment, seller, items, gifts] = await Promise.all([readPayment(order.payment_id), sellerOf(order.business_user_id),
+    views.itemsOf([order.id]).catch(() => { throw unavailable(); }), views.giftOf([order])]);
+  const gift = gifts.get(order.id) || null;
+  if (order.gift_card_applied_cents > 0 && !gift) throw unavailable();
+  const state = views.paymentState(order, payment, gift);
+  const doc = { kind: 'order', row: order, payment, seller, reference: order.order_number || referenceOf(order.id), title: null };
+  if (!['paid', 'partially_refunded', 'refunded'].includes(state)) return { ...doc, paid: false };
+  const line = (label, cents) => (cents ? [{ label, text: money(cents) }] : []);
+  return {
+    ...doc,
+    payer: await payerName(order.customer_user_id, null),
+    items: (items.get(order.id) || []).map(views.itemView).map((item) => ({
+      text: `${item.name}${item.modifiers_summary ? `, ${item.modifiers_summary}` : ''}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`, amount: item.line_total_text })),
+    lines: [{ label: 'Subtotal', text: money(order.subtotal_cents) }, ...line(order.loyalty_reward_applied ? 'Reward' : 'Discount', -(order.discount_cents || 0)),
+      ...line('Sales tax', order.tax_cents), ...line('Tip', order.tip_cents), { label: 'Paid', text: money(order.total_cents), strong: true }],
+    note: null,
+    // The card's part and the gift card's are one payment to the person who paid.
+    ...paidParts({ ...payment, amount_total: order.total_cents, refunded_amount: (payment?.refunded_amount || 0) + (gift?.backCents || 0),
+      payment_status: state === 'refunded' ? 'refunded_full' : 'captured_hold' }, seller, { paidAt: order.accepted_at }),
+    ...(gift ? { method: payment ? `Card ${money(payment.amount_total)}, gift card ${money(gift.paidCents)}` : 'Gift card' } : {}),
+  };
+}
+
+const READERS = { invoice: forInvoice, booking: forBooking, package: forPackage, plan: forPlan, order: forOrder };
 
 /** The document of one purchase, or null when there is none. Throws 503 RECEIPT_UNAVAILABLE when it can't be read. */
 async function documentFor(kind, id) {

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { storefrontOrders } from '@pantopus/api';
 import type { DeclineReason, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import { formatCents } from '@/components/money/money';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { orderProblem } from '@/components/storefront/storeWords';
 
@@ -12,6 +13,16 @@ const REASONS: { key: DeclineReason; label: string }[] = [
   { key: 'closing_soon', label: 'Closing soon' },
   { key: 'other', label: 'Something else' },
 ];
+
+/** Where the money of an order paid ahead goes: each part to where it came from. What a card paid is less than the total where a gift card paid all of it or a part. */
+function moneyWords({ total_cents: total, total_text: text, amount_due_cents: byCard = total, payment_state: state }: QueueOrder, accepted: boolean): string {
+  if (!total) return 'Nothing was charged.';
+  // What went back already isn't in the total, and which part it was of the server knows.
+  if (accepted && state === 'partially_refunded') return 'The rest of the money goes back to them.';
+  if (byCard === total) return accepted ? `${text} goes back to their card.` : 'The hold on their card is released.';
+  if (!byCard) return accepted ? `${text} goes back to their gift card.` : 'Nothing is taken from their gift card.';
+  return accepted ? `${formatCents(total - byCard)} goes back to their gift card and ${formatCents(byCard)} to their card.` : 'The hold on their card is released, and nothing is taken from their gift card.';
+}
 
 /** Turning an order down, or calling off one already accepted: why, in a word the customer reads. */
 export default function DeclineSheet({ businessId, order, onClose, onDone, onStale }: {
@@ -28,7 +39,7 @@ export default function DeclineSheet({ businessId, order, onClose, onDone, onSta
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? `${order.total_text} goes back to their card.` : 'The hold on their card is released.';
+  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : moneyWords(order, accepted);
 
   const send = async () => {
     setBusy(true);

@@ -198,6 +198,11 @@ function Provider({ businessId, row, canManage, payoutsHref, onChanged, onStale,
               <input type="checkbox" role="switch" className="h-5 w-5 accent-violet-600" checked={toggle.on === true} disabled={busy || !canManage} onChange={(e) => void change({ [toggle.key]: e.target.checked })} />
             </label>
           ))}
+          {row.sync_inventory && row.provider !== 'stripe_products' && (
+            <p className="text-xs text-app-text-secondary" data-testid={`pos-${row.provider}-count-note`}>
+              {row.label} doesn’t hear what is ordered on Pantopus. We hold back what is ordered and not picked up yet. When you hand it over, take it off the count there too.
+            </p>
+          )}
           {canManage && <button type="button" disabled={busy} onClick={() => void disconnect()} className="text-sm font-semibold text-red-600 hover:underline">Disconnect</button>}
         </div>
       )}

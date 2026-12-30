@@ -17,6 +17,9 @@ struct CrewDayFormHomes: View {
 
     var body: some View {
         FormFieldGroup("Homes") {
+            if let next = model.nextRoute, next.isOpen, let text = next.text {
+                if model.isUnlikeNextRoute { CrewDayProblemNote(text: text) } else { CrewDayQuietLine(icon: .info, text: text) }
+            }
             CrewDayPicker(
                 label: "How many homes can you do?",
                 hint: "Up to \(most). A full route offers a waitlist.",
@@ -25,12 +28,14 @@ struct CrewDayFormHomes: View {
                 },
                 selection: Binding(get: { model.draft.capacity }, set: { count in
                     model.draft.capacity = count
+                    model.hasPickedPlaces = true
                     model.draft.minHomes = max(2, min(model.draft.minHomes, count))
                     if count < 2 { model.draft.isConditional = false }
                 }),
                 identifier: "crewDay.form.capacity"
             )
-            if model.can("commitment") {
+            // Whoever fills a gap comes anyway.
+            if !model.isGap, model.can("commitment") {
                 CrewDayField(label: "Are you coming anyway?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         CrewDayChoice(
@@ -77,13 +82,23 @@ struct CrewDayFormHomes: View {
                 identifier: "crewDay.form.decideBy"
             ) }
         }
-        if model.can("show_count") {
-            CrewDayChoice(
-                title: "Show how many homes have joined",
-                detail: "A number on the invitation, never who or which homes.",
-                isBox: true,
-                isOn: model.draft.showsCount
-            ) { model.draft.showsCount.toggle() }
-        }
+    }
+}
+
+/// The words of "Fill a gap", the same on the website and on Android.
+enum CrewDayGap {
+    static let title = "Fill a gap"
+    static let line = "Offer guaranteed visits around the jobs you have. One home is enough."
+    static let formLine = "Offer homes nearby the time you have left that day. You come whoever books, and your other customers "
+        + "stay private."
+}
+
+extension CrewDayFormModel {
+    /// As many places as fit into the free time, never more than usual, until the crew picks a number itself.
+    func fillPlaces() {
+        guard isGap, !hasPickedPlaces, nextRoute?.capacity == nil, draft.date != nil, let fits else { return }
+        let most = max(list?.limits.capacity ?? draft.capacity, 1)
+        let places = min(usual?.capacity ?? Draft().capacity, most, max(fits, 1))
+        if places != draft.capacity { draft.capacity = places }
     }
 }
