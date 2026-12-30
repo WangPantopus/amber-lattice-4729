@@ -73,9 +73,14 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/message-all", body: ["text": text])
     }
 
-    /// `POST /:id/invite-past`. Route `backend/routes/crewDays.js:148`.
-    static func invitePast(day id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/invite-past", body: [String: String]())
+    /// `GET /:id/past-customers`: homes near this day that said they want to hear.
+    static func past(day id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/\(id)/past-customers")
+    }
+
+    /// `POST /:id/invite-chosen`: an address of its own, since a server from before the choice would write to everybody.
+    static func invite(day id: String, chosen ids: [String]) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/invite-chosen", body: ["ids": ids], timeout: 45)
     }
 
     /// `POST /:id/route/order`. Route `backend/routes/crewDays.js:149`.

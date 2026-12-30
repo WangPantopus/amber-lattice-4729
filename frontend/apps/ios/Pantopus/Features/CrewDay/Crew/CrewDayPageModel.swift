@@ -12,7 +12,7 @@ import Observation
 @MainActor
 final class CrewDayPageModel {
     enum Sheet: String, Identifiable {
-        case share, confirm, move, message, late, team, cancel
+        case share, confirm, move, message, late, team, past, cancel
 
         var id: String {
             rawValue

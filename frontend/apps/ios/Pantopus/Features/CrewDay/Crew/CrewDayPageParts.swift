@@ -384,20 +384,8 @@ struct CrewDayDaySteps: View {
                     Task { await model.readTeam() }
                 }
             }
-            if day.pastCustomers > 0 {
-                CrewDayIconButton(
-                    title: "Invite \(day.pastCustomers) past \(day.pastCustomers == 1 ? "customer" : "customers") nearby",
-                    icon: .userPlus,
-                    isBusy: model.busy == "past"
-                ) {
-                    Task {
-                        await model.run("past", CrewDayCrewEndpoints.invitePast(day: day.id)) { result in
-                            let count = result?.invited ?? 0
-                            return "\(count) past \(count == 1 ? "customer" : "customers") invited."
-                        }
-                    }
-                }
-                .accessibilityIdentifier("crewDay.day.past")
+            if day.canEdit, day.pastCustomers > 0, day.status == "open", day.card.committed < day.capacity {
+                button("Invite past customers nearby", .userPlus, "past") { model.open(.past) }
             }
             if day.can.repeat {
                 button("Repeat this route", .repeat2, "repeat") {
