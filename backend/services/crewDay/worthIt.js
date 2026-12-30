@@ -119,7 +119,7 @@ const VERDICTS = {
   better: ['Pays you more for an hour', 'With the discount, an hour on this trip leaves you at least what single visits do.'],
   worse: ['Pays you less for an hour', 'With the discount, an hour on this trip leaves you less than single visits do.'],
   loss: ['Doesn\'t cover your costs', 'With the discount, this trip leaves you nothing after what it costs you.'],
-  unknown: ['We can\'t tell yet', 'What we don\'t know stands below. You can still show homes both prices: both are true.'],
+  unknown: ['We can\'t tell yet', 'What we don\'t know stands below. You can still offer this price.'],
 };
 
 /** Both ways of one price: { known, single, trip(kept, homes?, known?), kept: { before, after }, pays }. `pays`: with how many homes the trip pays at least what single visits do, or null when that can't be known. */
@@ -178,7 +178,9 @@ async function of(day, totalOf, reserved = 0) {
   const history = options.length ? await historyOf(day.business_user_id, day.service) : null;
   const prices = await Promise.all(options.map(({ option, total }) => forPrice(day, option, total, history, homes)));
   const both = (key) => [...new Set(prices.flatMap((one) => one[key]))];
-  return { prices: prices.map(({ counted: _c, missing: _m, ...one }) => one), homes, homes_text: `Worked out for ${homesText(homes)}.`, counted: both('counted'), missing: [...(day.tax_unsaid ? ['How much sales tax is in your prices. You say it further down.'] : []), ...(options.some((one) => one.total.unsaid) ? ['Whether sales tax is in your catalog price. We take it as in it.'] : []), ...both('missing')],
+  return { prices: prices.map(({ counted: _c, missing: _m, ...one }) => one), homes, homes_text: `Worked out for ${homesText(homes)}.`, counted: both('counted'), missing: [...(day.tax_unsaid ? ['How much sales tax is in your prices. You say it further down.'] : []), ...(options.some((one) => one.total.unsaid) ? ['Whether sales tax is in your catalog price. We take it as in it.'] : []),
+      // Only here, for the crew alone: homes read no comparison before the tax is looked up for them.
+      ...(options.some((one) => one.total.assumed) ? ['The exact sales tax of a visit by itself. We take this day\'s rate, and homes can\'t compare yet.'] : []), ...both('missing')],
     text: prices.length ? 'Only people who see money here can read this. Estimates after tax and fees.' : 'Pick a catalog price for the same work to compare it.' };
 }
 
