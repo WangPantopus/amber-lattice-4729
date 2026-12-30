@@ -174,10 +174,11 @@ businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) =
     const prepMinutes = sentPrep >= 1 && sentPrep <= PREP_MINUTES_MAX ? sentPrep : null;
     const { error: badItems, value: itemIds } = catalogItems.itemIds.max(40).validate(typeof req.query.items === 'string' && req.query.items ? [...new Set(req.query.items.toLowerCase().split(','))].sort() : undefined);
     if (badItems) return res.status(400).json({ error: 'These items could not be read.', code: 'VALIDATION', field: 'items' });
-    const body = await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}:${(itemIds || []).join()}`,
-      () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes, itemIds: itemIds || [] }));
+    const read = () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes, itemIds: itemIds || [] });
+    // For a bag it is never kept: its batch may be over, or sold out, in the next second.
+    const body = itemIds ? await read() : await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}`, read);
     res.set('X-Robots-Tag', 'noindex, nofollow');
-    res.set('Cache-Control', 'public, max-age=30');
+    res.set('Cache-Control', itemIds ? 'no-store' : 'public, max-age=30');
     res.json(body);
   } catch (err) {
     res.set('Cache-Control', 'no-store');
