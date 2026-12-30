@@ -82,7 +82,9 @@ function approved(b) {
 }
 
 /** A yes is on record and the bank's answer isn't: nobody can say yet whether money moved, and nobody pays a second time. */
-const checking = (b, now = Date.now()) => b.status === 'payment_failed' && approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS;
+/** Its bank is still being asked about an earlier hold: until it has answered nobody can say that nothing was charged, and no card is asked. */
+const asksBank = (b) => Boolean(b.proposal?.letting_go);
+const checking = (b, now = Date.now()) => (b.status === 'done' && asksBank(b)) || (b.status === 'payment_failed' && (asksBank(b) || (approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS)));
 
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
 const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
@@ -95,7 +97,7 @@ function mark(b, total, { by, said = null }) {
 
 /** Extra work that was charged from its own hold before the rest had to wait, in cents. */
 const apart = (b) => b.price_cents - rules.dueCents(b);
-const nothing = (b) => (apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
+const nothing = (b) => (asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
 
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
 
@@ -133,6 +135,7 @@ function household(b, crewName, gone) {
   const pay = payOf(b);
   const due = m(rules.dueCents(b));
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
+  if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
   if (checking(b)) return { title: 'We\'re checking your payment', body: `We couldn't reach your bank just now. We check what happened before your card is asked again, so please don't pay a second time. We'll tell you how it went.` };
   if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
