@@ -67,17 +67,17 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @Kept var label: String
     @Kept var needsLook: Bool
     @KeptPart var priceCents: Int?
-    /// The crew's own catalog price for the same work, and what this saves.
-    @KeptPart var usualPriceCents: Int?
-    @KeptPart var saveCents: Int?
+    /// Both ways' totals, while there is something to compare.
+    @KeptPart var compare: CrewDayCompareDTO?
+    /// For the crew alone: its catalog price for the same work, where the comparison stands, and what it said of a trip.
     @KeptPart var usualItemId: String?
+    @KeptPart var usual: CrewDayUsualDTO?
+    @KeptPart var trip: CrewDayTrip?
 
     private enum CodingKeys: String, CodingKey {
-        case id, label
+        case id, label, compare, usual, trip
         case needsLook = "needs_look"
         case priceCents = "price_cents"
-        case usualPriceCents = "usual_price_cents"
-        case saveCents = "save_cents"
         case usualItemId = "usual_item_id"
     }
 }
@@ -151,9 +151,11 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @KeptPart var rainDate: CrewDayRainDTO?
     @Kept var shareUrl: String
     @Kept var canShare: Bool
+    /// In a list of a crew's days: until when it may stand there. Then it is read again.
+    @KeptPart var until: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing
+        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing, until
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case serviceDate = "service_date"
@@ -206,9 +208,12 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let paidRoutes: CrewDayPaidRoutesDTO?
     /// The crew is on the street and takes homes as they come.
     let today: CrewDayTodayDTO?
+    /// The same work without the street.
+    let byItself: CrewDayByItselfDTO?
 
     private enum CodingKeys: String, CodingKey {
         case availability, viewer, today
+        case byItself = "by_itself"
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
     }
@@ -220,6 +225,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
         paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
+        byItself = try? container.decodeIfPresent(CrewDayByItselfDTO.self, forKey: .byItself)
         // Where nothing paid is taken nobody is told that a visit fits.
         today = paidRoutes?.closedText == nil ? try? container.decodeIfPresent(CrewDayTodayDTO.self, forKey: .today) : nil
     }
