@@ -364,11 +364,12 @@ private fun HowManyHomes(
             "How many homes can you do?",
             (1..most).map { it to if (fits != null && it > fits) "$it (more than fits)" else "$it" },
             form.capacity,
-            { homes -> viewModel.change { it.copy(capacity = homes, minHomes = minOf(it.minHomes, homes)) } },
+            viewModel::pickHomes,
             Modifier.testTag("crewDay.editor.capacity"),
             hint = "Up to $most. A full route offers a waitlist.",
         )
-        if (ui.can("commitment")) {
+        // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
+        if (ui.can("commitment") && !viewModel.fill) {
             Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("When does it go ahead?", style = smallBold)
                 CrewDayChoice(

@@ -246,7 +246,11 @@ class CrewDayEditorViewModel
         ) {
             val form =
                 day?.let { CrewDayForm.of(it, repeat = dayId == null) }
-                    ?: CrewDayForm.blank(list, list.requests.firstOrNull { it.id == requestId }).within(list.pilot)
+                    // A gap is for homes nearby that nobody told of it: they can find it, unless the crew picks otherwise.
+                    ?: CrewDayForm
+                        .blank(list, list.requests.firstOrNull { it.id == requestId })
+                        .within(list.pilot)
+                        .copy(discoverable = fill)
             val open = dayId != null && (day?.status == "open" || day?.status == "in_progress")
             val fresh =
                 CrewDayEditorUi(
@@ -284,8 +288,21 @@ class CrewDayEditorViewModel
         }
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
-            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it)) } ?: now }
+            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it).fitted()) } ?: now }
             _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
+        }
+
+        /** A gap takes as many homes as fit in it, up to the usual number, until the crew picks a number itself. */
+        private fun CrewDayEditorUi.fitted(): CrewDayEditorUi {
+            val own = dayId != null || kept.get<Boolean>(OWN_HOMES) == true
+            if (!fill || own || form.serviceDate.isEmpty()) return this
+            val usual = kept.get<Int>(USUAL_HOMES) ?: form.capacity.also { kept[USUAL_HOMES] = it }
+            return copy(form = form.copy(capacity = minOf(fits ?: return this, usual).coerceAtLeast(1)))
+        }
+
+        fun pickHomes(homes: Int) {
+            kept[OWN_HOMES] = true
+            change { it.copy(capacity = homes, minHomes = minOf(it.minHomes, homes)) }
         }
 
         /** Another service brings its own list of what is included, unless the crew already wrote its own. */
@@ -416,6 +433,7 @@ class CrewDayEditorViewModel
         fun useTemplate(template: CrewDayTemplateDto) =
             ui {
                 val form = it.form.using(template)
+                template.capacity?.let { homes -> kept[USUAL_HOMES] = homes }
                 it.copy(
                     form = form,
                     homes = form.priceOptions.map(::line),
@@ -474,6 +492,8 @@ class CrewDayEditorViewModel
             const val REPEAT_KEY = "repeat"
             const val REQUEST_KEY = "request"
             const val FILL_KEY = "fill"
+            private const val OWN_HOMES = "ownHomes"
+            private const val USUAL_HOMES = "usualHomes"
             const val PREVIEW = "preview"
             const val SAVE = "save"
             const val OFFER_KEY = "offer"
