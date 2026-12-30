@@ -497,10 +497,10 @@ export interface QueueOrder extends OrderCore {
   refunded_cents?: number;
   refunded_text?: string | null;
   /**
-   * Picked up, and paid in part with a punch-card reward: "Give their $5 reward back too" and what it means, for a refund of at
+   * Over (`picked_up`: whether somebody said it was collected), and paid in part with a punch-card reward: "Give their $5 reward back too" and what it means, for a refund of at
    * least `all_back_cents`, which is all that can still go back. `can_give` is false once the reward has run out.
    */
-  reward_back?: { title: string; text: string; can_give: boolean; all_back_cents: number } | null;
+  reward_back?: { title: string; text: string; can_give: boolean; all_back_cents: number; picked_up?: boolean } | null;
 }
 
 /** Where a card is authorized for an order. */
