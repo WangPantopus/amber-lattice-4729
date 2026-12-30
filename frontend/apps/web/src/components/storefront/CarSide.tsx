@@ -66,12 +66,12 @@ export default function CarSide({ order, guest, onOrder, onStale }: {
 
   return (
     <section className={`rounded-2xl border p-5 ${here ? 'border-green-200 bg-green-50' : 'border-app-border bg-app-surface'}`} data-testid="car-side" data-here={here}>
-      <h2 className="flex items-center gap-2 text-base font-semibold text-app-text"><Car className="h-5 w-5 shrink-0 text-violet-700" aria-hidden /> {here ? `${shop} knows you’re here` : 'We’ll tell them when you’re here'}</h2>
+      <h2 className="flex items-center gap-2 text-base font-semibold text-app-text"><Car className="h-5 w-5 shrink-0 text-violet-700" aria-hidden /> {here ? `${shop} knows you’re here` : 'Pickup at your car'}</h2>
       {side.instructions && <p className="mt-1 text-sm text-app-text"><span className="font-semibold">Where to park:</span> {side.instructions}</p>}
       {here && !changing ? (
         <div role="status">
           <p className="mt-2 text-sm text-app-text">They’re looking for: <span className="font-semibold">{side.word}</span></p>
-          <p className="mt-1 text-sm text-app-text-secondary">Stay with your car. {order.pickup_code_required ? 'They’ll ask for your pickup code.' : `Show them order ${order.order_number}.`}</p>
+          <p className="mt-1 text-sm text-app-text-secondary">Stay with your car. {order.pickup_code_required ? 'They’ll ask for your pickup code.' : `Show them order ${order.order_number}.`}{order.payment_mode === 'pay_at_pickup' ? ` You pay ${order.total_text} when they bring it.` : ''}</p>
           <div className="mt-1 flex flex-wrap gap-x-5">
             <button type="button" disabled={busy} onClick={() => { setWord(side.word ?? ''); setProblem(null); setChanging(true); }} className="min-h-11 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50">Change it</button>
             <button type="button" disabled={busy} onClick={() => void run(() => storefrontOrders.takeBackHere(order.id, guest?.token, guest?.proof))} className="min-h-11 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50" data-testid="car-side-not-here">I’m not there yet</button>
