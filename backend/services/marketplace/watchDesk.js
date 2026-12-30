@@ -5,8 +5,8 @@
  * (shopWatches.js) and for one exact item (exactWatches.js), and share the same ten places (watchPlaces.js).
  *
  * A pause is the watch's own alerts being off (`notify_new_matches`). Its days go on and it keeps its place. When it goes on
- * again, what came in the meantime isn't told of. "Pause all" (ai/pauses.js) rests all of them the same way without changing any: the
- * list says so (`everything_paused`), and each keeps whether it runs.
+ * again, what came in the meantime isn't told of. "Pause all" (ai/pauses.js) rests all of them the same way without changing any: a
+ * running one then says that it rests (`resting`), and goes on with everything else.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -52,6 +52,7 @@ function viewOf(watch, looked, shop, placeName, paused) {
     kind: exact ? 'item' : 'words',
     title: searchWords(watch).name,
     state,
+    resting: state === 'running' && paused,
     days: Number(days) || WATCH_DAYS,
     started_at: watch.created_at,
     ends_at: watchEnds(watch).toISOString(),
@@ -85,12 +86,11 @@ async function viewsOf(watches, paused = false) {
 }
 const viewNow = async (watch) => (await viewsOf([watch], await pauses.isPaused(watch.user_id)))[0];
 
-/** { watches, everything_paused, places, places_taken }, newest first. One that never got its place isn't there. */
+/** { watches, places, places_taken }, newest first. One that never got its place isn't there. */
 async function list(userId) {
   const [all, paused] = await Promise.all([watchesOf(userId), pauses.isPaused(userId)]);
   return {
     watches: await viewsOf(all.filter((watch) => !isHeld(watch)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)), paused),
-    everything_paused: paused,
     places: MOST,
     places_taken: all.filter((watch) => takesPlace(watch)).length,
   };
