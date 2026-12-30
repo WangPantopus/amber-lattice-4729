@@ -527,9 +527,12 @@ async function edit(dayId, userId, body = {}) {
       throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
     }
     // Its time on the route goes by its kind (./dayTime.js, ownMinutes): without it a long visit would count as a short one, and the day take more homes than fit.
-    if (day.price_options.some((o) => o.minutes && !kept.has(o.id) && committed.some((b) => b.option_id === o.id))) {
+    const byKind = form.price_options.some((o) => o.minutes);
+    if (day.price_options.some((o) => (o.minutes || byKind) && !kept.has(o.id) && committed.some((b) => b.option_id === o.id))) {
       throw new CrewDayError(409, 'OPTION_IN_USE', 'A home reserved that option, and its time on your route goes by it. Keep it, and change its price or minutes if you need to.');
     }
+    // A home whose kind went before anybody said minutes for one counts with the day's number, so that never goes down while it is there.
+    if (byKind && ['open', 'in_progress'].includes(day.status) && committed.some((b) => !kept.has(b.option_id))) form.minutes_per_home = Math.max(form.minutes_per_home, day.minutes_per_home || 0);
     form.price_options = await compare.withUsualPrices(day.business_user_id, form.price_options, { ...day, ...form }, rows);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
