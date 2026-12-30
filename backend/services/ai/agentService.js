@@ -1994,14 +1994,14 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       if (block.type !== 'tool_use') continue;
       const result = results.get(block.id);
       if (result?.identity_needed) turnAsked = true;
-      // A link button (show_link) goes with this reply's text.
-      if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
       // Restore only the order page. It checks the current viewer on open.
       if (block.name === 'my_shop_orders' && shown.has('identity') && shown.has('link')
         && typeof result?.link?.url === 'string' && result.link.url.startsWith('pantopus://order/')
         && isUuid(result.link.url.slice('pantopus://order/'.length))) {
         turnLinks.push({ label: 'View order', url: result.link.url });
       }
+      // A link button (show_link) goes with this reply's text.
+      if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
