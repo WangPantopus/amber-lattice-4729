@@ -46,7 +46,7 @@ const {
   appGuide, buttonRule, buttonLink, needsDefaultHome, replyWithoutButtons, splitButtonLines, VERIFY_LINK, VERIFIED_SCREEN_URLS,
 } = require('./appGuide');
 const { homesOf } = require('./assistantKit');
-const { screenContextText, screenName, cleanContext } = require('./screenContext');
+const { screenContextText, screenName } = require('./screenContext');
 const { checkChatBudget } = require('./assistantBudget');
 const crewDay = require('./readToolsCrewDay');
 const { noteChatPrompt } = require('./warmup');
@@ -659,9 +659,7 @@ async function streamChat({
       ? [homeContext.text || `${CONTEXT_HEADER}:`, plansLine, momentsLine, sportsLine, webLine, screenText, memoryText].filter(Boolean).join('\n')
       : null,
   };
-  const origin = cleanContext(screen);
-  const crew = origin?.id && ['crew_day', 'crew_day_request'].includes(origin.surface)
-    ? { surface: origin.surface, id: origin.id } : null;
+  const crew = crewDay.fromScreen(screen);
   const toolContext = {
     crewDay: crew,
     userId, user: viewer, sessionScope: sessionScope || null, timeZone: context.timeZone || undefined, plansEnabled,
