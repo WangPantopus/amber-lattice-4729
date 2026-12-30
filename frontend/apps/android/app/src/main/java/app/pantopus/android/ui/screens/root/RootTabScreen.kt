@@ -12470,6 +12470,7 @@ private fun crewDayExternalRoutes(navController: NavHostController) =
         openAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
         openPublish = { navController.navigate(ChildRoutes.editBusinessPage(it)) },
         openPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(it)) },
+        openEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
     )
 
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */
