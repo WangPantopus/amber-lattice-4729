@@ -561,14 +561,17 @@ public final class GigDetailViewModel {
            let scored: GigScoredOffersResponse = try? await api.request(
                GigsV2Endpoints.scoredOffers(gigId: gigId)
            ) {
+            // A ranking compares the whole list. Older servers can recommend someone even with missing counts.
+            let bids = scored.offers.map(\.asBid)
+            let countsKnown = bids.allSatisfy { $0.helperHistory.gigsCompleted != nil }
             offerRankings = Dictionary(
                 uniqueKeysWithValues: scored.offers.map { offer in
                     (
                         offer.id,
                         GigOfferRanking(
-                            matchScore: offer.matchScore,
-                            matchRank: offer.matchRank,
-                            isRecommended: offer.isRecommended ?? false,
+                            matchScore: countsKnown ? offer.matchScore : nil,
+                            matchRank: countsKnown ? offer.matchRank : nil,
+                            isRecommended: countsKnown && offer.isRecommended == true,
                             averageRating: offer.trustCapsule?.averageRating,
                             reviewCount: offer.trustCapsule?.reviewCount,
                             gigsCompleted: offer.bidder?.gigsCompleted,
@@ -579,9 +582,10 @@ public final class GigDetailViewModel {
                 }
             )
             ownerBidsReadError = nil
-            return scored.offers.map(\.asBid)
+            return bids
         }
         guard let bidsResponse: GigBidsResponse = try? await api.request(GigsEndpoints.bids(gigId: gigId)) else {
+            offerRankings = [:]
             ownerBidsReadError = gig.priceStyle == .setPrice
                 ? "Couldn't load offers. Please try again."
                 : "Couldn't load bids. Please try again."
