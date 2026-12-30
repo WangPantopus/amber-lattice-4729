@@ -111,7 +111,7 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0 }: { 
       if (later && CHOOSING.has(later.help?.state ?? '') && !reportsItems(later)) {
         const chosen = items.map(({ id, quantity }) => `${quantity} × ${order.items.find((line) => line.id === id)?.name}`).join(', ');
         setTyped((was) => ({ ...was, [reason]: [`${chosen}.`, words].filter(Boolean).join(' ').slice(0, OWN_WORDS) }));
-        setStep({ at: 'words', reason });
+        setStep((now) => (now?.at === 'items' ? { at: 'words', reason } : now));
       }
       return;
     }

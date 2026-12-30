@@ -12,7 +12,8 @@ import { MapSkeleton } from '@/components/map/MapSkeleton';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { clockTime, orderProblem } from './storeWords';
 
-const LocationMap = dynamic(() => import('@/components/chat/messages/LocationMap'), { ssr: false, loading: () => <MapSkeleton /> });
+// Not the maps that keep their tiles for offline: these would say where somebody lives, in this browser's storage.
+const MapPreview = dynamic(() => import('@/components/business/MapPreview'), { ssr: false, loading: () => <MapSkeleton /> });
 
 /** The shop's clock on the shop's ticket; this browser's without it. */
 type Zone = string | null | undefined;
@@ -76,7 +77,7 @@ export function DoorPhotoRow({ proof, zone, load, testId }: { proof: DeliveryPro
               </div>
               {photo.place && (
                 <div data-testid="door-photo-map">
-                  <div className="h-56 overflow-hidden rounded-xl border border-app-border"><LocationMap {...photo.place} /></div>
+                  <div className="isolate"><MapPreview lat={photo.place.latitude} lng={photo.place.longitude} className="h-56 border border-app-border" /></div>
                   <p className="mt-2 flex items-start gap-2 text-sm text-app-text-secondary"><MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> Where it was taken. Only you see this. The shop doesn’t.</p>
                 </div>
               )}

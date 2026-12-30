@@ -10,6 +10,7 @@
 // ============================================================
 
 import { del, apiRequest, get, patch, post, put } from '../client';
+import { uploadAdapter } from '../http';
 import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 import type { ResultsRow } from './mailCampaignMoney';
@@ -912,7 +913,8 @@ const sendPhoto = (url: string, photo: File, fields: Record<string, string>) => 
   const form = new FormData();
   Object.entries(fields).forEach(([key, value]) => form.append(key, value));
   form.append('photo', photo);
-  return apiRequest<{ order: QueueOrder }>('POST', url, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  // At a door the connection is often slow: no limit in total, only on nothing moving.
+  return apiRequest<{ order: QueueOrder }>('POST', url, form, { headers: { 'Content-Type': 'multipart/form-data' }, adapter: uploadAdapter });
 };
 /** The photo of an order at the door, while it is on its way: "left at the door" isn't said without one. From a browser nobody knows when or where it was taken, so it is an upload. The same `client_request_id` keeps the one it kept. */
 export const sendDeliveryPhoto = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number }) =>

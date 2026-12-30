@@ -62,13 +62,15 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
  * What to do next with an order the shop brings: where it goes, on a tap; that it leaves, was delivered or came back; somebody else on the
  * team; something that isn't in it. The server says what this person may do, and refuses a step from a screen that is behind.
  */
-function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }: {
+function DeliverySteps({ businessId, order, seen, onChanged, onStale, onHold, children }: {
   businessId: string;
   order: QueueOrder;
   /** So an open address stays open as its ticket moves to another list. */
   seen: OpenAddresses;
   onChanged: (change: TicketChange) => void;
   onStale: () => void;
+  /** Somebody took a photo here, or typed a number: the list leaves this ticket where it is until that is sent or closed. */
+  onHold?: (held: boolean) => void;
   /** What comes before it leaves: "Packed". */
   children?: ReactNode;
 }) {
@@ -86,6 +88,13 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
     setSheet(null);
     toast.info(`${order.order_number} just changed. Look at it again.`);
   }, [sheet, delivery.rev, order.order_number]);
+  const holds = sheet?.ask === 'door' || sheet?.ask === 'seal';
+  useEffect(() => {
+    if (!holds) return undefined;
+    onHold?.(true);
+    return () => onHold?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holds]);
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const { order_number: number } = order;
   const customer = order.customer.first_name || 'Your customer';
@@ -160,7 +169,8 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
             {delivered('I handed it to somebody', 'handed', 'done-handed', main)}
             {/* Sent on this trip, and only the step after it was lost. */}
             {delivery.proof && delivered(`I left it at the door, use the photo from ${clockTime(delivery.proof.taken_at ?? delivery.proof.at, new Date(), order.pickup_timezone)}`, 'at_door', 'done-door-photo', second)}
-            <button type="button" disabled={busy} data-testid="done-door" className={second} onClick={() => setSheet({ ...sheet, ask: 'door' })}>{delivery.proof ? 'Add another photo at the door' : 'I left it at the door'}</button>
+            {/* A server that doesn't know photos of a door yet asks for none. */}
+            <button type="button" disabled={busy} data-testid="done-door" className={second} onClick={() => (delivery.proof === undefined ? void step({ step: 'done', how: 'at_door' }, `${number} is delivered.`) : setSheet({ ...sheet, ask: 'door' }))}>{delivery.proof ? 'Add another photo at the door' : 'I left it at the door'}</button>
           </div>
         </BottomSheet>
       )}
@@ -174,7 +184,7 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
       )}
       {sheet?.ask === 'door' && <DoorSheet businessId={businessId} order={order} rev={sheet.rev} onClose={() => setSheet(null)} onRefused={moved}
         onSent={(seal) => step({ step: 'done', how: 'at_door', ...(seal ? { seal } : {}) }, `${number} is delivered.`)} />}
-      {sheet?.ask === 'seal' && <SealSheet businessId={businessId} order={order} rev={sheet.rev} onClose={() => setSheet(null)} onRefused={moved}
+      {sheet?.ask === 'seal' && <SealSheet businessId={businessId} order={order} rev={sheet.rev} onLook={onStale} onClose={() => setSheet(null)} onRefused={moved}
         onDone={(next) => { setSheet(null); onChanged({ order: next }); toast.success(`${number} is sealed with ${next.delivery?.seal?.number}.`); }} />}
       {sheet?.ask === 'missing' && <LeaveOutSheet businessId={businessId} order={order} onClose={() => setSheet(null)} onStale={onStale}
         onDone={(next, words) => { setSheet(null); onChanged({ order: next }); toast.success(words); }} />}

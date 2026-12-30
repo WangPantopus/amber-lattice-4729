@@ -27,7 +27,7 @@ export interface TicketChange { order: QueueOrder; offerCards?: boolean }
  * One order at the counter: its number, first name and how it is paid; what to make; and what to do next. The server says
  * what this person may do (`allowed_actions`), so a button is never drawn that it would refuse.
  */
-export default function OrderTicket({ businessId, order, now, defaultPrep, addresses, onChanged, onStale, onDecline, onRefund }: {
+export default function OrderTicket({ businessId, order, now, defaultPrep, addresses, onChanged, onStale, onHold, onDecline, onRefund }: {
   businessId: string;
   order: QueueOrder;
   /** The server's clock. */
@@ -37,6 +37,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
   onChanged: (change: TicketChange) => void;
   /** It moved while it was on screen: the lists are read again. */
   onStale: () => void;
+  /** Something is being done here that a jump to another list would lose. */
+  onHold?: (held: boolean) => void;
   onDecline: (order: QueueOrder) => void;
   /** `askId`: from the customer's request, not by the shop itself. */
   onRefund: (order: QueueOrder, askId?: string) => void;
@@ -189,7 +191,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
           </>
         )}
         {delivery && order.status !== 'placed' && (
-          <DeliverySteps businessId={businessId} order={order} seen={addresses} onChanged={onChanged} onStale={onStale}>
+          <DeliverySteps businessId={businessId} order={order} seen={addresses} onChanged={onChanged} onStale={onStale} onHold={onHold}>
             {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.order_number} is packed.`)} data-testid="order-ready" className={`${main} bg-violet-600 hover:bg-violet-700`}>Packed</button>}
           </DeliverySteps>
         )}
