@@ -4558,7 +4558,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // Crew Day: an invitation, the person's own visit, their list, or asking for a day.
             is DeepLinkRouter.Destination.CrewDayInvitation -> {
-                navController.openCrewDayInvitation(pending.code)
+                navController.openCrewDayInvitation(pending.code, pending.via)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.CrewDayVisit -> {
@@ -4571,6 +4571,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.AskForCrewDay -> {
                 navController.openAskForCrewDay(pending.crewId)
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.DispatchCrewDay -> {
+                // An old group day: its own page, as from one of its requests.
+                navController.navigate(ChildRoutes.crewDay(pending.groupId, pending.businessId))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.CrewDayBoard -> {
@@ -12470,6 +12475,11 @@ private fun crewDayExternalRoutes(navController: NavHostController) =
         openAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
         openPublish = { navController.navigate(ChildRoutes.editBusinessPage(it)) },
         openPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(it)) },
+        openEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
+        askCrew = { businessId, name, words ->
+            val chat = ChildRoutes.chatConversationFromPicker(businessId, name, initialsFromName(name), verified = false, locality = null)
+            navController.navigate(ChildRoutes.withDraft(chat, words))
+        },
     )
 
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */
@@ -12928,6 +12938,7 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
         is DeepLinkRouter.Destination.BusinessTables,
         is DeepLinkRouter.Destination.BusinessOrder,
         is DeepLinkRouter.Destination.CrewDayBoard,
+        is DeepLinkRouter.Destination.DispatchCrewDay,
         is DeepLinkRouter.Destination.BusinessConversation,
         is DeepLinkRouter.Destination.PosConnected,
         is DeepLinkRouter.Destination.EditBusinessPage,

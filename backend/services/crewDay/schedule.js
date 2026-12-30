@@ -88,8 +88,9 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('quotes_expired', await read(homes().eq('status', 'price_offered').lte('quote_expires_at', at), 'expired_quotes'), endFor('quote_expired', (q) => q.eq('status', 'price_offered').lte('quote_expires_at', at)));
   // Another day that a home asked for: nobody answered in time, and the visit stands.
   await step('date_asks_ended', (await read(homes().eq('status', 'booked').in('proposal->date_ask->>state', ['open', 'offered']), 'date_asks')).filter((b) => Date.parse(b.proposal.date_ask.due_at) <= now.getTime()), (b, day) => require('./askDate').endUnanswered(b, day));
+  await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
-    (b, day) => endFor('no_new_date', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
+    (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
   await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b)),
     async (b, day) => {
       const after = await money.checkCard(b.id); // the bank may have said yes with nobody told
@@ -150,7 +151,12 @@ async function runDeadlines({ now = new Date() } = {}) {
   Object.assign(result, await require('./offers').run());
   Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
+
+  // Another job on the crew's calendar takes places away, and gives them back when it goes.
+  const counted = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).not('minutes_per_home', 'is', null).gte('service_date', at.slice(0, 10)).order('service_date').order('id').limit(200), 'counted_days');
+  await step('places_kept', counted, async (day) => (await require('./places').keep(day)).capacity !== day.capacity);
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
   const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];
@@ -183,6 +189,9 @@ async function runDeadlines({ now = new Date() } = {}) {
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;
     return endFor('missed')(b, day);
   });
+
+  // Days of the pilot nobody was on duty for by noon the day before.
+  result.saturdays_off = await require('./duty').run(now).catch((err) => { logger.warn('crewDay.saturdays_later', { error: err.message }); return 0; });
 
   // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
   result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });

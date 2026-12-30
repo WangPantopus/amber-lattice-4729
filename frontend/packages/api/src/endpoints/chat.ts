@@ -300,6 +300,15 @@ export async function markConversationAsRead(
   );
 }
 
+type TaskInquiry = { gigId: string; scopeVersion: number; businessUserId: string };
+
+/** Only an exact receipt confirms the send. A failed lookup never authorizes a resend. */
+export async function getTaskInquiryReceipt(roomId: string, clientMessageId: string, request: TaskInquiry) {
+  return get<{ sent: true; messageId: string; sentAt: string }>(
+    `/api/chat/rooms/${encodeURIComponent(roomId)}/quote-requests/${encodeURIComponent(clientMessageId)}`, request,
+  );
+}
+
 /**
  * Send a message (REST API - also available via Socket.IO)
  */
@@ -314,7 +323,7 @@ export async function sendMessage(data: {
   topicId?: string;
   clientMessageId?: string;
   /** Personal text to the business about the current Task. Requires a stable clientMessageId. */
-  quoteRequest?: { gigId: string; scopeVersion: number; businessUserId: string };
+  quoteRequest?: TaskInquiry;
 }): Promise<{ message: ChatMessage }> {
   // A lost connection shouldn't hold a message for the usual 30 seconds: with a clientMessageId, asking again is safe.
   return post<{ message: ChatMessage }>('/api/chat/messages', data, data.clientMessageId ? { timeout: 10_000 } : undefined);

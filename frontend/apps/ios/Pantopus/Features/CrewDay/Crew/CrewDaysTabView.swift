@@ -15,6 +15,9 @@ final class CrewDaysTabModel {
     private(set) var isDeclining = false
     /// The offer being taken back.
     private(set) var withdrawing: String?
+    /// This server has the page that helps to fill the coming days.
+    private(set) var canGrow = false
+    private var askedToGrow = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -30,6 +33,14 @@ final class CrewDaysTabModel {
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    /// Asked once: an older server doesn't know the page, and then there is no button for it.
+    func lookForGrowing() async {
+        guard !askedToGrow, let list = phase.value, !list.active.isEmpty else { return }
+        askedToGrow = true
+        let now: CrewDayGrowDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId))
+        canGrow = now != nil
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -89,7 +100,10 @@ struct CrewDaysTabView: View {
                 } retry: { await model.load() }
             }
         }
-        .readsAgain(every: .seconds(45)) { await model.load() }
+        .readsAgain(every: .seconds(45)) {
+            await model.load()
+            await model.lookForGrowing()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .sheet(item: $declining) { street in
@@ -123,28 +137,56 @@ struct CrewDaysTabView: View {
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
         // What the crew has comes first, then homes looking for one, then making another day.
         if !list.requests.isEmpty {
-            // An offer needs checked documents; a server that doesn't say so decides by itself.
-            let isChecked = list.readiness.documentsVerified != false
-            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake, isChecked: isChecked) } }
+            // A server that doesn't say whether this crew may offer decides by itself.
+            let missing = (list.readiness.canOffer ?? (list.readiness.documentsVerified != false)) ? nil
+                : list.readiness.offerText ?? "You can send an offer once Pantopus has checked your documents."
+            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake, missing: missing) } }
                 .crewDaySection(.trailing, 5)
         } else if let note = list.requestsNote, !note.isEmpty {
             CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
+        if canMake, !isEmpty { gap.crewDaySection(.leading, 2) }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
-        if !list.active.isEmpty { days("Open", list.active).crewDaySection(.leading, 4) }
+        if !list.active.isEmpty {
+            // Above the days: a long list would hide it.
+            if model.canGrow {
+                CrewDayIconButton(title: "Grow my Crew Day", icon: .trendingUp) { open(.crewDay(.grow(businessId: model.businessId))) }
+                    .accessibilityIdentifier("crewDay.grow.enter")
+                    .crewDaySection(.leading, 4)
+            }
+            days("Open", list.active).crewDaySection(.leading, 4)
+        }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
-        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 7) }
+        over(list)
         if isEmpty, canMake { firstTime }
+    }
+
+    @ViewBuilder
+    private func over(_ list: CrewDayListDTO) -> some View {
+        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 7) }
+        // A finished day stands among the open ones until its money is settled.
+        if !list.past.isEmpty || (list.needsYou + list.active).contains(where: { $0.state.key == "wrapping_up" }) {
+            CrewDayIconButton(title: "Results", icon: .barChart3) { open(.crewDay(.results(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.results.open")
+                .crewDaySection(.trailing, 7)
+        }
+    }
+
+    /// The crew's first action: visits around the jobs it has.
+    private var gap: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            PrimaryButton(title: CrewDayGap.title) { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
+            CrewDayWords(text: CrewDayGap.line, isQuiet: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func making(_ list: CrewDayListDTO, canMake: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if canMake {
                 CrewDayIconButton(title: "Create a Crew Day", icon: .plus) { new(.blank) }.accessibilityIdentifier("crewDay.create")
-                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
-                    .accessibilityIdentifier("crewDay.fill")
             }
             CrewDayWords(
                 text: "Serve several homes on one trip. For a customer new to you, Pantopus keeps \(list.feePct.formatted())% of the "
@@ -185,7 +227,8 @@ struct CrewDaysTabView: View {
         }
     }
 
-    private func street(_ street: CrewDayListDTO.Street, canMake: Bool, isChecked: Bool) -> some View {
+    /// `missing`: what this crew needs before it may offer.
+    private func street(_ street: CrewDayListDTO.Street, canMake: Bool, missing: String?) -> some View {
         CrewDayPanel(identifier: "crewDay.street") {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(street.serviceLabel) on \(street.streetLabel), \(street.city)")
@@ -193,17 +236,16 @@ struct CrewDaysTabView: View {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                 CrewDayWords(text: "\(Self.months(street.months)). \(street.detail ?? "")", isQuiet: true)
+                if let fit = street.fitText, !fit.isEmpty { CrewDayWords(text: fit, isQuiet: true) }
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
-            if canMake, street.canOffer, isChecked {
+            if canMake, street.canOffer, missing == nil {
                 PrimaryButton(title: street.myOffer == nil ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
                     .accessibilityIdentifier("crewDay.street.offer")
                 GhostButton(title: "Open a day right away") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             } else if canMake, street.myOffer == nil {
-                if street.canOffer {
-                    CrewDayQuietLine(icon: .info, text: "You can send an offer once Pantopus has checked your documents.")
-                }
+                if street.canOffer, let missing { CrewDayQuietLine(icon: .info, text: missing) }
                 PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             }
             // While an offer waits it is taken back or answered on its own card.
@@ -220,13 +262,21 @@ struct CrewDaysTabView: View {
     /// This crew's offer to the street, and what it can still do about it.
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
         CrewDayStateCard(
-            tone: offer.status == "chosen" ? "warn" : offer.status == "pending" ? "info" : "neutral",
+            tone: offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
+                .contains(offer.status) ? "info" : "neutral",
             title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
             CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
+            if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.can?.confirm == true {
                 PrimaryButton(title: "Check your calendar") {
+                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
+                }
+                .accessibilityIdentifier("crewDay.street.check")
+            } else if offer.waitsForPantopus, offer.can?.decline == true {
+                // Its yes comes later, but its calendar and a no are there already.
+                GhostButton(title: "Check your calendar") {
                     open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
                 }
                 .accessibilityIdentifier("crewDay.street.check")
@@ -249,20 +299,17 @@ struct CrewDaysTabView: View {
 
     @ViewBuilder private var firstTime: some View {
         CrewDayPanel {
-            Icon(.calendarPlus, size: 24, color: Theme.Color.business).accessibilityHidden(true)
-            CrewDayHeading(text: "Create a Crew Day")
-            CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
-            PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
+            Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
+            CrewDayHeading(text: CrewDayGap.title)
+            CrewDayWords(text: "\(CrewDayGap.line) Your other customers stay private.", isQuiet: true)
+            PrimaryButton(title: CrewDayGap.title) { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
         }
         .crewDaySection(.leading, 8)
         CrewDayPanel {
-            Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
-            CrewDayHeading(text: "Fill my remaining schedule")
-            CrewDayWords(
-                text: "Already have a job nearby? Offer only the time that's left. Your customer stays private.",
-                isQuiet: true
-            )
-            GhostButton(title: "Fill a day") { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
+            Icon(.calendarPlus, size: 24, color: Theme.Color.business).accessibilityHidden(true)
+            CrewDayHeading(text: "Create a Crew Day")
+            CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
+            GhostButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
         .crewDaySection(.trailing, 9)
     }
@@ -335,5 +382,23 @@ private struct CrewDayDeclineStreetSheet: View {
             }
             .accessibilityIdentifier("crewDay.street.send")
         }
+    }
+}
+
+/// "3 of 5 homes committed", drawn. Only for the crew: homes and neighbors read a status, never a number that moves.
+struct CrewDayProgress: View {
+    let committed: Int
+    let needed: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<max(needed, 0), id: \.self) { index in
+                Capsule()
+                    .fill(index < committed ? Theme.Color.success : Theme.Color.appBorderStrong)
+                    .frame(height: 8)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(min(committed, needed)) of \(needed) homes committed")
     }
 }

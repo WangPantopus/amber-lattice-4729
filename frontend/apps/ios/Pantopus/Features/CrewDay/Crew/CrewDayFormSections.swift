@@ -122,12 +122,15 @@ private struct CrewDayFormPlace: View {
     let list: CrewDayListDTO
 
     private var dates: ClosedRange<Date> {
-        CrewDayClock.fromToday(0)...CrewDayClock.fromToday(max(list.limits.horizonDays, 1))
+        let last = CrewDayClock.fromToday(max(list.limits.horizonDays, 1))
+        return min(model.firstOffered ?? CrewDayClock.fromToday(0), last)...last
     }
 
     var body: some View {
         FormFieldGroup("Where and when") {
             if let line = model.limitsLine { CrewDayQuietLine(icon: .info, text: line) }
+            // None may open yet: said before anybody fills in the rest. A draft can be saved.
+            if let next = model.nextRoute, !next.isOpen, let text = next.text { CrewDayQuietLine(icon: .clock, text: text) }
             if model.offered != nil {
                 CrewDayQuietLine(icon: .mapPin, text: "\(model.draft.streetLabel), \(model.draft.city)")
             } else { CrewDayAddressField(
@@ -166,6 +169,7 @@ private struct CrewDayFormPlace: View {
             )
             .id("crewDay.form.date")
             CrewDayProblemNote(text: model.dateOutside)
+            if let note = model.onDate?.rule?.note { CrewDayQuietLine(icon: .info, text: note) }
             CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                 CrewDayTimeBox(label: "From", time: $model.draft.from)
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
@@ -184,7 +188,7 @@ private struct CrewDayFormPlace: View {
             }
             if model.draft.hasOtherWork { CrewDayFormOtherWork(model: model) }
         }
-        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readJobs() }
+        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readDate() }
     }
 
     private var reach: [(value: Int, words: String)] {
@@ -266,6 +270,7 @@ private struct CrewDayFormPrices: View {
                     price: $model.draft.prices.row(price),
                     placeholder: "One story",
                     usual: list.usualPrices,
+                    isNotTaxed: model.draft.isNotTaxed,
                     keeps: { model.keeps($0) },
                     onRemove: model.draft.prices.count > 1 ? remover(of: price) : nil
                 )
@@ -274,12 +279,14 @@ private struct CrewDayFormPrices: View {
                 CrewDayIconButton(title: "Add a kind of home", icon: .plus) { model.draft.prices.append(CrewDayPriceInput()) }
                     .accessibilityIdentifier("crewDay.form.addPrice")
             }
+            CrewDayWorthIt(model: model)
             CrewDayHeading(text: "Extras")
             ForEach(model.draft.addOns) { price in
                 CrewDayPriceEditor(
                     price: $model.draft.addOns.row(price),
                     placeholder: "Gutter guards",
                     usual: [],
+                    isNotTaxed: false,
                     keeps: { model.keeps($0) },
                     onRemove: { $model.draft.addOns.remove(price) }
                 )
@@ -329,12 +336,17 @@ private struct CrewDayPriceEditor: View {
     @Binding var price: CrewDayPriceInput
     let placeholder: String
     let usual: [CrewDayListDTO.UsualPrice]
+    let isNotTaxed: Bool
     let keeps: @MainActor (Int) -> Int?
     let onRemove: (@MainActor () -> Void)?
 
     /// A saving is only ever shown against the crew's own published price for the same work.
     private var higher: [CrewDayListDTO.UsualPrice] {
-        price.priceCents.map { cents in usual.filter { $0.priceCents > cents } } ?? []
+        price.priceCents.map { cents in usual.filter { $0.priceCents > cents || $0.id == price.usualItemId } } ?? []
+    }
+
+    private var against: CrewDayListDTO.UsualPrice? {
+        higher.first { $0.id == price.usualItemId }
     }
 
     private var kept: Int? {
@@ -379,9 +391,16 @@ private struct CrewDayPriceEditor: View {
                     identifier: "crewDay.price.usual"
                 )
             }
+            if !price.needsLook, let against {
+                CrewDaySameWork(item: against, price: $price, isNotTaxed: isNotTaxed)
+            } else if price.isCompared, price.savedId != nil, let text = price.usual?.text {
+                CrewDayWords(text: text, isQuiet: true)
+            }
         }
         .padding(Spacing.s3)
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        // The price or its name changed, or another service was picked: what was said of the old one goes.
+        .onChange(of: price.basis) { price.askAgain() }
     }
 }
 

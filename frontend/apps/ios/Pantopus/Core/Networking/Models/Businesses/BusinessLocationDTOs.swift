@@ -130,3 +130,48 @@ public struct SaveSpecialHoursRequest: Encodable, Sendable, Equatable {
 public struct BusinessSpecialHoursResponse: Decodable, Sendable {
     public let specialHours: [BusinessSpecialHourDTO]
 }
+
+/// `DELETE …/locations/:locationId`: what the removed location leaves to be done.
+struct BusinessLocationRemovedResponse: Decodable {
+    /// How many items were sold only there.
+    let itemsSoldNowhere: Int
+    /// How many orders are still to be picked up there: none also from a server that doesn't say.
+    let openOrders: Int
+    /// The server says that it couldn't count them (`open_orders` is null).
+    let ordersUnread: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case itemsSoldNowhere = "items_sold_nowhere"
+        case openOrders = "open_orders"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        itemsSoldNowhere = (try? c.decodeIfPresent(Int.self, forKey: .itemsSoldNowhere)) ?? 0
+        openOrders = (try? c.decodeIfPresent(Int.self, forKey: .openOrders)) ?? 0
+        ordersUnread = c.contains(.openOrders) && (try? c.decodeNil(forKey: .openOrders)) == true
+    }
+
+    /// In the web's words; nil when nothing is left to do.
+    var leftToDo: String? {
+        var said: [String] = []
+        if openOrders > 0 {
+            let one = openOrders == 1
+            said.append(
+                "\(openOrders) open \(one ? "order is" : "orders are") still to be picked up at this location. "
+                    + "\(one ? "Its buyer still sees" : "Their buyers still see") this address. "
+                    + "Hand \(one ? "it" : "them") over there, or cancel in Orders."
+            )
+        } else if ordersUnread {
+            said.append("We couldn’t check whether orders are still to be picked up at this location. Look in Orders.")
+        }
+        if itemsSoldNowhere > 0 {
+            let one = itemsSoldNowhere == 1
+            said.append(
+                "\(itemsSoldNowhere) \(one ? "item was" : "items were") sold only there. "
+                    + "Choose where in Catalog, or archive \(one ? "it" : "them")."
+            )
+        }
+        return said.isEmpty ? nil : said.joined(separator: "\n\n")
+    }
+}
