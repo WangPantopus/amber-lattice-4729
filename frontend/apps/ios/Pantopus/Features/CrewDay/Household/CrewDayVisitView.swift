@@ -456,10 +456,7 @@ private extension CrewDayVisitView {
         // While one more is asked for, they stand with that question.
         if let photos, Self.takesPhotos(visit),
            !visit.asks.contains(where: { $0.offers("send_photo") }) {
-            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(
-                .leading,
-                4
-            )
+            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(.leading, 4)
         }
     }
 
