@@ -137,6 +137,8 @@ private struct CrewDayFormPlace: View {
     var body: some View {
         FormFieldGroup("Where and when") {
             if let line = model.limitsLine { CrewDayQuietLine(icon: .info, text: line) }
+            // None may open yet: said before anybody fills in the rest. A draft can be saved.
+            if let next = model.nextRoute, !next.isOpen, let text = next.text { CrewDayQuietLine(icon: .clock, text: text) }
             if model.offered != nil {
                 CrewDayQuietLine(icon: .mapPin, text: "\(model.draft.streetLabel), \(model.draft.city)")
             } else { CrewDayAddressField(

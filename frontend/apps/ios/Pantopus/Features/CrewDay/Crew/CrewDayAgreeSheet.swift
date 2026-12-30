@@ -110,9 +110,11 @@ struct CrewDayAgreeSheet: View {
         body.setNote(note)
         await model.run("agree_date", CrewDayCrewEndpoints.answerDate(home: page.id, body)) { answer in
             let now = answer.asks.first { $0.id == ask.id }
-            return now?.state == "offered"
-                ? "Sent. They say yes first, and the visit stays until then."
-                : now?.answerText ?? "Agreed. They know."
+            return switch now?.state {
+            case "offered": "Sent. They say yes first, and the visit stays until then."
+            case "moving": "Agreed. The visit moves once their bank has answered."
+            default: now?.answerText ?? "Agreed. They know."
+            }
         }
     }
 }

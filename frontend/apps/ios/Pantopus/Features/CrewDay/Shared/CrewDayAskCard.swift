@@ -9,9 +9,9 @@
 import SwiftUI
 
 extension CrewDayAskDTO {
-    /// It still waits for somebody.
+    /// It still waits for somebody, or for the bank: both said yes, and the visit moves by itself once the first hold is gone.
     var isLive: Bool {
-        ["open", "offered"].contains(state)
+        ["open", "offered", "moving"].contains(state)
     }
 
     func offers(_ step: String) -> Bool {
