@@ -211,6 +211,7 @@ async function forOrder(id) {
   const views = require('../businessCommerce/orderViews');
   const [payment, seller, items, gifts] = await Promise.all([readPayment(order.payment_id), sellerOf(order.business_user_id),
     views.itemsOf([order.id]).catch(() => { throw unavailable(); }), views.giftOf([order])]);
+  if (order.fulfillment_terms && !views.fulfillmentLines) throw unavailable();
   const gift = gifts.get(order.id) || null;
   if (order.gift_card_applied_cents > 0 && !gift) throw unavailable();
   const state = views.paymentState(order, payment, gift);
@@ -223,6 +224,7 @@ async function forOrder(id) {
     items: (items.get(order.id) || []).map(views.itemView).map((item) => ({
       text: `${item.name}${item.modifiers_summary ? `, ${item.modifiers_summary}` : ''}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`, amount: item.line_total_text })),
     lines: [{ label: 'Subtotal', text: money(order.subtotal_cents) }, ...line(order.loyalty_reward_applied ? 'Reward' : 'Discount', -(order.discount_cents || 0)),
+      ...(order.fulfillment_terms ? views.fulfillmentLines(order, items.get(order.id)).map(({ label, text }) => ({ label, text })) : []),
       ...line('Sales tax', order.tax_cents), ...line('Tip', order.tip_cents), { label: 'Paid', text: money(order.total_cents), strong: true }],
     note: null,
     // The card's part and the gift card's are one payment to the person who paid.
