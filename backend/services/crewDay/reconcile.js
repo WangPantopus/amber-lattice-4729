@@ -422,11 +422,44 @@ function crew(one) {
   return { business_user_id: one.business_user_id, balance: one.balance, sent, paid_out: paidOut, found: find.found };
 }
 
+// ── A hold ─────────────────────────────────────────────────────
+
+const HELD = ['authorized', 'capture_pending'];
+/** Money that was taken in the meantime isn't missing: the charge itself is compared above. */
+const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed'];
+/**
+ * One hold that a visit says is placed, long before its day: whether a payment stands behind it. `one`: { booking, date_text, hold: { ref, invoice_id, cents, expires_at },
+ * payments (each of ours for that invoice), claimed (its card is being asked or charged this moment), bank_status, now }. Nobody has to wait for anything here, so what isn't
+ * there is a difference at once. Only a hold that is being let go, or that ran out, has the usual time to be written down.
+ */
+function hold({ booking, date_text: date, hold: h, payments, claimed = false, bank_status: atBank = null, now }) {
+  if (claimed) return [];
+  const find = finder({ payment_id: null, booking_id: booking.id, day_id: booking.crew_day_id || null, business_user_id: booking.business_user_id }, now);
+  const more = { ref: h.ref, date: booking.service_date };
+  const says = `The visit on ${date} says that ${m(h.cents)} ${h.ref ? 'for extra work ' : ''}is held`;
+  const letting = h.ref ? null : booking.letting_go;
+  if (payments.some((p) => p.captured_at || TOOK.includes(p.payment_status))) return [];
+  const standing = payments.find((p) => HELD.includes(p.payment_status));
+  // Work that began goes on without it, and its card is asked again after it (./again.js).
+  const over = at(h.expires_at) !== null && at(h.expires_at) <= now;
+  if (over) {
+    if (!booking.started_at && booking.status !== 'done') find.missing('hold_ended', h.cents, h.expires_at, `${says}, and that hold ran out.`, more);
+  } else if (letting) find.missing('hold_letting_go', h.cents, letting.since, `${says}. It is being let go, and the bank hasn't said that it is gone.`, more);
+  else if (!standing) {
+    const last = [...payments].sort((a, b) => (at(b.created_at) || 0) - (at(a.created_at) || 0))[0];
+    const why = !last ? 'no payment for it was ever written down' : last.payment_status === 'canceled' ? 'its payment was canceled' : 'its payment holds nothing';
+    find.unexplained('hold_missing', h.cents, last ? newest(last.updated_at, last.created_at) : null, `${says}, and nothing is: ${why}. Its card has to be asked again before the crew comes.`, more);
+  } else if (atBank && !['requires_capture', 'succeeded', 'processing'].includes(atBank)) {
+    find.unexplained('bank_hold_missing', h.cents, null, `${says}, and the bank holds nothing for it. Its card has to be asked again before the crew comes.`, more);
+  }
+  return find.found;
+}
+
 // ── All of it ──────────────────────────────────────────────────
 
 const byState = (found, state) => found.filter((one) => one.state === state).sort((a, b) => b.cents - a.cents || (a.key < b.key ? -1 : 1));
 /**
- * Everything together. `charges` from `transaction`, `visits` from `visit` and `unmarked`, `crews` from `crew`, `unknown`: charges the bank has and we don't.
+ * Everything together. `charges` from `transaction`, `visits` from `visit`, `unmarked` and `hold`, `crews` from `crew`, `unknown`: charges the bank has and we don't.
  * `unpaid`: invoices that say they were paid and name no payment. Answers { sums, waits, known, unexplained, uncompared }.
  */
 function together({ charges, visits = [], crews = [], unknown = [], unpaid = [], now }) {
@@ -447,4 +480,4 @@ function together({ charges, visits = [], crews = [], unknown = [], unpaid = [],
   return { sums, waits: byState(found, 'waits'), known: byState(found, 'known'), unexplained: byState(found, 'unexplained'), uncompared: byState(found, 'uncompared') };
 }
 
-module.exports = { GRACE, USUAL, termsOf, share, owedBack, transaction, charge, visit, unmarked, crew, together };
+module.exports = { GRACE, USUAL, termsOf, share, owedBack, transaction, charge, visit, unmarked, hold, crew, together };
