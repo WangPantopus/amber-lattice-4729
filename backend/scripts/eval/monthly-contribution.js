@@ -15,7 +15,14 @@
  *
  * Statement input, one currency and period per invocation:
  * needs [{id, household, outcome, incremental, provider, source, firstForProvider, introductionConfirmed, paidMail}]
- * charges [{id, need, basis, netPaid, earnedFee, settled}] (id = captured payment, not webhook)
+ * A pickup must also have kind "pickup" and confirmed: true from the handover
+ * record. A timer or acceptance is insufficient. Unmatched households are null.
+ * charges [{id, need, basis, netPaid, earnedFee, settled}] (one per settled tender,
+ * including a counter payment or gift redemption, never a load or a reward).
+ * Mixed tender has one need. Restate all payments of a fully reversed obligation
+ * and set fullyReversed on the completion if money crossed months. A fee
+ * collected on a separate charge does not prove a handover. Free work has
+ * no payment rows. Outside orders belong only in the separate field study.
  * locations [{location, tier, state, channel, collected, sales, matched, sellerCosts, coreSales, coreCosts, minutes, coreMinutes}]
  *   tier is the billed tier for this month even if access has since changed. Sales exclude
  *   tax and tips, sellerCosts exclude the plan. Only compare equivalent periods.
@@ -59,7 +66,12 @@
  * downside is an optional positive reduction in contribution for a slow month. It
  * includes any extra costs and is applied to the weakest month at full fixed expense.
  * This is evidence for human review only. It cannot change a budget.
- * For a forecast instead use {projection: {baseline, payers, fixed, budget, additions: [{id, units, net}]}}.
+ * Optional additionalLabor is the cost of all uncounted labor including
+ * founder effort. Enter zero only after reconciling it to existing expense.
+ * For a separate return study use {fieldReview: {through, reconciled, needs, offers}}.
+ * For a forecast instead use {projection: {baseline, payers, fixed, budget,
+ * additions: [{id, units, net}], revenue?, additionalLabor?}}. Revenue is
+ * the total earned by the platform, before expenses, never merchant sales.
  * Additions are mutually exclusive net changes from Core after churn. An upgrade earns the difference.
  */
 const { readFileSync } = require('node:fs');
@@ -310,27 +322,51 @@ function activity(review, byNeed, cost) {
 }
 
 function introduction(need) {
-  if (need.firstForProvider === true && need.introductionConfirmed === true && !need.paidMail
+  if (need.household != null && need.firstForProvider === true && need.introductionConfirmed === true && !need.paidMail
     && ['search', 'global_search', 'accepted_request'].includes(need.source)) {
     return JSON.stringify([key(need.household), key(need.provider)]);
   }
   return null;
 }
 
+// Reconcile before computing any denominator, including the AI path breakdown.
+// Keep the financial ledger even when a handover is unconfirmed. A free
+// completion is different from a sale for which all the money went back.
+function reconciledNeeds(statement, charges) {
+  const net = new Map();
+  for (const row of charges) {
+    const id = key(row.need);
+    net.set(id, amount((net.get(id) || 0) + amount(row.netPaid)));
+  }
+  return once(statement.needs).map(need => {
+    if (need.outcome !== 'completed') return need;
+    if (need.kind === 'pickup' && need.confirmed !== true) return { ...need, outcome: 'unconfirmed' };
+    if (need.channel === 'outside') return { ...need, outcome: 'outside' };
+    if (need.fullyReversed === true || net.get(need.id) === 0) return { ...need, outcome: 'reversed' };
+    return need;
+  });
+}
+
 function monthly(statement) {
-  const needs = once(statement.needs);
-  const byNeed = new Map(needs.map((row) => [row.id, row]));
   const charges = once(statement.charges);
+  const needs = reconciledNeeds(statement, charges);
+  const byNeed = new Map(needs.map((row) => [row.id, row]));
   const bases = new Map();
   const payers = new Set();
+  let unmatched = false;
   for (const row of charges) {
     const need = byNeed.get(row.need);
     check(need && row.settled === true, 'Missing need or unresolved payment');
+    check(need.channel !== 'outside', 'An outside payment is not a platform receipt');
+    check(need.fullyReversed !== true || row.netPaid === 0, 'Unreconciled reversal');
     const basis = key(row.basis);
     check(['own', 'pantopus'].includes(basis), 'Unresolved fee basis');
     check(!bases.has(row.need) || basis === bases.get(row.need), 'Changed fee basis within one obligation');
     bases.set(row.need, basis);
-    if (amount(row.netPaid) > 0) payers.add(key(need.household));
+    if (row.netPaid > 0) {
+      if (need.household == null) unmatched = true;
+      else payers.add(key(need.household));
+    }
   }
   const completed = needs.filter((need) => need.outcome === 'completed');
   // A matched first introduction and additional work answer different questions.
@@ -364,14 +400,20 @@ function monthly(statement) {
   const complete = !unknown.size && statement.reconciled === true && statement.aiReconciled === true;
   const result = complete ? amount(revenue + amount(statement.recoveries)) - expense : null;
   const ai = unknown.has('ai') ? null : aiCost;
+  const allCosts = CATEGORIES.every(kind => expenses.some(row => row.kind === kind));
   return {
     introductions: introductions.size, completed: completed.length, incremental: extra, displaced, netAdditional: extra - displaced,
-    payingHouseholds: payers.size, plans, payouts, fees, revenue, costs, unknownCosts: [...unknown],
+    ...(unmatched ? { unmatchedPayers: true } : {}),
+    payingHouseholds: unmatched ? null : payers.size, plans, payouts, fees, revenue, costs, unknownCosts: [...unknown],
     contribution: result, recoveries: amount(statement.recoveries),
-    perPayer: payers.size && result !== null ? Math.round(result / payers.size) : null,
+    perPayer: !unmatched && payers.size && result !== null ? Math.round(result / payers.size) : null,
     ...(usage ? { aiReview: usage } : {}),
     aiPerCompletion: completed.length && ai !== null ? Math.round(ai / completed.length) : null,
     operatingResult: result === null ? null : result - amount(statement.fixed),
+    ...(Object.hasOwn(statement, 'additionalLabor') ? { economics: economics({
+      payers: unmatched ? 0 : payers.size, revenue: statement.reconciled === true ? revenue : null,
+      contribution: allCosts ? result : null, fixed: statement.fixed, additionalLabor: statement.additionalLabor,
+    }) } : {}),
   };
 }
 
@@ -390,7 +432,8 @@ function checkWindow(months) {
   }
   for (const statement of months) {
     const pairs = new Set();
-    for (const need of once(statement.needs)) {
+    const charges = once(statement.charges);
+    for (const need of reconciledNeeds(statement, charges)) {
       const obligation = obligations.get(need.id) || {};
       for (const field of ['household', 'provider']) {
         if (need[field] == null) continue;
@@ -405,7 +448,7 @@ function checkWindow(months) {
       }
     }
     for (const pair of pairs) record(introduced, pair);
-    for (const sale of once(statement.charges)) {
+    for (const sale of charges) {
       record(payments, sale.id);
       const obligation = obligations.get(sale.need);
       check(!obligation.basis || obligation.basis === sale.basis, 'Changed fee basis within one obligation');
@@ -456,20 +499,182 @@ function fixedCostReview({ months, fixed, threshold, downside }) {
 // Compare hypotheses separately from the actual statement. Baseline and unit amounts
 // are already net of their own variable costs. The additional budget includes acquisition.
 // Half volume still incurs that entire budget. No subscription revenue from households.
-function projection({ baseline, payers, fixed, budget, additions }) {
+function projection({ baseline, payers, fixed, budget, additions, revenue, additionalLabor }) {
   check(amount(payers) > 0, 'Expected a positive paying household count');
   const lift = sum(once(additions), (row) => amount(row.units) * amount(row.net));
   const contribution = amount(amount(baseline) + lift) - amount(budget);
   return { modeled: true, contribution, perPayer: Math.round(contribution / payers),
+    ...(revenue == null ? {} : { economics: economics({ payers, revenue, contribution, fixed, additionalLabor }) }),
     operatingResult: contribution - amount(fixed), halfVolumeResult: contribution - Math.round(lift / 2) - fixed };
+}
+
+// Internal field study. This is a separate observation window, never another
+// source of platform income. Use the entire reconciled history of this cohort,
+// including non-returners, through an inclusive UTC cutoff in milliseconds.
+// A household key must come from a confirmed match. Leave it null otherwise.
+// Every purchase is a need, not a receipt, deposit, reminder or reservation.
+// Repeated ids are retries. Use the final net payment after all reversals.
+// needs: { id, household, provider, kind: pickup|purchase|cleaning|outdoor,
+//   outcome, completedAt, netPaid, refunded, channel: platform|outside,
+//   confirmed, tender: card|counter|gift|mixed|unknown, source: merchant_shared|organic|paid|unknown,
+//   trigger: self|reminder|founder|unknown, eventWeek: true|false|null }
+// offers: { id, provider, kind, publishedAt, trigger } (actual public openings
+// and batches, not revisions, drafts or renewals of the same offer).
+// No seller or household breakdown. Withhold small bases and partitions that
+// would disclose a small group by subtraction, even if its bucket were hidden.
+function fieldReview({ through, reconciled, needs, offers }) {
+  check(reconciled === true && amount(through) > 0, 'An observation cutoff and reconciled outcomes are required');
+  // Internal study totals only. Use distinct households for buyer cohorts.
+  // No output at a person, single business, neighborhood or offer level.
+  const minimum = 10;
+  const day = 86400000;
+  const purchases = once(needs);
+  const openings = once(offers);
+  const kinds = ['pickup', 'purchase', 'cleaning', 'outdoor'];
+  const triggers = ['self', 'reminder', 'founder', 'unknown'];
+  const sources = ['merchant_shared', 'organic', 'paid', 'unknown'];
+  const groups = new Map();
+  for (const row of openings) {
+    check(kinds.includes(row.kind) && triggers.includes(row.trigger), 'Unclassified opening');
+    key(row.provider);
+    check(amount(row.publishedAt) > 0, 'Missing publication time');
+  }
+  // Keep unmatched and unconfirmed needs apart. Do not use a missing
+  // household key to link two events. These totals can overlap.
+  const separate = { unmatched: 0, outside: 0, unconfirmed: 0, fullyReversed: 0, partiallyRefunded: 0 };
+  for (const row of purchases) {
+    check(kinds.includes(row.kind), 'Unknown completion category');
+    if (row.outcome !== 'completed') continue;
+    if (row.completedAt != null && amount(row.completedAt) > through) continue;
+    if (row.confirmed !== true) {
+      separate.unconfirmed++;
+      continue;
+    }
+    check(amount(row.completedAt) > 0, 'Missing completion time');
+    check(['platform', 'outside'].includes(row.channel), 'Missing confirmation channel');
+    const net = amount(row.netPaid);
+    const refunded = amount(row.refunded);
+    if (!net) {
+      if (refunded) separate.fullyReversed++;
+      continue;
+    }
+    if (refunded) separate.partiallyRefunded++;
+    if (row.channel === 'outside') separate.outside++;
+    if (row.household == null) separate.unmatched++;
+    if (row.channel === 'outside' || row.household == null) continue;
+    const id = key(row.household);
+    key(row.provider);
+    check(['card', 'counter', 'gift', 'mixed', 'unknown'].includes(row.tender ?? 'unknown'), 'Unknown tender');
+    check(sources.includes(row.source) && triggers.includes(row.trigger), 'Unclassified acquisition or return');
+    check(row.eventWeek == null || typeof row.eventWeek === 'boolean', 'Unclassified week');
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(row);
+  }
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.completedAt - b.completedAt || a.kind.localeCompare(b.kind));
+    // Input order cannot decide which provider, source or return trigger came first.
+    for (let i = 1; i < group.length; i++) {
+      const prev = group[i - 1], curr = group[i];
+      check(curr.completedAt !== prev.completedAt || (curr.kind !== prev.kind
+        && ![curr.kind, prev.kind].every(k => ['pickup', 'purchase'].includes(k))),
+        'Confirm the sequence of simultaneous completions before attribution');
+    }
+  }
+
+  function partition(rows, read) {
+    const counts = new Map();
+    for (const row of rows) {
+      const label = read(row);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    return counts.size && [...counts.values()].every(n => n >= minimum) ? Object.fromEntries(counts) : null;
+  }
+  // The first return determines the return mix. A later voluntary or
+  // different-seller purchase still counts once in its own overlapping total.
+  const week = row => row.eventWeek == null ? 'unknown' : row.eventWeek ? 'event' : 'ordinary';
+  function cohort(kind, days) {
+    const first = [], follow = [], sellers = new Set();
+    let pending = 0, cross = 0, voluntary = 0;
+    for (const group of groups.values()) {
+      const start = group.find(r => r.kind === kind);
+      if (!start) continue;
+      const end = amount(start.completedAt + days * day);
+      if (end > through) { pending++; continue; }
+      first.push(start);
+      sellers.add(start.provider);
+      const returns = group.filter(r => r.completedAt > start.completedAt && r.completedAt <= end
+        && (r.kind === kind || (kind === 'pickup' && r.kind === 'purchase')));
+      if (returns.length) follow.push(returns[0]);
+      if (returns.some(r => r.trigger === 'self')) voluntary++;
+      if (returns.some(r => r.provider !== start.provider)) cross++;
+    }
+    if (first.length < minimum || (kind === 'pickup' && sellers.size < 3)) return null;
+    return {
+      days, mature: first.length, pending, participatingSellers: sellers.size,
+      returned: follow.length, voluntary, differentSeller: cross,
+      acquisition: partition(first, r => r.source),
+      firstWeek: partition(first, week),
+      firstTender: partition(first, r => r.tender ?? 'unknown'),
+      firstReturn: partition(follow, r => r.trigger),
+      returnWeek: partition(follow, week),
+      returnSource: partition(follow, r => r.source),
+    };
+  }
+  function sellers(kind) {
+    const byProvider = new Map();
+    for (const row of openings) {
+      if (row.kind !== kind || row.publishedAt > through) continue;
+      const id = key(row.provider);
+      if (!byProvider.has(id)) byProvider.set(id, []);
+      byProvider.get(id).push(row);
+    }
+    // Internal supply study only. Never surface this as shop analytics. A
+    // single opening offered repeatedly still has just one stable offer id.
+    if (byProvider.size < 5) return null;
+    let again = 0;
+    for (const rows of byProvider.values()) {
+      const first = rows.reduce((at, row) => Math.min(at, row.publishedAt), through);
+      if (rows.some(row => row.publishedAt > first && row.trigger === 'self')) again++;
+    }
+    return { participating: byProvider.size, voluntary: again };
+  }
+  return {
+    pickup: cohort('pickup', 28), cleaning: cohort('cleaning', 56), outdoor: cohort('outdoor', 56),
+    pickupSellers: sellers('pickup'), cleaningProviders: sellers('cleaning'),
+    // These are pooled need counts, not an audience or a billing input.
+    separate: Object.fromEntries(Object.entries(separate).map(([k, n]) => [k, n >= minimum ? n : null])),
+  };
+}
+
+// One month annualized. Revenue includes the platform's share of work,
+// earned Mail and software. It is never the household's bill. Only labor
+// outside both recorded variable costs and fixed compensation is additional.
+function economics({ payers, revenue, contribution, fixed, additionalLabor }) {
+  const households = amount(payers);
+  const earned = revenue == null ? null : amount(revenue);
+  const perYear = households && earned !== null ? Math.round(amount(earned * 12) / households) : null;
+  const result = contribution == null || additionalLabor == null ? null
+    : contribution - amount(amount(fixed) + amount(additionalLabor));
+  check(result === null || Number.isSafeInteger(result), 'Invalid operating result');
+  return {
+    annualRevenuePerPayer: perYear,
+    // Planning headroom, not authorization to spend. Round ceilings down.
+    maxFixedAt20Percent: contribution == null || !earned ? null : contribution - Math.ceil(earned / 5),
+    maxFixedAt25Percent: contribution == null || !earned ? null : contribution - Math.ceil(earned / 4),
+    operatingResultAfterLabor: result,
+    operatingMargin: result !== null && earned ? result / earned : null,
+  };
 }
 
 if (require.main === module) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
-    check(!(input.fixedCostReview && input.projection), 'Separate observed months from the projection');
+    const modes = ['fixedCostReview', 'projection', 'fieldReview', 'needs'];
+    check(modes.filter(name => Object.hasOwn(input, name)).length === 1,
+      'Provide exactly one statement, projection, fixed cost review or return study');
     const report = input.fixedCostReview ? fixedCostReview(input.fixedCostReview)
-      : input.projection ? projection(input.projection) : monthly(input);
+      : input.projection ? projection(input.projection)
+        : input.fieldReview ? fieldReview(input.fieldReview) : monthly(input);
     console.log(JSON.stringify(report, null, 2));
   } catch (error) {
     // Never include supplied data or parser excerpts in errors.
@@ -478,4 +683,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { monthly, payoutComparison, projection, fixedCostReview };
+module.exports = { monthly, payoutComparison, projection, fixedCostReview, fieldReview };
