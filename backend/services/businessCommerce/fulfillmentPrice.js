@@ -23,13 +23,15 @@ const whole = (value, min, max) => (Number.isSafeInteger(value) && value >= min 
 
 /**
  * The ways a shop offers, from its stored settings (`delivery` and `shipping` in commerce_settings): { local_delivery, shipping }, null for
- * one that is off or not whole. A fee that isn't a number means not offered, never free.
+ * one that is off. A line or a smallest order that was never set is none; any amount that is there and isn't whole cents in its bounds means
+ * the way isn't offered at all, so that nobody is charged by a broken setting, or gets anything free by one.
  */
 function waysOf(stored) {
   const way = (raw) => {
     if (!raw || typeof raw !== 'object' || raw.enabled !== true) return null;
-    const fee = whole(raw.fee_cents, 0, FEE_MAX);
-    return fee === null ? null : { feeCents: fee, freeFromCents: whole(raw.free_from_cents, 1, LINE_MAX), minOrderCents: whole(raw.min_order_cents, 1, LINE_MAX) };
+    const optional = (value) => (value === undefined || value === null ? null : whole(value, 1, LINE_MAX) ?? NaN);
+    const [fee, line, least] = [whole(raw.fee_cents, 0, FEE_MAX), optional(raw.free_from_cents), optional(raw.min_order_cents)];
+    return fee === null || Number.isNaN(line) || Number.isNaN(least) ? null : { feeCents: fee, freeFromCents: line, minOrderCents: least };
   };
   return { local_delivery: way(stored?.delivery), shipping: way(stored?.shipping) };
 }
@@ -44,11 +46,15 @@ function priceWay({ mode, way = null, lines, saleCents, taxCents, tipCents }) {
   if (!MODES.includes(mode)) throw new Error(`fulfillmentPrice: ${mode} is no way to get an order`);
   if (mode !== 'pickup' && !way) throw new Error(`fulfillmentPrice: this shop has no ${mode}`);
   for (const cents of [saleCents, taxCents, tipCents, ...lines.map((line) => line.line_total_cents)]) if (whole(cents, 0, Number.MAX_SAFE_INTEGER) === null) throw new Error('fulfillmentPrice: whole cents are required');
-  const goes = (line) => mode === 'pickup' || (mode === 'shipping' ? line.ships !== false : line.delivers !== false);
+  // A big item whose charge isn't whole cents can't be shipped: its charge never just goes missing.
+  const noCharge = (line) => line.big_item_cents === undefined || line.big_item_cents === null;
+  const charged = (line) => noCharge(line) || whole(line.big_item_cents, 1, LINE_MAX) !== null;
+  const goes = (line) => mode === 'pickup' || (mode === 'shipping' ? line.ships !== false && charged(line) : line.delivers !== false);
   const eligible = lines.filter(goes).reduce((sum, line) => sum + line.line_total_cents, 0);
+  if (lines.some((one) => whole(one.quantity, 1, 1000) === null)) throw new Error('fulfillmentPrice: whole quantities are required');
   const line = mode === 'pickup' ? null : way.freeFromCents;
   const fee = mode === 'pickup' || (line !== null && eligible >= line) ? 0 : way.feeCents;
-  const bigItems = mode !== 'shipping' ? [] : lines.filter((one) => goes(one) && whole(one.big_item_cents, 1, LINE_MAX) !== null)
+  const bigItems = mode !== 'shipping' ? [] : lines.filter((one) => goes(one) && !noCharge(one))
     .map((one) => ({ catalog_item_id: one.catalog_item_id, name: one.name, charge_cents: one.big_item_cents * one.quantity, charge_text: shared.money(one.big_item_cents * one.quantity) }));
   const big = bigItems.reduce((sum, one) => sum + one.charge_cents, 0);
   const total = saleCents + fee + big + taxCents + tipCents;
