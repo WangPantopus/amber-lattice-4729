@@ -72,7 +72,7 @@ function LookAtPhoto({ before = null, photos, at, adding, said, onAgain, onAt, o
           {photos.length > 1 && (
             <div className="flex items-center justify-between gap-3"><button type="button" aria-label="Photo before" className={arrow} onClick={() => turn(-1)}><ChevronLeft className="h-5 w-5" aria-hidden /></button>
               <p role="status" className="text-sm font-semibold tabular-nums text-app-text">{which}</p>
-              <button type="button" aria-label="Next photo" className={arrow} onClick={() => turn(1)}><ChevronRight className="h-5 w-5" aria-hidden /></button></div>
+              <button type="button" aria-label="Photo after" className={arrow} onClick={() => turn(1)}><ChevronRight className="h-5 w-5" aria-hidden /></button></div>
           )}
           {said && <p role="status" className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text-strong">{said}{onAgain && <button type="button" className={`${quietButton} -my-2`} disabled={adding} onClick={() => void onAgain()}>Try again</button>}</p>}
           <button type="button" className={secondaryButton} disabled={adding} onClick={() => setCovering(photo.path)}><SquareDashed className="h-4 w-4 flex-none" aria-hidden />Cover a part</button>
