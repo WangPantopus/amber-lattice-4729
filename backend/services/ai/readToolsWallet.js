@@ -57,7 +57,7 @@ const walletReadToolDefinitions = [
   },
   {
     name: 'find_payments',
-    description: `Payments the person made or received on Pantopus, newest first, as their Payments screen lists them: tasks, tips, invoices, cancellation and no-show fees, and things they bought from Pantopus (stamp books, the property value review packet). Each has the amount, the status in the screen's words, what it was for, the other person's first name (a business by its name), the day, fees, refunds and disputes, and for money they received whether it has reached their wallet. Also totals for the period. Use it for "what did I pay last month", "did my refund come through" or "did they pay me". Read only: you cannot pay, refund, withdraw, dispute or cancel anything, and you never see card or bank details; send them to the payment in the app for that. Up to ${PAYMENTS_SHOWN} payments; \`more\` says how many others match.`,
+    description: `Payments the person made or received on Pantopus, newest first, as their Payments screen lists them: tasks, tips, invoices, shop orders, cancellation and no-show fees, and things they bought from Pantopus (stamp books, the property value review packet). Each has the amount, the status in the screen's words, what it was for, the other person's first name (a business by its name), the day, fees, refunds and disputes, and for money they received whether it has reached their wallet. Also totals for the period. Use it for "what did I pay last month", "did my refund come through" or "did they pay me". Read only: you cannot pay, refund, withdraw, dispute or cancel anything, and you never see card or bank details; send them to the payment in the app for that. Up to ${PAYMENTS_SHOWN} payments; \`more\` says how many others match.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -498,6 +498,7 @@ function purposeOf(payment) {
   if (payment.metadata.type === 'invoice_payment') return 'invoice';
   if (payment.payment_type === 'booking_payment') return 'booking';
   if (payment.payment_type === 'package_payment') return 'booking package';
+  if (payment.metadata.type === 'catalog_order') return 'shop order';
   if (payment.metadata.type === 'listing_offer_checkout') return 'marketplace item';
   if (payment.gig_id) return 'task';
   return 'payment';
@@ -811,7 +812,7 @@ async function findPayments(args, ctx) {
   const boughtCount = purchases.rows.filter((row) => !row.revoked).length;
 
   return {
-    about: 'Their own payments, read only: you cannot pay, refund, dispute or cancel. Paid: the amount was charged (or held on the card) and includes platform_fee. Received: the amount is theirs after platform_fee.',
+    about: 'Their own payments, read only: you cannot pay, refund, dispute or cancel. Use the status to distinguish a hold from a charge. For a purchase, amount is the buyer total. A shop or item seller pays its own fee. Never add a fee to the buyer total. For money received, amount is net of any platform_fee shown.',
     ...(items.some((item) => item.title_text) ? { note: OTHERS_WORDS } : {}),
     period: period.label,
     totals: {
