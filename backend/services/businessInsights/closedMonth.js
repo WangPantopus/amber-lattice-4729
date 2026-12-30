@@ -1,0 +1,117 @@
+'use strict';
+
+/**
+ * Finance-only comparison of a closed month. One server-defined report for every reader,
+ * product and location together. A different slice, correction or change in participants
+ * must not reveal the difference from a previous answer. Ordinary statements remain live.
+ *
+ * Internal only. Before any exposure, all participating reports must use the same reader
+ * and keep the receipts for as long as the month can be requested. Never accept report
+ * contents, grouping, timestamps or a revision from the client.
+ */
+const { createHash } = require('node:crypto');
+const { DateTime } = require('luxon');
+const { isUuid, isIsoTime } = require('../../utils/pagingValues');
+const db = require('../../config/supabaseAdmin');
+const { actingForBusiness } = require('../businessActing');
+const { monthRange } = require('../businessStatement');
+const { K_ANON_MIN } = require('../place/densityReader');
+
+const EVENT = 'insights.closed_comparison';
+const FLOOR = Math.max(10, K_ANON_MIN);
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const text = value => typeof value === 'string' && Boolean(value.trim());
+
+async function requireFinance(businessUserId, actorUserId) {
+  const access = await actingForBusiness({ businessUserId, actorUserId, permission: 'finance.view' });
+  if (!access.ok) throw Object.assign(new Error(access.error), { statusCode: access.status, code: access.code });
+}
+
+async function zoneOf(businessUserId) {
+  return require('./index').timezoneOf(businessUserId, { fresh: true });
+}
+
+// Each fact contributes to a set of cells across ALL views, including totals and complements.
+// Partition by the entire set. Ten customers in each of two cells can still leave one in
+// their intersection, or only one in either remainder. Protect overlapping customers too.
+function safeRevision(business, range, report) {
+  const { facts, count, value } = report || {};
+  if (value == null || !Array.isArray(facts) || !facts.length || count !== facts.length) return null;
+  const ids = new Set();
+  const groups = new Map();
+  const people = new Map();
+  const rows = [];
+  const from = Date.parse(range.from);
+  const to = Date.parse(range.to);
+  for (const fact of facts) {
+    if (!fact || fact.businessUserId !== business) return null;
+    const { id, customerId, at, cells, revision } = fact;
+    if (!text(id) || ids.has(id.trim().toLowerCase()) || !text(revision) || !isIsoTime(at)
+      || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(at) || (customerId != null && !isUuid(customerId))
+      || !(Date.parse(at) >= from && Date.parse(at) < to)
+      || !Array.isArray(cells) || !cells.length || !cells.every(text)) return null;
+    ids.add(id.trim().toLowerCase());
+    const group = JSON.stringify([...new Set(cells)].sort());
+    if (!groups.has(group)) groups.set(group, new Set());
+    // Guests and unlinked accounts never establish the minimum.
+    const customer = customerId?.toLowerCase() ?? null;
+    if (customer) {
+      groups.get(group).add(customer);
+      if (!people.has(customer)) people.set(customer, new Set());
+      people.get(customer).add(group);
+    }
+    rows.push(digest([id, revision, at, customer, group]));
+  }
+  for (const customers of groups.values()) if (customers.size < FLOOR) return null;
+  const overlaps = new Map();
+  for (const membership of people.values()) {
+    const key = JSON.stringify([...membership].sort());
+    overlaps.set(key, (overlaps.get(key) || 0) + 1);
+  }
+  for (const size of overlaps.values()) if (size < FLOOR) return null;
+  return digest([range, rows.sort(), value]);
+}
+
+// The existing analytics primary key arbitrates competing readers across processes.
+// Save only a digest under the business. No customer, actor, sale or measured amount.
+// A shared midnight also prevents overlapping adjacent months after a zone change.
+async function remember(businessUserId, key, revision) {
+  const id = digest([EVENT, businessUserId, key]).slice(0, 32);
+  const { error } = await db.from('AnalyticsEvent').upsert({
+    id, user_id: businessUserId, event: EVENT, properties: { revision },
+  }, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) throw new Error('Could not record this comparison.');
+  const found = await db.from('AnalyticsEvent').select('properties').eq('id', id)
+    .eq('user_id', businessUserId).eq('event', EVENT).maybeSingle();
+  if (found.error) throw new Error('Could not check this comparison.');
+  return found.data?.properties?.revision === revision;
+}
+
+/**
+ * read(range) returns the aggregate value plus the complete contributing facts and an
+ * independent exact count. Read in stable order and include outcome changes in revision.
+ * Never serve a cached comparison or an earlier answer on a failed check.
+ */
+async function recordClosedComparison({ businessUserId, actorUserId, month }, read) {
+  await requireFinance(businessUserId, actorUserId);
+  if (typeof month !== 'string' || !/^\d{4}-\d{2}$/.test(month)) return null;
+  const business = businessUserId.toLowerCase();
+  const zone = await zoneOf(business);
+  const range = monthRange(month, zone);
+  if (!range || !(Date.parse(range.to) <= Date.now())) return null;
+  const revision = safeRevision(business, range, await read({ ...range }));
+  if (!revision) return null;
+  const again = await read({ ...range });
+  if (safeRevision(business, range, again) !== revision || await zoneOf(business) !== zone) return null;
+  await requireFinance(business, actorUserId);
+  for (const at of [range.from, range.to]) {
+    const boundary = DateTime.fromISO(at, { zone }).toFormat('yyyy-MM');
+    if (!await remember(business, ['boundary', boundary], digest([zone, at]))) return null;
+  }
+  if (!await remember(business, ['month', month], revision)) return null;
+  await requireFinance(business, actorUserId);
+  if (await zoneOf(business) !== zone || safeRevision(business, range, again) !== revision) return null;
+  return again.value;
+}
+
+module.exports = { recordClosedComparison };
