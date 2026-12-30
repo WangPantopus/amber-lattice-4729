@@ -168,6 +168,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var details: String?
     @KeptPart var note: String?
     @KeptPart var priceCents: Int?
+    @KeptPart var fee: CrewDayFeeDTO?
     @KeptPart var scope: String?
     @Kept var visitText: String
     @Kept var unread: Bool
@@ -218,7 +219,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, fee
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"

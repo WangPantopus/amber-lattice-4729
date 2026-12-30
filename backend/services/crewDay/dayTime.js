@@ -97,6 +97,8 @@ function routeTime(date, rows, day, { taking, places, joining = null, shortText 
       cards_text: `${rows.filter((b) => b.hold_state === 'placed' || rules.workDone(b)).length} of ${rows.length}`,
       ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
     },
+    // The longest stretch in one piece, for ./grow.js: a home has to fit into it whole.
+    longest: short ? 0 : Math.max(0, ...ahead),
     homes: new Map(stops.map((s) => [s.b.id, { minutes: planned(s.b, day), about_text: s.done || s.begun || s.b.status === 'on_the_way' || over ? null : `About ${clock(Math.round(s.from / 5) * 5)}` }])),
   };
 }
