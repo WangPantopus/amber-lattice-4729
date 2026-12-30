@@ -662,6 +662,8 @@ async function leave(bookingId, who) {
  * them. (An account with a payment can't be deleted, so a started or finished visit never gets here.)
  */
 async function forgetHousehold(userId) {
+  // First, so that no place that gets free here goes to a reservation of the same person.
+  await require('./reservations').forgetPerson(userId);
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('household_user_id', userId);
   if (error) throw store.unavailable('forget_household', error);
   for (const booking of rows || []) {

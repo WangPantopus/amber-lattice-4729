@@ -275,8 +275,8 @@ async function forCrew(list, requestOf) {
   const out = new Map();
   const mine = list.filter((offer) => offer.pooled === true);
   if (!mine.length) return out;
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, data, created_at').in('kind', [KINDS.changed, KINDS.over]).in('data->>offer_id', mine.map((offer) => String(offer.id))).order('created_at').limit(500);
-  if (error) throw store.unavailable('groups_story', error);
+  const story = () => supabaseAdmin.from('CrewDayEvent').select('id, kind, data, created_at').in('kind', [KINDS.changed, KINDS.over]).in('data->>offer_id', mine.map((offer) => String(offer.id)));
+  const data = (await require('./clock').everyRow(story, 'groups_story')).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   for (const offer of mine) {
     const told = data.filter((e) => e.data.offer_id === String(offer.id)).pop();
     if (isGroup(offer)) {
