@@ -54,6 +54,13 @@ struct CrewDayExtraLastDTO: Decodable, Hashable {
     @Kept var text: String
 }
 
+/// An extra the home took, as it stands now.
+struct CrewDayTakenExtraDTO: Decodable, Hashable {
+    @Kept var label: String
+    /// `released` once it isn't part of the visit any more.
+    @Kept var state: String
+}
+
 /// What a worker found and may not price: the household never sees it.
 struct CrewDayExtraNoteDTO: Decodable, Hashable {
     @Kept var description: String
