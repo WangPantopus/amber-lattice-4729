@@ -12,7 +12,7 @@
  *  - A mail coupon: the server itself found it, for this person and this shop, and takes it off the sale.
  *  - Anything else, or anything unsure, is no evidence: the sale is on the business's own terms.
  *  - The note: one AnalyticsEvent for a sale, by an id made from the sale, so the same request again changes nothing. It says
- *    the channel, the kind of sale and how the evidence stood; nobody can be told from it.
+ *    the channel, what the app said, the kind of sale and how the evidence stood; nobody can be told from it.
  */
 
 const crypto = require('crypto');
@@ -130,12 +130,14 @@ function shownElsewhere(mark, sale) {
   }
 }
 
-/** How the evidence stands for a sale whose app says `wayIn`; `claimed`: that way says Pantopus showed them the shop. A coupon counts by its delivery and its redemption together. */
+/**
+ * How the evidence stands for a sale: { channel, outcome }. A mail coupon that the server takes off the sale proves mail, whatever the link said; else it
+ * is the way the app says (`wayIn`), when that way says that Pantopus showed them the shop (`claimed`).
+ */
 function evidenceFor({ wayIn, claimed, mark, coupon, ...sale }) {
+  if (coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id)) return { channel: 'mail_coupon', outcome: 'mail_redeemed' };
   if (!claimed) return { channel: wayIn, outcome: 'direct' };
-  if (wayIn === 'mail_coupon') {
-    return { channel: wayIn, outcome: coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id) ? 'mail_redeemed' : 'missing' };
-  }
+  if (wayIn === 'mail_coupon') return { channel: wayIn, outcome: 'missing' };
   // Shown in search is no evidence for a sale that says the map: neither takes the other's place.
   const read = readMark(mark, sale);
   // The other shop beside something sold out is the item search's own answer.
@@ -145,12 +147,12 @@ function evidenceFor({ wayIn, claimed, mark, coupon, ...sale }) {
 
 /**
  * Whether the server itself knows that Pantopus brought this buyer: a mail coupon it takes off the sale, or its own mark for this shop, this place,
- * this person and the way the app says. Never throws: what can't be read is no evidence. Whom the shop knows already, feeBasisFor decides.
+ * this person and the way the app says. The same evidence as is noted. Never throws: what can't be read is no evidence. Whom the shop knows already,
+ * feeBasisFor decides.
  */
-function proven({ coupon = null, ...sale }) {
-  if (coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id)) return true;
+function proven(sale) {
   try {
-    return evidenceFor(sale).outcome === 'shown';
+    return ['shown', 'mail_redeemed'].includes(evidenceFor(sale).outcome);
   } catch {
     return false;
   }
@@ -173,7 +175,8 @@ async function observe({ kind, saleId, at = null, ...sale }) {
     const { channel, outcome } = evidenceFor(sale);
     const { error } = await supabaseAdmin.from('AnalyticsEvent').upsert({
       id: eventId(kind, saleId), event: EVENT, user_id: sale.businessId, ...(at ? { created_at: at } : {}),
-      properties: { channel, type: kind, outcome, version: 1 },
+      // `channel`: what the evidence is of. `way_in`: what the app said.
+      properties: { channel, way_in: sale.wayIn, type: kind, outcome, version: 2 },
     }, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
   } catch (err) {
