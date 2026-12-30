@@ -39,10 +39,13 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import java.time.LocalDate
 
-/** What somebody asked, in the server's words: what it is about, until when, and what came of it. */
+/** What somebody asked, in the server's words: what it is about, until when, and what came of it. [said] stands on the page already. */
 @Composable
-internal fun CrewDayAskWords(ask: CrewDayAskDto) {
-    ask.text?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+internal fun CrewDayAskWords(
+    ask: CrewDayAskDto,
+    said: String? = null,
+) {
+    ask.text?.takeIf { it != said }?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
     if (ask.offer == null) ask.dates.forEach { CrewDayIconLine(PantopusIcon.CalendarDays, "${it.dateText}, ${it.partText}") }
     listOfNotNull(ask.note, ask.crewNote).filter(String::isNotBlank).forEach {
         Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
@@ -64,7 +67,7 @@ internal fun Asks(
     val otherCard by viewModel.askCard.collectAsStateWithLifecycle()
     visit.asks.forEach { ask ->
         CrewDayCard(title = ask.title, modifier = Modifier.testTag("crewDay.ask.${ask.kind}")) {
-            CrewDayAskWords(ask)
+            CrewDayAskWords(ask, visit.state.body)
             // The card's sentence stands beside the yes that holds it.
             if (ask.actions.any { it.key == "yes" }) {
                 ask.card?.let { Text(it.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }

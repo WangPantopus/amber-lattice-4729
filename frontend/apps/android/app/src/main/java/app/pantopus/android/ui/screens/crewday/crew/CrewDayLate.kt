@@ -91,7 +91,7 @@ internal fun OutOfReach(
         now.text?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         homes.forEach { (home, why) ->
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                Text(home.address?.line ?: home.label, style = smallBold, color = PantopusColors.appText)
+                Text(listOfNotNull(home.label, home.address?.line).joinToString(", "), style = smallBold, color = PantopusColors.appText)
                 why?.let { CrewDayQuiet(it) }
                 CrewDayButton(
                     "Offer another day",
