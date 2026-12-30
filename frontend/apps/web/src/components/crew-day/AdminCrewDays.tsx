@@ -13,6 +13,7 @@ import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
 import Exposure from './AdminExposure';
 import PayoutsLink from './AdminPayouts';
+import HoldProof from './AdminProof';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -63,11 +64,12 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   };
   return (
     <Card>
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div className="min-w-[min(16rem,100%)] flex-1"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p></div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div className="min-w-[min(16rem,100%)] flex-1"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p>{visit.brought_by?.text && <p className="text-sm leading-5 text-app-text-secondary">How it came here: {visit.brought_by.text}</p>}</div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
       <div className={open || visit.can_refund ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:gap-6' : ''}><div>
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">{open ? 'First decision' : 'Closed'}: {!charged && !visit.refunded_cents && visit.problem.resolution === 'partial_refund' ? 'price lowered' : visit.problem.resolution.replace('_', ' ')}</p>}</div>}
       {hold && (hold.ended || hold.before_due ? <div className="mt-3"><StateCard tone="warn" title={hold.text} body={hold.ended ? 'The household has to approve the payment again.' : 'That is before our deadline. After it, the household has to approve the payment again.'} /></div> : <p className="mt-3 text-sm leading-5 text-app-text-strong">{hold.text}.</p>)}
+      {(visit.proof || ['on_the_way', 'done'].includes(visit.status)) && <HoldProof visitId={visit.id} given={visit.proof} auto={visit.status === 'done'} />}
       {visit.payment_waits && <div className="mt-3"><StateCard tone={visit.payment_waits.unanswered ? 'warn' : 'info'} title={visit.payment_waits.text} body={visit.payment_waits.since_text} /></div>}
       {visit.case && <CaseFacts problem={{ ...visit.case, case_no: visit.case.case_no ?? visit.case_no, owner_text: null }} className="mt-3" />}
       {(visit.case?.can?.take || visit.case?.can?.hand_over || visit.case?.owner) && <CaseOwner visit={visit} staff={staff} onChange={onChange} />}
@@ -133,7 +135,7 @@ function CaseOwner({ visit, staff, onChange }: { visit: crewDays.AdminCrewDayVis
 
 const NUMBERS: [string, string, 'n' | 'money' | 'min'][] = [['invitations_opened', 'Invitations opened', 'n'], ['quotes_sent', 'Quotes', 'n'], ['reserved', 'Reserved', 'n'], ['jobs_done', 'Jobs done', 'n'], ['problems', 'Problems', 'n'], ['collected_cents', 'Collected', 'money'], ['fee_cents', 'Pantopus fee', 'money'], ['card_fees_cents', 'Card fees', 'money'], ['travel_minutes_saved', 'Crew travel saved', 'min'], ['support_minutes', 'Support time', 'min'], ['outreach_minutes', 'Outreach time', 'min']];
 
-type Queue = { problems: crewDays.AdminCrewDayVisit[]; /** Those nobody answered for a day. */ payments: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
+type Queue = { problems: crewDays.AdminCrewDayVisit[]; /** Those nobody answered for a day, and holds or notices a person has to look at. */ payments: crewDays.AdminCrewDayVisit[]; waiting: crewDays.AdminCrewDayCard[]; requests: crewDays.AdminCrewDayRequest[] };
 
 /** One line of the queue: what it is, by when, and where it is answered. */
 function QueueRow({ href, title, line, chip, tone, mark = null }: { href: string; title: string; line: string; chip: string | null; tone: crewDays.Tone; /** What comes before everything else here. */ mark?: string | null }) {
@@ -157,7 +159,8 @@ function QueueList({ queue }: { queue: Queue }) {
     <div className="space-y-6">
       {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.stop ? `Crew stopped: ${visit.stop.reason_text}` : visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={[visit.urgent ? 'Now' : null, visit.problem?.due_text ? `by ${visit.problem.due_text}` : null].filter(Boolean).join(', ').replace(/^b/, 'B') || null} tone="warn" mark={visit.hold_ends && (visit.hold_ends.ended || visit.hold_ends.before_due) ? `${visit.hold_ends.text}${visit.hold_ends.ended ? '' : ', before our deadline'}` : null}
         line={[visit.day_title, visit.case?.with_support ? 'asked us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null, visit.hold_ends && !visit.hold_ends.ended && !visit.hold_ends.before_due ? visit.hold_ends.text.replace(/^T/, 't') : null].filter(Boolean).join(', ')} />))}
-      {part('Payments not answered', payments.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`Payment, ${visit.who.name ?? 'no name'}`} chip={visit.payment_waits?.since_text ?? null} tone="warn" line={[visit.day_title, visit.payment_waits?.text].filter(Boolean).join('. ')} />))}
+      {part('Holds and notices to check', payments.filter((visit) => visit.proof).map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.proof?.untold ? "Home doesn't know the work is done" : 'Card hold'}, ${visit.who.name ?? 'no name'}`} chip={visit.proof?.sum?.ends_text ?? null} tone="warn" mark={visit.proof?.sum && visit.proof.sum.verdict !== 'covers' ? visit.proof.sum.text : null} line={[visit.day_title, visit.case_no].filter(Boolean).join(', ')} />))}
+      {part('Payments not answered', payments.filter((visit) => !visit.proof).map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`Payment, ${visit.who.name ?? 'no name'}`} chip={visit.payment_waits?.since_text ?? null} tone="warn" line={[visit.day_title, visit.payment_waits?.text].filter(Boolean).join('. ')} />))}
       {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
       {part('Homes that want a crew', asked.map((request) => <QueueRow key={request.id} href={matchHref(request.id)} title={`${request.title}, ${request.city}`} chip={request.next_update ? `${request.next_update.late ? 'Late: ' : ''}${request.next_update.text}` : null} tone={request.next_update?.late ? 'warn' : 'neutral'} line={request.crews_told ? `${request.crews_told} ${request.crews_told === 1 ? 'crew' : 'crews'} told` : 'No crew asked yet.'} />))}
     </div>
@@ -191,7 +194,7 @@ export default function AdminCrewDays() {
       const payments = problems.counts.payments ? (await crewDays.adminList('payments')).items as crewDays.AdminCrewDayVisit[] : [];
       if (asked.current !== mine) return;
       setList(problems);
-      setQueue({ problems: problems.items as Queue['problems'], payments: payments.filter((visit) => visit.payment_waits?.unanswered), waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
+      setQueue({ problems: problems.items as Queue['problems'], payments: payments.filter((visit) => visit.proof || visit.payment_waits?.unanswered), waiting: waiting.items as Queue['waiting'], requests: requests.items as Queue['requests'] });
       setProblem('');
     }).catch(failed);
   }, []);

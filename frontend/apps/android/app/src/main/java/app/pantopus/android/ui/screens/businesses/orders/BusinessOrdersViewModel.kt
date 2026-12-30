@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
+@file:Suppress("PackageNaming", "TooManyFunctions", "LargeClass")
 
 package app.pantopus.android.ui.screens.businesses.orders
 
@@ -160,6 +160,8 @@ data class BusinessOrdersUi(
     /** Minutes picked for an order not accepted yet. */
     val prep: Map<String, Int> = emptyMap(),
     val working: Set<String> = emptySet(),
+    /** Why the last pickup code typed for an order wasn't taken, by its id. */
+    val codeProblems: Map<String, String> = emptyMap(),
     /** How far the server's clock is ahead of this phone's, for the countdowns. */
     val clockAheadMs: Long = 0,
     /** A pickup order was just paid at the counter and cards aren't on yet: its total. */
@@ -546,6 +548,55 @@ class BusinessOrdersViewModel
                     else -> null
                 }
             act(order.id, done) { orders.setStatus(businessId, order.id, status) }
+        }
+
+        /** Money taken at the counter for an order with a pickup code, or taken off it again. */
+        fun recordPayment(
+            order: BusinessOrderDto,
+            paid: Boolean,
+        ) {
+            val total = order.totalText ?: order.orderNumber
+            act(order.id, done = if (paid) "$total recorded for ${order.orderNumber}" else "The payment was taken off") {
+                orders.counterPayment(businessId, order.id, paid)
+            }
+        }
+
+        /** The four digits the customer said. */
+        fun handOver(
+            order: BusinessOrderDto,
+            code: String,
+        ) {
+            if (order.id in _ui.value.working) return
+            _ui.update { it.copy(working = it.working + order.id, codeProblems = it.codeProblems - order.id) }
+            viewModelScope.launch {
+                when (val result = orders.handOver(businessId, order.id, code)) {
+                    is NetworkResult.Success -> {
+                        val now = result.data.order
+                        put(now)
+                        val unlock = result.data.showStripeUnlockPrompt == true || now.showStripeUnlockPrompt == true
+                        val total = now.totalText.takeIf { unlock }
+                        _ui.update { it.copy(working = it.working - order.id, unlockTotal = total ?: it.unlockTotal) }
+                        _notices.emit(OrdersNotice("${order.orderNumber} is handed over"))
+                    }
+                    is NetworkResult.Failure -> codeRefused(order, result.error)
+                }
+            }
+        }
+
+        private suspend fun codeRefused(
+            order: BusinessOrderDto,
+            error: NetworkError,
+        ) {
+            val problem = error.commerceProblem(ACTION_FAILED)
+            // Closed for a while after too many, handed over by a colleague, or only the answer was lost: what it is now says it.
+            val now = if (problem.code == CommerceCode.WRONG_PICKUP_CODE) null else readAgain(order.id)?.also { put(it) }
+            val saysItself = now != null && (now.status != OrderStatus.READY || now.pickupCodeLockedUntil != null)
+            _ui.update {
+                it.copy(
+                    working = it.working - order.id,
+                    codeProblems = if (saysItself) it.codeProblems else it.codeProblems + (order.id to problem.message),
+                )
+            }
         }
 
         fun decline(
