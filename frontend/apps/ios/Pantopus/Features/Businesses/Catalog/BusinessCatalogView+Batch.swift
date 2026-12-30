@@ -14,6 +14,12 @@ extension BusinessCatalogView {
         return { batching = OfferBatchTarget(item: row) }
     }
 
+    /// A batch is so many: back in stock, it asks how many.
+    func setStock(_ inStock: Bool, of row: BusinessCatalogItemRow) {
+        if inStock, row.batch?.state() == .open, (row.stockQuantity ?? 0) == 0, let open = batchAction(row) { return open() }
+        Task { await viewModel.setInStock(inStock, itemId: row.id) }
+    }
+
     @ViewBuilder var offerBatchButton: some View {
         if viewModel.knowsPage {
             Button { batching = OfferBatchTarget() } label: {
@@ -40,6 +46,21 @@ extension BusinessCatalogView {
                 }
                 .transition(.opacity)
                 .accessibilityIdentifier("businessCatalog.toast")
+        }
+    }
+
+    /// Someone who may only look: on a big screen the items stand as many across as fit, since nothing opens beside them.
+    var looksOnly: Bool {
+        !rights.edits && WideLayout.mayBeBigScreen
+    }
+
+    /// One under another, as they are put in order; as many across as fit for someone who may only look.
+    @ViewBuilder
+    func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
+        if looksOnly {
+            LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
+        } else {
+            VStack(spacing: Spacing.s2) { rows() }
         }
     }
 }

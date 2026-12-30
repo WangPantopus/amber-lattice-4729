@@ -326,11 +326,7 @@ public struct BusinessCatalogView: View {
                 canReorder: filter.isWhole,
                 isChangingStock: viewModel.changingStock.contains(row.id),
                 places: viewModel.places,
-                onStock: { inStock in
-                    // A batch is so many: back in stock, it asks how many.
-                    if inStock, row.batch?.state() == .open, (row.stockQuantity ?? 0) == 0, let open = batchAction(row) { return open() }
-                    Task { await viewModel.setInStock(inStock, itemId: row.id) }
-                },
+                onStock: { inStock in setStock(inStock, of: row) },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
                 onEdit: { open(.edit(row), beside: beside) },
@@ -344,21 +340,6 @@ public struct BusinessCatalogView: View {
                 archiveQuestion: archiveQuestion
             )
             .listKeyHighlight(row.id)
-        }
-    }
-
-    /// Someone who may only look: on a big screen the items stand as many across as fit, since nothing opens beside them.
-    private var looksOnly: Bool {
-        !rights.edits && WideLayout.mayBeBigScreen
-    }
-
-    /// One under another, as they are put in order; as many across as fit for someone who may only look.
-    @ViewBuilder
-    private func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
-        if looksOnly {
-            LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
-        } else {
-            VStack(spacing: Spacing.s2) { rows() }
         }
     }
 
