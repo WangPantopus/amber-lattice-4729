@@ -36,6 +36,11 @@
  * estimates. Never include the source log, prompts, identities, or model responses.
  * With aiReview supply each need's path (manual, event, assisted, paused, unavailable,
  * revoked) and optional audited counts edits, badSuggestions, failedActions, duplicateEffects.
+ * For an edit rate count distinct suggestions and editedSuggestions, not keystrokes.
+ * Audit incorrectActor as a boolean per need and validRefusal on refused outcomes.
+ * For a completed need with an equivalent same-role manual comparison, supply both
+ * operatorMinutes and manualMinutes. Never add the comparison as a second completion.
+ * Only attributed calls enter path totals. The company rate includes unassigned calls too.
  * For a forecast instead use {projection: {baseline, payers, fixed, budget, additions: [{id, units, net}]}}.
  * Additions are mutually exclusive net changes from Core after churn. An upgrade earns the difference.
  */
@@ -160,6 +165,30 @@ function locationTotals(rows, review, sales) {
 const CATEGORIES = ['processing', 'support', 'acquisition', 'incentives', 'communications', 'onboarding',
   'ai', 'losses', 'operations', 'other'];
 
+// Missing audits are unknown. Count each edited suggestion once, even after
+// several revisions. A refusal alone does not prove the decision was right.
+function outcomes(rows, completed) {
+  const refused = rows.filter(row => row.outcome === 'refused');
+  const audited = (group, field) => group.every(row => typeof row[field] === 'boolean')
+    ? group.filter(row => row[field]).length : null;
+  const matched = completed.filter(row => row.operatorMinutes != null && row.manualMinutes != null);
+  const reviewed = rows.filter(row => row.suggestions != null && row.editedSuggestions != null);
+  for (const row of reviewed) {
+    check(amount(row.editedSuggestions) <= amount(row.suggestions), 'More edits than suggestions');
+  }
+  const suggestions = sum(reviewed, row => row.suggestions);
+  const edited = sum(reviewed, row => row.editedSuggestions);
+  return {
+    refused: refused.length, validRefusals: audited(refused, 'validRefusal'),
+    canceled: rows.filter(row => ['canceled', 'cancelled'].includes(row.outcome)).length,
+    incorrectActorNeeds: audited(rows, 'incorrectActor'),
+    reviewedNeeds: reviewed.length, suggestions, editedSuggestions: edited,
+    editRate: suggestions && reviewed.length === rows.length ? edited / suggestions : null,
+    matchedCompletions: matched.length,
+    minutesSaved: matched.length ? sum(matched, row => row.manualMinutes) - sum(matched, row => row.operatorMinutes) : null,
+  };
+}
+
 // The request log covers more than successful paid turns. Compare the entire
 // population with the independently reconciled expense total. The calls explain
 // that expense, never add it again. No per-person or per-business breakdown.
@@ -168,11 +197,12 @@ function activity(review, byNeed, cost) {
   const needs = [...byNeed.values()];
   const paths = ['manual', 'event', 'assisted', 'paused', 'unavailable', 'revoked'];
   const knownSum = (rows, field) => rows.some(r => r[field] == null) ? null : sum(rows, r => r[field]);
-  const attempted = new Set();
+  const attempted = new Map();
   for (const row of calls) {
     if (row.need != null) {
       check(byNeed.has(row.need), 'Unknown outcome for a model call');
-      attempted.add(row.need);
+      if (!attempted.has(row.need)) attempted.set(row.need, []);
+      attempted.get(row.need).push(row);
     }
     check(typeof row.free === 'boolean' && typeof row.failed === 'boolean', 'Incomplete model call classification');
   }
@@ -185,10 +215,15 @@ function activity(review, byNeed, cost) {
   const byPath = {};
   for (const path of paths) {
     const rows = needs.filter(row => row.path === path);
-    const called = rows.filter(row => attempted.has(row.id)).length;
+    const completed = rows.filter(row => row.outcome === 'completed');
+    const called = rows.filter(row => attempted.has(row.id));
+    const turns = called.flatMap(row => attempted.get(row.id));
+    const assignedCost = reconciled ? sum(turns, row => row.amount) : null;
     byPath[path] = {
-      needs: rows.length, completed: rows.filter(row => row.outcome === 'completed').length,
-      withCalls: called, edits: knownSum(rows, 'edits'), badSuggestions: knownSum(rows, 'badSuggestions'),
+      needs: rows.length, completed: completed.length, ...outcomes(rows, completed),
+      withCalls: called.length, calls: turns.length, assignedCost,
+      assignedCostPerCompletion: completed.length && reconciled ? Math.round(assignedCost / completed.length) : null,
+      edits: knownSum(rows, 'edits'), badSuggestions: knownSum(rows, 'badSuggestions'),
       failedActions: knownSum(rows, 'failedActions'), duplicateEffects: knownSum(rows, 'duplicateEffects'),
     };
   }
