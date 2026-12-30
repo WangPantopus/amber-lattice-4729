@@ -31,7 +31,7 @@ const homesText = (n) => `${n} ${n === 1 ? 'home' : 'homes'}`;
 
 // ── What this crew's own days show ─────────────────────────────
 
-/** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, failed, back }. What can't be told is null. */
+/** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, least_minutes_at (its quickest day), failed, back }, and which days with how many homes, from which date on. What can't be told is null. */
 function learnedFrom(days) {
   const sum = (list) => list.reduce((total, one) => total + one, 0);
   const at = days.map(({ day, rows }) => ({ minutes: worth.atHomes(rows, day), homes: worth.worked(rows).length })).filter((one) => one.minutes !== null);
@@ -41,7 +41,8 @@ function learnedFrom(days) {
   const paid = days.flatMap(({ rows }) => rows.filter((b) => b.paid_at));
   const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((total, item) => total - item.price_cents, 0);
   const asked = sum(paid.map((b) => b.price_cents + off(b)));
-  return { days: days.length, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
+  return { days: days.length, since: days.map(({ day }) => day.service_date).sort()[0], day_ids: days.map(({ day }) => day.id), homes_of: Object.fromEntries(days.map(({ day, rows }) => [day.id, worth.worked(rows).length])),
+    least_minutes_at: at.length >= LEARN.least ? Math.min(...at.map((one) => one.minutes / one.homes)) : null, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
     failed: done + failed ? failed / (done + failed) : 0, back: asked ? sum(paid.map((b) => off(b) + (b.refunded_cents || 0))) / asked : null };
 }
 
@@ -168,4 +169,4 @@ async function page(businessId, userId) {
   return { days, paid_routes: paid, more_text: all.length > DAYS_SHOWN ? `These are your next ${DAYS_SHOWN} days.` : null, empty_text: days.length ? null : 'None of your coming days takes more homes right now. When you open one, what you can still do for it shows here.' };
 }
 
-module.exports = { page, learnedFrom };
+module.exports = { page, learned, learnedFrom };

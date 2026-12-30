@@ -214,6 +214,8 @@ fun BusinessProfileScreen(
     val productSavesUi by productSaves.ui.collectAsStateWithLifecycle()
     val savedProducts = remember(productSavesUi) { SavedProducts(productSavesUi.ids, productSavesUi.notice, productSaves::toggle) }
     var marked by rememberSaveable { mutableStateOf<String?>(null) }
+    // What of an order isn't sold any more, said on the page when nothing went into the bag.
+    var goneWords by remember { mutableStateOf<String?>(null) }
     val bag by bagViewModel.bag.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
@@ -340,7 +342,10 @@ fun BusinessProfileScreen(
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
             // With a bag it is said in the bag, which covers the page.
-            if (step !is SuggestedStep.Bag) step.missing?.let(viewModel::showToast)
+            if (step !is SuggestedStep.Bag) {
+                goneWords = step.missing
+                step.missing?.let(viewModel::showToast)
+            }
             when (step) {
                 is SuggestedStep.Menu -> Unit
                 is SuggestedStep.Choose -> choosing = step.item.id
@@ -421,7 +426,7 @@ fun BusinessProfileScreen(
     LaunchedEffect(Unit) { review.posted.collect { viewModel.reviewPosted() } }
     LaunchedEffect(toast) {
         if (toast != null) {
-            delay(toastDurationMillis(toast.orEmpty(), minimumMillis = 2_000))
+            delay(toastDurationMillis(toast.orEmpty(), minimumMillis = if (toast == goneWords) GONE_WORDS_MILLIS else 2_000))
             viewModel.dismissToast()
         }
     }
@@ -996,6 +1001,9 @@ private const val MENU_VIEW = 0.7f
 /** How often an item that isn't on the page is asked for before the person is, and how long between. */
 private const val FIND_TRIES = 3
 private const val FIND_AGAIN_MILLIS = 2_000L
+
+/** As long as on the iPhone: it is all the page says when nothing of an order is left. */
+private const val GONE_WORDS_MILLIS = 6_000L
 
 /** Whether it is known if they sell it: it is on the page then, or it isn't for sale now. */
 private suspend fun BusinessProfileViewModel.findsOut(itemId: String): Boolean {

@@ -313,6 +313,11 @@ export interface OrderPreview {
   changed?: { title: string; line: string | null } | null;
   /** For Pantopus's own suggestion, at a business that accepts by itself: "… you can't cancel after you pay." */
   cancel_line?: string | null;
+  /**
+   * What happens with their money, until when the shop answers and whether they can cancel, in the server's words: `bag` beside the bag's
+   * button, `card` where the card is typed. Null while the pickup time they chose can't be had.
+   */
+  before_you_pay?: { bag: string; card: string } | null;
 }
 
 // ---- An order ----
@@ -373,6 +378,8 @@ interface OrderCore {
   status_text?: string;
   /** Phase C1: `discount_cents` is a loyalty reward, not a coupon. */
   loyalty_reward_applied?: boolean;
+  /** Ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the words of its notice. */
+  ended_text?: string;
   /** What the buyer's card was, or will be, charged: the total, less a gift card. */
   amount_due_cents?: number;
   amount_due_text?: string;
@@ -386,7 +393,7 @@ interface OrderCore {
   pickup_timezone?: string | null;
   /** Handed over with the customer's four digits. Absent from an older server. */
   pickup_code_required?: boolean;
-  /** How it was picked up: "code", "none" (an order without one) or "unconfirmed" (nobody closed it for a day). */
+  /** How it was picked up: "code", "none" (an order without one) or "unconfirmed": nobody said so, and the clock closed it after a day. */
   pickup_proof?: string | null;
 }
 
@@ -496,6 +503,11 @@ export interface QueueOrder extends OrderCore {
   /** Only for someone with finance.view. */
   refunded_cents?: number;
   refunded_text?: string | null;
+  /**
+   * Over (`picked_up`: whether somebody said it was collected), and paid in part with a punch-card reward: "Give their $5 reward back too" and what it means, for a refund of at
+   * least `all_back_cents`, which is all that can still go back. `can_give` is false once the reward has run out.
+   */
+  reward_back?: { title: string; text: string; can_give: boolean; all_back_cents: number; picked_up?: boolean } | null;
 }
 
 /** Where a card is authorized for an order. */
@@ -543,6 +555,8 @@ export interface GuestOrderOutline {
   id: string;
   status: OrderStatus | (string & {});
   status_text: string;
+  /** "unconfirmed" where nobody said that it was picked up. */
+  pickup_proof?: string | null;
   payment_mode: OrderPaymentMode;
   placed_at: string | null;
   accept_deadline_at: string | null;
@@ -599,6 +613,8 @@ export const getGuestOutline = (orderId: string, guestReceiptToken: string) =>
 /** The order a guest's link opens: its outline, and all of it with the proof that they read its email. `claim_token` while it can be saved to an account. */
 export const openGuestOrder = (guestReceiptToken: string, guestProof?: string | null) =>
   post<GuestOrderAnswer>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) }, PUBLIC_PAGE);
+/** The links to an address's orders, by email. The answer is the same whether it has any. 422 VALIDATION | 429 RATE_LIMITED. */
+export const emailOrderLinks = (email: string) => post<{ title: string; text: string }>('/api/orders/link-again', { email }, PUBLIC_PAGE);
 /** Six digits to the email the order was placed with. 429 CODE_TOO_SOON or CODE_TOO_MANY. */
 export const sendGuestDigits = (guestReceiptToken: string) =>
   post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
@@ -714,6 +730,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   ask_id?: string;
   /** The order's `refunded_cents` as the page showed it. 409 REFUND_STATE_CHANGED, with the `order`, when more was refunded since: nothing goes back. */
   expected_refunded_cents?: number;
+  /** The choice on the line of `reward_back`, only where it was shown. Ignored where it doesn't fit. */
+  give_reward_back?: boolean;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**

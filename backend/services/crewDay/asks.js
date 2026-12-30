@@ -155,7 +155,8 @@ function view(b, day, side, { crewName = 'The crew', canEdit = false } = {}) {
     const due = b.reply_due_at && Date.parse(b.reply_due_at) > Date.now() ? rules.formatDeadline(b.reply_due_at, day.timezone) : null;
     return { id: one.id, kind, by: 'crew', state, title: side === 'household' ? words.title(crewName) : words.title, text: state === 'open' ? words.text : null, note: one.note,
       ends_text: state === 'open' && due ? (side === 'household' ? `${crewName} answers by ${due}, with or without it.` : `Your time to answer goes on: ${due}.`) : null,
-      answer_text: state === 'open' ? null : ANSWERS[side][kind][state] || ANSWERS[side][state],
+      // An address that was shared for the price and taken back since.
+      answer_text: state === 'open' ? null : kind === 'address' && state === 'answered' && b.proposal?.share_address !== true ? (side === 'household' ? 'You took your address back. They quote without it.' : 'They took the address back. You can quote without it.') : ANSWERS[side][kind][state] || ANSWERS[side][state],
       actions: state !== 'open' ? [] : side === 'household' ? HOME[kind].actions : canEdit ? [act('end', 'Take it back', 'quiet')] : [] };
   }).sort((x, y) => (y.state === 'open') - (x.state === 'open'));
 }

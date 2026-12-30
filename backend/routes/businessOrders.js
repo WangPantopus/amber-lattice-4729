@@ -27,6 +27,7 @@
  *   POST  /guest-receipt                              { guest_receipt_token, guest_proof? }: a guest's order by its token
  *   POST  /guest-proof/send                           { guest_receipt_token }: six digits to the email it was ordered with
  *   POST  /guest-proof/check                          { guest_receipt_token, code }: { guest_proof, guest_proof_expires_at, order }
+ *   POST  /link-again                                 { email }: the links to that address's orders, by email; the answer is always the same
  *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
@@ -319,7 +320,7 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
     try {
       done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
         note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null,
-        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, ...(await giftView(req)) });
+        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, giveRewardBack: req.body?.give_reward_back === true, ...(await giftView(req)) });
     } catch (err) {
       // The request it started from is gone, or was answered, or more was refunded since: the order as it stands goes along.
       const asked = req.body?.ask_id && ['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code);
@@ -439,6 +440,24 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
       ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order, proof: proofOf(req) }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
+  }
+});
+
+const linkAgainLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `order-link-again:${clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please try again in an hour.', code: 'RATE_LIMITED' },
+});
+
+// Someone who ordered without an account and lost the email. The answer never says whether that address has an order.
+buyerRouter.post('/link-again', linkAgainLimiter, (req, res) => {
+  try {
+    res.json(require('../services/businessCommerce/orderLinkAgain').again(req.body || {}));
+  } catch (err) {
+    sendError(res, err, 'Order link error');
   }
 });
 
