@@ -822,6 +822,62 @@ function assertSameChoice(booking, chosenHost) {
   }
 }
 
+const checkoutChanged = () => new BookingError(
+  'This checkout no longer matches. Check your original booking before trying again.', 409, 'BOOKING_CHANGED',
+);
+
+// The booking freezes the service price after a coupon. Its payment can be for just the deposit.
+// Never infer the original gross from that smaller payment or substitute a new coupon.
+function originalCharge(eventType, policy, requested) {
+  if (!policy || policy.quote_id || eventType.pay_when !== 'booking' || !payments.isPriced(eventType)
+    || !Number.isSafeInteger(eventType.price_cents) || eventType.currency?.toUpperCase() !== 'USD') throw checkoutChanged();
+  const coupon = policy.coupon;
+  const redemption = requested?.offerRedemptionId || null;
+  if ((coupon?.redemption_id || null) !== redemption || (coupon && requested?.creditId)) throw checkoutChanged();
+  let priced = eventType;
+  if (coupon) {
+    if (!redemption || coupon.list_price_cents !== eventType.price_cents
+      || !Number.isSafeInteger(coupon.discount_cents) || coupon.discount_cents <= 0
+      || coupon.list_price_cents - coupon.discount_cents !== policy.total_cents) throw checkoutChanged();
+    // The original net and deposit cap, without reserving or recalculating a coupon.
+    priced = pricedWithCoupon(eventType, policy.total_cents);
+  }
+  const expected = buildPolicySnapshot(priced);
+  if (Object.entries(expected).some(([key, value]) => value == null || policy[key] !== value)) throw checkoutChanged();
+  const payable = payments.chargeNowCents(priced);
+  if (!Number.isSafeInteger(payable) || payable <= 0) throw checkoutChanged();
+  return payable;
+}
+
+// Check the saved receipt before payingFor can settle or release anything. An ordinary booking
+// takes neither tax nor tip at this step. The payment writer omits zero tax and absent coupons.
+async function assertOriginalCheckout(booking, eventType, startMs, requested) {
+  const minutes = requested?.durationMin ?? eventType.default_duration;
+  const chosen = requested?.chosenHost;
+  if (booking.owner_type !== 'business' || eventType.owner_type !== 'business' || booking.owner_id !== eventType.owner_id
+    || booking.event_type_id !== eventType.id || booking.package_credit_id || booking.location_mode !== eventType.location_mode
+    || !Number.isFinite(startMs) || Date.parse(booking.start_at) !== startMs || Date.parse(booking.end_at) !== startMs + minutes * MIN_MS
+    || !Number.isSafeInteger(minutes) || !eventType.durations?.includes(minutes)
+    || selectedHostOnly(booking) !== Boolean(chosen) || (chosen && chosen.userId !== booking.host_user_id)) throw checkoutChanged();
+  const policy = booking.policy_snapshot;
+  const payable = originalCharge(eventType, policy, requested);
+  if (!booking.payment_id) throw stillBooking();
+  const { data: payment, error } = await supabaseAdmin.from('Payment')
+    .select('id, booking_id, payment_type, sold_type, sold_id, payer_id, is_guest, payee_id, amount_subtotal, amount_total, currency, tip_cents, metadata')
+    .eq('id', booking.payment_id).maybeSingle();
+  if (error) throw new BookingError("We couldn't check this checkout. Try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  const meta = payment?.metadata;
+  if (!payment || payment.id !== booking.payment_id || payment.payment_type !== 'booking_payment' || payment.booking_id !== booking.id
+    || payment.sold_type !== 'booking' || payment.sold_id !== booking.id || payment.payee_id !== booking.owner_id
+    || payment.payer_id !== booking.invitee_user_id || (!booking.invitee_user_id && !payment.is_guest)
+    || meta?.kind !== 'booking' || meta.booking_id !== booking.id || meta.event_type_id !== eventType.id
+    || meta.business_user_id !== booking.owner_id || payment.currency?.toUpperCase() !== 'USD'
+    || payment.amount_total !== payable || payment.amount_subtotal !== payable || (payment.tip_cents ?? 0) !== 0
+    || (meta.tax_cents ?? 0) !== 0 || (policy.tax_cents ?? 0) !== 0
+    || (meta.offer_redemption_id ?? null) !== (policy.coupon?.redemption_id ?? null)
+    || (meta.coupon_discount_cents ?? 0) !== (policy.coupon?.discount_cents ?? 0)) throw checkoutChanged();
+}
+
 /** The booking this guest's checkout already made, with the way to pay for it; null when there is none to answer with. */
 async function guestBooked(eventType, args, receipt, usedLink = null) {
   const read = async () => {
@@ -843,6 +899,7 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
   if (booking.status === 'pending') {
     let pay;
     try {
+      await assertOriginalCheckout(booking, eventType, Date.parse(args.startIso), args);
       pay = await payingFor(booking);
     } catch (err) {
       if (err instanceof BookingError) throw err;
@@ -1064,12 +1121,8 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   let clientSecret = null;
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
-      // A different worker is a new choice, never permission to cancel the
-      // original payment while it may be settling.
       const requested = details?.();
-      if (requested?.chosenHost && requested.chosenHost.userId !== booking.host_user_id) {
-        assertSameChoice(booking, requested.chosenHost);
-      }
+      await assertOriginalCheckout(booking, eventType, startMs, requested);
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
@@ -1079,13 +1132,9 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
         return null;
       }
-      // Asked again with another coupon: it is booked afresh at that price, and one it held is theirs again. Asked without
-      // one, it keeps the coupon it was made with: a page opened again can't offer it while this very booking holds it.
-      const asked = requested?.offerRedemptionId || null;
-      const creditId = requested?.creditId;
-      // Their time is kept until the package is known to be good.
-      if (clientSecret && creditId) await assertCreditPays(eventType, requested);
-      if (clientSecret && (creditId || (asked && (booking.policy_snapshot?.coupon?.redemption_id || null) !== asked))) {
+      // An explicit switch to a valid package is separate from resuming an unchanged card checkout.
+      if (clientSecret && requested?.creditId) {
+        await assertCreditPays(eventType, requested);
         if (usedLink) throw new BookingError('Check your original booking before changing payment.', 409, 'BOOKING_CHANGED');
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
         return null;
