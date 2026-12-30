@@ -14,7 +14,12 @@ const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3,
 const clock = (minutes) => rules.formatTime(DateTime.utc(2000, 1, 1).plus({ minutes: Math.min(minutes, DAY - 1) }).toISO(), 'utc');
 /** Extra work the household agreed to is part of what this home takes. */
 const agreedMinutes = (b) => (b.extra?.status === 'approved' && Number.isInteger(b.extra.minutes) ? b.extra.minutes : 0);
-const planned = (b, day) => day.minutes_per_home + agreedMinutes(b);
+/**
+ * What this home's own kind takes, where the crew said it for each kind; else the day's number, also when its kind isn't there any more. Only for what describes a home that
+ * is there already: whatever gives out a place counts with the day's number, the longest (./places.js).
+ */
+const ownMinutes = (b, day) => (day.price_options || []).find((option) => option.id === b.option_id)?.minutes || day.minutes_per_home;
+const planned = (b, day) => ownMinutes(b, day) + agreedMinutes(b);
 const said = (n) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
 
 /** When the crew said it comes, as an instant, while it is on its way there; else null. */
@@ -129,4 +134,4 @@ function stretchesAfter(date, rows, day, nowMs = Date.now()) {
   return out.filter((one) => one.minutes > 0).map((one) => ({ from: midnight.set({ hour: Math.floor(one.at / 60), minute: one.at % 60 }).toMillis(), minutes: one.minutes }));
 }
 
-module.exports = { stretchesAfter, routeTime, agreedMinutes, toldAt };
+module.exports = { stretchesAfter, routeTime, ownMinutes, agreedMinutes, toldAt };
