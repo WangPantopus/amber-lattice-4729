@@ -34,6 +34,7 @@ data class OrderTrackerUi(
     val failed: String? = null,
     val refreshing: Boolean = false,
     val cancelling: Boolean = false,
+    val renewingCode: Boolean = false,
 )
 
 /** One order as its buyer follows it: live over the socket, and read again now and then in case that is lost. */
@@ -138,6 +139,26 @@ class OrderTrackerViewModel
                                 problem.message
                             },
                         )
+                    }
+                }
+            }
+        }
+
+        /** A new pickup code: the one before stops working at once. */
+        fun renewCode() {
+            if (_ui.value.renewingCode) return
+            _ui.update { it.copy(renewingCode = true) }
+            viewModelScope.launch {
+                when (val result = orders.newPickupCode(orderId)) {
+                    is NetworkResult.Success -> {
+                        readJob?.cancel()
+                        _ui.update { it.copy(order = result.data, renewingCode = false, refreshing = false) }
+                        _notices.emit("Your new code is ready. The one before no longer works.")
+                    }
+                    is NetworkResult.Failure -> {
+                        _ui.update { it.copy(renewingCode = false) }
+                        read()
+                        _notices.emit(result.error.commerceProblem("Couldn't get a new code. Try again.").message)
                     }
                 }
             }
