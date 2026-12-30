@@ -216,6 +216,7 @@ private fun StorefrontCheckoutUi.orderAs(
         couponCode = bag.couponCode?.takeIf { preview.coupon?.applied == true },
         offerDeliveryId = bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
         wayIn = bag.wayIn,
+        originMarks = bag.originMarks,
         scheduledForAt = pickup.chosen?.startAt,
         pickupWindowEndAt = pickup.chosen?.endAt,
         applyLoyaltyReward = true.takeIf { preview.loyalty?.applied == true },

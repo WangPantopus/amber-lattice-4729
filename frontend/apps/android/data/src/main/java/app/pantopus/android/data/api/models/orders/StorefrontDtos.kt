@@ -252,6 +252,8 @@ data class CreateOrderRequest(
     @Json(name = "coupon_code") val couponCode: String? = null,
     @Json(name = "offer_delivery_id") val offerDeliveryId: String? = null,
     @Json(name = "way_in") val wayIn: String? = null,
+    /** The server's word that it showed them the business that way, one a place ([app.pantopus.android.data.orders.ShownMarks]). */
+    @Json(name = "origin_mark") val originMarks: List<String>? = null,
     @Json(name = "scheduled_for_at") val scheduledForAt: String? = null,
     @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
     @Json(name = "apply_loyalty_reward") val applyLoyaltyReward: Boolean? = null,

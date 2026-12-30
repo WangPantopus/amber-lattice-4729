@@ -40,6 +40,7 @@ struct CrewDayInvitationView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.invitation")
+        .opensCrewDayAsk()
     }
 
     private func opened(_ visit: CrewDayVisitDTO) {
@@ -178,6 +179,10 @@ struct CrewDayInvitationView: View {
                     }
                 }
                 .accessibilityIdentifier("crewDay.invitation.otherDay")
+            }
+            // A home with a visit asks there.
+            if !isCrew, mine == nil, day.viewer?.mayAsk == true {
+                CrewDayAskLine(dayId: offer.id, question: "What do I get, and until when?")
             }
             CrewDayBeside(alignment: .center) {
                 if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {

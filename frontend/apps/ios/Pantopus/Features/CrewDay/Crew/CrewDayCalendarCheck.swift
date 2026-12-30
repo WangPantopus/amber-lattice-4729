@@ -130,7 +130,7 @@ struct CrewDayCalendarCheckView: View {
     private func sections(_ check: CrewDayCalendarCheckDTO) -> some View {
         let offer = check.offer
         CrewDayStateCard(
-            tone: check.canConfirm || offer.waitsForPantopus ? "info" : "warn",
+            tone: offer.status == "chosen" && !check.canConfirm && !offer.waitsForPantopus ? "warn" : "info",
             title: offer.title ?? "They chose you",
             words: offer.text ?? "The day isn't open and nobody is booked."
         )
