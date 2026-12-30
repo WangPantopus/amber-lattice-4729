@@ -47,7 +47,7 @@ function StreetCard({ businessId, request, ready, checked, why, onPass }: { busi
       {request.asked_again && <p className="mt-2 text-sm font-medium leading-5 text-app-text">A home asks if you&apos;re still free. Send an offer again if you are.</p>}
       {mine && (
         <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-app-border p-3 hover:bg-app-hover">
-          <span className="min-w-0 flex-1"><Chip tone={OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{mine.text}</span></span>
+          <span className="min-w-0 flex-1"><Chip tone={OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{mine.text}</span>{mine.fits_text && <span className="block text-sm font-medium leading-5 text-app-text">{mine.fits_text}</span>}</span>
           <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
