@@ -221,7 +221,8 @@ private fun StorefrontRow(
 ) {
     val palette = commercePalette
     val inBag = actions?.bag?.lines?.filter { it.itemId == item.id }?.sumOf { it.quantity } ?: 0
-    val opens = actions != null && item.canAdd
+    // One that is sold out can be watched there.
+    val opens = actions != null && item.opens
     Row(
         modifier =
             Modifier

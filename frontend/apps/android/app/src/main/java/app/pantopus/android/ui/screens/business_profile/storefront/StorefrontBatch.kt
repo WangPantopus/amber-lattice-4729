@@ -52,6 +52,8 @@ internal fun StorefrontItemGone(
     item: StorefrontItem,
     businessName: String?,
     onDismiss: () -> Unit,
+    /** The way to be told when it is back, on the shop's own page. */
+    watch: @Composable () -> Unit,
 ) {
     val palette = commercePalette
     val batch = item.batch ?: return
@@ -112,6 +114,7 @@ internal fun StorefrontItemGone(
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
             )
+            watch()
             CommerceButton(
                 title = if (businessName == null && sellsMoreHere(item.id)) "See what else $shop has" else "Close",
                 onClick = onDismiss,
