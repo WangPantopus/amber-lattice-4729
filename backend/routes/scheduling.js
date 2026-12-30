@@ -2160,14 +2160,14 @@ async function checkWaitlistOpening(req, res, next) {
     if (reviewedOpening.validate(opening).error) return unavailable();
     return res.json({ opening });
   }
-  res.locals.waitlist = { entry, page, et };
+  res.locals.waitlist = { entry, page, et, reviewed: expected ? opening : null };
   next();
 }
 
 router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
 router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
-  const { entry, page, et } = res.locals.waitlist;
-  const { title, body, link, html } = waitlistNotice(page.slug, et.slug);
+  const { entry, page, et, reviewed } = res.locals.waitlist;
+  const { title, body, link, html } = waitlistNotice(page.slug, et.slug, reviewed);
   // Two operators may see the same opening. Only one may send this notice.
   const at = new Date().toISOString();
   let claim = supabaseAdmin.from('SchedulingWaitlist')
