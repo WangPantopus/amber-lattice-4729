@@ -714,7 +714,12 @@ export default function ConfirmFlow({
               </p>
             ) : null}
             {paidEnabled && eventType.refund_text ? (
-              <RefundText eventType={priced} />
+              <>
+                <RefundText eventType={priced} />
+                {eventType.allow_invitee_reschedule === false && (
+                  <p className="text-xs text-app-text-secondary">You can’t reschedule this booking yourself.</p>
+                )}
+              </>
             ) : paidEnabled && eventType.refund_text === undefined && page.cancellation_policy ? (
               <CancellationPolicy policy={page.cancellation_policy} />
             ) : (

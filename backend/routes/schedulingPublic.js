@@ -152,7 +152,7 @@ async function publicEventTypeViews(eventTypes, forReview = false) {
     if (forReview) {
       // Compare the customer-facing offer, including price_text for pay-at-visit services
       // whose price_cents is zero. No staff, calendar, guest or payment records go into it.
-      const terms = JSON.stringify([et.visibility, view]);
+      const terms = JSON.stringify([et.visibility, et.no_show_fee_cents, view]);
       view.terms_revision = createHash('sha256').update(terms).digest('hex');
     }
     return view;
@@ -507,6 +507,18 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
     ...(offered ? { hosts: [], slots } : await withHosts(eventType, slots)) });
 }));
 
+// A signed-in customer must never become an anonymous booking if their session expires
+// between choosing a provider and confirming. A guest with no session can still book.
+function checkBookingSession(req, eventType) {
+  if (eventType.owner_type !== 'business' || req.user) return;
+  if (req.authUnavailable) {
+    throw new bookingService.BookingError("We couldn't check your sign-in. Please try again in a moment.", 503, 'UNAVAILABLE');
+  }
+  if (req.authRejected || req.cookies?.pantopus_session === '1') {
+    throw new bookingService.BookingError('Sign in again to confirm this booking.', 401, 'SESSION_REFRESH_REQUIRED');
+  }
+}
+
 // optionalAuth must run BEFORE bookingWriteLimiter on these write chains: the limiter keys on
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
@@ -535,6 +547,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
+    checkBookingSession(req, eventType);
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
     if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
@@ -631,6 +644,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
 
   let host = null;
   try {
+    checkBookingSession(req, eventType);
     await bookingService.assertMayBook(eventType, req.user);
     // A revision is a review check, never authority to book, take a slot or set a price.
     // Reject before creating a guest checkout or changing an existing coupon or hold.
