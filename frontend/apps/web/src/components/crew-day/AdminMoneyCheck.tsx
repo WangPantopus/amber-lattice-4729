@@ -16,10 +16,15 @@ type Difference = crewDays.AdminCrewDayDifference;
 type Written = Check['written'][number];
 const ZONE = 'America/Los_Angeles';
 const said = (error: unknown) => (isServerBehind(error) ? (error as Error).message : apiError(error).message);
+/** An older server takes this address for a day it can't find. */
+const notReady = (error: unknown) => (apiError(error).status === 404 ? "The money check isn't ready yet. Try again in an hour." : said(error));
 const codeOf = (error: unknown) => String(apiError(error).code);
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const BANK: Record<Check['bank'], string> = { compared: 'whole', not_connected: 'without the bank', unreadable: "the bank couldn't be read" };
-const SUMS: [string, string][] = [['charged', 'Charged to homes'], ['back', 'Went back to homes'], ['lost_to_banks', 'Taken back by banks'], ['tax_crew', 'Tax the crews report'], ['tax_pantopus', 'Tax Pantopus reports'], ['commission', "Pantopus's commission"], ['card_crew', 'Card fees the crews bear'], ['card_pantopus', 'Card fees Pantopus bears'], ['crew', "The crews' part"], ['credited', "Credited to crews"], ['taken_back', 'Taken back from crews'], ['crew_owes', 'Crews still owe'], ['sent', 'Sent to their accounts'], ['paid_out', 'Paid out by the bank']];
+/** They add up: what was charged, less what went back, is whose it is. `of`: a part of the line above it. */
+const SUMS: { key: string; label: string; of?: boolean; less?: boolean }[] = [{ key: 'charged', label: 'Charged to homes' }, { key: 'back', label: 'Went back', less: true }, { key: 'lost_to_banks', label: 'Of it, taken by banks', of: true }, { key: 'back_beyond', label: 'Of it, more than the charge', of: true }, { key: 'crew', label: "The crews' part" }, { key: 'tax_crew', label: 'Of it, tax the crews report', of: true }, { key: 'tax_pantopus', label: 'Tax Pantopus reports' }, { key: 'commission', label: "Pantopus's commission" }, { key: 'card_crew', label: 'Card fees the crews bear' }];
+const BESIDE: [string, string][] = [['card_pantopus', 'Card fees Pantopus bears'], ['credited', 'Credited to crews'], ['taken_back', 'Taken back from crews'], ['crew_owes', 'Crews still owe']];
+const ACCOUNTS: [string, string][] = [['sent', 'Sent to their accounts'], ['paid_out', 'Paid out by the bank']];
 
 /** From staff's page to the daily comparison of the money. */
 export default function MoneyCheckLink() {
@@ -72,7 +77,7 @@ function CauseForm({ one, onWritten, onClose }: { one: Difference; onWritten: ()
       {area('cause', 'What happened, and why will the records never agree?', 'Leave out names and addresses.')}
       {area('proof', 'What proves it?', "Such as the bank's number of the payment.")}
       <Sums cents={cents} lost={lost} onCents={(v) => { setProblem(null); setCents(v); }} onLost={(v) => { setProblem(null); setLost(v); }} problem={problem} busy={busy} />
-      <p className="text-sm leading-5 text-app-text-secondary">It can&apos;t be changed later. The difference stays open until the founder confirms it.</p>
+      <p className="text-sm leading-5 text-app-text-secondary">Every word stays on record. If something is wrong, write it anew: the newest one counts. The difference stays open until the founder confirms it.</p>
       {problem && !['cause', 'proof', 'cents', 'lost_cents'].includes(problem.field ?? '') && <Problem>{problem.text}</Problem>}
       <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Write it down</Busy></button>
       <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={onClose}>Later</button>
@@ -81,13 +86,15 @@ function CauseForm({ one, onWritten, onClose }: { one: Difference; onWritten: ()
 }
 
 /** The founder: reads what somebody else wrote and types both sums again. */
-function Waiting({ one, text, name, mine, onSettled, onChanged }: { one: Written; text: string | null; name: string; mine: boolean; onSettled: () => void; onChanged: () => void }) {
+function Waiting({ one, text, gone, name, mine, onSettled, onChanged }: { one: Written; text: string; /** It isn't what it was any more: there is nothing to confirm. */ gone: boolean; name: string; mine: boolean; onSettled: () => void; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [cents, setCents] = useState<number | null>(null);
   const [lost, setLost] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const title = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (open) form.current?.querySelector('input')?.focus(); }, [open]);
   const send = async () => {
     if (busy) return;
     if (cents === null || lost === null) { setProblem({ field: cents === null ? 'cents' : 'lost_cents', text: 'Type the sum.' }); toFirstMissing(form.current); return; }
@@ -107,16 +114,16 @@ function Waiting({ one, text, name, mine, onSettled, onChanged }: { one: Written
   };
   return (
     <li className="space-y-3 py-4 first:pt-0 last:pb-0">
-      <div className="flex items-baseline justify-between gap-3"><p className="min-w-0 text-[0.9375rem] font-semibold leading-6 text-app-text">{text ?? 'A difference that has changed since'}</p><span className="flex-none text-sm font-semibold tabular-nums text-app-text">{formatCents(one.cents)}</span></div>
+      <div className="flex items-baseline justify-between gap-3"><p ref={title} tabIndex={-1} className="min-w-0 text-[0.9375rem] font-semibold leading-6 text-app-text">{text}</p><span className="flex-none text-sm font-semibold tabular-nums text-app-text">{formatCents(one.cents)}</span></div>
       <dl className="space-y-2 text-sm leading-5"><div><dt className="font-semibold text-app-text">What happened</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{one.cause}</dd></div><div><dt className="font-semibold text-app-text">What proves it</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{one.proof}</dd></div><div><dt className="font-semibold text-app-text">Gone for good</dt><dd className="text-app-text-strong">{formatCents(one.lost_cents)}</dd></div></dl>
       <p className="text-sm leading-5 text-app-text-secondary">Written by {name}, {dayOf(one.written_at)}.</p>
-      {mine ? <p className="text-sm leading-5 text-app-text-secondary">You wrote this, so somebody else confirms it.</p> : !open ? <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => setOpen(true)}>Confirm it</button> : (
+      {gone ? <p className="text-sm leading-5 text-app-text-secondary">This difference isn&apos;t what it was, so there is nothing to confirm. If it is still open below, somebody writes it anew.</p> : mine ? <p className="text-sm leading-5 text-app-text-secondary">You wrote this, so the founder confirms it. Whoever writes can&apos;t confirm.</p> : !open ? <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => setOpen(true)}>Confirm it</button> : (
         <form ref={form} noValidate className="space-y-4 rounded-xl bg-app-surface-sunken p-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <p className="text-sm leading-5 text-app-text-strong">Only the founder can. Check the proof yourself, then type both sums again. What is gone for good counts as a loss of the pilot.</p>
           <Sums cents={cents} lost={lost} onCents={(v) => { setProblem(null); setCents(v); }} onLost={(v) => { setProblem(null); setLost(v); }} problem={problem} busy={busy} />
           {problem && !['cents', 'lost_cents'].includes(problem.field ?? '') && <Problem>{problem.text}</Problem>}
           <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Confirm and settle</Busy></button>
-          <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => { setProblem(null); setOpen(false); }}>Not now</button>
+          <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => { setProblem(null); setOpen(false); requestAnimationFrame(() => title.current?.focus()); }}>Not now</button>
         </form>)}
     </li>
   );
@@ -128,6 +135,7 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
   const [many, setMany] = useState(PART);
   const [at, setAt] = useState<string | null>(null);
   const cents = list.reduce((sum, one) => sum + one.cents, 0);
+  const backTo = (one: Difference) => requestAnimationFrame(() => document.getElementById(`crew-day-why-${one.mark}`)?.focus());
   const late = list.filter((one) => one.late).length;
   return (
     <li className="py-3 first:pt-0 last:pb-0"><details className="group" open={list.length === 1 || undefined}>
@@ -135,8 +143,8 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
       <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{list.slice(0, many).map((one) => (
         <li key={one.key} className="py-2.5"><div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-5"><span className="text-app-text-strong"><span className="tabular-nums">{formatCents(one.cents)}</span>{one.since ? `, since ${dayOf(one.since)}` : ''}{one.late && list.length > 1 ? ', late' : ''}</span>
           <span className="flex flex-wrap items-center gap-1">{one.day_id && <Link href={`/app/admin/crew-days/d/${one.day_id}${one.booking_id ? `#visit-${one.booking_id}` : ''}`} className="inline-flex min-h-11 items-center px-2 font-semibold text-app-link hover:underline">Look at it</Link>}
-            {onWritten && one.mark && at !== one.key && (written?.has(one.mark) ? <span className="px-2 text-app-text-secondary">Waits for the founder</span> : <button type="button" className={quietButton} aria-label={`Write why: ${formatCents(one.cents)}${one.since ? `, since ${dayOf(one.since)}` : ''}`} onClick={() => setAt(one.key)}>Write why</button>)}</span></div>
-          {onWritten && at === one.key && <CauseForm one={one} onClose={() => setAt(null)} onWritten={() => { setAt(null); onWritten(); }} />}</li>))}</ul>
+            {onWritten && one.mark && at !== one.key && <>{written?.has(one.mark) && <span className="px-2 text-app-text-secondary">Waits for the founder</span>}<button type="button" id={`crew-day-why-${one.mark}`} className={quietButton} aria-label={`${written?.has(one.mark) ? 'Write it anew' : 'Write why'}: ${formatCents(one.cents)}${one.since ? `, since ${dayOf(one.since)}` : ''}`} onClick={() => setAt(one.key)}>{written?.has(one.mark) ? 'Write it anew' : 'Write why'}</button></>}</span></div>
+          {onWritten && at === one.key && <CauseForm one={one} onClose={() => { setAt(null); backTo(one); }} onWritten={() => { setAt(null); backTo(one); onWritten(); }} />}</li>))}</ul>
       {list.length > many && <button type="button" className={`${quietButton} mt-1`} onClick={() => setMany(many + 50)}>Show more, {list.length - many} left</button>}
     </details></li>
   );
@@ -145,9 +153,9 @@ function Differences({ title, note, all, written, onWritten }: { title: string; 
   if (!all.total) return null;
   const groups = [...all.shown.reduce((map, one) => map.set(one.text, [...(map.get(one.text) ?? []), one]), new Map<string, Difference[]>()).values()].sort((a, b) => b.length - a.length);
   return (
-    <Card title={title} aside={<span className="text-sm font-semibold tabular-nums text-app-text">{formatCents(all.cents)}</span>}><p className="mb-3 text-sm leading-5 text-app-text-secondary">{note}</p>
+    <Card title={title}><p className="mb-3 text-sm leading-5 text-app-text-secondary">{note}</p>
       <ul className="divide-y divide-app-border-subtle">{groups.map((list) => <Group key={list[0].text} list={list} written={written} onWritten={onWritten} />)}</ul>
-      {all.total > all.shown.length && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{all.shown.length} of {all.total} are listed. The sum has all of them.</p>}</Card>
+      {all.total > all.shown.length && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{all.shown.length} of {all.total} are listed.</p>}</Card>
   );
 }
 
@@ -160,7 +168,7 @@ export function MoneyCheckPage() {
   const [names, setNames] = useState<Record<string, string>>({});
   const load = useCallback(async () => {
     setBusy(true);
-    try { setNow(await crewDays.adminMoneyCheck()); setProblem(''); } catch (error) { setProblem(said(error)); }
+    try { setNow(await crewDays.adminMoneyCheck()); setProblem(''); } catch (error) { setProblem(notReady(error)); }
     setBusy(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -176,6 +184,10 @@ export function MoneyCheckPage() {
   const open = now.unexplained.total + now.uncompared.total;
   const textOf = new Map([...now.unexplained.shown, ...now.uncompared.shown].map((one) => [one.mark, one.text]));
   const marks = new Set(now.written.map((one) => one.mark));
+  // What only the bank's record showed at the last run stands until a later one, and isn't among the lists read now.
+  const byBank = open === 0 && pause.reasons.some((one) => one.key === 'difference' || one.key === 'uncompared');
+  const listed = [now.unexplained, now.uncompared].every((all) => all.total <= all.shown.length);
+  const goneOf = (one: Written) => !textOf.has(one.mark) && listed && !one.what.startsWith('bank_');
   const again = () => { void load(); };
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-4">
@@ -185,11 +197,12 @@ export function MoneyCheckPage() {
         <div className="space-y-5">
           <StateCard tone={pause.pause ? 'warn' : 'good'} title={`${now.charges_compared} of ${n(now.charges_known_of, 'charge')} compared`} body={`Read ${whenIn(now.checked_at, ZONE)}. ${now.bank_text}`}>
             {pause.reasons.length > 0 && <><p className="mt-2 text-sm font-semibold leading-5 text-app-text">It asks that nothing new is paid:</p><ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-5 text-app-text">{pause.reasons.map((one) => <li key={one.key}>{one.text}</li>)}</ul></>}
+            {pause.cents > 0 && <p className="mt-2 text-sm leading-5 text-app-text">{formatCents(pause.cents)} in all, each charge once.</p>}
             <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy} onClick={again}><Busy on={busy}>Compare again</Busy></button></StateCard>
-          {now.written.length > 0 && <Card title="Waits for the founder"><ul className="divide-y divide-app-border-subtle">{now.written.map((one) => <Waiting key={one.cause_id} one={one} text={textOf.get(one.mark) ?? null} name={nameOf(one.written_by)} mine={one.written_by === me} onSettled={again} onChanged={again} />)}</ul></Card>}
+          {now.written.length > 0 && <Card title="Waits for the founder"><ul className="divide-y divide-app-border-subtle">{now.written.map((one) => <Waiting key={one.cause_id} one={one} text={textOf.get(one.mark) ?? (goneOf(one) ? 'A difference that has changed since' : "A difference that isn't listed below")} gone={goneOf(one)} name={nameOf(one.written_by)} mine={one.written_by === me} onSettled={again} onChanged={again} />)}</ul></Card>}
           <Differences title={`Nobody can explain: ${now.unexplained.total}`} note="Any cent of it keeps new payments waiting. Look at the visit first. When the records will never agree, two people settle it in writing." all={now.unexplained} written={marks} onWritten={again} />
           <Differences title={`Couldn't be compared: ${now.uncompared.total}`} note="Something is missing on one side, so the whole charge counts as unexplained." all={now.uncompared} written={marks} onWritten={again} />
-          {open === 0 && <StateCard tone="good" title="Nothing unexplained" body={now.charges_known_of ? 'Every charge was compared, or two people settled it.' : 'No charge yet.'} />}
+          {byBank ? <StateCard tone="warn" title="Only the bank's record shows it" body="The last run with the bank found something that our own records don't show, so it can't be listed or settled here yet. It stands until a later run finds it gone." /> : open === 0 && <StateCard tone="good" title="Nothing unexplained in our own records" body={now.charges_known_of ? 'Every charge was compared, or two people settled it.' : 'No charge yet.'} />}
           <Differences title={`Still on the way: ${now.waits.total}`} note="A bank, a transfer or a job of ours comes next. It asks for nothing, also when it is late." all={now.waits} />
           <Differences title={`Stays, and the reason is known: ${now.known.total}`} note="A lost dispute, an estimated fee, money a crew owes." all={now.known} />
           {now.settled.total > 0 && <Card title={`Settled by two people: ${now.settled.total}`}><ul className="divide-y divide-app-border-subtle">{now.settled.shown.map((one) => (
@@ -200,7 +213,9 @@ export function MoneyCheckPage() {
           <Card title="The daily run">{last ? <p className="text-sm leading-5 text-app-text"><span className="font-semibold">Last {whenIn(last.at, ZONE)},</span> {BANK[last.bank] ?? last.bank}.{pause.overdue ? ' Not enough to rely on.' : ''}</p> : <p className="text-sm leading-5 text-app-text">It hasn&apos;t run yet.</p>}
             {days.length > 1 && <ul className="mt-3 divide-y divide-app-border-subtle border-t border-app-border-subtle">{days.map((one) => <li key={one.at} className="flex items-baseline justify-between gap-3 py-2 text-sm leading-5"><span className="text-app-text-strong">{day(one.date)}, {BANK[one.bank] ?? one.bank}</span><span className="flex-none text-right text-app-text-secondary">{one.compared === null ? n(one.charges, 'charge') : `${one.compared} of ${one.charges}`}{one.unexplained ? `, ${one.unexplained} open` : ''}</span></li>)}</ul>}
             <p className="mt-3 text-sm leading-5 text-app-text-secondary">The gates go by this run, with the bank&apos;s side, not older than 36 hours.</p></Card>
-          <Card title="The sums"><Rows rows={SUMS.filter(([key]) => now.sums[key]).map(([key, label]) => ({ label, value: formatCents(now.sums[key]) }))} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">Of the charges in our own records.</p></Card>
+          <Card title="The sums"><Rows rows={SUMS.filter(({ key, of }) => now.sums[key] || !of).map(({ key, label, of, less }) => ({ label: of ? <span className="pl-4">{label}</span> : label, value: <span className={of ? 'font-normal text-app-text-secondary' : undefined}>{less && now.sums[key] ? '−' : ''}{formatCents(now.sums[key] ?? 0)}</span> }))} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">What was charged, less what went back, is the crews&apos; part, the tax Pantopus reports, the commission and the card fees the crews bear.</p>
+            {BESIDE.some(([key]) => now.sums[key]) && <><h3 className="mb-1.5 mt-5 text-sm font-bold leading-5 text-app-text">Beside it</h3><Rows rows={BESIDE.filter(([key]) => now.sums[key]).map(([key, label]) => ({ label, value: formatCents(now.sums[key]) }))} /></>}
+            {ACCOUNTS.some(([key]) => now.sums[key]) && <><h3 className="mb-1.5 mt-5 text-sm font-bold leading-5 text-app-text">The crews&apos; accounts</h3><Rows rows={ACCOUNTS.map(([key, label]) => ({ label, value: formatCents(now.sums[key] ?? 0) }))} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">Everything these businesses earn on Pantopus, not Crew Days alone.</p></>}</Card>
         </div>
       </div>
     </div>
