@@ -183,7 +183,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   };
   // In a pool a day that opened comes first: there is something to do there, and only there.
   const openDays = request.pool ? offers.filter((offer) => offer.open_day) : [];
-  const running = request.pool ? offers.filter((offer) => !offer.open_day) : [];
+  // Once a crew comes, this home isn't looking any more.
+  const running = request.pool && request.reservation?.status !== 'visit' ? offers.filter((offer) => !offer.open_day) : [];
   const reserved = openDays.some((offer) => offer.open_day?.booking_id);
   const saidYes = running.some((offer) => offer.works);
   const facts = [request.months_text?.replace(/^./, (c) => c.toUpperCase()), fitText(request.fit)].filter(Boolean).join('. ');
