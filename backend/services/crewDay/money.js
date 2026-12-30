@@ -1189,7 +1189,15 @@ async function takenAtBank(intentId) {
 async function endedAtBank(invoiceId, booking) {
   if (!invoiceId) return true;
   const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('id', invoiceId).maybeSingle();
-  if (error || !invoice || invoice.status === 'paid') return false;
+  if (error) throw store.unavailable('hold_ended', error);
+  if (!invoice) throw new Error('its invoice is not there');
+  if (invoice.status === 'paid') {
+    // Paid, and the visit doesn't know: that is money taken, unless all of it went back.
+    const intent = invoice.payment_id ? (await rail().readPayment(invoice.payment_id))?.stripe_payment_intent_id : null;
+    const taken = (intent ? await takenAtBank(intent) : null) ?? invoice.total_cents;
+    if (taken) throw Object.assign(new Error(`its invoice is paid, ${rules.formatReceipt(taken)}`), { taken_cents: taken });
+    return true;
+  }
   const ids = [...new Set([invoice.payment_id, ...(await writtenFor(booking)).filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
   // Everything the bank has of this invoice that we never wrote down.
   await releaseUnrecorded(invoice, booking);
