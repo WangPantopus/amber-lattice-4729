@@ -46,8 +46,10 @@ async function fileStatement(campaign) {
         ...(budget.cancellation_fee_cents ? [`Kept, ended within an hour of funding: ${money(budget.cancellation_fee_cents)}`] : []),
         `Refunded to your card: ${money(refunded)}`, '',
         ...funnel.map((step) => `${step.label}: ${step.suppressed ? 'kept private' : step.count.toLocaleString('en-US')}${step.at_least ? '+' : ''}`),
-        ...(sales.attributed_text ? [`Sales from this mail: ${sales.uses_without_amount > 0 ? 'at least ' : ''}${sales.attributed_text}`] : []),
-        ...(sales.note ? [sales.note] : []), '',
+        // What came after the mail, never what it caused.
+        ...(sales.attributed_text ? [`Sales with this coupon: ${sales.uses_without_amount > 0 ? 'at least ' : ''}${sales.attributed_text}`] : []),
+        ...(sales.note ? [sales.note] : []),
+        ...(sales.attributed_cents > 0 ? ['Some customers may have bought without the coupon.'] : []), '',
         privacyNote, '',
         'Pantopus keeps this statement in your Vault, under Receipts.', '', 'Your Pantopus carrier',
       ].join('\n'),

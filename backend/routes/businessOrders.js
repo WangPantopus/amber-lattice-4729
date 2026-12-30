@@ -31,6 +31,7 @@
  *   POST  /guest-receipt                              { guest_receipt_token, guest_proof? }: a guest's order by its token
  *   POST  /guest-proof/send                           { guest_receipt_token }: six digits to the email it was ordered with
  *   POST  /guest-proof/check                          { guest_receipt_token, code }: { guest_proof, guest_proof_expires_at, order }
+ *   POST  /link-again                                 { email }: the links to that address's orders, by email; the answer is always the same
  *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
@@ -174,10 +175,11 @@ businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) =
     const prepMinutes = sentPrep >= 1 && sentPrep <= PREP_MINUTES_MAX ? sentPrep : null;
     const { error: badItems, value: itemIds } = catalogItems.itemIds.max(40).validate(typeof req.query.items === 'string' && req.query.items ? [...new Set(req.query.items.toLowerCase().split(','))].sort() : undefined);
     if (badItems) return res.status(400).json({ error: 'These items could not be read.', code: 'VALIDATION', field: 'items' });
-    const body = await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}:${(itemIds || []).join()}`,
-      () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes, itemIds: itemIds || [] }));
+    const read = () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes, itemIds: itemIds || [] });
+    // For a bag it is never kept: its batch may be over, or sold out, in the next second.
+    const body = itemIds ? await read() : await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}`, read);
     res.set('X-Robots-Tag', 'noindex, nofollow');
-    res.set('Cache-Control', 'public, max-age=30');
+    res.set('Cache-Control', itemIds ? 'no-store' : 'public, max-age=30');
     res.json(body);
   } catch (err) {
     res.set('Cache-Control', 'no-store');
@@ -461,6 +463,24 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
       ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order, proof: proofOf(req) }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
+  }
+});
+
+const linkAgainLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `order-link-again:${clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please try again in an hour.', code: 'RATE_LIMITED' },
+});
+
+// Someone who ordered without an account and lost the email. The answer never says whether that address has an order.
+buyerRouter.post('/link-again', linkAgainLimiter, (req, res) => {
+  try {
+    res.json(require('../services/businessCommerce/orderLinkAgain').again(req.body || {}));
+  } catch (err) {
+    sendError(res, err, 'Order link error');
   }
 });
 

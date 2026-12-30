@@ -78,6 +78,7 @@ async function setSwitch(dayId, userId, body = {}) {
   if (typeof body.on !== 'boolean') throw new CrewDayError(422, 'VALIDATION', 'Choose on or off.', { field: 'on' });
   const spare = body.spare_minutes ?? null;
   if (spare !== null && !(Number.isInteger(spare) && spare >= 0 && spare <= SPARE_MOST)) throw new CrewDayError(422, 'VALIDATION', `Keep up to ${SPARE_MOST} minutes spare.`, { field: 'spare_minutes' });
+  if (body.on) await require('./alarms').mustBeTested();
   const saved = await writeOn(dayId, (day) => {
     if (body.on && !mayHave(day)) throw new CrewDayError(409, day.minutes_per_home ? 'DAY_NOT_OPEN' : 'NO_MINUTES', crewView(day, true).why || 'This day doesn\'t take homes any more.');
     const was = day.pilot?.walk_ups;

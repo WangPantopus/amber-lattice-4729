@@ -222,7 +222,7 @@ async function pausePreview(user, { others = 0, now }) {
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
     line: `No new ${words.listed(kinds, 'or')} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? (takes ? ' What was suggested in a discussion stays until it runs out.' : ' Offers already sent stay until they run out.') : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
-  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
+  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches stop.', link: null }];
   cards.push(...stay.map(({ takes: _takes, ...one }) => one));
   return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
 }
