@@ -77,6 +77,7 @@ fun InviteeConfirmFlow(
     args: InviteeConfirmArgs,
     onClose: () -> Unit,
     onManage: (String) -> Unit,
+    onReviewTerms: () -> Unit,
     modifier: Modifier = Modifier,
     /** Leaving once it's booked; before that [onClose] goes back to the times. */
     onDone: () -> Unit = onClose,
@@ -124,6 +125,7 @@ fun InviteeConfirmFlow(
         when {
             // It's being booked: what comes back is about this time, so nobody leaves to pick another.
             state.submitting -> Unit
+            state.changedTerms != null -> onReviewTerms()
             state.step == ConfirmStep.Confirmed -> onDone()
             // The card was charged, and only the server's word is missing: its own page has it.
             paidFor != null -> onManage(paidFor)
@@ -135,6 +137,23 @@ fun InviteeConfirmFlow(
 
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag(INVITEE_CONFIRM_FLOW_TAG)) {
         ConfirmTopBar(step = state.step, onBack = goBack)
+        val changedTerms = state.changedTerms
+        if (changedTerms != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.s3),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+            ) {
+                ConfirmBanner(tone = BannerTone.Warning, icon = PantopusIcon.AlertCircle, title = changedTerms)
+                FilledCta(
+                    label = "Review service and times",
+                    icon = PantopusIcon.CalendarClock,
+                    accent = pillar.accent,
+                    enabled = true,
+                    onClick = onReviewTerms,
+                )
+            }
+            return@Column
+        }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(

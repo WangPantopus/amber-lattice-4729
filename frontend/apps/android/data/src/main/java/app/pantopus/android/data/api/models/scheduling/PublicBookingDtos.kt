@@ -65,6 +65,8 @@ data class PublicEventTypeView(
     @Json(name = "where_text") val whereText: String? = null,
     /** It's done at the customer's: booking asks where that is. */
     @Json(name = "address_needed") val addressNeeded: Boolean? = null,
+    /** Opaque revision of the terms shown for a business service, when provided. */
+    @Json(name = "terms_revision") val termsRevision: String? = null,
 )
 
 /** `GET /api/public/book/:slug` — page + status + bookable event types. */
@@ -265,6 +267,8 @@ data class PublicCreateBookingRequest(
     @Json(name = "credit_id") val creditId: String? = null,
     /** Who they want to do it, from [PublicSlotsResponse.hosts]; left out for anyone. */
     @Json(name = "requested_host_id") val requestedHostId: String? = null,
+    /** Echo only the service terms reviewed for a regular booking. */
+    @Json(name = "terms_revision") val termsRevision: String? = null,
 )
 
 /** Body for `POST /api/public/booking/:token/reschedule`. */

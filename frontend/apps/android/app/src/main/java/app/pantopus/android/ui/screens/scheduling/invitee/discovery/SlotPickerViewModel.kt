@@ -73,6 +73,8 @@ class SlotPickerViewModel
             started = true
             opened = false
             args = pickerArgs
+            monthSlots = emptyList()
+            takenSlotStart = null
             tzId = pickerArgs.placeTimezone?.takeIf { place -> runCatching { ZoneId.of(place) }.isSuccess } ?: pickerArgs.detectedTimezone
             visibleMonth = YearMonth.now(zone())
             selectedDay = null

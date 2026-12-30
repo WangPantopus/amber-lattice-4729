@@ -86,6 +86,7 @@ fun BookerLandingScreen(
         InviteeConfirmFlow(
             args = confirming,
             onClose = viewModel::leaveConfirming,
+            onReviewTerms = viewModel::reviewChangedTerms,
             onDone = onBack,
             onManage = onManage,
             onMessage = onMessage,
@@ -107,7 +108,7 @@ fun BookerLandingScreen(
                 (state as? BookerLandingUiState.Landing)?.let { viewModel.pick(viewModel.pickerArgsFor(row, it)) }
             },
             onPickPackage = { onNavigate(viewModel.buyRoute(it)) },
-            onRetry = viewModel::refresh,
+            onRetry = viewModel::load,
             onTerminalBack = onBack,
         )
         // One-off links skip the landing list and go straight to the picker.

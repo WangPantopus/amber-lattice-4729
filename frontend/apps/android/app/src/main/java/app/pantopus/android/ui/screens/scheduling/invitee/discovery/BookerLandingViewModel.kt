@@ -60,8 +60,11 @@ class BookerLandingViewModel
         private val oneOffToken: String? =
             savedStateHandle.get<String>(SchedulingRoutes.ARG_ONEOFF_TOKEN)?.takeIf { it.isNotBlank() }
 
-        /** The service the page was opened for, by its slug: its times come up at once (Wave C). */
-        val service: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SERVICE)?.takeIf { it.isNotBlank() }
+        private val termsRefresh: Int get() = savedStateHandle.get<Int>(TERMS_REFRESH) ?: 0
+
+        /** A service link opens straight to times until the customer needs to review changed terms. */
+        val service: String?
+            get() = savedStateHandle.get<String>(SchedulingRoutes.ARG_SERVICE)?.takeIf { it.isNotBlank() && termsRefresh == 0 }
 
         /** The start of the time a link asked for, for [service]. */
         private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
@@ -144,7 +147,16 @@ class BookerLandingViewModel
                 }
         }
 
-        fun refresh() = load()
+        /** Require a fresh service and slot choice. A link's original service and time no longer apply. */
+        fun reviewChangedTerms() {
+            if (isOneOff || _confirming.value == null) return
+            savedStateHandle[TERMS_REFRESH] = termsRefresh + 1
+            publicPage = null
+            _state.value = BookerLandingUiState.Loading
+            _picking.value = null
+            leaveConfirming()
+            load()
+        }
 
         private suspend fun fetchPage() {
             val s = slug
@@ -239,6 +251,7 @@ class BookerLandingViewModel
                 detectedTimezone = detectedTimezone,
                 pillar = landing.pillar,
                 wantedStart = wantedStart.takeIf { row.slug == service },
+                termsRefresh = termsRefresh,
             )
 
         /** Build the picker args for a one-off link (single event type, no landing list). */
@@ -276,6 +289,7 @@ class BookerLandingViewModel
                 endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
                 tz = selection.timezone,
                 host = selection.host,
+                termsRefresh = termsRefresh,
                 prefill = user?.displayName?.takeIf { it.isNotBlank() }?.let { InviteePrefill(name = it, email = user.email) },
             )
         }
@@ -284,6 +298,7 @@ class BookerLandingViewModel
             const val SECONDS_PER_MINUTE = 60L
             const val STATUS_PAUSED = "paused"
             const val PAYING = "payingForBooking"
+            const val TERMS_REFRESH = "bookingTermsRefresh"
         }
     }
 

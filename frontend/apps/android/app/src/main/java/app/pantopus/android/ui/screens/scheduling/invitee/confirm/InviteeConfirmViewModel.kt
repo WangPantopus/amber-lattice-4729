@@ -279,7 +279,7 @@ class InviteeConfirmViewModel
 
         fun onPrimary() {
             val current = _state.value
-            if (current.timeLetGo) return // composable routes "pick another time" via onPickAnother
+            if (current.timeLetGo || current.changedTerms != null) return
             when (current.step) {
                 ConfirmStep.Details -> {
                     val live = checkDetails(current.values)
@@ -330,6 +330,7 @@ class InviteeConfirmViewModel
             startUtc: String,
             endUtc: String?,
         ) {
+            if (_state.value.submitting || _state.value.changedTerms != null) return
             _state.update { it.copy(conflict = null, slotStartUtc = startUtc, slotEndUtc = endUtc, step = ConfirmStep.Review) }
             submit(startUtc, endUtc)
         }
@@ -342,7 +343,7 @@ class InviteeConfirmViewModel
         ) {
             val a = args ?: return
             val start = overrideStartUtc ?: _state.value.slotStartUtc
-            if (start.isBlank()) return
+            if (start.isBlank() || _state.value.submitting || _state.value.changedTerms != null) return
             val credit = _state.value.credit?.id?.takeIf { signedIn && _state.value.usingCredit }
             if (paysNow && credit == null && !flags.paidSchedulingEnabled) {
                 _state.update { it.copy(errorMessage = NOT_IN_APP) }
@@ -359,7 +360,10 @@ class InviteeConfirmViewModel
                         questions = a.questions,
                         addressNeeded = addressNeeded,
                         requestedHostId = a.host?.id,
-                    ).copy(creditId = credit)
+                    ).copy(
+                        creditId = credit,
+                        termsRevision = a.eventType.termsRevision.takeIf { a.oneOffToken == null },
+                    )
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
                 val coupon = _state.value.coupon?.offerRedemptionId?.takeIf { signedIn && a.oneOffToken == null && credit == null }
                 val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
@@ -510,7 +514,13 @@ class InviteeConfirmViewModel
                     // The coupon may be what is gone: the booking is asked for without it next, and says if the page is.
                     if (hadCoupon) couponNotTaken("we can't find it any more.", again = false)
                 }
-                is SchedulingError.Generic -> refused(decoded)
+                is SchedulingError.Generic -> {
+                    if (!oneOff && error.code == CONFLICT && decoded.code == BOOKING_TERMS_CHANGED) {
+                        _state.update { it.copy(changedTerms = decoded.message, submitting = false) }
+                    } else {
+                        refused(decoded)
+                    }
+                }
                 else -> {
                     val why = (error as? NetworkError.Forbidden)?.reason
                     _state.update { it.copy(errorMessage = why ?: "Something went wrong. Please try again.", submitting = false) }
@@ -668,6 +678,8 @@ class InviteeConfirmViewModel
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
+            const val BOOKING_TERMS_CHANGED = "BOOKING_TERMS_CHANGED"
+            const val CONFLICT = 409
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
             const val COUPON_IN_USE = "COUPON_IN_USE"
             const val NOT_ON_BOOKING = "this time was already booked without it. To use it, go back and pick another time."
