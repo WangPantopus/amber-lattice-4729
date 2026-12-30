@@ -77,6 +77,7 @@ internal fun CrewDayBoardSheets(
         CrewDayBoardSheet.Message -> MessageSheet(busy, problem, viewModel::messageAll, onClose)
         CrewDayBoardSheet.Late -> LateSheet(busy, problem, { viewModel.runningLate(it, route?.date ?: day.serviceDate) }, onClose)
         CrewDayBoardSheet.Team -> TeamSheet(day, viewModel, busy, problem, onClose)
+        CrewDayBoardSheet.Past -> PastCustomersSheet(viewModel, busy, problem, onClose)
         CrewDayBoardSheet.Cancel -> CancelSheet(day, busy, problem, viewModel::cancel, onClose)
     }
 }

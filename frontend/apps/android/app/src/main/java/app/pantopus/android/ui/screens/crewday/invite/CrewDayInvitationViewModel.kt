@@ -5,8 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVia
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDaysRepository
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
@@ -70,6 +73,9 @@ class CrewDayInvitationViewModel
         private val _started = MutableSharedFlow<CrewDayStarted>(extraBufferCapacity = 1)
         val started: SharedFlow<CrewDayStarted> = _started.asSharedFlow()
 
+        /** From where the day was opened; null when nobody said. */
+        private val via: String? = CrewDayVia.known(kept.get<String>(VIA_KEY))
+
         val details = CrewDayHomeDetails(viewModelScope, repository, kept)
         private var counted = false
 
@@ -95,6 +101,8 @@ class CrewDayInvitationViewModel
                 if (untouched && first != null) details.change { it.copy(homeId = first) }
             }
         }
+
+        suspend fun lookAgain() = read()
 
         private suspend fun read() {
             when (val result = repository.invitation(code)) {
@@ -127,17 +135,20 @@ class CrewDayInvitationViewModel
             attempt = body to id
             _ui.update { it.copy(sending = true, problem = null) }
             viewModelScope.launch {
-                when (val result = repository.start(code, body.copy(clientRequestId = id))) {
+                when (val result = repository.start(code, body.copy(clientRequestId = id, via = via))) {
                     is NetworkResult.Success -> {
                         // Answered: asking again, even in the same words, is a new request (a cancelled visit isn't reopened).
                         attempt = null
                         details.forget()
                         go(CrewDayInviteStep.Offer)
-                        _started.emit(CrewDayStarted(result.data.id, review = result.data.actions.any { it.key == "reserve" }))
+                        _started.emit(CrewDayStarted(result.data.id, review = result.data.priced()))
                     }
                     is NetworkResult.Failure -> {
                         _ui.update { it.copy(problem = result.error.crewDayMessage) }
                         read()
+                        // The last opening went while they were typing: the invitation says so, and what they can do.
+                        val today = _state.value.loaded?.today
+                        if (result.error.crewDayCode == NO_TIME_TODAY && today?.open != true) go(CrewDayInviteStep.Offer)
                     }
                 }
                 _ui.update { it.copy(sending = false) }
@@ -146,6 +157,10 @@ class CrewDayInvitationViewModel
 
         companion object {
             const val CODE_KEY = "code"
+            const val VIA_KEY = "via"
             private const val STEP_KEY = "crewDay.inviteStep"
+            private const val NO_TIME_TODAY = "NO_TIME_TODAY"
+
+            private fun CrewDayVisitDto.priced() = actions.any { it.key == "reserve" } || walkUp?.state == "price"
         }
     }

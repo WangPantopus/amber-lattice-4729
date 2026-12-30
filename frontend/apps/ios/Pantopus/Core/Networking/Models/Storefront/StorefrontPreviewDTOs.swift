@@ -163,6 +163,13 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
     /// For a bag Pantopus suggested: "Your ginger bowl is $13.90 now", and until when it can be canceled.
     public let changed: Changed?
     public let cancelLine: String?
+    /// What happens with their money, until when the shop answers and whether they can cancel. Nil from an older server.
+    public let beforeYouPay: BeforeYouPay?
+
+    public struct BeforeYouPay: Decodable, Sendable, Hashable {
+        /// Beside the bag's button.
+        public let bag: String
+    }
 
     public struct Changed: Decodable, Sendable, Hashable {
         public let title: String
@@ -289,6 +296,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         case needsCard = "payment_required"
         case changed
         case cancelLine = "cancel_line"
+        case beforeYouPay = "before_you_pay"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -320,6 +328,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         needsCard = c.lenient(Bool.self, forKey: .needsCard) ?? true
         changed = c.lenient(Changed.self, forKey: .changed)
         cancelLine = c.lenient(String.self, forKey: .cancelLine)
+        beforeYouPay = c.lenient(BeforeYouPay.self, forKey: .beforeYouPay)
     }
 
     /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).
