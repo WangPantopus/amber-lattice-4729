@@ -91,6 +91,17 @@ interface ConfirmFlowProps {
   source?: "mcp_agent" | null;
 }
 
+function bookingOptions(service: PublicEventTypeWithQuestions, signedIn: boolean) {
+  const cancel = service.allow_invitee_cancel;
+  const move = service.allow_invitee_reschedule;
+  const where = signedIn ? "in Orders, bookings & rewards" : "in your confirmation email";
+  if (cancel == null || move == null) return `Check your booking options ${where}.`;
+  if (!cancel && !move) return "You can’t reschedule or cancel this booking yourself.";
+  if (!cancel) return "You can reschedule this booking, but you can’t cancel it yourself.";
+  if (!move) return "You can cancel this booking, but you can’t reschedule it yourself.";
+  return `Check rescheduling and cancellation deadlines ${where}.`;
+}
+
 // The smallest card payment, as the server has it: a deposit is taken only when it and the rest both reach it.
 const MIN_CARD_CENTS = 50;
 
@@ -713,9 +724,7 @@ export default function ConfirmFlow({
                   aria-hidden
                 />
                 <span className="text-[11px] text-app-text-secondary">
-                  {bookingAs
-                    ? "You can change or cancel it in Orders, bookings & rewards."
-                    : "You can change or cancel it from your email."}
+                  {bookingOptions(eventType, bookingAs)}
                 </span>
               </div>
             )}

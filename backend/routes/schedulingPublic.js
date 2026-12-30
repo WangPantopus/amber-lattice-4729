@@ -136,6 +136,8 @@ function publicEventTypeView(et) {
     reschedule_cutoff_min: et.reschedule_cutoff_min,
     requires_approval: et.requires_approval,
     ...(et.owner_type === 'business' && schedulingOn() ? { ...payTerms(et),
+      allow_invitee_cancel: et.allow_invitee_cancel !== false,
+      allow_invitee_reschedule: et.allow_invitee_reschedule !== false,
       guest_checkout: { available: payments.isPriced(et) && guestCheckout.available() } } : {}),
   };
 }
@@ -413,6 +415,7 @@ function takenWords(err, eventType, inviteeUserId) {
 /** What a customer sent to book with. Throws { statusCode, code, message } when its address won't do. */
 function bookingDetails(eventType, req, inviteeUserId, host = null) {
   return {
+    startIso: req.body.start_at,
     chosenHost: host,
     creditId: req.body.credit_id || null,
     durationMin: req.body.duration_min,
@@ -534,6 +537,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   try {
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
+    if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
     guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
@@ -639,6 +643,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     const address = addressOr422(eventType, req, res);
     if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);
+    if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
     const guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     const args = {

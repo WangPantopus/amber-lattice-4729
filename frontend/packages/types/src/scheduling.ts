@@ -605,6 +605,8 @@ export interface OneOffLinkInput {
 
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
+  allow_invitee_cancel?: boolean;
+  allow_invitee_reschedule?: boolean;
   /** Public business service as shown for review. Absent on older servers. */
   terms_revision?: string;
   id: string;
