@@ -8,6 +8,8 @@
  * It takes a confirmed adult, verified in that home, who may read and edit its maintenance record. An age nobody knows isn't an adult's. That is asked first, and again as the
  * last thing before anything is told or kept: whoever lost their place in the home meanwhile reads nothing and leaves nothing.
  *
+ * Whatever is no longer so, or can't be read, once it is written: that very row is taken out again, and never an older one.
+ *
  * It is saved for the people it was shown for: `shown` stands for everybody who can read it and for the price, and comes back with the save. When either
  * isn't what it was, nothing is kept and the payer looks again. Without it nothing is kept either: nobody could say what its payer had read.
  */
@@ -16,6 +18,7 @@ const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 const rules = require('./rules');
 const store = require('./store');
@@ -125,12 +128,10 @@ function shownFor(booking, readers) {
   const code = (...parts) => crypto.createHash('sha256').update(JSON.stringify(['pantopus:crew-day-home-shown:v1', String(booking.id), String(booking.home_id), ...parts])).digest('hex').slice(0, 24);
   return `${code('readers', readers.map((one) => one.user_id).sort())}.${code('price', booking.price_cents - booking.refunded_cents)}`;
 }
-/** Whether that is still so, read now. Without `shown` nobody can say, and it counts as so. */
-async function stillShown(bookingId, who, body) {
-  const { booking } = await bookings.householdBooking(bookingId, who);
-  const now = shownFor(booking, await readersOf(booking.home_id, who.userId, await peopleOf(booking.home_id))).split('.');
-  const then = String(body.shown).split('.');
-  return then.length === 2 && then[0] === now[0] && (body.show_price !== true || then[1] === now[1]);
+/** Whether what is so now is what the payer was shown. The price counts only when it is kept. */
+function isShown(now, body) {
+  const [is, was] = [String(now).split('.'), String(body.shown).split('.')];
+  return was.length === 2 && was[0] === is[0] && (body.show_price !== true || was[1] === is[1]);
 }
 
 /** GET /visits/:id/home-save: what would be written and who reads the record now. */
@@ -152,39 +153,54 @@ const CHANGED = (now) => new CrewDayError(409, 'CHANGED', 'Who can read this, or
 
 const NOT_SHOWN = () => new CrewDayError(409, 'OPEN_AGAIN', 'Open this page again before you save, so that you see who can read it. If that doesn\'t help, update the app.');
 
+/**
+ * Takes out what one call wrote, and nothing else: `mark` is the moment that call alone gave its row. An older record, or one that another tap wrote, has another.
+ * It is tried a few times, since a row that stays here would be read by whoever it wasn't meant for.
+ */
+async function undo(booking, who, mark) {
+  let failed = null;
+  for (let i = 0; i < 3; i += 1) {
+    // eslint-disable-next-line no-await-in-loop -- one try after the other
+    const { error } = await Promise.resolve(supabaseAdmin.from('HomeMaintenanceLog').delete().eq('id', recordId(booking.id)).eq('home_id', booking.home_id).eq('created_by', who.userId).eq('created_at', mark)).catch((err) => ({ error: err }));
+    if (!error) return;
+    failed = error;
+  }
+  logger.error('crewDay.home_save_not_undone', { bookingId: booking.id, error: failed.message });
+  throw store.unavailable('home_save_undo', failed);
+}
+/** The visit as it is saved now, for the people and the price it was shown for, or a refusal. `cents`: the price that was written, null when none was. */
+async function mustBeSaved(booking, who, body, cents) {
+  const now = await preview(booking.id, who);
+  if (now.why) throw refusal(now.why);
+  if (!now.saved) throw new CrewDayError(409, 'NOT_SAVED', 'This visit can\'t be saved to this home.');
+  if (!isShown(now.shown, body) || (cents !== null && cents !== now.price_cents)) throw CHANGED(null);
+  return now;
+}
+
 /** POST /visits/:id/home-save { show_price, shown }: once. The price is left out unless it is ticked. */
 async function save(bookingId, who, body = {}) {
-  const { booking, day, why } = await look(bookingId, who);
+  const { booking, day, people, why } = await look(bookingId, who);
   if (why) throw refusal(why);
   // Saved already: there is nothing more to write, and nobody new to ask about.
-  if ((await savedRow(booking, who.userId)).saved) return preview(booking.id, who);
+  if ((await savedRow(booking, who.userId)).saved) return preview(bookingId, who);
   if (body.shown === undefined || body.shown === null) throw NOT_SHOWN();
+  if (!isShown(shownFor(booking, await readersOf(booking.home_id, who.userId, people)), body)) throw CHANGED(await preview(bookingId, who));
   const it = await entry(booking, day, body.show_price === true);
-  if (!await stillShown(booking.id, who, body)) throw CHANGED(await preview(booking.id, who));
   const not = await nowNot(booking.home_id, who.userId);
   if (not) throw refusal(not);
-  const { data: written, error } = await supabaseAdmin.from('HomeMaintenanceLog').upsert({ id: recordId(booking.id), home_id: booking.home_id, task: `${it.title}: ${it.scope}`.slice(0, 200), performed_at: booking.done_at, performed_by: day.business_user_id,
-    vendor: it.crew, cost: it.price_cents === null ? null : it.price_cents / 100, category: CATEGORY[day.service] || 'generic', notes: null, status: 'completed', recurrence: 'one_time', created_by: who.userId }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
-  if (error) throw store.unavailable('home_save', error);
-  /** Something was no longer so while it was written: what this very call wrote is taken out again. */
-  const undo = async () => {
-    if (!written?.length) return;
-    const undone = await supabaseAdmin.from('HomeMaintenanceLog').delete().eq('id', recordId(booking.id)).eq('home_id', booking.home_id).eq('created_by', who.userId);
-    if (undone.error) throw store.unavailable('home_save_undo', undone.error);
-  };
-  const lost = await nowNot(booking.home_id, who.userId);
-  if (lost) {
-    await undo();
-    throw refusal(lost);
+  const mark = `${new Date().toISOString().slice(0, -1)}${String(crypto.randomInt(1000)).padStart(3, '0')}Z`;
+  try {
+    // Once it is written all of it is asked anew (mustBeSaved): that the visit is still paid, who may, who reads it, and the price.
+    const { error } = await supabaseAdmin.from('HomeMaintenanceLog').upsert({ id: recordId(booking.id), home_id: booking.home_id, task: `${it.title}: ${it.scope}`.slice(0, 200), performed_at: booking.done_at, performed_by: day.business_user_id, created_at: mark,
+      vendor: it.crew, cost: it.price_cents === null ? null : it.price_cents / 100, category: CATEGORY[day.service] || 'generic', notes: null, status: 'completed', recurrence: 'one_time', created_by: who.userId }, { onConflict: 'id', ignoreDuplicates: true });
+    // It may be there all the same, with only the answer lost.
+    if (error) throw store.unavailable('home_save', error);
+    return await mustBeSaved(booking, who, body, it.price_cents);
+  } catch (err) {
+    // Whatever it was, a refusal or something that couldn't be read: nothing of this call stays.
+    await undo(booking, who, mark);
+    throw err.code === 'CHANGED' ? CHANGED(await preview(bookingId, who)) : err;
   }
-  // Who can't be asked about isn't known, and then it isn't kept either.
-  if (written?.length && !await stillShown(booking.id, who, body).catch(async (err) => { await undo(); throw err; })) {
-    await undo();
-    throw CHANGED(await preview(booking.id, who));
-  }
-  const after = await preview(booking.id, who);
-  if (!after.saved) throw new CrewDayError(409, 'NOT_SAVED', after.why || 'This visit can\'t be saved to this home.');
-  return after;
 }
 
 module.exports = { preview, save };
