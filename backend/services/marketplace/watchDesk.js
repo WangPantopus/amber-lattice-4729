@@ -57,7 +57,7 @@ function viewOf(watch, looked, shop) {
       wish: exact.wish, wish_text: wishWords(exact), max_total_cents: exact.cents ?? null, pickup_day: exact.day || null,
       item_id: exact.item, option_ids: exact.options, options_text: exact.picked || null, location_id: exact.at,
       business_id: exact.shop, business_name: shop?.name || shop?.username || exact.shop_name || null, told_at: told || null,
-      link: shop?.username ? `/b/${encodeURIComponent(shop.username)}?item=${exact.item}` : null,
+      link: exactWatches.itemLink(shop?.username, exact.item),
       // It was so already when it went on: only the next time is told of.
       so_already: isSo === true,
     } : {

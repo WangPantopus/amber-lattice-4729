@@ -31,6 +31,9 @@ const NEVER = new Set(['UNPUBLISHED_BUSINESS', 'BLOCKED', 'OWN_BUSINESS']);
 const orders = () => require('../businessCommerce/orders');
 const refused = (message, code) => Object.assign(new Error(message), { status: 400, code });
 
+/** The item's own sheet on its shop's page. Without a `source`: they knew this shop before the watch, so Pantopus didn't find it for them. */
+const itemLink = (username, itemId) => (username ? `/b/${encodeURIComponent(username)}?order=1&item=${itemId}` : null);
+
 /** The items these watches are for, by id. Throws when they can't be read. */
 async function itemsOf(watches) {
   const rows = await readByIds([...new Set(watches.map((watch) => watch.filters.exact.item))],
@@ -116,8 +119,7 @@ async function tell(watch, row, clock) {
   if (!still) return false;
   const { data: shop } = await supabaseAdmin.from('User').select('username').eq('id', exact.shop).maybeSingle();
   await send(claimed, {
-    // Without a `source`: they knew this shop before the watch, so it isn't a customer that Pantopus found for it.
-    link: shop?.username ? `/b/${encodeURIComponent(shop.username)}?item=${exact.item}` : '/app/saved',
+    link: itemLink(shop?.username, exact.item) || '/app/saved',
     metadata: { itemId: exact.item, businessId: exact.shop },
   });
   return true;
@@ -184,4 +186,4 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
   return { watch, updated };
 }
 
-module.exports = { WISHES, itemsOf, look, goOn, tell, startItem };
+module.exports = { WISHES, itemLink, itemsOf, look, goOn, tell, startItem };
