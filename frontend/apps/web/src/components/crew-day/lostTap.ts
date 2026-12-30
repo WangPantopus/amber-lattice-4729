@@ -4,7 +4,7 @@ import { AUTH_SESSION_CHANGE_KEY, onTokenChange, type crewDays } from '@pantopus
  * A tap that takes money, written down in this tab before it goes out: its answer can get lost, and then nobody may pay again until it is known what became of it.
  * Only which visit, what kind of tap, when, and how the visit stood. No card and no sum.
  */
-export interface SentTap { /** `bank`: the household approved it with its bank. */ way: 'pay' | 'card' | 'bank'; at: number; was: string; session: string }
+export interface SentTap { way: 'pay' | 'card' | 'looks_good' | 'offer' | 'extra'; /** The household approved it with its bank. */ bank: boolean; at: number; was: string; session: string }
 
 const KEY = 'pantopus.crew-day-tap.';
 /** A request can still be on its way for a while, and the server knows nothing of it yet. */
@@ -21,8 +21,8 @@ export function dropTap(id: string) {
   kept.delete(id);
   try { window.sessionStorage.removeItem(KEY + id); } catch { /* Nothing was kept. */ }
 }
-export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHousehold, way: SentTap['way']) {
-  const tap = { way, at: Date.now(), was: standing(visit), session: sessionOf(who) };
+export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHousehold, way: SentTap['way'], bank = false) {
+  const tap = { way, bank, at: Date.now(), was: standing(visit), session: sessionOf(who) };
   kept.set(visit.id, tap);
   try { window.sessionStorage.setItem(KEY + visit.id, JSON.stringify(tap)); } catch { /* It is known on this page. */ }
 }
