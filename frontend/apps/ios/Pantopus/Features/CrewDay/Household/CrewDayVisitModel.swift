@@ -36,7 +36,10 @@ final class CrewDayVisitModel {
     var pending: CrewDayUnsure?
     var pendingWords: String?
     /// The tap that is on its way.
-    @ObservationIgnored var noted: CrewDayUnsure?
+    @ObservationIgnored var noted: CrewDayUnsure? {
+        didSet { CrewDayUnsure.went(oldValue, noted) }
+    }
+
     /// What the last answer said of its tap.
     @ObservationIgnored var came: CrewDayTryDTO?
     /// Counts the taps and what they brought: a visit asked for before one of them is older than it.

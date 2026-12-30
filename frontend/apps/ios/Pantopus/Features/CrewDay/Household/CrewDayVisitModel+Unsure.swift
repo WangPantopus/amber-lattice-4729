@@ -168,7 +168,7 @@ extension CrewDayVisitModel {
     /// Asks what became of a noted tap, once for each read of the visit and without a word, also where the page offers no payment
     /// now: else it would come up days later beside the next one. Without an answer the note stays for the next read.
     func settleQuietly(unless isBusy: () -> Bool = { false }) async {
-        guard let mark = pending, mark.isNumbered else { return }
+        guard let mark = pending, mark.isNumbered, !mark.isUnderWay else { return }
         let asked = turn
         let answer: CrewDayVisitAnswer
         do {
@@ -198,6 +198,10 @@ extension CrewDayVisitModel {
     /// "Check again": what became of that very tap.
     func checkPayment() async {
         guard let mark = unsure, isFree else { return }
+        if mark.isUnderWay {
+            pendingWords = "It's still on its way. \(mark.please) Check again in a moment."
+            return
+        }
         await checking {
             let endpoint = mark.isNumbered ? CrewDayEndpoints.settle(visit: id, number: mark.id)
                 : mark.isApproval ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)

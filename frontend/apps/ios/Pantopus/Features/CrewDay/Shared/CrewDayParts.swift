@@ -52,8 +52,9 @@ enum CrewDayMoney {
 enum CrewDayErrors {
     static func message(_ error: any Error) -> String {
         if let error = error as? CrewDayNotStarted { return error.words }
-        if let text = CrewDayTryDTO.from(error)?.text, !text.isEmpty { return text }
-        return MoneyErrorBody.message(for: error, fallback: "Something went wrong. Please try again.")
+        // The refusal's own words say why. What became of the tap says less, and stands in where there are none.
+        let became = CrewDayTryDTO.from(error)?.text
+        return MoneyErrorBody.message(for: error, fallback: became ?? "Something went wrong. Please try again.")
     }
 
     static func code(_ error: any Error) -> String? {

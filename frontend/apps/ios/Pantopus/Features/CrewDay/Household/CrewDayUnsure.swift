@@ -128,6 +128,20 @@ struct CrewDayUnsure: Codable, Equatable {
             || visit.actions.contains { ["fix_card", "looks_good", "approve_extra"].contains($0.key) }
     }
 
+    /// Taps that are on their way from this app right now, whichever page sent them. Nobody asks about one before it is back:
+    /// settling a number that hasn't arrived yet closes it.
+    @MainActor private(set) static var underWay: Set<UUID> = []
+
+    @MainActor
+    static func went(_ old: CrewDayUnsure?, _ new: CrewDayUnsure?) {
+        if let old { underWay.remove(old.id) }
+        if let new { underWay.insert(new.id) }
+    }
+
+    @MainActor var isUnderWay: Bool {
+        Self.underWay.contains(id)
+    }
+
     // MARK: On this device
 
     private static let file = CrewDayNoteFile()

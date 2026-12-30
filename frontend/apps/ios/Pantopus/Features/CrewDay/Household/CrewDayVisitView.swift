@@ -103,7 +103,8 @@ struct CrewDayVisitView: View {
         guard let visit = model.visit, !typeSize.isAccessibilitySize else { return [] }
         for pair in [["looks_good", "report"], ["approve_extra", "decline_extra"]]
             where visit.actions.contains(where: { $0.key == pair[0] }) {
-            return visit.actions.filter { pair.contains($0.key) }
+            // One that can't be pressed now leaves no empty bar behind.
+            return visit.actions.filter { pair.contains($0.key) && model.step(for: $0.key) != nil }
         }
         return []
     }
@@ -201,6 +202,7 @@ struct CrewDayVisitView: View {
             CrewDayUnsurePanel(model: model)
             // The server's card still asks for the very payment that nobody knows of.
             if model.unsure == nil || visit.status != "payment_failed" { state(visit) }
+            if model.sheet == nil, saysProblemAtTop(visit) { CrewDayProblemNote(text: model.problem) }
         }
         .id(Self.top).crewDaySection(.leading, 0)
         if model.unsure == nil, let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
@@ -370,6 +372,7 @@ extension CrewDayVisitView {
         if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
         // A payment that waits has both its buttons in a panel of its own.
         if visit.payBeside("pay") != nil || visit.status == "payment_failed" { elsewhere.append("fix_card") }
+        if model.unsure != nil { elsewhere += ["fix_card"] + CrewDayUnsure.taps.keys }
         let shown = visit.stepsNow.filter { !elsewhere.contains($0.key) }
         // What leads stands first, wherever the server lists it.
         return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
@@ -382,8 +385,13 @@ extension CrewDayVisitView {
 
     /// What went wrong stands beside the button that was pressed: at the foot, with a waiting payment, or here.
     private func saysProblemInSteps(_ visit: CrewDayVisitDTO) -> Bool {
-        docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil
+        docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil && !saysProblemAtTop(visit)
             && !visit.asks.contains { $0.id == model.failedAsk && $0.isLive }
+    }
+
+    /// Finished work whose payment is being looked at has no button to stand beside.
+    private func saysProblemAtTop(_ visit: CrewDayVisitDTO) -> Bool {
+        visit.status == "payment_failed" && (model.unsure != nil || (visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil))
     }
 
     /// The card was refused: another one is the only thing left to do, so it stands right under those words.
