@@ -106,15 +106,15 @@ export function PeoplePage({ visitId, dayId }: { visitId: string; dayId: string 
       {problem && <div className="mb-5"><Problem>{problem} What you see may be old.</Problem></div>}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8">
         <div className="space-y-5">
-          <Card title="Who was given the address">
-            <Lines empty="Nothing is on record." rows={now.reads.map((one, i) => ({ key: `${one.at}${i}`, title: one.who, line: `${one.what}, ${one.at_text}${one.why ? `. Why: ${one.why}` : ''}` }))} />
+          <Card title="Address given, on record">
+            <Lines empty="Nothing is on record. That doesn't prove that nobody got it." rows={now.reads.map((one, i) => ({ key: `${one.at}${i}`, title: one.who, line: `${one.what}, ${one.at_text}${one.why ? `. Why: ${one.why}` : ''}` }))} />
             <p className="mt-3 text-sm leading-5 text-app-text-secondary">{[now.note, now.kept_text].filter(Boolean).join(' ')}</p>
           </Card>
-          <Card title="The route's people"><Lines empty="Nobody was put on this route." rows={now.team.map((one, i) => ({ key: `${one.who}${i}`, title: one.who, line: one.text, chip: one.on ? undefined : 'Off the route' }))} /></Card>
-          {now.staff && now.staff.length > 0 && <Card title="Staff who looked"><Lines empty="" rows={now.staff.map((one, i) => ({ key: `${one.at}${i}`, title: one.at_text, line: one.text }))} /></Card>}
+          <Card title="The route's people, on record"><Lines empty="Nobody is on record for this route." rows={now.team.map((one, i) => ({ key: `${one.who}${i}`, title: one.who, line: one.text, chip: one.on ? undefined : 'Off the route' }))} /></Card>
+          {now.staff && now.staff.length > 0 && <Card title="Staff who looked, on record"><Lines empty="" rows={now.staff.map((one, i) => ({ key: `${one.at}${i}`, title: one.at_text, line: one.text }))} /></Card>}
         </div>
         <div className="space-y-5">
-          <Card title="Another try for this home">
+          <Card title="Other tries for this home, on record">
             <Lines empty="No other try is on record." rows={now.tries.map((one, i) => ({ key: one.id ?? `${one.at}${i}`, title: one.at_text, line: one.text, more: one.can_reveal && one.id ? <Reveal visitId={visitId} tryId={one.id} /> : undefined }))} />
             {now.tries.length > 0 && <p className="mt-3 text-sm font-medium leading-5 text-app-text">The first visit stands. Never tell either about the other.</p>}
           </Card>

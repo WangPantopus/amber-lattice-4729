@@ -140,6 +140,9 @@ struct OrderTrackerView: View {
                     pass(order)
                     OrderSteps(status: order.status)
                     standing(order)
+                    if let code = order.pickupCode {
+                        OrderPickupCode(code: code, isRenewing: model.isRenewingCode) { Task { await model.renewCode() } }
+                    }
                     // How a request stands comes before anything else there is to do.
                     if let help = order.help, !help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                     finished(order)
@@ -208,7 +211,7 @@ struct OrderTrackerView: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
         return layout {
             VStack(alignment: .leading, spacing: 2) {
-                Text(order.status.isOpen ? "Show at the counter" : "Order number")
+                Text(order.status.isOpen && !order.needsPickupCode ? "Show at the counter" : "Order number")
                     .scaledFont(12, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Text(order.orderNumber)
@@ -388,7 +391,8 @@ private extension OrderTrackerView {
     }
 
     func headline(_ order: StorefrontOrderDTO) -> String {
-        switch order.status {
+        if order.isUnconfirmed { return "This order was closed" }
+        return switch order.status {
         case .pendingPayment: "Checking your card\u{2026}"
         case .placed: justPlaced ? "Order sent! Waiting for \(order.business.name)" : "Waiting for \(order.business.name) to accept"
         case .accepted, .preparing: accepted(order)
@@ -419,6 +423,9 @@ private extension OrderTrackerView {
 
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
+        if order.isUnconfirmed {
+            return "Nobody typed your pickup code, so it was closed after a day. If you didn't get it, ask \(order.business.name)."
+        }
         switch order.status {
         case .pendingPayment:
             return "This usually takes a few seconds."
@@ -431,7 +438,9 @@ private extension OrderTrackerView {
             let street: String? = !noStreet ? nil
                 : note.isEmpty ? "\(order.business.name) hasn't said where to pick this up. Send a message to ask."
                 : "\(order.business.name) keeps its street private. If you need it, send a message to ask."
-            return [order.business.pickupInstructions, street, card ? nil : "Pay \(order.totalText) at the counter."]
+            let codeLater = order.needsPickupCode && order.status != .ready ? "Your pickup code shows here once it's ready." : nil
+            let isPaid = card || order.paymentState == .collectedAtPickup
+            return [order.business.pickupInstructions, street, isPaid ? nil : "Pay \(order.totalText) at the counter.", codeLater]
                 .compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }
                 .joined(separator: "\n")
                 .nilIfBlank
