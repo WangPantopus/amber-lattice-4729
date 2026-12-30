@@ -79,8 +79,10 @@ async function keep(order, body, buffer, { actorId }) {
   const clean = await photos().cleaned(buffer);
   const path = await photos().store(order.id, 'packed', clean);
   if (!path) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t at the shop any more. Look at it again.');
+  // Never the time of the one before, whatever this server's clock says: screens tell two seals apart by it.
+  const at = new Date(Math.max(Date.now(), (Date.parse(order.delivery_seal?.at) || 0) + 1)).toISOString();
   const { data, error } = await supabaseAdmin.rpc('keep_delivery_seal', { p_order_id: order.id, p_seen: Number(body.seen),
-    p_seal: { number, path, request, at: new Date().toISOString(), by: actorId, left_out: timesLeftOut(order), over } });
+    p_seal: { number, path, request, at, by: actorId, left_out: timesLeftOut(order), over } });
   // Not known whether it was kept: nothing is deleted here. If it wasn't, it is still written down as due.
   if (error || !data) throw unavailable();
   if (!data.ok || !data.changed) await photos().drop(order.id, path);
