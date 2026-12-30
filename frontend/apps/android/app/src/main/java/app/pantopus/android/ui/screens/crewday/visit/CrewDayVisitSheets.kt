@@ -276,7 +276,7 @@ private fun CardYesSheet(
     }
 }
 
-private const val PAYMENT_UNKNOWN = "We don't know yet whether your payment went through. Please don't pay again."
+private const val PAYMENT_UNKNOWN = "We didn't hear back, so we can't say yet whether you paid. Please don't pay again yet."
 
 /** What the button under it agrees to, read out again when it changes. */
 @Composable
