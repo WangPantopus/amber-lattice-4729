@@ -43,6 +43,7 @@ const TEXT = {
   household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.' },
   crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.' },
 };
+const holdsBeside = require('./holdsBeside');
 const money = () => require('./money');
 
 // ── What counts ────────────────────────────────────────────────
@@ -92,18 +93,20 @@ async function taken() {
 /** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, day:crew_day_id(business_user_id)')
+  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, invoice_id, hold_state, day:crew_day_id(business_user_id)')
     .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null`), 'exposure_promised');
   return homes.flatMap((b) => {
-    const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, ...more });
+    const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, invoices: more.key.startsWith('home:') ? holdsBeside.invoicesOf(b) : [], ...more });
     const committed = waiting.includes(b.status);
     const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
     const adding = b.extra?.claim;
+    const lost = holdsBeside.lostBeside(b, committed);
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
     return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
       : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })]
         : b.proposal?.letting_go?.lost ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' })] : []),
-    ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
+    ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, invoices: [String(hold.invoice_id)], why: 'Extra work, not paid' })) : []),
+    ...(lost ? [of({ ...lost, kind: 'visit', invoices: [String(b.proposal.letting_go.invoice_id)], why: 'An earlier hold was lost, and the bank hasn\'t said yet what became of it' })] : []),
     ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });
 }
@@ -126,7 +129,8 @@ async function reviews() {
 async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
-  const [waiting, past] = await Promise.all([promised(), lossStop.history()]);
+  const [reserved, held, past] = await Promise.all([promised(), holdsBeside.open(), lossStop.history()]);
+  const waiting = await holdsBeside.withHolds(reserved, held);
   const [charges, others, seen, settled] = await Promise.all([taken(), asked(config, now), reviews(), checks.settledLosses()]);
   // A request's day counts once, by its charge where that counts.
   const counting = new Set(charges.filter((charge) => commitment.counts(charge, config, now)).map((charge) => charge.key));
