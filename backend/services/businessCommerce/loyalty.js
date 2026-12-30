@@ -534,8 +534,9 @@ async function refundsMade({ paymentId = null, orderId = null }) {
  * What a counter or pay-link payment counts for once money went back: all of it takes back what it earned; a part, on a card that
  * counts dollars, leaves what is left of the sale. A part comes off the sale alone, never off the tax or the tip, as for the
  * business's share (businessMoney/refunds.repricedShare), and only what went back since `refundsCountFrom`. `looking`: asked by the look for
- * missed steps, which leaves no entry for an old sale the card doesn't show: that would push out what others are known by. Answers false
- * when it has to be asked again. Never throws.
+ * missed steps, which leaves no entry for an old sale the card doesn't show: that would push out what others are known by. Answers true when
+ * it is settled, "open" when the card doesn't show the sale (not yet, or no more), which nobody takes for settled, and false when it
+ * failed. Never throws.
  */
 async function afterPaymentRefund(payment, { kind, businessUserId, looking = false }) {
   if (kind !== 'pay_link' || !payment.payer_id || !(payment.refunded_amount > 0)) return true;
@@ -543,7 +544,7 @@ async function afterPaymentRefund(payment, { kind, businessUserId, looking = fal
   const mayCome = Date.parse(payment.captured_at || payment.created_at) > Date.now() - 2 * 24 * 60 * 60 * 1000;
   const takeBack = async () => {
     try {
-      return looking && !mayCome && !await isNoted({ businessUserId, userId: payment.payer_id, refs: [earned.sourceRef] }) ? true : await reverse(earned);
+      return looking && !mayCome && !await isNoted({ businessUserId, userId: payment.payer_id, refs: [earned.sourceRef] }) ? 'open' : await reverse(earned);
     } catch (err) {
       logger.warn('loyalty.reverse_later', { sourceRef: earned.sourceRef, error: err.message });
       return false;
@@ -563,8 +564,8 @@ async function afterPaymentRefund(payment, { kind, businessUserId, looking = fal
   if (!(made.since > 0)) return true;
   if (made.card >= payment.amount_total) return takeBack();
   const said = await lower({ ...earned, saleCents: Math.max(0, sale - made.since) });
-  // Not credited yet: its credit may still come with the rest of what follows the payment (invoicePayments).
-  return Boolean(said) && !(said.reason === 'NOT_CREDITED' && mayCome);
+  // Not there: its credit may still come with the rest of what follows the payment (invoicePayments), or it has dropped out.
+  return said?.reason === 'NOT_CREDITED' ? 'open' : Boolean(said);
 }
 
 module.exports = {

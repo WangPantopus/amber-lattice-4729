@@ -428,8 +428,9 @@ async function afterFullRefund(order, payment = null) {
  * Some of an order's money went back, to the card or the gift card. A part: on a punch card that counts dollars, the order counts
  * for what is left of its sale. As for the shop's share (businessMoney/refunds.repricedShare), a part comes off the sale alone and
  * never off the tax or the tip. All of it: what the order earned is taken back, on every card. Both totals are read here, after
- * the refund was saved, so of two at once the later sees both. Any number of times. Answers false when it has to be asked again: it
- * failed, or the sale isn't on the card yet and still may come (sweepStamps credits an order for a day after its accept). Never throws.
+ * the refund was saved, so of two at once the later sees both. Any number of times. Answers true when it is
+ * settled, "open" when the punch card doesn't show the sale (not yet, or no more: it keeps its newest 200 entries), which nothing here
+ * takes for settled, and false when it failed. Never throws.
  */
 async function afterSomeRefund(order) {
   if (!order?.customer_user_id || !order.accepted_at || order.payment_mode !== 'prepaid') return true;
@@ -455,7 +456,7 @@ async function afterSomeRefund(order) {
       saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - made.since) });
     // A card that counts orders keeps its stamp until all of the money is back.
     if (all && said?.reason === 'COUNTS_ORDERS') return await afterFullRefund(order);
-    return Boolean(said) && !(said.reason === 'NOT_CREDITED' && Date.parse(order.accepted_at) > Date.now() - 2 * DAY_MS);
+    return said?.reason === 'NOT_CREDITED' ? 'open' : Boolean(said);
   } catch (err) {
     logger.warn('orderTender.part_refund_later', { orderId: order.id, error: err.message });
     return false;
@@ -695,9 +696,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LONG_LOOK_MS = 35 * DAY_MS;
 // Refunds this process knows were followed on the punch card: not asked about again.
 const partsSettled = new Set();
-// And those to ask again, not before when: one that keeps failing or waits for its sale never takes the others' time.
+// And those to ask again, not before when, each time after twice as long: one that keeps failing, or whose sale the punch card doesn't
+// show, stays open and never takes the others' time.
 const partsAskAt = new Map();
 const ASK_LATER_MS = 10 * 60 * 1000;
+const ASK_LATEST_MS = 6 * 60 * 60 * 1000;
 let partsLongLookAt = 0;
 
 /**
@@ -721,8 +724,8 @@ async function sweepRefundedSales({ now = Date.now() } = {}) {
       .gte('refund_succeeded_at', since).order('id').range(a, b)),
   ]);
   if (partsSettled.size > 50000) partsSettled.clear();
-  for (const [id, at] of partsAskAt) if (at <= now) partsAskAt.delete(id);
-  const open = [...gifts, ...cards].filter((row) => !partsSettled.has(row.id) && !partsAskAt.has(row.id));
+  if (partsAskAt.size > 50000) partsAskAt.clear();
+  const open = [...gifts, ...cards].filter((row) => !partsSettled.has(row.id) && !(partsAskAt.get(row.id)?.at > now));
   const read = (ids, column) => shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessOrder').select('*').in(column, some));
   const found = [...await read(open.map((r) => r.order_id), 'id'), ...await read(open.map((r) => r.payment_id), 'payment_id')];
   const orders = [...new Map(found.map((order) => [order.id, order])).values()];
@@ -733,7 +736,13 @@ async function sweepRefundedSales({ now = Date.now() } = {}) {
   const keep = (done, ...ids) => {
     for (const row of open.filter((r) => ids.includes(r.order_id || r.payment_id))) {
       seen.add(row.id);
-      if (done) partsSettled.add(row.id); else partsAskAt.set(row.id, now + ASK_LATER_MS);
+      if (done === true) {
+        partsSettled.add(row.id);
+        partsAskAt.delete(row.id);
+      } else {
+        const wait = Math.min((partsAskAt.get(row.id)?.wait || ASK_LATER_MS / 2) * 2, ASK_LATEST_MS);
+        partsAskAt.set(row.id, { at: now + wait, wait });
+      }
     }
   };
   // The rest is asked a minute later, as far back again.
