@@ -52,6 +52,10 @@
  * Supply three consecutive closed statements, oldest first, with month (YYYY-MM),
  * closed: true and the same fixed expense assumption, including founder compensation.
  * Include every cost category, even a reconciled zero, and a plan ledger for any bills.
+ * Keep opaque ids stable across months. Report a completion only in the month it happened.
+ * For a payment in another month, reference the same need with a non-completion outcome.
+ * Each captured payment belongs to one statement. Restate the original for reversals.
+ * Renewals have distinct payment ids even if the contract and location are unchanged.
  * downside is an optional positive reduction in contribution for a slow month. It
  * includes any extra costs and is applied to the weakest month at full fixed expense.
  * This is evidence for human review only. It cannot change a budget.
@@ -305,6 +309,14 @@ function activity(review, byNeed, cost) {
   };
 }
 
+function introduction(need) {
+  if (need.firstForProvider === true && need.introductionConfirmed === true && !need.paidMail
+    && ['search', 'global_search', 'accepted_request'].includes(need.source)) {
+    return JSON.stringify([key(need.household), key(need.provider)]);
+  }
+  return null;
+}
+
 function monthly(statement) {
   const needs = once(statement.needs);
   const byNeed = new Map(needs.map((row) => [row.id, row]));
@@ -325,10 +337,8 @@ function monthly(statement) {
   // A referral parameter, a model turn and a link are never introduction evidence.
   const introductions = new Set();
   for (const need of completed) {
-    if (need.firstForProvider === true && need.introductionConfirmed === true && !need.paidMail
-      && ['search', 'global_search', 'accepted_request'].includes(need.source)) {
-      introductions.add(JSON.stringify([key(need.household), key(need.provider)]));
-    }
+    const pair = introduction(need);
+    if (pair) introductions.add(pair);
   }
   const extra = completed.filter((need) => need.incremental === true).length;
   const displaced = needs.filter((need) => need.outcome === 'displaced').length;
@@ -365,6 +375,50 @@ function monthly(statement) {
   };
 }
 
+// An internally balanced statement can still repeat a receipt from another month.
+// Keep the window local to one review. Do not guess which month owns a disputed fact.
+function checkWindow(months) {
+  const payments = new Set();
+  const payouts = new Set();
+  const calls = new Set();
+  const completed = new Set();
+  const introduced = new Set();
+  const obligations = new Map();
+  function record(seen, id) {
+    check(!seen.has(id), 'Same event in multiple statements');
+    seen.add(id);
+  }
+  for (const statement of months) {
+    const pairs = new Set();
+    for (const need of once(statement.needs)) {
+      const obligation = obligations.get(need.id) || {};
+      for (const field of ['household', 'provider']) {
+        if (need[field] == null) continue;
+        check(obligation[field] == null || obligation[field] === need[field], 'Changed party on the same need');
+        obligation[field] = need[field];
+      }
+      obligations.set(need.id, obligation);
+      if (need.outcome === 'completed') {
+        record(completed, need.id);
+        const pair = introduction(need);
+        if (pair) pairs.add(pair);
+      }
+    }
+    for (const pair of pairs) record(introduced, pair);
+    for (const sale of once(statement.charges)) {
+      record(payments, sale.id);
+      const obligation = obligations.get(sale.need);
+      check(!obligation.basis || obligation.basis === sale.basis, 'Changed fee basis within one obligation');
+      obligation.basis = sale.basis;
+    }
+    for (const bill of once(statement.planReview?.payments ?? [])) {
+      if (bill.state === 'settled') record(payments, bill.id);
+    }
+    for (const row of once(statement.payouts)) record(payouts, row.id);
+    for (const call of once(statement.aiReview?.calls ?? [])) record(calls, call.id);
+  }
+}
+
 // A forecast cannot stand in for one of the three observed statements. Recompute
 // the totals from each ledger, and leave the comparison unknown on incomplete costs.
 function fixedCostReview({ months, fixed, threshold, downside }) {
@@ -389,6 +443,7 @@ function fixedCostReview({ months, fixed, threshold, downside }) {
     return { month, payingHouseholds: report.payingHouseholds, completed: report.completed,
       contribution: unknownCosts.length ? null : report.contribution, unknownCosts };
   });
+  checkWindow(months);
   const complete = observed.every(row => row.contribution !== null);
   const weakest = complete ? Math.min(...observed.map(row => row.contribution)) : null;
   const slowMonthResult = weakest === null || downside == null ? null : weakest - downside - fixed;
