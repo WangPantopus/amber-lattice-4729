@@ -123,8 +123,8 @@ struct CrewDayCaseSheet: View {
         CrewDaySheet(
             title: title,
             line: page.home.shownName,
-            holdsWork: !words.isEmpty || cents != nil || date != nil || !tray.photos.isEmpty,
-            isBusy: model.busy != nil || tray.isBusy,
+            holdsWork: !words.isEmpty || cents != nil || date != nil || !tray.isEmpty,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {

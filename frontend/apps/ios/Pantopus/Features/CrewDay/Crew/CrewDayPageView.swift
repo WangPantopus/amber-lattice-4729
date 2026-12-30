@@ -101,6 +101,7 @@ struct CrewDayPageView: View {
         .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
+        .opensCrewDayAsk()
     }
 
     /// The reader works the route and doesn't run the day.
@@ -205,6 +206,13 @@ struct CrewDayPageView: View {
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
         }
+        if ["open", "in_progress"].contains(day.status) {
+            CrewDayAskLine(
+                dayId: day.id,
+                question: day.money == nil ? "What is this day waiting for?" : "What's missing, and is it worth it?"
+            )
+            .crewDaySection(.trailing, 22)
+        }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
     }
 
@@ -304,7 +312,8 @@ struct CrewDayPageView: View {
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
-        var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
+        let spots = "\(day.card.committed) of \(day.capacity) filled"
+        var rows = [CrewDayRows.Row(label: "Spots", value: spots, under: day.form.places?.text)]
         // Not of a day that was called off, nor of one that isn't sure yet.
         if day.status != "cancelled", !["called_off", "unsure"].contains(day.card.state.key) { rows.append(.init(
             label: "Goes ahead",
