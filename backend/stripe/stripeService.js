@@ -833,9 +833,11 @@ class StripeService {
    * every invoice and payment is priced, so businesses that picked such a type earlier are covered too.
    *
    * @param {string} businessUserId - The business user ID (payee)
+   * @param {boolean} [requireProfile] - Refuse an unresolved visit quote and honor any founding cap.
    * @returns {Promise<number>} - Fee percentage (0-100)
    */
-  async getEffectiveFeeRate(businessUserId) {
+  async getEffectiveFeeRate(businessUserId, requireProfile = false) {
+    if (!businessUserId && requireProfile) throw new Error('Missing business fee terms');
     if (!businessUserId) return DEFAULT_PLATFORM_FEE_PCT;
     try {
       const { data: profile, error } = await supabaseAdmin
@@ -844,12 +846,19 @@ class StripeService {
         .eq('business_user_id', businessUserId)
         .maybeSingle();
       if (error) throw error;
+      if (requireProfile && !profile) throw new Error('Missing business fee terms');
+      const ceiling = requireProfile && hasFoundingCap(profile) ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
       if (profile && profile.fee_override_pct !== null && profile.fee_override_pct !== undefined) {
         const rate = Number(profile.fee_override_pct);
-        if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) return rate;
+        if (requireProfile && (!Number.isFinite(rate) || rate < 0 || rate > 100)) throw new Error('Invalid business fee terms');
+        if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) {
+          return requireProfile && hasFoundingCap(profile) ? Math.min(rate, ceiling) : rate;
+        }
         return hasFoundingCap(profile) ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
       }
+      return ceiling;
     } catch (err) {
+      if (requireProfile) throw err;
       logger.warn('getEffectiveFeeRate: failed to fetch override, using default', {
         businessUserId, error: err.message,
       });
@@ -935,13 +944,19 @@ class StripeService {
    *   platform fee    = floor(sale × rate ÷ 100)
    *   tip card fee    = round(whole card fee × tip ÷ charge)        (0 without a tip)
    *   business's fee  = whole card fee (business pays) or tip card fee (Pantopus pays the sale's)
-   *   to the business = charge − platform fee − business's fee
+   *   to the business = charge − platform fee − business's fee − tax withheld for remittance
    *
    * @returns {Promise<{ feePct: number, feeBasis: 'pantopus'|'own', platformFeeCents: number,
    *   cardFeeBorneBy: 'pantopus'|'business', amountToPayeeCents: number, cardFeeEstimateCents: number|null,
-   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number }>}
+   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number,
+   *   taxCollectedBy?: string, withheldTaxCents?: number, wholeCardFeeCents?: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null, taxCollectedBy }) {
+    // Only a resolved, single-service visit quote supplies a collector. Existing
+    // sales retain their original shape and pass-through treatment.
+    const visit = taxCollectedBy !== undefined;
+    if (visit && (!['crew', 'pantopus'].includes(taxCollectedBy) || soldType !== 'invoice' || !businessUserId
+      || itemRate || tipCents || !['own', 'pantopus'].includes(basis))) throw new Error('priceSale: invalid visit terms');
     if (!Number.isSafeInteger(amountCents) || amountCents < 0) throw new Error('priceSale: amountCents must be whole cents');
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
@@ -959,7 +974,7 @@ class StripeService {
     } else if (tipKind) {
       feePct = 0;
     } else {
-      const businessRate = await this.getEffectiveFeeRate(businessUserId);
+      const businessRate = visit ? await this.getEffectiveFeeRate(businessUserId, true) : await this.getEffectiveFeeRate(businessUserId);
       const founding = feeBasis === 'own' && priced && await this._inFoundingYear(businessUserId);
       ({ feePct, cardFeeBorneBy } = this.saleRate({ soldType, basis: feeBasis, businessRate, founding }));
     }
@@ -969,9 +984,11 @@ class StripeService {
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
     const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    const withheldTaxCents = taxCollectedBy === 'pantopus' ? taxCents : 0;
     return {
       feePct, feeBasis, platformFeeCents, cardFeeBorneBy, chargeCents, businessCardFeeCents, tipCardFeeCents,
-      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents,
+      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : {}),
+      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents - withheldTaxCents,
       // The estimate stands in until the charge reports its fee, wherever the business pays any of it.
       cardFeeEstimateCents: businessCardFeeCents > 0 ? wholeCardFeeCents : null,
     };
