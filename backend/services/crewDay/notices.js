@@ -238,7 +238,7 @@ async function lateAsked(day, booking) {
   const { offer, due_at: due } = booking.proposal.late_ask;
   const [later, agreed] = [rules.formatWindow(offer.window_start, offer.window_end), rules.formatWindow(booking.window_start, booking.window_end)];
   await household(day, booking, { type: visit('late_asked'), title: `Can your crew come ${later} today?`, button: 'Answer',
-    body: `${await crewName(day)} is running late. Nothing changes unless you say yes by ${rules.formatTime(due, day.timezone)}: without an answer your visit stays ${agreed}, as you agreed.` });
+    body: `${await crewName(day)} ${offer.early ? 'could come earlier' : 'is running late'}. Nothing changes unless you say yes by ${rules.formatTime(due, day.timezone)}: without an answer your visit stays ${agreed}, as you agreed.` });
 }
 /** It can't come any more in the hours this home agreed to. */
 async function lateCannot(day, booking) {
@@ -255,7 +255,7 @@ async function lateAnswered(day, booking, yes) {
   const { offer, from } = booking.proposal.late_ask;
   const [later, agreed] = [rules.formatWindow(offer.window_start, offer.window_end), rules.formatWindow(from.window_start, from.window_end)];
   await crew(day, { type: visit('late_answered'), booking, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
-  if (yes === null) await household(day, booking, { type: visit('late_answered'), title: 'Your visit stays as you agreed', body: `You didn't answer about coming later, so it stays ${agreed}.`, mail: false });
+  if (yes === null) await household(day, booking, { type: visit('late_answered'), title: 'Your visit stays as you agreed', body: `You didn't answer about coming ${offer.early ? 'earlier' : 'later'}, so it stays ${agreed}.`, mail: false });
 }
 async function etaChanged(day, booking) {
   const when = booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : rules.formatWindow(booking.window_start, booking.window_end);

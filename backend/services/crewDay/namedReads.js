@@ -51,11 +51,13 @@ const named = (what, read) => async ({ userId, id } = {}) => {
   }
 };
 
-/** The day, and what this person is to it, or null when it isn't theirs to read: a day only for people with the link is read by its link. */
-async function dayFor(userId, id) {
-  const day = await store.getDay(id, { kind: 'offer' });
+/** The day, and what this person is to it, or null when it isn't theirs to read: a day only for people with the link is read by its link.
+ * `read`: { day, rows, crew } where a page has just read them. */
+async function dayFor(userId, id, read = null) {
+  const day = read ? read.day : await store.getDay(id, { kind: 'offer' });
   if (!day) return null;
-  const [rowsOf, access] = await Promise.all([store.bookingsByDay([day.id]), require('./days').crewAccess(day.business_user_id, userId)]);
+  const [rowsOf, access] = read ? [new Map([[String(day.id), read.rows]]), { hasAccess: read.crew }]
+    : await Promise.all([store.bookingsByDay([day.id]), require('./days').crewAccess(day.business_user_id, userId)]);
   const rows = rowsOf.get(String(day.id));
   const mine = rows.filter((b) => b.household_user_id && same(b.household_user_id, userId));
   const crew = access.hasAccess;
@@ -66,6 +68,9 @@ async function dayFor(userId, id) {
 }
 const crewPath = (day) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}`;
 const visitWay = (b) => ({ label: 'Open your visit', path: `/app/crew-days/bookings/${b.id}` });
+
+/** Whether `explainDay` would answer this person about a day that a page has just read: { day, rows, crew }. The very same rule, a block asked anew. */
+const mayExplain = async (userId, read) => UUID.test(String(userId || '')) && Boolean(await dayFor(String(userId), read.day.id, read));
 
 /** The facts of one day for a home: when, for how much, with the street or by itself, whether it goes ahead, until when, and why. */
 const explainDay = named('explain_day', async (userId, id) => {
@@ -171,4 +176,4 @@ const explainWorth = named('explain_worth', async (userId, id) => {
   };
 });
 
-module.exports = { explainDay, compareOffers, watchDay, explainWorth };
+module.exports = { mayExplain, explainDay, compareOffers, watchDay, explainWorth };

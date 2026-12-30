@@ -16,11 +16,12 @@ function openedFrom(): string | null {
 
 /**
  * A chat's address with the page it is opened from (`?returnTo=`): Back in the chat comes back here, not to Messages. For a
- * tap, in the browser: the page is read as it stands then. A chat opened from Messages keeps going back there.
+ * tap, in the browser: the page is read as it stands then. A chat opened from Messages keeps going back there. `page`: this
+ * page's address without what isn't to stand in the chat's.
  */
-export function chatFromHere(href: string): string {
+export function chatFromHere(href: string, page?: string): string {
   if (typeof window === 'undefined') return href;
-  const here = `${window.location.pathname}${window.location.search}`;
+  const here = page ?? `${window.location.pathname}${window.location.search}`;
   if (here.startsWith('/app/chat')) return href;
   remember(here);
   return `${href}${href.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent(here)}`;

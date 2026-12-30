@@ -175,6 +175,23 @@ function terms(offer, request) {
 }
 
 /**
+ * These offers in the order one home reads them: the one being checked, then the running ones before the ended. Among them what fits this home comes
+ * first: its day, its area and a listed price for a home like it, then a private price, then the rest. Then those there is still time for, then
+ * what neighbors recommend. Equal ones stay in the order they came. Nobody can pay for a place, and a price is never compared.
+ */
+function inOrder(request, offers, { home, recommended }) {
+  const fitsHome = require('./fits');
+  const rank = (o) => {
+    const status = standing(o);
+    const place = { ...placeOf(o, request), service: request.service, price_options: o.price_options };
+    const reaches = home && interest.suits(home, place);
+    const fit = !home ? 0 : fitsHome.fits(home, place) ? 0 : !reaches ? 3 : o.price_options.some((one) => one.needs_look) ? 1 : 2;
+    return [status === 'chosen' ? 0 : isLive(o) ? 1 : 2, fit, status !== 'pending' || fits(o, request.timezone, confirmBy(new Date(), request.timezone)) ? 0 : 1, recommended(o.id) ? 0 : 1];
+  };
+  return offers.map((o) => [rank(o), o]).sort(([a], [b]) => a.reduce((sum, value, i) => sum || value - b[i], 0)).map(([, o]) => o);
+}
+
+/**
  * A request's offers as a home compares them: the live ones, and the ended ones that can be asked again. `rows`: this
  * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
  * nobody can choose while they aren't. `busy`: the street has chosen an offer that isn't among these (./streetBlocks.js).
@@ -189,7 +206,8 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
   const latest = new Map(offers.map((o) => [String(o.business_user_id), o]));
-  return offers.filter((o) => isLive(o) || (open && latest.get(String(o.business_user_id)) === o && standing(o) === 'expired' && !crews.has(String(o.business_user_id)))).map((o) => {
+  const home = starter ? { months: request.request_months, fit: request.pilot?.fit, latitude: request.center_latitude, longitude: request.center_longitude } : rows[0] || null;
+  return inOrder(request, offers.filter((o) => isLive(o) || (open && latest.get(String(o.business_user_id)) === o && standing(o) === 'expired' && !crews.has(String(o.business_user_id)))), { home, recommended: neighborsFor }).map((o) => {
     const status = standing(o);
     const reached = starter || rows.some((row) => interest.suits(row, placeOf(o, request)));
     const mayChoose = open && status === 'pending' && reached && !checking;
@@ -333,7 +351,9 @@ async function send(requestId, userId, body = {}) {
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
   const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
   days.mustSayTax(form, 'offer');
+  if (require('./places').inPilot(businessUserId)) require('./places').mustSayMinutes(form);
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
+  if (pilot.takesPart(businessUserId)) await require('./trials').offerMustFit({ ...form, business_user_id: businessUserId });
   const row = Object.fromEntries(['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'tax_rate_bp', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note'].map((key) => [key, form[key]]));
   // An offer whose time passed is no longer live, whatever the clock's last run says.
   await end({ business: businessUserId, request: request.id });
@@ -527,7 +547,7 @@ const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.wind
 
 /** What stands in the way of opening the day now: { clash, late }. */
 async function check(offer, request) {
-  const { jobs } = await days.jobsFor(offer.business_user_id, offer.service_date);
+  const jobs = (await days.jobsFor(offer.business_user_id, offer.service_date)).jobs.map(({ team: _team, ...job }) => job);
   return { jobs, clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
 }
 
