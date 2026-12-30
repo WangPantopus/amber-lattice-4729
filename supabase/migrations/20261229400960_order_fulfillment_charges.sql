@@ -5,7 +5,8 @@
 --    it, so a receipt can name them. Both are part of the total. Neither is part of what Pantopus takes its percentage of.
 --  * fulfillment_terms keeps what the buyer saw (version, fee, line, what counted toward it), so a later change of the shop's settings
 --    changes no order and no receipt. The same request with other terms is another order: refused, as with another bag.
---  * A pickup or curbside order has none of it, by a check of its own. One that is brought or sent is paid by card.
+--  * A pickup or curbside order has none of it, by a check of its own. A new one that is brought or sent is paid by card and has its terms.
+--    A local_delivery order from before this, which has no charge and no terms, stays valid as it is, and its request is still answered.
 --
 -- Backwards compatible: yes. Three columns on "BusinessOrder" and one on "BusinessOrderItem", zero or empty for every order there is. The
 -- check on the total adds two amounts that are zero for all of them; "shipping" is one more allowed word. place_business_order is that of
@@ -25,8 +26,9 @@ ALTER TABLE public."BusinessOrder" ADD CONSTRAINT bo_total CHECK (total_cents >=
 ALTER TABLE public."BusinessOrder" DROP CONSTRAINT IF EXISTS bo_fulfillment;
 ALTER TABLE public."BusinessOrder" ADD CONSTRAINT bo_fulfillment CHECK (CASE WHEN fulfillment_mode IN ('pickup', 'curbside')
   THEN fulfillment_fee_cents = 0 AND item_charges_cents = 0 AND fulfillment_terms IS NULL
-  ELSE fulfillment_mode IN ('local_delivery', 'shipping') AND payment_mode = 'prepaid' AND fulfillment_fee_cents >= 0 AND item_charges_cents >= 0
-    AND fulfillment_terms IS NOT NULL AND jsonb_typeof(fulfillment_terms) = 'object' END) NOT VALID;
+  WHEN fulfillment_mode IN ('local_delivery', 'shipping') AND fulfillment_terms IS NOT NULL
+  THEN payment_mode = 'prepaid' AND fulfillment_fee_cents >= 0 AND item_charges_cents >= 0 AND jsonb_typeof(fulfillment_terms) = 'object'
+  ELSE fulfillment_mode = 'local_delivery' AND fulfillment_fee_cents = 0 AND item_charges_cents = 0 END) NOT VALID;
 ALTER TABLE public."BusinessOrder" VALIDATE CONSTRAINT bo_total;
 ALTER TABLE public."BusinessOrder" VALIDATE CONSTRAINT bo_fulfillment;
 -- Only now, with the new ones in force: the same rules without the new amounts, and without shipping.
@@ -79,9 +81,7 @@ BEGIN
   IF v_fulfillment IN ('pickup', 'curbside') THEN
     IF v_fee <> 0 OR v_charges <> 0 OR v_terms IS NOT NULL THEN RAISE EXCEPTION 'place_business_order: a % order has no delivery or shipping charge', v_fulfillment; END IF;
   ELSIF v_fulfillment IN ('local_delivery', 'shipping') THEN
-    IF v_payment_mode <> 'prepaid' THEN RAISE EXCEPTION 'place_business_order: a % order is paid by card', v_fulfillment; END IF;
-    IF v_fee < 0 OR v_charges < 0 OR jsonb_typeof(v_terms) IS DISTINCT FROM 'object' OR jsonb_typeof(v_terms->'version') IS DISTINCT FROM 'number' THEN
-      RAISE EXCEPTION 'place_business_order: a % order needs its charges and the terms the buyer saw', v_fulfillment; END IF;
+    IF v_fee < 0 OR v_charges < 0 THEN RAISE EXCEPTION 'place_business_order: a charge is never below zero'; END IF;
   ELSE RAISE EXCEPTION 'place_business_order: % is not a way to get an order', v_fulfillment; END IF;
   -- A day somewhere on Earth is never more than one day from the UTC day.
   IF abs(v_day - v_utc_day) > 1 THEN
@@ -135,6 +135,13 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('ok', true, 'replayed', true, 'order', to_jsonb(earlier),
       'items', (SELECT coalesce(jsonb_agg(to_jsonb(i) ORDER BY i.created_at, i.id), '[]'::jsonb) FROM "BusinessOrderItem" i WHERE i.order_id = earlier.id));
+  END IF;
+
+  -- Asked of a new order only: a request from before this is answered above, as it was placed.
+  IF v_fulfillment IN ('local_delivery', 'shipping') THEN
+    IF v_payment_mode <> 'prepaid' THEN RAISE EXCEPTION 'place_business_order: a % order is paid by card', v_fulfillment; END IF;
+    IF jsonb_typeof(v_terms) IS DISTINCT FROM 'object' OR jsonb_typeof(v_terms->'version') IS DISTINCT FROM 'number' THEN
+      RAISE EXCEPTION 'place_business_order: a % order needs its charges and the terms the buyer saw', v_fulfillment; END IF;
   END IF;
 
   -- The catalog rows of the cart, locked in id order (as transition_business_order locks them) until this commits.
