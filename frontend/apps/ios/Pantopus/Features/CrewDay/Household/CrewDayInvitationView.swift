@@ -13,8 +13,8 @@ struct CrewDayInvitationView: View {
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
-    init(code: String, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
-        _model = State(initialValue: CrewDayInvitationModel(code: code))
+    init(code: String, via: CrewDayVia?, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
+        _model = State(initialValue: CrewDayInvitationModel(code: code, via: via))
         self.onBack = onBack
         self.open = open
     }

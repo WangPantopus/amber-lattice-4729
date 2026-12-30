@@ -131,7 +131,7 @@ struct CrewDaysMineView: View {
         if !list.nearby.isEmpty {
             group("Coming near your home") {
                 ForEach(list.nearby) { day in
-                    CrewDayNearbyRow(day: day) { open(.crewDay(.invitation(code: day.code))) }
+                    CrewDayNearbyRow(day: day) { open(.crewDay(.invitation(code: day.code, via: .nearby))) }
                 }
             }
             .crewDaySection(.trailing, 3)
@@ -177,7 +177,7 @@ struct CrewDaysMineView: View {
                     GhostButton(title: "Open this request") { openRequest(request.id) }.accessibilityIdentifier("crewDay.request.open")
                 }
             } else if let offer = request.offer {
-                PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code))) }
+                PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code, via: .request))) }
             } else {
                 if request.status == "no_crew" { GhostButton(title: "Ask again") { ask() } }
                 CrewDayQuietButton(
