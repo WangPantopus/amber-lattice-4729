@@ -58,6 +58,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.joinAll
@@ -1128,14 +1129,20 @@ class GigDetailSaveViewModelTest {
                 // A successful retry reloads the assignment. Start each independent
                 // mismatch on a loaded task, then retry on that same view model.
                 val vm = deliveryVm()
-                coEvery { repo.markCompleted(any(), any(), any()) } returnsMany
-                    listOf(
-                        NetworkResult.Success(MarkCompletedResponse(gig = changed)),
-                        NetworkResult.Success(completedProof()),
-                    )
-                val photos = listOf(deliveryPhoto())
-                assertFalse(submitProof(vm, photos))
-                assertTrue(submitProof(vm, photos))
+                try {
+                    coEvery { repo.markCompleted(any(), any(), any()) } returnsMany
+                        listOf(
+                            NetworkResult.Success(MarkCompletedResponse(gig = changed)),
+                            NetworkResult.Success(completedProof()),
+                        )
+                    val photos = listOf(deliveryPhoto())
+                    assertFalse(submitProof(vm, photos))
+                    assertTrue(submitProof(vm, photos))
+                } finally {
+                    // The successful save schedules a detail refresh. Finish this
+                    // assignment before the next one reconfigures the same repositories.
+                    vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+                }
             }
             coVerify(exactly = invalid.size) { filesRepo.uploadFile(any(), any(), any(), "gig_completion", "private", "g1") }
             coVerify(exactly = invalid.size * 2) { repo.markCompleted("g1", "Original note", listOf("https://proof.test/one.jpg")) }
