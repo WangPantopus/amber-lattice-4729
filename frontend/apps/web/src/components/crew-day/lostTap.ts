@@ -13,6 +13,8 @@ export interface SentTap {
 }
 
 const KEY = 'pantopus.crew-day-tap.';
+/** A private link and an account can both open the same visit in one tab: each has a place of its own. */
+const place = (visitId: string, session: string) => `${KEY}${session === 'link' ? 'link' : 'account'}.${visitId}`;
 
 /** This browser couldn't write the tap down, so it never went out. */
 export class NotStarted extends Error { constructor() { super("This couldn't start, because your browser couldn't save it first. Nothing was sent."); } }
@@ -24,13 +26,18 @@ const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:$
 /** How the visit stands about its money, in the server's own terms. */
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
-const forget = (visitId: string) => { try { window.sessionStorage.removeItem(KEY + visitId); } catch { /* Nothing was kept. */ } };
+const forget = (at: string) => { try { window.sessionStorage.removeItem(at); } catch { /* Nothing was kept. */ } };
+/** The note as it stands there now, whoever's it is. */
+const stored = (at: string): SentTap | null => { try { const tap = JSON.parse(window.sessionStorage.getItem(at) || 'null') as SentTap | null; return tap && typeof tap.id === 'string' ? tap : null; } catch { return null; } };
+/** Whether the note that stands there is still this very tap's, and this person's. A late answer to an earlier tap never touches a newer one. */
+const stands = (visitId: string, tap: SentTap) => { const now = stored(place(visitId, tap.session)); return now?.id === tap.id && now.session === tap.session; };
 /** Written, and read back as it was written, for the same person. */
 function write(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) {
   const text = JSON.stringify(tap);
+  const at = place(visitId, tap.session);
   try {
-    window.sessionStorage.setItem(KEY + visitId, text);
-    if (window.sessionStorage.getItem(KEY + visitId) === text && sessionOf(who) === tap.session) return true;
+    window.sessionStorage.setItem(at, text);
+    if (window.sessionStorage.getItem(at) === text && sessionOf(who) === tap.session) return true;
   } catch { /* Blocked or full. */ }
   return false;
 }
@@ -41,23 +48,22 @@ export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHouse
     if (!who && getAuthToken() === null) return null;
     const tap: SentTap = { id: crypto.randomUUID(), numbered: Boolean(visit.tries?.includes(way)), way, about, ended: false, was: standing(visit), session: sessionOf(who) };
     if (write(visit.id, who, tap)) return tap;
+    dropTap(visit.id, tap);
   } catch { /* This browser keeps nothing. */ }
-  forget(visit.id);
   return null;
 }
 /** The tap that isn't over, also after a reload. Somebody else's, or one from before a sign-out, is thrown away. */
 export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTap | null {
   if (typeof window === 'undefined') return null;
-  try {
-    const tap = JSON.parse(window.sessionStorage.getItem(KEY + visitId) || 'null') as SentTap | null;
-    if (!tap) return null;
-    if (typeof tap.id === 'string' && tap.session === sessionOf(who)) return tap;
-  } catch { /* Not one of ours. */ }
-  forget(visitId);
+  const at = place(visitId, who ? 'link' : 'account');
+  const tap = stored(at);
+  if (!tap) return null;
+  try { if (tap.session === sessionOf(who)) return tap; } catch { return null; }
+  forget(at);
   return null;
 }
-/** Over. Another tap's note stays. */
-export function dropTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) { if (lostTap(visitId, who)?.id === tap.id) forget(visitId); }
+/** Over. Another tap's note stays, and another person's. */
+export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
 
 /**
  * What the server says of a tap: `over`, a new one may be offered; `ended`, its end is known and nothing may be tapped yet; `open`, nobody knows.
@@ -72,7 +78,7 @@ export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDa
 /** The end is known and the note stays, so that a reload brings no button back. A note that went meanwhile isn't written anew. */
 export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap): SentTap {
   const ended = { ...tap, ended: true };
-  if (lostTap(visitId, who)?.id === tap.id) write(visitId, who, ended);
+  if (stands(visitId, tap)) write(visitId, who, ended);
   return ended;
 }
 /** What the server says of a tap's number, also in a refusal. */
@@ -80,7 +86,7 @@ export const tryOf = (answer: unknown) => (answer as { try?: crewDays.CrewDayTry
 
 // Signing out, or somebody else signing in, takes the notes along, in this tab and in every other one.
 if (typeof window !== 'undefined') {
-  const forgetAll = () => { try { for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(KEY) && !window.sessionStorage.getItem(key)?.includes('"session":"link"')) window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ } };
+  const forgetAll = () => { try { for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(`${KEY}account.`)) window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ } };
   onTokenChange(forgetAll);
   window.addEventListener('storage', (event) => { if (event.key === AUTH_SESSION_CHANGE_KEY || event.key === null) forgetAll(); });
 }
