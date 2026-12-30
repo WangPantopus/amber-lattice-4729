@@ -216,6 +216,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
   const ownHomes = useRef(!fill || Boolean(kept) || saved);
   const usualHomes = useRef(start.capacity);
+  // A number the crew picked, also before a reload, is its own: no template replaces it.
+  const pickedHomes = useRef(Boolean(kept) || saved);
   useEffect(() => { if (!ownHomes.current && date && fits !== null) setForm((now) => ({ ...now, capacity: Math.max(1, Math.min(fits, usualHomes.current)) })); }, [fits, date]);
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
@@ -306,6 +308,13 @@ export default function DayForm({ businessId, start: given, list, editable = nul
             // Another kind of work starts from its own template, as long as nothing was priced by hand yet.
             if (next && list.templates?.length && JSON.stringify(form.price_options) === JSON.stringify(start.price_options)) {
               const own = withTemplate({ ...form, ...pricesOf(blankForm(next.key, next.included)), service: next.key, not_taxed: false }, list.templates);
+              if (pickedHomes.current) own.capacity = form.capacity;
+              else if (!ownHomes.current) {
+                usualHomes.current = own.capacity;
+                if (form.service_date && fits !== null) own.capacity = Math.max(1, Math.min(fits, own.capacity));
+              }
+              // A trip that needs three homes has room for three.
+              if (own.commitment === 'conditional') own.capacity = Math.max(own.min_homes ?? 2, own.capacity);
               setTax(own.tax_rate_bp ? String(own.tax_rate_bp / 100) : '');
               set(own);
               return;
@@ -359,7 +368,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     </div></Card>
   );
   const capacity = can('capacity') && (
-    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; set({ capacity: n }); }}
+    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; pickedHomes.current = true; set({ capacity: n }); }}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
   const rain = can('rain_date') && <RainDate businessId={businessId} form={form} pilot={pilot} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;

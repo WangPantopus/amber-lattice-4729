@@ -178,6 +178,8 @@ export interface CrewDayVisitCard {
 export interface CrewDayRequest {
   id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; status: string; status_text: string;
   answer_note: string | null; created_at: string; crew: CrewDayCrew | null; offer: { crew_day_id: string; code: string; title: string } | null;
+  /** What else this home can do while no offer fits it, best first. A key that isn't known is left out. */ alternatives?: { key: string; title: string; text: string; code?: string; date?: string }[];
+  /** When it hears again, in words; null: nothing is said about a time. */ next_word?: { by: string; text: string } | null;
   // Below: left out by a server from before homes could compare offers.
   /** Homes within 400 meters may see that somebody wants this work: never who. */
   neighbors?: boolean; fit?: CrewDayFit; months_text?: string; /** "2+ homes"; null for one. Never an exact number. */ homes_text?: string | null; ends_text?: string | null;

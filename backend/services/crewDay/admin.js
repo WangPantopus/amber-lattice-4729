@@ -19,6 +19,7 @@ const bookings = require('./bookings');
 const cases = require('./cases');
 
 const caseFile = require('./caseFile');
+const proof = require('./proof');
 
 const { CrewDayError } = rules;
 const TABS = ['waiting', 'problems', 'payments', 'open', 'requests', 'done'];
@@ -90,11 +91,12 @@ async function whole(b, day, person, { userId, staff }) {
 
 /** GET /?tab=, and `find`: the case with this number, a closed one too. */
 async function list(tab, { userId, find = null } = {}) {
-  const [waiting, open, done, troubled, unpaid, asked] = await Promise.all([
+  const [waiting, open, done, troubled, unpaid, asked, risky] = await Promise.all([
     offers(['pending_review', 'awaiting_crew']), offers(['open', 'in_progress']), offers(['done', 'cancelled']),
     read(supabaseAdmin.from('CrewDayBooking').select('*').eq('problem_status', 'open').order('problem_due_at').limit(200), 'admin_problems'),
     read(supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)).or('problem_status.is.null,problem_status.neq.open').order('proposal->pay->>asked_at').limit(200), 'admin_payments'),
     read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').is('business_user_id', null).order('created_at', { ascending: false }).limit(200), 'admin_requests'),
+    proof.queue(),
   ]);
   // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
   const lateStops = await require('./stops').lateOpen();
@@ -115,9 +117,11 @@ async function list(tab, { userId, find = null } = {}) {
       const queue = [...cases].sort((a, b) => now(b) - now(a) || next(a) - next(b));
       return Promise.all(queue.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return whole(b, day, people.get(String(b.household_user_id)), reader); }));
     },
+    // First what can still be saved: work whose home wasn't told and holds with little to spare, the least time first (./proof.js).
     payments: async () => {
-      const [dayOf, people] = await Promise.all([store.daysById(unpaid.map((b) => b.crew_day_id)), households(unpaid)]);
-      return Promise.all(unpaid.map(async (b) => whole(b, dayOf.get(String(b.crew_day_id)), people.get(String(b.household_user_id)), reader)));
+      const [dayOf, people] = await Promise.all([store.daysById(unpaid.map((b) => b.crew_day_id)), households([...risky.map((one) => one.booking), ...unpaid])]);
+      const item = async (b, day, sum) => ({ ...await whole(b, day, people.get(String(b.household_user_id)), reader), proof: sum });
+      return Promise.all([...risky.map((one) => item(one.booking, one.day, one.proof)), ...unpaid.map((b) => item(b, dayOf.get(String(b.crew_day_id)), null))]);
     },
     requests: async () => {
       const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
@@ -126,7 +130,7 @@ async function list(tab, { userId, find = null } = {}) {
       return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
-  return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
+  return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: risky.length + unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
 }
 
 /** What the pilot is judged by, over every day so far. */
