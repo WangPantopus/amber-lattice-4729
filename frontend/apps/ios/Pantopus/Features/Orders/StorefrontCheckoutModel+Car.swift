@@ -15,12 +15,12 @@ extension StorefrontCheckoutModel {
     }
 
     var goesToCar: Bool {
-        bag?.toCar == true && carParkAt != nil
+        bag?.toCar == true && carParkAt != nil && !isBringing
     }
 
     /// They chose it, and the shop doesn't do it any more: that is said, and waits for their yes to come inside.
     var carGone: Bool {
-        bag?.toCar == true && carParkAt == nil
+        bag?.toCar == true && carParkAt == nil && !isBringing
     }
 
     func setToCar(_ on: Bool) {
