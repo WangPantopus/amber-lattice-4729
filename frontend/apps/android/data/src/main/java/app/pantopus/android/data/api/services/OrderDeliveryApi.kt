@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
 import app.pantopus.android.data.api.models.orders.SealPhotoDto
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
@@ -20,6 +21,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.PartMap
 import retrofit2.http.Path
+import retrofit2.http.Tag
 
 /**
  * An order the shop brings, after it was placed (`backend/routes/businessOrders.js`). The address goes in a body or an answer, never in a
@@ -61,6 +63,15 @@ interface OrderDeliveryApi {
         @Path("orderId") orderId: String,
         @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
         @Part photo: MultipartBody.Part,
+        @Tag owner: AuthenticatedDispatchGuard?,
+    ): BusinessOrderResponse
+
+    /** `orders.manage`: one order as it stands, for a photo that waited. */
+    @GET("api/businesses/{businessId}/orders/{orderId}")
+    suspend fun order(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Tag owner: AuthenticatedDispatchGuard?,
     ): BusinessOrderResponse
 
     /** What was packed and its seal, for the buyer, once it is delivered. */
@@ -92,6 +103,7 @@ interface OrderDeliveryApi {
         @Path("businessId") businessId: String,
         @Path("orderId") orderId: String,
         @Body body: DeliveryStepRequest,
+        @Tag owner: AuthenticatedDispatchGuard? = null,
     ): BusinessOrderResponse
 
     /** `orders.manage`. */

@@ -32,8 +32,6 @@ struct BusinessDoorPhotoSheet: View {
     /// The place is where the photo was taken only while they still stand there.
     private static let stillThere: TimeInterval = 3 * 60
 
-    private static let exactEnough: Double = 100
-
     private var customer: String {
         opened.customer.firstName
     }
@@ -130,9 +128,6 @@ struct BusinessDoorPhotoSheet: View {
         // Taken again meanwhile: this was asked for the one before.
         guard self.taken?.at == taken.at, spot == .reading else { return }
         switch answer {
-        // A rough one would say "2 miles away" of somebody at the door.
-        case let .reading(place) where place.accuracyMeters > Self.exactEnough:
-            spot = .failed("Place not shared: your phone knows only roughly where it is. The photo counts without it.")
         case let .reading(place):
             spot = .shared(.init(latitude: place.latitude, longitude: place.longitude, accuracyMeters: place.accuracyMeters))
         case .denied:

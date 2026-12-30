@@ -147,12 +147,8 @@ private struct OrderSealSheet: View {
                     "Reported missing" + (StorefrontTime.date(report.at).map { " at \(StorefrontTime.moment($0, in: zone))" } ?? ""),
                     weight: .bold
                 )
-                // Their words begin with the items.
-                if let words = report.words, !words.isEmpty {
-                    quiet("\u{201C}\(words)\u{201D}")
-                } else {
-                    ForEach(report.items, id: \.lineId) { plain("\($0.quantity) \u{00D7} \($0.name)") }
-                }
+                ForEach(report.items, id: \.lineId) { plain("\($0.quantity) \u{00D7} \($0.name)") }
+                if let words = report.words, !words.isEmpty { quiet("\u{201C}\(words)\u{201D}") }
                 quiet(!report.asksMoney ? "They told you, and asked for nothing."
                     : isWaiting ? "They ask for the money back. You answer that on the order." : "They asked for the money back.")
             }

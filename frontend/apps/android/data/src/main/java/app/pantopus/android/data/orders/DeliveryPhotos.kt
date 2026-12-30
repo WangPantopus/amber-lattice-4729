@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.storage.ChatFileCipher
 import com.squareup.moshi.JsonClass
@@ -60,7 +61,7 @@ data class WaitingPhoto(
     /** Where it was taken, shared by a tap for this photo. */
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val accuracyM: Int? = null,
+    val accuracyM: Double? = null,
     /** What they said of its seal, for one that has one. */
     val seal: String? = null,
     /** The server has the photo; that it is delivered is still to be said. */
@@ -71,9 +72,19 @@ data class WaitingPhoto(
     /** Not refused: it goes by itself, and nothing else about its order is to be said meanwhile. */
     val waits: Boolean get() = said == null
 
+    /** The server has it: neither photo nor place is needed here any more. */
+    fun arrived() = copy(sent = true, latitude = null, longitude = null, accuracyM = null)
+
     /** Printed, in a log or a crash report, it says nothing of where a customer lives. */
     override fun toString(): String = "WaitingPhoto(hidden)"
 }
+
+/** Where a photo was taken, and how far off the phone says that may be; null where it doesn't say. */
+class PhotoPlace(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyM: Double?,
+)
 
 /** What a photo of a door is of: the order as the person saw it when they opened the camera. */
 data class AtDoor(
@@ -98,13 +109,13 @@ data class HeardPhoto(
  * order is said to be delivered; until the server answers, it isn't, and the ticket says so. It lies encrypted outside every backup. Photo and
  * place go once they were sent, when they are taken back, after a day, on signing out, and when this person no longer handles the orders.
  */
+@Suppress("TooManyFunctions") // one for each step of a photo's way
 @Singleton
 class DeliveryPhotos
     @Inject
     constructor(
         private val files: DeliveryPhotoFiles,
         private val deliveries: OrderDeliveryRepository,
-        private val orders: StorefrontOrdersRepository,
         private val auth: AuthRepository,
         network: NetworkMonitor,
     ) {
@@ -166,7 +177,7 @@ class DeliveryPhotos
             order: AtDoor,
             jpeg: ByteArray,
             takenAt: Long,
-            place: Triple<Double, Double, Int>?,
+            place: PhotoPlace?,
             seal: String?,
         ): Boolean {
             val me = account() ?: return false
@@ -182,9 +193,9 @@ class DeliveryPhotos
                     by = order.by,
                     leftAt = order.leftAt,
                     takenAt = takenAt,
-                    latitude = place?.first,
-                    longitude = place?.second,
-                    accuracyM = place?.third,
+                    latitude = place?.latitude,
+                    longitude = place?.longitude,
+                    accuracyM = place?.accuracyM,
                     seal = seal,
                 )
             val kept =
@@ -266,18 +277,36 @@ class DeliveryPhotos
         /** It is still to go: its person is signed in, and handles the orders. */
         private fun isStill(photo: WaitingPhoto): Boolean = photo.accountId == account() && all.value.any { it.id == photo.id }
 
-        /** True once it needn't be tried again: it is delivered, or the server said no. */
-        private suspend fun send(photo: WaitingPhoto): Boolean {
-            if (!photo.sent) {
-                val jpeg = files.photo(photo.id) ?: return refuse(photo, "The photo can't be read any more. Take it again.")
-                val up = deliveries.sendPhoto(photo, jpeg)
-                if (!isStill(photo)) return true
-                if (up is NetworkResult.Failure) return failed(photo, up.error)
-                // Neither photo nor place is needed here any more.
-                replace(photo.copy(sent = true, latitude = null, longitude = null, accuracyM = null))
+        /** Asked again right before each request leaves, also one repeated with a renewed sign-in: it is its own person's, or it doesn't go. */
+        private fun ownerOf(photo: WaitingPhoto) =
+            AuthenticatedDispatchGuard {
+                    credentials ->
+                check(credentials?.userId == photo.accountId && isStill(photo)) { "Somebody else is signed in" }
             }
+
+        /** True once it needn't be tried again: it is delivered, or the server said no. */
+        private suspend fun send(photo: WaitingPhoto): Boolean = (if (photo.sent) null else upload(photo)) ?: sayDelivered(photo.arrived())
+
+        /** Null once the server has it, and that it is delivered can be said; else whether it needn't be tried again. */
+        private suspend fun upload(photo: WaitingPhoto): Boolean? {
+            val jpeg = files.photo(photo.id)
+            // Somebody else may have signed in while it was read.
+            if (!isStill(photo)) return true
+            if (jpeg == null) return refuse(photo, "The photo can't be read any more. Take it again.")
+            val up = deliveries.sendPhoto(photo, jpeg, ownerOf(photo))
+            return when {
+                !isStill(photo) -> true
+                up is NetworkResult.Failure -> failed(photo, up.error)
+                else -> {
+                    replace(photo.arrived())
+                    if (isStill(photo)) null else true
+                }
+            }
+        }
+
+        private suspend fun sayDelivered(photo: WaitingPhoto): Boolean {
             val step = DeliveryStepRequest(DeliveryStepRequest.DONE, photo.seen, how = DeliveryStepRequest.AT_DOOR, seal = photo.seal)
-            val done = deliveries.move(photo.businessId, photo.orderId, step)
+            val done = deliveries.move(photo.businessId, photo.orderId, step, ownerOf(photo))
             return when {
                 !isStill(photo) -> true
                 done is NetworkResult.Success -> delivered(photo, done.data)
@@ -308,7 +337,7 @@ class DeliveryPhotos
                 return true
             }
             // Not known how it stands: asked again with the next try.
-            val order = (orders.businessOrder(photo.businessId, photo.orderId) as? NetworkResult.Success)?.data?.order
+            val order = (deliveries.order(photo.businessId, photo.orderId, ownerOf(photo)) as? NetworkResult.Success)?.data
             return when {
                 !isStill(photo) -> true
                 order == null -> false
