@@ -57,7 +57,7 @@ internal fun CrewDayBoardSheets(
                 "crewDay.moveSheet",
                 subhead = "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
             ) {
-                val rain = day.rainDate
+                val rain = day.onlyRainDate
                 if (rain != null) {
                     RainMove(rain, day.rainCheck, busy == CrewDayBoardViewModel.MOVE, problem, viewModel::move)
                 } else {

@@ -70,6 +70,8 @@ data class CrewDayPilotDto(
     @Json(name = "rain_days") val rainDays: List<Int> = emptyList(),
     @Json(name = "rain_text") val rainText: String? = null,
     @Json(name = "max_radius_m") val maxRadiusM: Int = Int.MAX_VALUE,
+    /** Whether this day keeps to it; one opened before doesn't. Null from a server that binds every day. */
+    @Json(name = "binds_day") val bindsDay: Boolean? = null,
 )
 
 /** `GET /api/crew-days/business/:id`. */
@@ -479,6 +481,8 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** Null from a server without the pilot's limits. */
+    val pilot: CrewDayPilotDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
@@ -487,7 +491,10 @@ data class CrewDayDetailDto(
     /** That a note is kept of who opened an address, for everybody who may open one. */
     @Json(name = "address_note_text") val addressNoteText: String? = null,
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
-)
+) {
+    /** The one date rain moves this day to; null for a day from before the pilot, which can go to any other. */
+    val onlyRainDate: CrewDayRainDateDto? get() = rainDate?.takeIf { pilot?.let { it.bindsDay ?: it.on } == true }
+}
 
 /** How many homes a step about the whole day reached. */
 @JsonClass(generateAdapter = true)
