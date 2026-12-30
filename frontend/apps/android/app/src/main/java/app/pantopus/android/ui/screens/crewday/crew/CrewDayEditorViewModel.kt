@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayNextRouteDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDaysDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDto
@@ -84,6 +85,8 @@ data class CrewDayEditorUi(
     val editable: List<String>? = null,
     /** It can be opened from here: a new day, a draft, or one Pantopus sent back or set up. */
     val opens: Boolean = true,
+    /** What the crew's next paid day has to be. An offer to a street isn't one yet. */
+    val route: CrewDayNextRouteDto? = null,
 ) {
     fun can(field: String): Boolean = editable == null || field in editable
 
@@ -269,10 +272,12 @@ class CrewDayEditorViewModel
                         .within(list.pilot)
                         .copy(discoverable = fill)
             val open = dayId != null && (day?.status == "open" || day?.status == "in_progress")
+            val route = (if (dayId == null) list.pilot else day?.pilot)?.nextRoute?.takeUnless { offering || open }
             val fresh =
                 CrewDayEditorUi(
                     list = list,
-                    form = form,
+                    form = form.shapedBy(route),
+                    route = route,
                     homes = form.priceOptions.map(::line),
                     extras = form.addOns.map(::line),
                     tax = taxTyped(form.taxRateBp),
@@ -286,6 +291,15 @@ class CrewDayEditorViewModel
             readJobs()
             askPilot(rain = false)
             askPilot(rain = true)
+        }
+
+        private fun CrewDayForm.shapedBy(route: CrewDayNextRouteDto?): CrewDayForm {
+            val homes = route?.capacity ?: capacity
+            return copy(
+                capacity = homes,
+                conditional = route?.commitment?.let { it == "conditional" } ?: conditional,
+                minHomes = route?.minHomes ?: minOf(minHomes, homes),
+            )
         }
 
         /** A blank form's usual hours; those of the first paid days for a crew that takes part. */
@@ -321,7 +335,8 @@ class CrewDayEditorViewModel
 
         /** A gap takes as many homes as fit in it, up to the usual number, until the crew picks a number itself. */
         private fun CrewDayEditorUi.fitted(): CrewDayEditorUi {
-            if (!fill || ownHomes || form.serviceDate.isEmpty()) return this
+            if (!fill || route?.capacity != null) return this
+            if (ownHomes || form.serviceDate.isEmpty()) return this
             val usual = kept.get<Int>(USUAL_HOMES) ?: form.capacity.also { kept[USUAL_HOMES] = it }
             return copy(form = form.copy(capacity = minOf(fits ?: return this, usual).coerceAtLeast(1)))
         }
@@ -493,7 +508,7 @@ class CrewDayEditorViewModel
                 val used = it.form.using(template)
                 // The crew's own number stays, and no template goes below the homes a trip needs.
                 val homes = if (ownHomes) it.form.capacity else maxOf(used.capacity, if (used.conditional) used.minHomes else 1)
-                val form = used.copy(capacity = homes)
+                val form = used.copy(capacity = homes).shapedBy(it.route)
                 it.copy(
                     form = form,
                     homes = form.priceOptions.map(::line),
