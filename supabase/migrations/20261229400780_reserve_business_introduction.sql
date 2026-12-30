@@ -34,10 +34,10 @@ BEGIN
   SELECT * INTO customer FROM public."BusinessCustomer"
     WHERE business_user_id = p_business_id AND user_id = p_customer_id FOR UPDATE;
   IF NOT FOUND OR customer.hidden_at IS NOT NULL THEN RETURN 'unknown'; END IF;
-  IF customer.first_basis = 'own' THEN RETURN 'direct'; END IF;
   IF customer.paid_count > 0 OR customer.visit_count > 0 OR customer.first_paid_at IS NOT NULL THEN
     RETURN 'repeat';
   END IF;
+  IF customer.first_basis = 'own' THEN RETURN 'direct'; END IF;
 
   -- Limit this first caller contract to an existing recorded crew introduction.
   -- Neither a way_in on the new sale nor a person opening a link is evidence.
@@ -60,6 +60,7 @@ BEGIN
       WHERE i.id = p_sale_id AND i.business_user_id = p_business_id AND i.recipient_user_id = p_customer_id
         AND i.payment_id = p_payment_id AND i.fee_basis = 'pantopus' AND i.total_cents = p_amount
         AND i.status IN ('sent', 'viewed', 'overdue') AND i.paid_at IS NULL
+        AND i.guest_token_hash IS NULL AND i.guest_email IS NULL AND i.claimed_by_user_id IS NULL
         AND i.offer_redemption_id IS NULL AND i.quote_id IS NULL AND i.crew_day_booking_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM public."Booking" b WHERE b.balance_invoice_id = i.id)
       FOR UPDATE OF i;
