@@ -276,7 +276,6 @@ private fun CardYesSheet(
     }
 }
 
-
 /** What the button under it agrees to, read out again when it changes. */
 @Composable
 private fun CardYesText(text: String) =

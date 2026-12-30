@@ -389,7 +389,8 @@ class CrewDayVisitViewModel
         fun answerExtra(approve: Boolean) {
             val extra = visit?.extra ?: return
             val body = CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents)
-            if (approve) approveExtra(body) else step("decline_extra") { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
+            if (approve) return approveExtra(body)
+            step("decline_extra") { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
         }
 
         private fun approveExtra(body: CrewDayExtraAnswerBody) =

@@ -289,7 +289,6 @@ interface CrewDaysApi {
         @Body body: CrewDayPayBody,
     ): CrewDayVisitResponse
 
-    /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
     /** What became of the tap with this number. One that never arrived is closed in the same step. */
     @POST("api/crew-days/visits/{id}/tries/{tryId}/settle")
     suspend fun settleTry(
@@ -297,6 +296,7 @@ interface CrewDaysApi {
         @Path("tryId") tryId: String,
     ): CrewDayVisitResponse
 
+    /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
     @POST("api/crew-days/visits/{id}/pay")
     suspend fun pay(
         @Path("id") bookingId: String,
