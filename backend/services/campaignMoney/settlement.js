@@ -41,8 +41,9 @@ async function resume(campaign) {
   // Resumed with its item still sold out, it would only be paused again.
   const { sell_item_id: itemId, pause_when_sold_out: pauses } = campaign.creative_payload || {};
   if (pauses && itemId) {
-    const item = await require('../mailCampaigns/remaining').itemFor(campaign.business_user_id, itemId);
-    if (!item || item.sold_out) throw fail(409, 'ITEM_SOLD_OUT', `${item?.name || 'Its item'} is sold out. Add to its stock first, then resume.`);
+    const remaining = require('../mailCampaigns/remaining');
+    const item = await remaining.itemFor(campaign.business_user_id, itemId);
+    if (!item || item.sold_out) throw fail(409, 'ITEM_SOLD_OUT', `${item?.name || 'Its item'} ${remaining.gone(item).why}. ${remaining.gone(item).todo} first, then resume.`);
   }
   const row = await shared.moveCampaign(campaign.id, 'paused', 'active');
   if (!row) throw fail(409, 'CAMPAIGN_NOT_PAUSED', "This campaign isn't paused.");

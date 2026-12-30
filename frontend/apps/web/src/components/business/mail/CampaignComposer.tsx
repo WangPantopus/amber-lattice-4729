@@ -350,13 +350,24 @@ export default function CampaignComposer({ businessId, business, verified, locat
       orderTarget: { type: 'catalog_item', id: item.id }, ...(f.format === 'postcard' ? { ctaLabel: 'Order now', ctaUrl: item.url } : {}),
     };
   };
+  /** The mail without its item again: what choosing it brought goes with it, words of their own stay. */
+  const withoutItem = (f: Form): Form => {
+    const id = f.sellItemId;
+    if (!id) return f;
+    const brought = f.ctaUrl.includes(id);
+    return {
+      ...f, sellItemId: null, headline: left?.items.some((item) => item.headline === f.headline) ? '' : f.headline,
+      orderTarget: f.orderTarget.type === 'catalog_item' && f.orderTarget.id === id ? COUNTER : f.orderTarget,
+      ...(brought ? { ctaLabel: '', ctaUrl: '' } : {}),
+    };
+  };
   /** The form in another format. "We're closed [day]" is a notice's, never a coupon's: those words don't go along. */
-  const inFormat = (f: Form, format: Format): Form => ({ ...f, format, ...(format === 'coupon' && help?.notices.some((n) => n.headline === f.headline && n.body === f.body)
+  const inFormat = (was: Form, format: Format, f = format === 'customer_note' ? withoutItem(was) : was): Form => ({ ...f, format, ...(format === 'coupon' && help?.notices.some((n) => n.headline === f.headline && n.body === f.body)
     ? { headline: '', body: '', ctaLabel: '', ctaUrl: '' } : {}),
-    ...(format === 'customer_note' ? { sellItemId: null } : format === 'postcard' && sellItem ? { ctaLabel: 'Order now', ctaUrl: sellItem.url } : {}) });
+    ...(format === 'postcard' && f.sellItemId && sellItem ? { ctaLabel: 'Order now', ctaUrl: sellItem.url } : {}) });
   const chooseGoal = (goal: mailCampaigns.ComposerHelp['goals'][number]) => {
     setChoosingLeft(false);
-    setForm((f) => (f.goal === goal.key ? { ...f, goal: null } : { ...inFormat(f, formatLocked ? f.format : goal.format), goal: goal.key, sellItemId: null, segment: goal.segment ?? 'all' }));
+    setForm((f) => (f.goal === goal.key ? { ...f, goal: null } : { ...inFormat(withoutItem(f), formatLocked ? f.format : goal.format), goal: goal.key, segment: goal.segment ?? 'all' }));
     setReach(null);
     setError('');
   };
@@ -633,13 +644,19 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 ))}
                 {left ? (
                   <button type="button" aria-pressed={selling} onClick={() => {
-                    if (selling) { setChoosingLeft(false); setForm((f) => ({ ...f, goal: null, sellItemId: null })); return; }
+                    if (selling) { setChoosingLeft(false); setForm((f) => ({ ...withoutItem(f), goal: null })); return; }
                     setChoosingLeft(true);
                     setForm((f) => ({ ...inFormat(f, formatLocked || f.format !== 'customer_note' ? f.format : 'coupon'), goal: null }));
                   }}
                     className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold ${selling ? 'border-violet-600 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{left.label}</button>
                 ) : null}
               </div>
+              {help && form.sellItemId && !sellItem ? (
+                <div role="status" data-testid="composer-item-gone" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                  <p>{left ? 'The item you chose isn’t in this list now. It may be sold out or off sale. Choose another one, or go on without it.' : 'The item you chose may be sold out or off sale.'}</p>
+                  <button type="button" onClick={() => { setChoosingLeft(false); setForm((f) => ({ ...withoutItem(f), goal: null })); }} className="mt-1 min-h-11 text-left font-semibold underline">Go on without an item</button>
+                </div>
+              ) : null}
               {selling && left ? (
                 <div className="mt-4" data-testid="composer-left">
                   <span className={label} id="composer-left">{left.question}</span>
