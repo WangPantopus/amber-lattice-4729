@@ -304,7 +304,6 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     ...(priced.window ? { pickup_window: windowView(priced.window) } : {}),
     estimated_prep_minutes: priced.prepMinutes,
     pickup_instructions: placeWords.at(ctx.settings, location?.id).pickup_instructions,
-    car_side_instructions: carSide.whereToPark(ctx.settings, location?.id),
     payment_mode: mode,
     payment_modes_available: {
       prepaid: prepaidOpen,

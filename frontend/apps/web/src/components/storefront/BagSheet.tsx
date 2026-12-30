@@ -83,8 +83,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ?? { offerDeliveryId: null, wayIn: null, pickup: null, toCar: false, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
-  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
-  const locationId = places.length > 1 ? location?.id ?? null : null;
+  // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
+  // would take that, somebody's home for one, and this page shows the other.
+  const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
@@ -293,8 +294,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ? `No pickup time fits everything in your bag. Order ${batchNames.length === 1 ? batchNames[0] : 'what has its own pickup time'} by itself.` : 'No pickup times are left for this.';
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
-  // Another location was just chosen: until its answer is there, the one before is another place's.
-  const comeTo = (preview.isPlaceholderData ? null : priced?.pickup_instructions) ?? commerce.pickup_instructions;
+  // Another location was just chosen: until its answer is there, the last one is about the place before.
+  const comeTo = (settled ? priced?.pickup_instructions : null) ?? commerce.pickup_instructions;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
   const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;

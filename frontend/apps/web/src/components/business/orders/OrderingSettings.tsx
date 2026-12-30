@@ -57,7 +57,10 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     perSlot: settings.max_orders_per_slot == null ? '' : String(settings.max_orders_per_slot),
   }));
   // Words of their own for its locations, for a shop with several.
-  const [words, setWords] = useState(() => locationWordsOf(settings.location_words));
+  // The locations as they were when this opened: the settings under it are read again, and what a colleague saved meanwhile would count as
+  // changed here.
+  const [places] = useState(settings.location_words);
+  const [words, setWords] = useState(() => locationWordsOf(places));
   // Pickups booked for later (Phase C1): a server that takes none says nothing about them.
   const laterKnown = settings.scheduled_pickup_enabled !== undefined;
   // Orders brought out to the car: an older server doesn't know of it.
@@ -70,8 +73,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
   const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setTouched(true); setProblem(null); };
   const edit = settings.can_edit;
-  const wordsAt = (field: WordsKey, about: string, shop: string) => settings.location_words && (
-    <LocationWords field={field} about={about} places={settings.location_words} draft={words} shop={shop} disabled={!edit} problem={problem}
+  const wordsAt = (field: WordsKey, about: string, shop: string) => places && (
+    <LocationWords field={field} about={about} places={places} draft={words} shop={shop} disabled={!edit} problem={problem}
       onChange={(at, text) => { setWords((now) => ({ ...now, [at]: { ...now[at], [field]: text } })); setTouched(true); setProblem(null); }} />
   );
   const money = settings.can_edit && settings.can_edit_money;
@@ -125,7 +128,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     // Only what changed: a field someone else just changed isn't put back.
     const before = settings as unknown as Record<string, unknown>;
     const changed = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => (before[key] ?? null) !== value)) as CommerceSettingsPatch;
-    const own = changedWords(settings.location_words, words, carKnown && draft.car ? ['pickup_instructions', 'car_side_instructions'] : ['pickup_instructions']);
+    const own = changedWords(places, words, carKnown && draft.car ? ['pickup_instructions', 'car_side_instructions'] : ['pickup_instructions']);
     if (own) changed.location_words = own;
     if (Object.keys(changed).length === 0) { onClose(); return; }
     setBusy(true);

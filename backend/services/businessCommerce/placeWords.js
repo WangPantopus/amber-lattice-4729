@@ -64,17 +64,20 @@ function merged(stored, change) {
   return read(out);
 }
 
-/** The shop's open locations where orders are picked up, its main one first. */
-async function openPlaces(businessUserId) {
+/**
+ * The shop's open locations where orders are picked up, its main one first. Also one that nobody comes to any more and still has a text of its
+ * own: it counts there, so it can be seen and emptied. `words`: what is kept now.
+ */
+async function openPlaces(businessUserId, words) {
   const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, label, address, city, location_type, is_primary')
     .eq('business_user_id', businessUserId).eq('is_active', true).order('is_primary', { ascending: false }).order('sort_order').order('created_at').order('id').limit(1000);
   if (error) throw new Error(error.message);
-  return data.filter(isVisited).slice(0, MOST);
+  return data.filter((row) => isVisited(row) || words?.[row.id]).slice(0, MOST);
 }
 
 /** Whether these are all such locations of this shop. */
-async function areOpen(businessUserId, ids) {
-  const open = new Set((await openPlaces(businessUserId)).map((row) => row.id));
+async function areOpen(businessUserId, ids, words) {
+  const open = new Set((await openPlaces(businessUserId, words)).map((row) => row.id));
   return ids.every((id) => open.has(id));
 }
 
@@ -84,7 +87,7 @@ async function areOpen(businessUserId, ids) {
  */
 async function forTeam(businessUserId, words) {
   try {
-    const open = await openPlaces(businessUserId);
+    const open = await openPlaces(businessUserId, words);
     if (open.length < 2 && !open.some((row) => words?.[row.id])) return null;
     return open.map((row) => ({ location_id: row.id, name: placeName(row) || 'A location', is_primary: row.is_primary === true,
       ...Object.fromEntries(KEYS.map((key) => [key, words?.[row.id]?.[key] || null])) }));

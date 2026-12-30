@@ -43,7 +43,7 @@ export default function LocationWords({ field, about, places, draft, shop, disab
   return (
     <fieldset className="mt-3 space-y-3 rounded-xl border border-app-border p-3" data-testid={`words-${field}`}>
       <legend className="px-1 text-xs font-semibold text-app-text">{about}, by location</legend>
-      <p className="text-xs text-app-text-secondary">Leave it empty where the text above is right.</p>
+      <p className="text-xs text-app-text-secondary">Leave it empty where the text above is right. Anybody filling a bag can read these.</p>
       {places.map((place) => {
         const wrong = problem?.field === `location_words.${place.location_id}.${field}` ? problem.text : null;
         return (

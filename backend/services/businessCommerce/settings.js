@@ -311,7 +311,7 @@ async function patch(businessUserId, body, perms) {
   if (keys.includes('delivery')) await delivery.mayStand(businessUserId, profile.commerce_settings, body.delivery);
   if (keys.includes('location_words')) {
     // One that was closed meanwhile takes no words any more.
-    if (!(await placeWords.areOpen(businessUserId, Object.keys(body.location_words)))) throw invalid('location_words', "One of those locations isn't open any more. Open the settings again.");
+    if (!(await placeWords.areOpen(businessUserId, Object.keys(body.location_words), before.location_words))) throw invalid('location_words', "One of those locations isn't open any more. Open the settings again.");
     const words = placeWords.merged(before.location_words, body.location_words);
     if (!isDeepStrictEqual(words, before.location_words)) next.location_words = words;
   }
@@ -320,7 +320,8 @@ async function patch(businessUserId, body, perms) {
   let after = profile.commerce_settings;
   if (changed.length) after = await merge(businessUserId, body.delivery, changed.includes('location_words') ? body.location_words : null,
     Object.fromEntries(changed.filter((key) => !['delivery', 'location_words'].includes(key)).map((key) => [key, next[key]])));
-  return { settings: next, payoutReady, changed, stored: after };
+  // As it is kept now, with what somebody else saved in the same moment.
+  return { settings: changed.length ? resolve(after) : next, payoutReady, changed, stored: after };
 }
 
 module.exports = {
