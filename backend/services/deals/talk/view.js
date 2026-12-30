@@ -22,7 +22,7 @@ const store = require('./store');
 
 const { roleOf, personOn, manualAt } = store;
 const LIVE = ['pending', 'countered', 'pending_payment', 'accepted', 'assigned'];
-const PERSON = 'id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type, average_rating, review_count, gigs_completed';
+const PERSON = 'id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type, average_rating, review_count';
 const link = (thread) => `pantopus://gigs/${thread.subject_id}/talks/${thread.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', enabled: true, why: null, confirm: null, ...more });
 const other = (role) => (role === 'poster' ? 'helper' : 'poster');
@@ -35,16 +35,24 @@ async function peopleOf(ids, { gig = null } = {}) {
   const { data, error } = await supabaseAdmin.from('User').select(PERSON).in('id', wanted);
   if (error) throw new Error(`People read failed: ${error.message}`);
   const rows = (data || []).map((person) => ({ person }));
-  const counts = new Map(rows.map(({ person }) => [person.id, { average_rating: person.average_rating, review_count: person.review_count, gigs_completed: person.gigs_completed }]));
-  await hydrateTaskPeople(rows, ['person']);
-  const hired = gig ? await compare.hiredBefore(gig.user_id, wanted) : new Set();
+  // Only the poster sees a helper's work history. The other direction needs identity alone.
+  const showHistory = gig && gigPriceRules.paidTaskCounts;
+  const [paid, hired] = await Promise.all([
+    showHistory ? gigPriceRules.paidTaskCounts(wanted) : new Map(),
+    gig ? compare.hiredBefore(gig.user_id, wanted) : new Set(),
+    hydrateTaskPeople(rows, ['person']),
+  ]);
   await Promise.all(rows.map(async ({ person }) => {
     const shown = serializeTaskPerson(person);
     const [home, verified] = gig ? await Promise.all([places.homeOf(person.id).catch(() => null), homes.verifiedHomeIds(person.id).catch(() => [])]) : [null, []];
-    const bidder = { ...shown, account_type: person.account_type, ...counts.get(person.id) };
+    const bidder = {
+      ...shown, account_type: person.account_type,
+      average_rating: person.average_rating, review_count: person.review_count,
+      paid_task_count: paid.get(person.id) ?? null,
+    };
     const card = compare.person({ user_id: person.id, bidder, bidder_distance_miles: home ? places.wholeMiles(places.milesBetween(home, places.shownPoint(gig))) : null, bidder_verified_home: verified.length > 0 }, hired);
     const { rating_line: rating, rating_short: short, badges, ...plain } = card;
-    out.set(person.id, { user_id: person.id, ...plain, first: compare.firstName({ bidder }), ...(gig ? { rating_line: rating, rating_short: short, badges } : {}) });
+    out.set(person.id, { user_id: person.id, ...plain, first: compare.firstName({ bidder }), ...(gig ? { rating_line: showHistory ? rating : null, rating_short: showHistory ? short : null, badges } : {}) });
   }));
   return out;
 }
