@@ -179,12 +179,28 @@ function orderKeys(bring) {
   return { fulfillment_mode: MODE, fulfillment_fee_cents: bring.feeCents, item_charges_cents: bring.chargesCents, fulfillment_terms: bring.terms, tax_terms: bring.taxTerms };
 }
 
-/** What a bag shows of it. No amount that isn't known, and never the address. */
-function view(bring, slots) {
+/**
+ * Each way of getting this bag, with its whole price, whichever one is asked for: [{ mode, available, total_cents, total_text, tax_known, reason }].
+ * Null while the shop doesn't bring orders: then there is nothing to choose, and nothing says that there could be. A total whose tax isn't
+ * known is without it (tax_known false). An address or a time that is still missing is no reason.
+ */
+function options({ ctx, priced }) {
+  if (!isOpen(ctx)) return null;
+  const { lines, saleCents, tipCents, bring = null } = priced;
+  const one = (mode, reason, total, taxKnown) => ({ mode, available: reason === null, total_cents: total, total_text: shared.money(total), tax_known: taxKnown, reason });
+  const price = bring?.price || fulfillment.priceWay({ mode: MODE, way: wayOf(ctx), lines, saleCents, taxCents: 0, tipCents });
+  return [
+    one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', saleCents + Math.round((saleCents * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
+    one(MODE, bring ? bring.refusal?.details.reason || null : price.reason, price.total_cents + (bring?.taxCents || 0), Boolean(bring?.taxKnown)),
+  ];
+}
+
+/** What a bag shows of it. No amount that isn't known, and never the address or how far it is. */
+function view(bring, way, slots) {
   const { price } = bring;
   return { mode: MODE, available: bring.refusal === null, reason: bring.refusal?.details.reason || null, fee_cents: price.fee_cents, fee_text: price.fee_text, is_free: price.is_free,
     free_from_cents: price.free_from_cents, eligible_cents: price.eligible_cents, remaining_cents: price.remaining_cents, remaining_text: price.remaining_text,
-    to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids, tax_known: bring.taxKnown, times: slots };
+    min_order_cents: way.minOrderCents, max_miles: way.miles, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids, tax_known: bring.taxKnown, times: slots };
 }
 
-module.exports = { MODE, sources, asked, wayOf, isOpen, times, check, pricer, stillFits, orderKeys, view, refusal, refused };
+module.exports = { MODE, sources, asked, wayOf, isOpen, times, check, pricer, stillFits, orderKeys, options, view, refusal, refused };

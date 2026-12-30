@@ -296,6 +296,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) warnings.push(refusal);
   }
+  const ways = location ? delivery.options({ ctx, priced }) : null;
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup' && reason) warnings.push(pickupRefusal(ctx, reason));
@@ -335,7 +336,8 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     discount_cents: priced.discountCents, discount_text: priced.discountCents > 0 ? `-${shared.money(priced.discountCents)}` : shared.money(0),
     // Not known until there is an address: then it is left out of the total and said to be, never shown as zero.
     ...(bring && !priced.bring.taxKnown ? { tax_cents: null, tax_text: null } : { tax_cents: priced.taxCents, tax_text: shared.money(priced.taxCents) }),
-    ...(bring ? { fulfillment: delivery.view(priced.bring, delivery.times({ way: bring.way, settings: ctx.settings, location, prepMinutes: priced.prepMinutes })) } : {}),
+    ...(bring ? { fulfillment: delivery.view(priced.bring, bring.way, delivery.times({ way: bring.way, settings: ctx.settings, location, prepMinutes: priced.prepMinutes })) } : {}),
+    ...(ways ? { fulfillment_options: ways } : {}),
     tip_cents: priced.tipCents, tip_text: shared.money(priced.tipCents),
     platform_buyer_fee_cents: 0,
     total_cents: priced.totalCents, total_text: shared.money(priced.totalCents),

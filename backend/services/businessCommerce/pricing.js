@@ -227,7 +227,8 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
       selected_modifiers: selected, quantity: line.quantity, item_note: line.item_note,
       line_total_cents: (item.price_cents + cents) * line.quantity, in_stock: inStock,
       // Brought only where the shop said so for this very thing; a batch is picked up in its own window.
-      ...(bring ? { delivers: (item.fulfillment_modes || []).includes('local_delivery') && !batches.batchOf(item) } : {}),
+      delivers: (item.fulfillment_modes || []).includes('local_delivery') && !batches.batchOf(item),
+      picks: !item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'),
     });
   }
   const subtotal = lines.reduce((sum, line) => sum + line.line_total_cents, 0);
