@@ -584,8 +584,14 @@ async function tellStaff(booking, invoiceId, taken) {
 /** All that the bank is asked about for this visit. Throws when the bank doesn't say it, with the hold it was about. */
 async function allEnded(booking) {
   const { letting_go: mark, late_holds: late = [] } = booking.proposal;
-  for (const id of [mark.invoice_id, ...(mark.also || []), ...late.map((one) => one.invoice_id)]) if (!await endedAtBank(id, booking).catch((err) => { throw Object.assign(err, { invoice_id: id }); })) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
-  return true;
+  let [all, failure] = [true, null];
+  // Each of them, also where one has to wait for a person: money that was taken for the first never keeps another hold on the card.
+  for (const id of [mark.invoice_id, ...(mark.also || []), ...late.map((one) => one.invoice_id)]) {
+    // eslint-disable-next-line no-await-in-loop -- one, as a rule
+    all = await endedAtBank(id, booking).catch((err) => { failure = failure || Object.assign(err, { invoice_id: id }); return false; }) && all;
+  }
+  if (failure) throw failure;
+  return all;
 }
 
 /**
@@ -630,7 +636,9 @@ async function letGoForSure(given, { lost = false, all = false } = {}) {
   let [gone, failure] = [false, null];
   try {
     // Where our own record says already that it ended, only the bank can tell whether that is so.
-    gone = now.proposal.letting_go.lost || (await endedInvoices([invoice], { paid: unworked(now) })).has(invoice) ? await allEnded(now) : await invoiceSettled(invoice, now) && (!now.proposal.late_holds || await allEnded(now));
+    // With others beside it each is asked by itself: none waits for this one.
+    const each = now.proposal.late_holds || now.proposal.letting_go.lost || (await endedInvoices([invoice], { paid: unworked(now) })).has(invoice);
+    gone = each ? await allEnded(now) : await invoiceSettled(invoice, now);
   } catch (err) {
     failure = err;
     logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
