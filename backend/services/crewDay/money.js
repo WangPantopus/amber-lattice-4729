@@ -330,6 +330,8 @@ async function claimHold(booking) {
  * reserving, so a refusal is told to nobody else and leaves nothing on its timeline.
  */
 async function placeHold(row, day, { quiet = false, first = false } = {}) {
+  // Its hold is being let go, and the bank hasn't said that it is gone.
+  if (row.proposal?.letting_go) return row;
   if (covers(row, day)) return row;
   // No card is held for a date that isn't sure (./duty.js).
   if (!row.started_at && require('./pilot').unsure(day, row.service_date)) return row;
@@ -384,10 +386,37 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
 }
 
 /**
+ * Lets a visit's hold go and waits for the bank to say so: { booking, gone }, or null when the visit changed meanwhile. Until it is gone the hold stays on record
+ * with `proposal.letting_go`, so that nobody asks for a second one; the clock asks again (./askDate.js, finishMoves).
+ */
+async function letGoForSure(booking) {
+  if (booking.hold_state !== 'placed' || !booking.invoice_id) return { booking, gone: await allKnown(booking) };
+  const invoice = booking.invoice_id;
+  let now = booking;
+  if (now.proposal?.letting_go?.invoice_id !== invoice) {
+    now = await patch(booking.id, { proposal: { ...(booking.proposal || {}), letting_go: { invoice_id: invoice, since: nowIso() } } }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at))));
+    if (!now) return null;
+  }
+  let gone = false;
+  try {
+    await closeInvoice(invoice);
+    const { payment_id: payment } = await rail().readInvoice(invoice);
+    gone = !payment || OVER.includes((await rail().readPayment(payment))?.payment_status);
+  } catch (err) {
+    logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
+  }
+  if (!gone || !await allKnown(now)) return { booking: now, gone: false };
+  const { letting_go: _gone, ...proposal } = now.proposal;
+  const free = await patch(now.id, { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null, proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('updated_at', now.updated_at).eq('invoice_id', invoice));
+  return free ? { booking: free, gone: true } : null;
+}
+
+/**
  * Moves a reserved visit to another date under terms its household agreed to (./askDate.js): { booking } or { failure }.
- * When the new date is near enough to be held now, its hold is placed first: refused, nothing has changed. The old hold is let go
- * only once the visit has moved, and kept when it covers the new date too. With extra work held apart, all holds go after the
- * move and the whole is held as one; a card refused then is asked for as before any visit.
+ * A hold that covers the new date too is kept. Else there are never two: when the new date is near enough to be held now, the old hold goes first, and only
+ * once the bank has said so the visit moves and the card is asked again; one that is refused then is repaired as after any refused hold. While the bank is silent
+ * nothing moves (`bank`), and the clock goes on with it. With no hold yet the new one is asked first: refused, nothing has changed. With extra work held
+ * apart, all holds go after the move and the whole is held as one.
  *
  * `booking` is as it was read. Whatever is written to the visit while the bank is asked wins (the ask taken back, a no, a stop):
  * then nothing moves, and the new hold is let go.
@@ -404,6 +433,16 @@ async function moveVisit(booking, day, fields) {
     if (!keeps && moved.hold_state) await letGo(moved);
     const now = keeps ? moved : await readBooking(moved.id);
     return { booking: apart && soon ? (await placeHold(now, day).catch(() => null)) || now : now };
+  }
+  // Never two holds: the one that stands goes first, and nothing moves before the bank has said that it is gone.
+  const free = await letGoForSure(booking);
+  if (!free) return { failure: 'busy' };
+  if (!free.gone) return { failure: 'bank', booking: free.booking };
+  if (booking.hold_state === 'placed') {
+    const { letting_go: _gone, ...kept } = fields.proposal || {};
+    const moved = await patch(booking.id, { ...fields, proposal: kept }, (q) => q.eq('status', 'booked').is('started_at', null).eq('updated_at', free.booking.updated_at));
+    // It has its new time from here on, whatever its card says: one that is refused is repaired as after any refused hold.
+    return moved ? { booking: await placeHold(moved, day) || moved } : { failure: 'busy' };
   }
   const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 }, (q) => unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at)));
   if (!claimed) return { failure: 'busy' };
@@ -1025,5 +1064,5 @@ async function runCharges({ now = new Date() } = {}) {
   return result;
 }
 
-module.exports = { keptOf, allKnown, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { letGoForSure, keptOf, allKnown, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
