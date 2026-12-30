@@ -54,7 +54,7 @@ public struct GigDetailView: View {
     @State private var pickToHold: GigBidDTO?
     @State private var reviewTarget: LeaveReviewSheetTarget?
     // Phase 5b — lifecycle completers
-    @State private var runningLateTarget: RunningLateTarget?
+    @State private var runningLateTarget: GigDetailViewModel.WorkerAckTarget?
     @State private var showChangeOrderSheet = false
     /// Phase 6b — a new time for a booked task
     @State private var showRescheduleSheet = false
@@ -594,15 +594,16 @@ public struct GigDetailView: View {
 
     @ViewBuilder private var activePanel: some View {
         if let phase = viewModel.activePhase, viewModel.showActivePanel {
+            let target = viewModel.workerAckTarget
             GigActiveTaskPanel(
                 phase: phase,
-                showWorkerAck: viewModel.showWorkerAck,
+                showWorkerAck: target != nil && viewModel.showWorkerAck,
                 canStartTask: viewModel.canStartTask,
                 canConfirmCompletion: viewModel.canConfirmCompletion,
                 confirmingCompletion: viewModel.confirmingCompletion,
                 noShowEligible: viewModel.noShowEligible,
                 runningLateLabel: viewModel.runningLateLabel,
-                canReportRunningLate: viewModel.canReportRunningLate,
+                canReportRunningLate: target != nil && viewModel.canReportRunningLate,
                 canReleaseAssignment: viewModel.canReleaseAssignment,
                 canRemindWorker: viewModel.canRemindWorker,
                 reminderCooldownEnds: viewModel.workerReminderCooldownEnds,
@@ -610,12 +611,13 @@ public struct GigDetailView: View {
                 moneyLines: [viewModel.payoutLine, viewModel.helperPayment?.holdNote].compactMap { $0 },
                 problemIsReported: viewModel.problemIsReported,
                 onWorkerAck: {
-                    Task { await runToasting(success: "Told the poster you're on it.") { await viewModel.sendWorkerAck() } }
+                    guard let target, assignmentScene == .active else { return }
+                    Task { await runToasting(success: "Your update was saved.") { await viewModel.sendWorkerAck(target) } }
                 },
                 onStartTask: { startTask() },
                 onConfirmCompletion: { completionPrompt = viewModel.completionConfirmation() },
                 onReportNoShow: { showNoShowSheet = true },
-                onRunningLate: { runningLateTarget = RunningLateTarget(id: viewModel.proofSession) },
+                onRunningLate: { runningLateTarget = target },
                 onCantMakeIt: { presentStop(.workerRelease) },
                 onRemindWorker: { Task { await remindWorker() } },
                 onReportProblem: reportsProblem,
@@ -1299,19 +1301,15 @@ public struct GigDetailView: View {
         }
     }
 
-    private struct RunningLateTarget: Identifiable {
-        let id: String
-    }
-
-    private func runningLateSheet(_ target: RunningLateTarget) -> some View {
-        let hidden = assignmentScene != .active || target.id != viewModel.proofSession
+    private func runningLateSheet(_ target: GigDetailViewModel.WorkerAckTarget) -> some View {
+        let hidden = assignmentScene != .active || target != viewModel.workerAckTarget
             || viewModel.assignmentPending || viewModel.assignmentIdentityChanged || !viewModel.canReportRunningLate
         return GigRunningLateSheet(
             onSubmit: { etaMinutes, note in
-                guard target.id == runningLateTarget?.id, target.id == viewModel.proofSession, assignmentScene == .active else {
+                guard target == runningLateTarget, target == viewModel.workerAckTarget, assignmentScene == .active else {
                     return "Check this assignment before sending an update."
                 }
-                let error = await viewModel.sendRunningLate(etaMinutes: etaMinutes, note: note)
+                let error = await viewModel.sendWorkerAck(target, etaMinutes: etaMinutes, note: note)
                 if error == nil {
                     toast = ToastMessage(text: "Your delay was saved.", kind: .success)
                 }
@@ -1330,8 +1328,8 @@ public struct GigDetailView: View {
                 }
             }
         }
-        .onChange(of: viewModel.canReportRunningLate, initial: true) { _, allowed in
-            if !allowed { runningLateTarget = nil }
+        .onChange(of: viewModel.workerAckTarget, initial: true) { _, current in
+            if !viewModel.assignmentPending, current != target { runningLateTarget = nil }
         }
     }
 
