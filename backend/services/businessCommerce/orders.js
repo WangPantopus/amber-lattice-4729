@@ -1583,8 +1583,8 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
 
 // ── The dashboard and Insights ───────────────────────────────
 
-// An open order is closed a day after its pickup time (sweepStale), so far fewer than this are ever read.
-const MOST_WAITING = 1000;
+// Fewer than the 1,000 rows one answer of the database holds, so a page that isn't full is the last.
+const WAITING_PAGE = 500;
 
 /**
  * The accepted orders to hand over today or earlier: { count, line }, or null for none. An order for a chosen time is due on
@@ -1592,14 +1592,21 @@ const MOST_WAITING = 1000;
  * 30 minutes past the end of its pickup time, or past when it was ready. Throws when it can't be told.
  */
 async function pickupsWaiting(businessUserId, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder')
-    .select('id, location_id, scheduled_for_at, pickup_window_end_at, ready_at, ready_by_at')
-    .eq('business_user_id', businessUserId).eq('fulfillment_mode', 'pickup').in('status', ['accepted', 'preparing', 'ready'])
-    // No day anywhere ends later than 25 hours from now.
-    .or(`scheduled_for_at.is.null,scheduled_for_at.lte."${new Date(now + 25 * 60 * 60 * 1000).toISOString()}"`).limit(MOST_WAITING);
-  if (error) throw new Error(error.message);
-  const zones = await views.pickupZones(data || []);
-  const due = (data || []).filter((order) => {
+  const open = [];
+  for (let last = null; ;) {
+    let asked = supabaseAdmin.from('BusinessOrder').select('id, location_id, scheduled_for_at, pickup_window_end_at, ready_at, ready_by_at')
+      .eq('business_user_id', businessUserId).eq('fulfillment_mode', 'pickup').in('status', ['accepted', 'preparing', 'ready'])
+      // No day anywhere ends later than 25 hours from now.
+      .or(`scheduled_for_at.is.null,scheduled_for_at.lte."${new Date(now + 25 * 60 * 60 * 1000).toISOString()}"`);
+    if (last) asked = asked.gt('id', last);
+    const { data, error } = await asked.order('id').limit(WAITING_PAGE);
+    if (error) throw new Error(error.message);
+    open.push(...data);
+    if (data.length < WAITING_PAGE) break;
+    last = data[data.length - 1].id;
+  }
+  const zones = await views.pickupZones(open);
+  const due = open.filter((order) => {
     if (!order.scheduled_for_at) return true;
     if (order.location_id && !zones.has(order.location_id)) throw new Error('pickup zones unread');
     const zone = zones.get(order.location_id) || 'America/Los_Angeles'; // as its pickup time is written (views.scheduleKeys)
