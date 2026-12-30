@@ -643,6 +643,7 @@ async function offerForHomes(request, offer, what, { starter, others, crewName: 
     sent: [`${name} offers ${day}`, `${rules.SERVICES[request.service].label} near ${request.street_label}. The offer ends ${by(offer.expires_at, request)}. Choosing it books nothing.`],
     cannot_come: [`${name} can't come ${day}`, `${note ? `${note} ` : ''}Nothing was reserved or charged. You can look at other offers.`],
     no_answer: [`${name} didn't confirm in time`, 'Nothing was reserved or charged. You can look at other offers.'],
+    no_duty: [`${day} can't take place`, `Pantopus had nobody on duty that day, so ${name} couldn't come. Nothing was reserved or charged, and your request stays open.`],
   }[what];
   const shared = { type: visit('offer'), title: said[0], body: said[1], link: requestLink(request), button: 'Compare offers', metadata: { request_id: request.id, offer_id: offer.id }, facts: [request.title] };
   await people(starter, { ...shared, mail: true, why: ASKED });
@@ -662,6 +663,9 @@ async function offerForCrew(request, offer, what) {
   const day = rules.formatDay(offer.service_date);
   const [title, body, mail] = {
     chosen: [`They chose you for ${day}`, `Check your calendar for ${request.street_label}, phone jobs too, and answer by ${by(offer.confirm_by, request)}. The day isn't open and nobody is booked.`, true],
+    chosen_waits: [`They chose you for ${day}`, `Pantopus still looks for somebody on duty that day. Your time to answer for ${request.street_label} begins once somebody is there, and we tell you.`, true],
+    ready: [`${day} can go ahead now`, `Somebody at Pantopus is on duty. Check your calendar for ${request.street_label}, and answer by ${by(offer.confirm_by, request)}.`, true],
+    no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
     ran_out: ['Time to confirm ran out', `The homes near ${request.street_label} can look at other offers now. You can offer another day.`, false],
@@ -728,12 +732,14 @@ async function dutyOff(day, date, { homes, returns, offered }) {
   await crew(day, { type: visit('day_off'), title: `${onDate(date)} can't take place`, mail: true, body: [`${day.title}. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null].filter(Boolean).join(' ') });
 }
 async function dutyCalledOff(day, date, { homes, returns, note }) {
-  await team('A day was called off', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${note ? `Decided by hand: ${note}` : `Nobody had accepted by ${require('./pilot').noonBefore(date)}.`} ${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` });
+  await team('A day was called off', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${note ? `Decided by hand: ${note}` : `Not both had accepted by ${require('./pilot').noonBefore(date)}.`} ${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` });
 }
-/** `left`: who still stands, when only one of the two is gone. */
-async function dutyGone(day, date, reserved, left = null) {
-  if (left) { await team('A day has only one person on duty', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${left} is still there. Nothing new is taken until somebody else accepts. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved and ${reserved === 1 ? 'carries' : 'carry'} on.` : ''}`.trim() }); return; }
-  await team('Nobody is on duty on a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by ${require('./pilot').noonBefore(date)}, or the day doesn't take place.` : 'Name somebody else.'}` });
+/** One of the two is gone, or both. `left`: who still stands. `decided`: noon of the day before is over, and the day goes on. */
+async function dutyGone(day, date, reserved, { left = null, decided = false } = {}) {
+  const homes = reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. ` : '';
+  const next = decided ? (left ? `The day goes on with ${left}. Name somebody else now.` : 'No visit that hasn\'t begun may begin. Name somebody now, or call the rest off.')
+    : `${left ? `${left} is still there. ` : ''}${reserved ? `Both have to have accepted by ${require('./pilot').noonBefore(date)}, or the day doesn't take place.` : 'Name somebody else.'}`;
+  await team(left ? 'A day has only one person on duty' : 'Nobody is on duty on a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. Nothing new is taken. ${homes}${next}` });
 }
 async function reviewNeeded(day, { businessName }) {
   await team('Crew Day to approve', day, { type: visit('review_needed'), body: `${businessName || 'A crew'} sent ${day.title}. Its documents aren't verified yet, so the link works once you approve it.` });
