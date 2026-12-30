@@ -187,6 +187,7 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/card-check")
     suspend fun checkCard(
         @Path("id") bookingId: String,
+        @Body body: CrewDayPayBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:96 */

@@ -21,7 +21,14 @@ internal enum class CrewDayPayTap(
 
     /** Another card, for a hold or for a payment that failed. */
     Card("card"),
+
+    /** The word after the bank's own page has closed. Its note is written before that page opens. */
+    Check("card-check"),
 }
+
+/** The word after the bank's page never reached the server, which has closed its number now: whether it was approved isn't said yet. */
+internal fun CrewDayPayNote.neverChecked(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
+    kind == CrewDayPayTap.Check.name && ofMine(answer)?.outcome == "void"
 
 internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpty().contains(tap.address)
 
