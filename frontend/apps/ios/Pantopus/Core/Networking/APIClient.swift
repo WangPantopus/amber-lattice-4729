@@ -348,7 +348,7 @@ final class APIClient: @unchecked Sendable {
                     request, endpoint: endpoint, includingForbidden: includingForbidden, includingNotFound: includingNotFound
                 )
                 try checkSession()
-                return response
+                return ShownMarks.noted(response, data: response.data, path: endpoint.path)
             } catch let signal as StepUpRequiredSignal {
                 try checkSession()
                 guard endpoint.authenticated, endpoint.asksForProofAgain, !didAttemptStepUp else { throw APIError.forbidden() }
@@ -465,7 +465,6 @@ final class APIClient: @unchecked Sendable {
 
         switch http.statusCode {
         case 200..<300, 304:
-            ShownMarks.note(path: endpoint.path, data: data)
             return DataResponse(data: data, response: http)
         case 401:
             // Refresh + sign-out decisions are made in executeWithRetry.

@@ -29,7 +29,13 @@ enum ShownMarks {
     private static let word = Data("\"origin_mark".utf8)
     private static let seen = OSAllocatedUnfairLock(initialState: [String: [String]]())
 
-    /// Called with each answer. One without a mark costs a look for the word, and nothing else.
+    /// Called with each answer to whoever is still signed in: one that comes after they signed out is never noted. Hands it on as it is.
+    static func noted<Answer>(_ answer: Answer, data: Data, path: String) -> Answer {
+        note(path: path, data: data)
+        return answer
+    }
+
+    /// An answer without a mark costs a look for the word, and nothing else.
     static func note(path: String, data: Data) {
         guard answers.contains(where: path.hasPrefix), data.range(of: word) != nil else { return }
         let marks = found(in: data)

@@ -196,6 +196,8 @@ final class StorefrontBags {
     /// Reads the signed-in person's bags; someone else's are never shown.
     func signedIn(account new: String?) {
         guard new != account else { return }
+        // Somebody else, without a sign-out in between: what was shown to the last one goes too.
+        if account != nil { ShownMarks.forget() }
         account = new
         bags = [:]
         guard let key, let data = defaults.data(forKey: key),
