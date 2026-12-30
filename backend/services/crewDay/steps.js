@@ -19,23 +19,29 @@ const PERMISSION = 'I own this home or have permission to arrange this work.';
 const step = (key, title, text, state) => ({ key, title, text: text || null, state });
 const m = (cents) => rules.formatMoney(cents);
 const startOf = (booking, day) => rules.localInstant(booking.service_date, booking.window_start, day.timezone);
-const near = (booking, day) => startOf(booking, day).diffNow('hours').hours <= rules.HOLD_WITHIN_HOURS;
+const near = (booking, day) => startOf(booking, day).diffNow('hours').hours <= rules.holdHours(day);
 
-/** When the card is asked to hold the total, in words. A day that needs a minimum is decided before any card is held. */
+/** When the card is asked to hold the total, in words. A day that needs a minimum is decided by cards that hold; one opened before that rule, before any is held. */
 function holdTime(booking, day) {
-  if (near(booking, day) && day.confirmed_at) return null;
-  const from = rules.formatDeadline(startOf(booking, day).minus({ hours: rules.HOLD_WITHIN_HOURS }).toUTC().toISO(), day.timezone);
-  return day.confirmed_at ? `From ${from}` : `From ${from}, if enough homes are in`;
+  const forming = rules.byHeldCards(day) && !day.confirmed_at;
+  if (near(booking, day) && forming) return 'Once enough homes are in';
+  if (near(booking, day) && rules.holdsCards(day)) return null;
+  const from = rules.formatDeadline(startOf(booking, day).minus({ hours: rules.holdHours(day) }).toUTC().toISO(), day.timezone);
+  return rules.holdsCards(day) && !forming ? `From ${from}` : `From ${from}, if enough homes are in`;
 }
 
 /** When the card is used, before reserving. */
 function card(booking, day) {
   const total = m(booking.price_cents);
   const when = holdTime(booking, day);
+  const soon = near(booking, day) && rules.byHeldCards(day) && !day.confirmed_at;
   return [
-    step('reserve', 'When you reserve', when ? 'We save your card. Nothing is held.' : `We hold ${total} right away. Nothing is charged.`, 'next'),
-    ...(day.confirmed_at ? [] : [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day needs ${day.min_homes} homes by then. If it falls short, you pay nothing.`, 'next')]),
-    ...(when ? [step('hold', when, `We hold ${total}. If your card can't, we ask you to fix it.`, 'next')] : []),
+    // Inside the time for holds, this home may be the one that makes it enough: then its card holds at once, as it agrees to (./cards.js, consentText).
+    step('reserve', 'When you reserve', !when ? `We hold ${total} right away. Nothing is charged.`
+      : soon ? `We save your card. As soon as enough homes are in, which can be right away, we hold ${total} on it. If your card can't, we ask you to fix it.` : 'We save your card. Nothing is held.', 'next'),
+    ...(day.confirmed_at || rules.byHeldCards(day) ? [] : [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day needs ${day.min_homes} homes by then. If it falls short, you pay nothing.`, 'next')]),
+    ...(when && !soon ? [step('hold', when, `We hold ${total}. If your card can't, we ask you to fix it.`, 'next')] : []),
+    ...(!day.confirmed_at && rules.byHeldCards(day) ? [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day goes ahead if ${day.min_homes} homes' cards hold by then. If not, any hold is let go and you pay nothing.`, 'next')] : []),
     step('look', 'After the work', 'You get photos and 24 hours to look.', 'next'),
     step('charge', 'Then', `We charge ${total}, unless you report a problem.`, 'next'),
   ];
@@ -68,8 +74,9 @@ function visit(booking, day) {
   const total = m(booking.price_cents);
   const out = [step('reserved', 'Reserved', booking.quote_accepted_at && at(booking.quote_accepted_at), 'done')];
 
-  if (!day.confirmed_at) out.push(step('decide', 'Enough homes', `Decided by ${at(day.decide_by)}`, 'now'));
-  else if (day.commitment === 'conditional') out.push(step('decide', 'The day is going ahead', at(day.confirmed_at), 'done'));
+  const undecided = !day.confirmed_at && rules.byHeldCards(day);
+  if (!day.confirmed_at && !undecided) out.push(step('decide', 'Enough homes', `Decided by ${at(day.decide_by)}`, 'now'));
+  else if (day.confirmed_at && day.commitment === 'conditional') out.push(step('decide', 'The day is going ahead', at(day.confirmed_at), 'done'));
 
   const moving = booking.status === 'new_dates' || Boolean(booking.missed_at);
   if (again.held(booking) && !settled) out.push(step('hold', 'Card held', `${total} set aside. Not charged.`, 'done'));
@@ -77,7 +84,8 @@ function visit(booking, day) {
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (booking.hold_state === 'failed') out.push(booking.hold_failure === again.LOST ? step('hold', 'Confirm your card again', booking.hold_fix_by ? `By ${at(booking.hold_fix_by)}. Nothing was charged.` : 'Nothing was charged.', 'failed')
     : step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
-  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, day.confirmed_at && !moving ? 'now' : 'next'));
+  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, rules.holdsCards(day) && !moving ? 'now' : 'next'));
+  if (undecided) out.push(step('decide', 'Enough homes', `Decided ${at(day.decide_by)}, by cards that hold`, booking.hold_state === 'placed' ? 'now' : 'next'));
 
   const window = `${rules.formatDay(booking.service_date)}, ${rules.formatWindow(booking.window_start, booking.window_end)}`;
   const halted = Boolean(booking.proposal?.case?.stopped) && booking.problem_status === 'open' && !(booking.proposal.stop?.reason === 'wrong_home' && !booking.started_at);
@@ -102,4 +110,8 @@ function visit(booking, day) {
   return out;
 }
 
-module.exports = { PERMISSION, card, whoSees, visit };
+/** Of a trip that isn't sure yet, for a home that has a visit on it: what decides it, and until when. */
+const unsure = (day) => (!day.min_homes || !day.decide_by ? 'It isn\'t certain yet.' : rules.byHeldCards(day) ? `It goes ahead if ${day.min_homes} homes' cards hold by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`
+  : `It goes ahead with ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If not, you pay nothing.`);
+
+module.exports = { unsure, PERMISSION, card, whoSees, visit };

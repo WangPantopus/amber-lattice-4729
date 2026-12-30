@@ -41,7 +41,7 @@ const GONE_DAYS = 30;
 // An assignment whose day opened and that isn't a visit yet belongs to a run under way, or to one that died.
 const TAKING_MS = 3 * 60 * 1000;
 const WORDS_MOST = 600;
-// What a home agrees to says that its card is held 24 to 48 hours before the visit: no visit comes of it later than that.
+// What a home agrees to says that its card is held 24 hours before the visit, or from 36 on once enough homes are in: no visit comes of it later than that.
 const LATEST_HOURS = 24;
 // Another server, or a bank, is at it: whoever comes second leaves it, and the clock looks again.
 const LEFT_TO_CLOCK = ['HOLD_UNSURE', 'CHANGED'];
@@ -205,7 +205,7 @@ async function labelsOf(homes) {
 /** The words a home agrees to for one alternative. They stay with the visit, so they are never longer than it can keep. */
 function wordsFor(offer, name, quote) {
   const total = rules.formatMoney(quote.price_cents);
-  const pay = cards.holdText(quote.price_cents);
+  const pay = cards.holdText(quote.price_cents, offer.commitment);
   const [first, ...more] = quote.line_items.map((item) => item.label);
   const say = (work) => `${name}, ${whenText(offer)}. ${work}, ${total}${quote.tax_cents ? ' including tax' : ''}. ${pay}`;
   const whole = say([first, ...more].join(', '));
@@ -443,7 +443,10 @@ async function mineView(mine, { facts }) {
   const whole = { ...base, alternatives, last_text: last, card: { brand: mine.card_brand, last4: mine.card_last4, label }, assigned_offer_id: (visit ? its && stand.get(String(its.id)).offer.id : theirs?.id) || null };
   if (mine.status === 'visit') {
     const booked = visit || assigned || { price_cents: 0 };
-    return { ...whole, last_text: null, title: visit ? `${visitCrew} comes on ${rules.formatDay(visit.service_date, { long: true })}` : 'Your visit is booked', text: `We'll hold ${rules.formatMoney(booked.price_cents)} on ${label} 24 to 48 hours before the visit. You don't have to do anything.`, booking_id: visit?.id || null };
+    const { unsure } = require('./steps');
+    const sure = !on || Boolean(on.confirmed_at);
+    return { ...whole, last_text: null, title: !visit ? 'Your visit is booked' : `${visitCrew} ${sure ? 'comes on' : 'said yes to'} ${rules.formatDay(visit.service_date, { long: true })}`,
+      text: `${sure ? '' : `${unsure(on)} `}${on ? cards.heldLine(on, { ...mine, ...visit, price_cents: booked.price_cents }) : `We hold ${rules.formatMoney(booked.price_cents)} on ${label} before the visit.`} You don't have to do anything.`, booking_id: visit?.id || null };
   }
   // A new yes to the same days starts its time anew: PATCH with what it has.
   const renew = mine.status === 'open' && Date.now() - Date.parse(mine.consent_at) >= SOON_DAYS * DAY_MS;
@@ -636,7 +639,8 @@ async function toVisit(reservation, option, offer, day) {
     await bookings().end(await store.getDay(booking.crew_day_id), await visitOf(reservation), { by: 'household', reason: 'household', guard: (q) => q.is('started_at', null) });
     return null;
   }
-  await notices().reservationVisit(day, booking, reservation).catch(() => {});
+  // As the day is now: with this home it may have become sure.
+  await notices().reservationVisit(await store.getDay(day.id).catch(() => null) || day, booking, reservation).catch(() => {});
   return booking;
 }
 

@@ -610,7 +610,7 @@ async function place(booking, day, { card, who, walking = false, arrange = false
   const today = await store.getDay(day.id);
   if (walking) return walkUp().finish(reserved, today, who);
   let approve = null;
-  if (today.confirmed_at && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) {
+  if (await money.enoughHomes(today) && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.holdHours(today)) {
     const held = await money.placeHold(reserved, today, { quiet: true, first: true }).catch((err) => ({ ...reserved, hold_state: null, unread: err }));
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));
@@ -626,6 +626,8 @@ async function place(booking, day, { card, who, walking = false, arrange = false
   if (!agreed) await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
   if (!agreed) await require('./reservations').bookedElsewhere(reserved, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: reserved.id, error: err.message }));
+  // With this home the trip has enough: the others' cards are asked now too. Whatever is lost here, the next run finds.
+  if (rules.byHeldCards(today) && !today.confirmed_at) money.holdDay(today).catch((err) => logger.warn('crewDay.holds_next_run', { crewDayId: day.id, error: err.message }));
   return { booking: reserved, approve };
 }
 

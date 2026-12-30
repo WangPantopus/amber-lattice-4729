@@ -50,7 +50,8 @@ final class CrewDayFormModel {
         var until = CrewDayClock.time("14:00")
         var hasOtherWork = false
         var busy: [Hours] = []
-        var minutesPerHome = 45
+        /// Nil until the crew says it: here, or in its usual terms.
+        var minutesPerHome: Int?
         var hasRainDate = false
         var rainDate: Date?
         var rainFrom = CrewDayClock.time("08:00")
@@ -159,6 +160,8 @@ final class CrewDayFormModel {
             if let from {
                 let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(from))
                 draft = Self.draft(of: day, repeats: editing == nil)
+                // In the pilot the minutes are said by every crew, and don't stand for other work.
+                if list.pilot?.isOn == true, list.pilot?.takesPart == true { draft.hasOtherWork = !draft.busy.isEmpty }
                 saved = editing == nil ? nil : day
             } else {
                 begin(list)
@@ -213,6 +216,7 @@ final class CrewDayFormModel {
             }
         }
         startAsNextRoute(list.pilot)
+        startMinutes(list)
         given = terms
     }
 
@@ -236,7 +240,7 @@ final class CrewDayFormModel {
         draft.until = CrewDayClock.time(form.windowEnd)
         draft.busy = repeats ? [] : form.busy.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         draft.hasOtherWork = !draft.busy.isEmpty || form.minutesPerHome != nil
-        draft.minutesPerHome = form.minutesPerHome ?? 45
+        draft.minutesPerHome = form.minutesPerHome
         if let rain = day.offer.rainDate, !repeats {
             draft.hasRainDate = true
             draft.rainDate = CrewDayClock.date(rain.date)
@@ -296,7 +300,7 @@ final class CrewDayFormModel {
         }
         if draft.date == nil { return "Pick the date." }
         if draft.hasRainDate, draft.rainDate == nil { return "Pick the rain date, or turn it off." }
-        return nil
+        return missingMinutes
     }
 
     /// What is missing before it can be sent; nil once nothing is.
@@ -420,6 +424,7 @@ extension CrewDayFormModel {
         if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
+        if missingMinutes != nil { return CrewDayFormMinutes.place }
         return taxRateBp == nil || (hasPrice && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
@@ -482,5 +487,6 @@ extension CrewDayFormModel {
             draft.included = included(for: service, in: list).map(Line.init(text:))
         }
         draft.service = service
+        startMinutes(list)
     }
 }
