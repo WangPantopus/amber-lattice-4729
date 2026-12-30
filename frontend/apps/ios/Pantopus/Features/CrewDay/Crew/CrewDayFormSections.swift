@@ -249,8 +249,9 @@ private struct CrewDayFormPrices: View {
     var body: some View {
         FormFieldGroup("Prices") {
             CrewDayWords(
-                text: "Totals homes pay, tax included. Pantopus keeps \(list.feePct.formatted())% of the price before tax, card "
-                    + "processing included. The price stays the same if someone cancels.",
+                text: "Totals homes pay, tax included. For a customer new to you, Pantopus keeps \(list.feePct.formatted())% of the "
+                    + "price before tax, card processing included. One who paid you before has another rate. The price stays the same "
+                    + "if someone cancels.",
                 isQuiet: true
             )
             CrewDayHeading(text: "Kinds of homes").id("crewDay.form.prices")
@@ -354,7 +355,7 @@ private struct CrewDayPriceEditor: View {
                     label: "Total with tax",
                     cents: $price.priceCents,
                     placeholder: "176",
-                    hint: kept.map { "You keep \(CrewDayMoney.text($0))." },
+                    hint: kept.map { "You keep \(CrewDayMoney.text($0)) from a customer new to you." },
                     identifier: "crewDay.price.total"
                 )
             }

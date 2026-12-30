@@ -123,6 +123,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @Kept var windowText: String
     @Kept var needsText: String
     @Kept var taxIncluded: Bool
+    /// The crew's own word that this work isn't taxed; nil from a server that doesn't say, and then nobody knows here.
+    @KeptPart var notTaxed: Bool?
     @KeptList var priceOptions: [Price]
     @KeptList var addOns: [Price]
     @Kept var included: [String]
@@ -151,6 +153,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case windowText = "window_text"
         case needsText = "needs_text"
         case taxIncluded = "tax_included"
+        case notTaxed = "not_taxed"
         case priceOptions = "price_options"
         case addOns = "add_ons"
         case outsideOnly = "outside_only"
