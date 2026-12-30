@@ -5599,16 +5599,28 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
   }
 });
 
+// Clients echo the three values from Task detail together. Keep all of
+// PostgreSQL's fractional digits, including when Android echoes UTC as Z.
+const ackTimestamp = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/).allow(null).required();
+const ackAssignment = Joi.object({
+  accepted_at: ackTimestamp,
+  worker_ack_status: Joi.string().max(50).allow(null).required(),
+  worker_ack_updated_at: ackTimestamp,
+}).unknown(false);
+
 /**
  * POST /api/gigs/:gigId/worker-ack
  * Worker acknowledges the assignment: "starting_now" or "running_late".
- * Body: { status: 'starting_now' | 'running_late', eta_minutes?: number, note?: string }
+ * Body: { status: 'starting_now' | 'running_late', eta_minutes?: number, note?: string, expected_assignment?: object }
  */
 router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
   try {
     const { gigId } = req.params;
     const workerId = req.user.id;
-    const { status, eta_minutes, note } = req.body || {};
+    const { status, eta_minutes, note, expected_assignment: expected } = req.body || {};
+    if (expected !== undefined && ackAssignment.validate(expected, { convert: false }).error) {
+      return res.status(400).json({ error: 'Invalid assignment details. Check the task again.' });
+    }
 
     if (!status || !['starting_now', 'running_late'].includes(status)) {
       return res.status(400).json({ error: 'status must be "starting_now" or "running_late"' });
@@ -5623,7 +5635,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, accepted_at, started_at, title, worker_ack_status, worker_ack_updated_at')
+      .select('id, user_id, status, accepted_by, accepted_at, started_at, title, worker_ack_status, worker_ack_updated_at, worker_ack_eta_minutes, worker_ack_note')
       .eq('id', gigId)
       .single();
 
@@ -5634,6 +5646,10 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     if (String(gig.accepted_by) !== String(workerId)) {
       return res.status(403).json({ error: 'Only the assigned worker can acknowledge' });
     }
+
+    const changed = () => res.status(409).json({ error: 'The assignment or update changed. Check the task again.' });
+    if (expected && (gig.status !== 'assigned' || gig.started_at
+      || serverUtcForm(expected.accepted_at) !== serverUtcForm(gig.accepted_at))) return changed();
 
     if (gig.status !== 'assigned') {
       return res.status(400).json({
@@ -5646,7 +5662,9 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     }
 
     const statusChanged = gig.worker_ack_status !== status;
-    const nowIso = new Date().toISOString();
+    // A second edit within a millisecond must also advance the version.
+    const previousMs = Date.parse(gig.worker_ack_updated_at);
+    const nowIso = new Date(Math.max(Date.now(), Number.isFinite(previousMs) ? previousMs + 1 : 0)).toISOString();
     const updatePayload = {
       worker_ack_status: status,
       worker_ack_eta_minutes: status === 'running_late' && eta_minutes != null ? Number(eta_minutes) : null,
@@ -5663,18 +5681,23 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
         ? assigned.is('accepted_at', null)
         : assigned.eq('accepted_at', gig.accepted_at);
     };
-    let ackUpdate = onAssignment(supabaseAdmin.from('Gig').update(updatePayload));
-    for (const field of ['worker_ack_status', 'worker_ack_updated_at']) {
-      ackUpdate = gig[field] == null ? ackUpdate.is(field, null) : ackUpdate.eq(field, gig[field]);
-    }
-    const { data: saved, error: ackUpdateErr } = await ackUpdate.select('worker_ack_updated_at').maybeSingle();
-
-    if (ackUpdateErr) {
-      logger.error('Worker ack: failed to persist acknowledgement', {
-        gigId,
-        error: ackUpdateErr.message,
-      });
-      return res.status(500).json({ error: 'Failed to save acknowledgement' });
+    const matches = (row) => row?.worker_ack_updated_at && row.worker_ack_status === status
+      && row.worker_ack_eta_minutes === updatePayload.worker_ack_eta_minutes
+      && row.worker_ack_note === updatePayload.worker_ack_note;
+    const stale = expected && (expected.worker_ack_status !== gig.worker_ack_status
+      || serverUtcForm(expected.worker_ack_updated_at) !== serverUtcForm(gig.worker_ack_updated_at));
+    let saved;
+    if (!stale && !(expected && matches(gig))) {
+      let ackUpdate = onAssignment(supabaseAdmin.from('Gig').update(updatePayload));
+      for (const field of ['worker_ack_status', 'worker_ack_updated_at']) {
+        ackUpdate = gig[field] == null ? ackUpdate.is(field, null) : ackUpdate.eq(field, gig[field]);
+      }
+      const { data, error } = await ackUpdate.select('worker_ack_updated_at').maybeSingle();
+      if (error) {
+        logger.error('Worker ack: failed to persist acknowledgement', { gigId, error: error.message });
+        return res.status(500).json({ error: 'Failed to save acknowledgement' });
+      }
+      saved = data;
     }
 
     if (!saved) {
@@ -5683,11 +5706,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
         .select('worker_ack_status, worker_ack_eta_minutes, worker_ack_note, worker_ack_updated_at'))
         .maybeSingle();
       if (error) return res.status(503).json({ error: 'Could not confirm your update. Check the task again.' });
-      if (!current?.worker_ack_updated_at || current.worker_ack_status !== status
-        || current.worker_ack_eta_minutes !== updatePayload.worker_ack_eta_minutes
-        || current.worker_ack_note !== updatePayload.worker_ack_note) {
-        return res.status(409).json({ error: 'The assignment or update changed. Check the task again.' });
-      }
+      if (!matches(current)) return changed();
       return res.json({
         success: true,
         worker_ack_status: status,
