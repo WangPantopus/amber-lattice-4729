@@ -9,7 +9,8 @@
 import Foundation
 
 extension MultipartUploader {
-    /// `session`: the sign-in it goes out with, or not at all. Throws a `StorefrontFailure`, as every other step of an order does. The same photo sent again after a lost answer is kept once.
+    /// `session`: the sign-in it goes out with, or not at all. Throws a `StorefrontFailure`, as every other step of an order does. The same
+    /// photo sent again after a lost answer is kept once.
     @MainActor
     func uploadDeliveryPhoto(_ jpeg: Data, of photo: DeliveryPhotos.Waiting, session: Int) async throws -> BusinessOrderDTO {
         var fields = [
