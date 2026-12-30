@@ -22,6 +22,7 @@ const money = require('../businessMoney/shared');
 const storefront = require('../businessCommerce/storefront');
 const batches = require('../businessCommerce/batch');
 const shared = require('../campaignMoney/shared');
+const { IN_STORE_TYPES } = require('./constants');
 const { words, line, RULE } = require('../campaignMoney/resultsPage');
 
 const { num, cash, short, plural } = words;
@@ -46,6 +47,7 @@ function shown(item) {
   return {
     id: item.id, name: item.name, price_cents: item.price_cents, created_at: item.created_at,
     left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item), batch_over: batches.isOver(item),
+    for_later: batches.stateOf(item) === 'open' && Date.parse(batches.batchOf(item).from) > Date.now(),
   };
 }
 
@@ -60,14 +62,14 @@ async function itemFor(businessUserId, itemId) {
   return item && String(item.business_user_id) === String(businessUserId) ? shown(item) : null;
 }
 
-/** The lines sold of these items in [from, to), each with its order. */
+/** The lines sold of these items in orders begun in [from, to), each with its order: a shop may accept one after the offer's last moment. */
 async function linesOf(businessUserId, itemIds, from, to) {
   if (!itemIds.length) return [];
   return money.readAllRows((start, end) => supabaseAdmin.from('BusinessOrderItem')
-    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, accepted_at, subtotal_cents, discount_cents, total_cents, '
-      + 'payment_id, gift_card_id, gift_card_applied_cents, coupon_redemption_id)')
+    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, payment_mode, created_at, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, '
+      + 'pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at, payment_id, gift_card_id, gift_card_applied_cents, coupon_redemption_id)')
     .in('catalog_item_id', itemIds).eq('order.business_user_id', businessUserId).in('order.status', SOLD)
-    .gte('order.accepted_at', from.toISOString()).lt('order.accepted_at', to.toISOString()).order('id').range(start, end));
+    .gte('order.created_at', from.toISOString()).lt('order.created_at', to.toISOString()).order('id').range(start, end));
 }
 
 // ─── The composer's list ───────────────────────────────────────
@@ -142,12 +144,15 @@ function coverFor(item, offer, margin, highCost) {
   };
 }
 
-/** What to know about the item first, in the words of forecast.js's checks. */
-function checksFor(item, pauses) {
+/** What to know about the item first, in the words of forecast.js's checks. `offer`: the coupon's terms, or null. */
+function checksFor(item, pauses, offer = null) {
   const mind = (title, body) => ({ ok: false, title, body, action: null });
   if (!item) return [mind('This item isn’t in your storefront any more', 'Choose another one, or write this mail without an item.')];
   if (item.sold_out) return [mind(`${item.name} ${gone(item).why}`, `${gone(item).todo} before you send this.`)];
   return [
+    // A coupon isn't taken for a later pickup (businessCommerce/pricing.couponFor).
+    item.for_later && offer && offer.redemption_mode !== 'instore' && !IN_STORE_TYPES.includes(offer.discount_type) ? mind(`This coupon won’t come off ${item.name} in the app`,
+      `Coupons can’t be used on orders for a later pickup yet, and this batch is one. ${offer.redemption_mode === 'online' ? 'Let people use it in store, or send a postcard.' : 'People can order at full price and show the coupon at the counter when they pay there.'}`) : null,
     item.old_count ? mind(`Do you still have ${num(item.left)} of ${item.name}?`, 'That count is over a week old. Check it before you pay.') : null,
     pauses ? { ok: true, title: `Pauses by itself when ${item.name} sells out`, body: null, action: null }
       : mind('Reads are still charged after it sells out', 'Choose “Pause when it’s sold out” to stop that.'),
@@ -156,21 +161,31 @@ function checksFor(item, pauses) {
 
 // ─── What it did ───────────────────────────────────────────────
 
-/** Units and money of the item in these lines. A line's part of its order's discount and refunds is its part of the order. */
+/**
+ * Units and money of the item in these lines. A line's part of its order's discount and refunds is its part of the order. Money is what
+ * stayed of the orders that were picked up: what is still to be (`open`), what only the clock closed (`unsaid`) and what isn't settled are units alone.
+ */
 async function addUp(rows, redemptionIds) {
   const orders = [...new Map(rows.map((row) => [row.order.id, row.order])).values()];
+  const tender = require('../businessCommerce/orderTender');
   const [payments, gifts] = await Promise.all([
-    money.readByIds(orders.map((o) => o.payment_id), (some) => supabaseAdmin.from('Payment').select('id, refunded_amount').in('id', some)),
-    require('../businessCommerce/orderTender').refundedOf(orders.filter((o) => o.gift_card_id && o.gift_card_applied_cents > 0)),
+    money.readByIds(orders.map((o) => o.payment_id), (some) => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, payment_status').in('id', some)),
+    tender.refundedOf(orders.filter((o) => o.gift_card_id && o.gift_card_applied_cents > 0)),
   ]);
-  const back = new Map(payments.map((p) => [p.id, p.refunded_amount || 0]));
-  const sum = { units: 0, coupon: 0, full: 0, discount: 0 };
+  const paymentOf = new Map(payments.map((p) => [p.id, p]));
+  const sum = { units: 0, coupon: 0, open: 0, unsaid: 0, unsettled: 0, full: 0, discount: 0 };
   for (const { quantity, line_total_cents: full, order } of rows) {
-    const refunded = (back.get(order.payment_id) || 0) + (gifts.get(order.id) || 0);
-    const kept = order.total_cents > 0 ? Math.max(0, 1 - refunded / order.total_cents) : 1;
+    const payment = paymentOf.get(order.payment_id) || null;
+    const { card, gift } = tender.goodsOf(order, payment, gifts.get(order.id) || 0);
+    const paid = card.paid + gift.paid;
+    const kept = paid > 0 ? (card.left + gift.left) / paid : 1;
     if (kept === 0) continue; // All of it went back: nothing was sold.
     sum.units += quantity;
+    // In dispute or on its way back, still to be picked up, or closed by the clock alone: nothing to add up.
+    const unsure = ['disputed', 'refund_pending'].includes(payment?.payment_status) ? 'unsettled' : order.status !== 'completed' ? 'open' : tender.closedByClock(order) ? 'unsaid' : null;
+    if (unsure) sum[unsure] += quantity;
     if (order.coupon_redemption_id && redemptionIds.has(order.coupon_redemption_id)) sum.coupon += quantity;
+    if (unsure) continue;
     sum.full += Math.round(full * kept);
     sum.discount += order.subtotal_cents > 0 ? Math.round((order.discount_cents || 0) * (full / order.subtotal_cents) * kept) : 0;
   }
@@ -213,11 +228,13 @@ async function resultsFor(campaign, { spent = 0, margin = null, now = new Date()
 
 function sectionOf({ campaign, item, sold, base, weeks, spent, margin, early }) {
   const sales = (x) => x.full - x.discount;
+  const how = [campaign.format === 'coupon' ? `${num(sold.coupon)} with this coupon` : null, sold.open ? `${num(sold.open)} still to be picked up` : null,
+    sold.unsaid ? `${num(sold.unsaid)} nobody marked as picked up` : null, sold.unsettled ? `${num(sold.unsettled)} not settled` : null];
   const rows = [
-    line('Sold since it arrived', num(sold.units), { strong: true, sub: campaign.format === 'coupon' ? `${num(sold.coupon)} with this coupon` : null }),
+    line('Sold since it arrived', num(sold.units), { strong: true, sub: how.filter(Boolean).join(' · ') || null }),
     ...(base ? [line(`Same days, ${weeks === 1 ? 'a week' : `${weeks} weeks`} earlier`, num(base.units))] : []),
     ...(item.left === null ? [] : [line('Left now', item.left > 0 ? num(item.left) : 'Sold out')]),
-    RULE, line('Sales of it', cash(sales(sold)), { sub: 'After discounts and refunds' }), ...(base ? [line('Sales in those earlier days', cash(sales(base)))] : []),
+    RULE, line('Sales of it', cash(sales(sold)), { sub: sold.open || sold.unsaid || sold.unsettled ? 'Once picked up, after discounts and refunds' : 'After discounts and refunds' }), ...(base ? [line('Sales in those earlier days', cash(sales(base)))] : []),
   ];
   // Goods cost their share of the full price whatever the discount was, as in the profit estimate.
   const left = (x) => Math.round((x.full * margin) / 100) - x.discount;

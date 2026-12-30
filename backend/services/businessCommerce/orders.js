@@ -806,7 +806,7 @@ async function keepCoupon(order, payment, { started = false } = {}) {
   if (kept.ok) return;
   if (started || kept.reason !== 'unavailable') await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
   if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
-  throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
+  throw fail(409, 'COUPON_INVALID', kept.reason === 'expired' ? 'This coupon has expired.' : 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
 }
 
 // ── The card is authorized ───────────────────────────────────
@@ -848,7 +848,7 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
       const payment = await payments.readPayment(order.payment_id).catch(() => null);
       const kept = payment ? await payments.holdCoupon(payment, Math.min(60, settings.accept_timeout_minutes + 10)) : { ok: false, reason: 'unavailable' };
       if (!kept.ok && kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again in a moment.");
-      if (!kept.ok) return endForCoupon(order, 'Your coupon went to another purchase');
+      if (!kept.ok) return endForCoupon(order, kept.reason === 'expired' ? 'Your coupon ended before your card went through' : 'Your coupon went to another purchase');
     }
   }
   const ctx = await settingsOf.read(order.business_user_id);

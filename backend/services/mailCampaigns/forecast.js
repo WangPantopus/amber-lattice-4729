@@ -187,7 +187,7 @@ async function forecastFor(business, campaignId) {
   const checks = [
     resting ? said : null,
     orders,
-    ...(selling && item !== undefined ? remaining.checksFor(item, creative.pause_when_sold_out === true) : []),
+    ...(selling && item !== undefined ? remaining.checksFor(item, creative.pause_when_sold_out === true, offer) : []),
     homes && homes < C.ENOUGH_TO_JUDGE ? mind(`Fewer than ${C.ENOUGH_TO_JUDGE} homes`, 'You’ll see uses and sales, but few details, so no home can be told apart.') : null,
     overlap && !resting ? said : null,
   ].filter(Boolean);

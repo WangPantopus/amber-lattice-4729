@@ -536,6 +536,8 @@ async function afterSomeRefund(order) {
  */
 const wasPickedUp = (order) => order.status === 'completed' && order.pickup_proof !== 'unconfirmed'
   && (order.pickup_proof === 'code' || Boolean(order.handed_over_by_user_id));
+/** Completed by the clock, with nobody's word that it was picked up. One from before that was written down (no `pickup_proof`) isn't known to be. */
+const closedByClock = (order) => order.status === 'completed' && Boolean(order.pickup_proof) && !wasPickedUp(order);
 
 /**
  * Whether a refund of all of this order may give back the punch-card reward it used, if the shop chooses so: once the order is over,
@@ -945,5 +947,5 @@ async function statementPart(businessUserId, { from, to }) {
 
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
-  settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
+  settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, closedByClock, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };
