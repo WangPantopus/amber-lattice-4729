@@ -887,7 +887,23 @@ data class CrewDayDetailsBody(
     @Json(name = "add_on_ids") val addOnIds: List<String>? = null,
     val note: String? = null,
     @Json(name = "share_address") val shareAddress: Boolean? = null,
+    /** From where the person came to this day ([CrewDayVia]); left out when that isn't known. */
+    val via: String? = null,
 )
+
+/** The ways to a day that the server knows. `crew` is the crew's own link. No page says anything about it. */
+object CrewDayVia {
+    const val CREW = "crew"
+    const val NEARBY = "nearby"
+    const val REQUEST = "request"
+    const val INVITE = "invite"
+    const val SEARCH = "search"
+
+    private val ALL = setOf(CREW, NEARBY, REQUEST, INVITE, SEARCH)
+
+    /** [said], as it stood in a link, when it is one of them. */
+    fun known(said: String?): String? = said?.takeIf { it in ALL }
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayShareAddressBody(
