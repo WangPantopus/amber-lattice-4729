@@ -1,10 +1,16 @@
 package app.pantopus.android.ui.screens.crewday.mine
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.crewday.CrewDayCompareOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
@@ -21,6 +27,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
@@ -30,6 +37,10 @@ import app.pantopus.android.ui.theme.Spacing
 
 internal val CrewDayRequestDto.openDays: List<CrewDayCompareOfferDto>
     get() = if (pool == null) emptyList() else offers.filter { it.openDay != null }
+
+/** What this home reserved there, until it ended. */
+internal val CrewDayRequestDto.liveReservation: CrewDayReservationLineDto?
+    get() = reservation?.takeIf { it.status != RESERVATION_ENDED }
 
 /** Where the page stands once a crew opened its day; null before that, and wherever one home chooses for its street. */
 @Composable
@@ -60,7 +71,8 @@ internal fun EachAnswers(
     onReserve: (offerId: String?) -> Unit,
 ) {
     val open = request.openDays
-    val running = request.offers - open.toSet()
+    val reserved = request.liveReservation
+    val running = (request.offers - open.toSet()).filter { it.id !in reserved?.offerIds.orEmpty() }
     if (open.isNotEmpty()) {
         CrewDayHeading(if (open.size == 1) "A day is open" else "Days that are open")
         open.forEach { offer ->
@@ -78,17 +90,16 @@ internal fun EachAnswers(
         }
     }
     if (running.isEmpty()) return
-    CrewDayHeading(if (open.isEmpty()) "Which days work for you?" else "Other days on your street")
-    CrewDayQuiet(
-        listOfNotNull(
-            "Say yes to as many as you like.",
-            request.pool?.text?.takeIf(String::isNotBlank),
-            "A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work " +
-                "and the total yourself.",
-            "Star the one you like best: it is a wish, not a promise.".takeIf { running.any { it.works != null } },
-        ).joinToString(" "),
+    CrewDayHeading(
+        when {
+            reserved != null -> "Other offers on your street"
+            open.isEmpty() -> "Which days work for you?"
+            else -> "Other days on your street"
+        },
     )
-    val reservable = if (request.reservation == null) running.filter { it.can.reserve } else emptyList()
+    // A home that reserved isn't told that it confirms the day itself.
+    if (reserved != null) CrewDayQuiet("They aren't part of your reservation. A yes here books nothing.") else HowYesWorks(request, running)
+    val reservable = if (reserved == null) running.filter { it.can.reserve } else emptyList()
     if (reservable.size > 1) {
         CrewDayCard(title = "Don't want to wait for one crew?") {
             CrewDayQuiet("Say which of these days are fine, and Pantopus puts you with one of them.")
@@ -115,15 +126,52 @@ internal fun EachAnswers(
     }
 }
 
-/** What this home reserved there, before everything else on the page. */
+/** What this home reserved there, before everything else on the page. One that ended is a note that can be closed for good. */
 @Composable
 internal fun ReservationLine(
     reservation: CrewDayReservationLineDto,
     onOpen: () -> Unit,
 ) {
-    CrewDayStateCard("info", reservation.title, reservation.text)
-    CrewDayButton("See your reservation", onOpen, Modifier.testTag("crewDays.request.reservation"))
+    if (reservation.status != RESERVATION_ENDED) {
+        CrewDayStateCard("info", reservation.title, reservation.text)
+        CrewDayButton("See your reservation", onOpen, Modifier.testTag("crewDays.request.reservation"))
+        return
+    }
+    val context = LocalContext.current
+    val notes = remember { context.getSharedPreferences(CLOSED_NOTES, Context.MODE_PRIVATE) }
+    var closed by remember(reservation.id) { mutableStateOf(notes.getString(LAST_CLOSED, null) == reservation.id) }
+    if (closed) return
+    CrewDayCard(modifier = Modifier.testTag("crewDays.request.reservationEnded")) {
+        Text(reservation.title, style = smallBold, color = PantopusColors.appText)
+        reservation.text?.let { CrewDayQuiet(it) }
+        CrewDayButton(
+            "Close",
+            {
+                notes.edit().putString(LAST_CLOSED, reservation.id).apply()
+                closed = true
+            },
+            style = CrewDayButtonStyle.Quiet,
+        )
+    }
 }
+
+/** Only the id of the last note that was closed. */
+private const val CLOSED_NOTES = "crew_day_notes"
+private const val LAST_CLOSED = "reservation"
+
+@Composable
+private fun HowYesWorks(
+    request: CrewDayRequestDto,
+    running: List<CrewDayCompareOfferDto>,
+) = CrewDayQuiet(
+    listOfNotNull(
+        "Say yes to as many as you like.",
+        request.pool?.text?.takeIf(String::isNotBlank),
+        "A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work " +
+            "and the total yourself.",
+        "Star the one you like best: it is a wish, not a promise.".takeIf { running.any { it.works != null } },
+    ).joinToString(" "),
+)
 
 @Composable
 private fun WorksForMe(

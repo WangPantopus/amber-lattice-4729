@@ -31,6 +31,7 @@ private const val FEWEST_TO_MATCH = 2
 /** One day that is picked: with which of its prices, and what else. */
 data class CrewDayPick(
     val offerId: String,
+    /** Empty until the home says what fits it: a price is never filled in for one it had picked before. */
     val optionId: String,
     val addOns: List<String> = emptyList(),
 )
@@ -103,7 +104,7 @@ class CrewDayReserveViewModel
 
         fun pickMode(mode: String) {
             val now = _picks.value ?: return
-            put(now.copy(mode = mode, days = if (mode == THIS_CREW) now.days.take(1) else now.days))
+            put(now.copy(mode = mode).fewer())
         }
 
         fun pickHome(homeId: String) {
@@ -139,6 +140,10 @@ class CrewDayReserveViewModel
             if (busy.value != null) return
             if (now.mode == MATCH_ME && now.days.size < FEWEST_TO_MATCH) return say("Pick at least two days, or reserve one crew.")
             if (now.days.isEmpty()) return say("Pick a crew and day first.")
+            now.days.firstOrNull { it.optionId.isEmpty() }?.let { open ->
+                val crew = state.value.loaded?.offers?.firstOrNull { it.offerId == open.offerId }?.crew?.name
+                return say("Pick what fits your home at ${crew ?: "this crew"}.")
+            }
             clearProblem()
             working(WORDS)
             viewModelScope.launch {
@@ -248,17 +253,23 @@ class CrewDayReserveViewModel
                 "CHANGED" -> freshWords("A price or a day just changed. Read it again before you reserve.")
                 else -> {
                     forgetCard()
-                    say(error.crewDayMessage)
-                    if (error.crewDayCode == "OFFER_ENDED") {
-                        backToChoosing()
-                        say(error.crewDayMessage)
-                        _picks.value = null
-                        kept.remove<String>(PICKS)
-                    }
                     working(null)
                     refresh()
+                    if (error.crewDayCode == "OFFER_ENDED") {
+                        backToChoosing()
+                        dropEnded()
+                    }
+                    say(error.crewDayMessage)
                 }
             }
+        }
+
+        /** What else was picked stays picked. */
+        private fun dropEnded() {
+            val now = _picks.value ?: return
+            val page = state.value.loaded ?: return
+            val left = now.days.filter { day -> page.offers.any { it.offerId == day.offerId && it.can.reserve } }
+            put(now.copy(mode = if (page.can.match) now.mode else THIS_CREW, days = left).fewer())
         }
 
         /** Picks what stands in the reservation, to change it. */
@@ -267,12 +278,13 @@ class CrewDayReserveViewModel
             val days =
                 mine.alternatives.filter { it.state != "over" }.mapNotNull { one ->
                     val offer = page.offers.firstOrNull { it.offerId == one.offerId && it.can.reserve } ?: return@mapNotNull null
-                    // The words are read again before any yes: what isn't known here starts as it is usual for this home.
+                    // Where the server doesn't say what was picked nothing is: another price must not slip in.
                     val option = one.optionId?.takeIf { id -> offer.options.any { it.optionId == id } }
-                    offer.pick().let { usual -> usual.copy(optionId = option ?: usual.optionId, addOns = one.addOnIds.orEmpty()) }
+                    CrewDayPick(offer.offerId, option.orEmpty(), if (option == null) emptyList() else one.addOnIds.orEmpty())
                 }
             kept[CHANGING] = true
-            put(CrewDayPicks(mine.mode, mine.homeId, days, mine.alternatives.firstOrNull { it.first }?.offerId))
+            val first = mine.alternatives.firstOrNull { it.first }?.offerId
+            put(CrewDayPicks(if (page.can.match) mine.mode else THIS_CREW, mine.homeId, days, first).fewer())
         }
 
         fun keepAsItIs() = over()
@@ -305,7 +317,11 @@ class CrewDayReserveViewModel
     }
 
 private fun CrewDayReserveOfferDto.pick(): CrewDayPick =
-    CrewDayPick(offerId, (options.firstOrNull { it.suggested } ?: options.firstOrNull())?.optionId.orEmpty())
+    CrewDayPick(offerId, (options.firstOrNull { it.suggested } ?: options.singleOrNull())?.optionId.orEmpty())
+
+/** One crew means one day: the one it likes best, or the first. */
+private fun CrewDayPicks.fewer(): CrewDayPicks =
+    if (mode == MATCH_ME) this else copy(days = listOfNotNull(days.firstOrNull { it.offerId == first } ?: days.firstOrNull()))
 
 private const val PART = "|"
 

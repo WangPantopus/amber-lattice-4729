@@ -42,12 +42,13 @@ import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardHost
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
 private const val OPEN = "open"
 private const val ASSIGNED = "assigned"
-private const val ENDED = "ended"
+internal const val RESERVATION_ENDED = "ended"
 
 /** Reserving before a crew has said yes: choosing, reading the exact words, and then the reservation as it stands. */
 @Composable
@@ -68,20 +69,24 @@ fun CrewDayReserveScreen(
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded)
     LaunchedEffect(Unit) {
-        viewModel.done.collect {
+        viewModel.done.collect { done ->
             leaving = false
-            it.notice?.let(toast::success)
+            // What became of it stands on the street's own page.
+            if (done.key == CrewDayReserveViewModel.LEAVE) onBack()
         }
     }
-    val mine = state.loaded?.mine?.takeUnless { changing }
+    val mine = state.loaded?.mine?.takeUnless { changing || it.status == RESERVATION_ENDED }
+    val sending = busy == CrewDayReserveViewModel.YES
     val back: () -> Unit =
         when {
+            // The yes is on its way: its answer is said here.
+            sending -> ({})
             mine != null -> onBack
             words != null -> viewModel::backToChoosing
             changing -> viewModel::keepAsItIs
             else -> onBack
         }
-    BackHandler(enabled = mine == null && (words != null || changing), onBack = back)
+    BackHandler(enabled = sending || (mine == null && (words != null || changing)), onBack = back)
     val title =
         when {
             mine != null -> "Your reservation"
@@ -92,8 +97,11 @@ fun CrewDayReserveScreen(
         val now = words
         val picked = picks
         when {
-            mine != null -> Mine(mine, busy, problem, viewModel, onBack, onOpenVisit) { leaving = true }
-            now != null -> ReadAndAgree(now, busy, problem, changing, viewModel)
+            mine != null -> Mine(mine, busy, problem, viewModel, onOpenVisit) { leaving = true }
+            now != null -> {
+                val home = page.homes.firstOrNull { it.homeId == picked?.homeId }?.label
+                ReadAndAgree(now, home, busy, problem, changing, viewModel)
+            }
             picked != null -> Choosing(page, picked, busy, problem, viewModel)
         }
     }
@@ -153,7 +161,9 @@ private fun Choosing(
                 }
             }
             CrewDayHeading(if (picks.mode == MATCH_ME) "Which days are fine for you?" else "Which crew and day?")
-            page.offers.forEach { offer -> DayToPick(offer, picks, viewModel) }
+            page.offers.forEach { offer ->
+                DayToPick(offer, picks, page.mine?.alternatives?.firstOrNull { it.offerId == offer.offerId }?.workText, viewModel)
+            }
         }
         CrewDayBottomBar {
             CrewDayProblem(problem)
@@ -181,6 +191,8 @@ private fun Question(
 private fun DayToPick(
     offer: CrewDayReserveOfferDto,
     picks: CrewDayPicks,
+    /** What was reserved there before, in words. */
+    before: String?,
     viewModel: CrewDayReserveViewModel,
 ) {
     val many = picks.mode == MATCH_ME
@@ -196,7 +208,8 @@ private fun DayToPick(
         }
         CrewDayChoice(day != null, { viewModel.pickDay(offer) }, name, detail = at, multiple = many)
         if (day == null) return@CrewDayCard
-        if (offer.options.size > 1) {
+        if (day.optionId.isEmpty() && before != null) CrewDayQuiet("You reserved: $before. Pick it again, extras too.")
+        if (offer.options.size > 1 || day.optionId.isEmpty()) {
             Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 Text("What fits your home?", style = smallBold, color = PantopusColors.appText)
                 offer.options.forEach { option ->
@@ -240,6 +253,7 @@ private fun DayToPick(
 @Composable
 private fun ReadAndAgree(
     words: CrewDayReservePreviewDto,
+    home: String?,
     busy: String?,
     problem: String?,
     changing: Boolean,
@@ -250,9 +264,24 @@ private fun ReadAndAgree(
         // Other words start at their own top.
         key(words.version) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
-                words.alternatives.forEach { AgreedDay(it) }
-                Text(words.consentText, style = PantopusTextStyle.body, color = PantopusColors.appText)
                 val days = words.alternatives.size
+                Text("Nothing is held now, and nothing is charged.", style = smallBold, color = PantopusColors.appText)
+                Text(
+                    listOfNotNull(
+                        if (days > 1) {
+                            "As soon as one of these days has a place for you, the visit is yours. We don't ask you again."
+                        } else {
+                            "When the crew says yes, the visit is yours. We don't ask you again."
+                        },
+                        home?.takeIf(String::isNotBlank)?.let { "It is for $it." },
+                    ).joinToString(" "),
+                    style = PantopusTextStyle.body,
+                    color = PantopusColors.appText,
+                )
+                words.alternatives.forEach { day ->
+                    AgreedDay(day) { Text(day.consentText, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+                }
+                Text(words.consentText, style = PantopusTextStyle.body, color = PantopusColors.appText)
                 CrewDayChoice(
                     agreed,
                     { viewModel.agree(!agreed) },
@@ -288,15 +317,31 @@ private fun ReadAndAgree(
 }
 
 @Composable
-private fun AgreedDay(day: CrewDayAgreedDayDto) {
+private fun AgreedDay(
+    day: CrewDayAgreedDayDto,
+    words: @Composable () -> Unit,
+) {
     CrewDayCard(title = day.crewName) {
         day.stateText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         CrewDayQuiet(day.whenText)
         val work = day.workText ?: day.lineItems.joinToString(", ") { it.label }
         Text("$work, ${crewDollars(day.priceCents)} including tax", style = smallBold, color = PantopusColors.appText)
         if (day.first) CrewDayQuiet("My first choice")
-        Text(day.consentText, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+        words()
     }
+}
+
+/** Closed at first: they were read before the yes, and can be read again whole. */
+@Composable
+private fun WordsAgreedTo(text: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    CrewDayButton(
+        "The work and the words you agreed to",
+        { open = !open },
+        style = CrewDayButtonStyle.Quiet,
+        icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
+    )
+    if (open) Text(text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
 }
 
 /** The reservation as it stands, in the server's words. */
@@ -306,14 +351,13 @@ private fun Mine(
     busy: String?,
     problem: String?,
     viewModel: CrewDayReserveViewModel,
-    onBack: () -> Unit,
     onOpenVisit: (String) -> Unit,
     onLeave: () -> Unit,
 ) {
     CrewDayColumn(stands = "${mine.status}${mine.title}") {
         mine.lastText?.takeIf(String::isNotBlank)?.let { CrewDayStateCard("neutral", it, null) }
         CrewDayStateCard(
-            if (mine.status == ENDED) "neutral" else "info",
+            "info",
             mine.title,
             mine.text,
             deadline = mine.answerByText ?: mine.endsText,
@@ -322,12 +366,9 @@ private fun Mine(
         mine.bookingId?.let { visit ->
             CrewDayButton("Open my visit", { onOpenVisit(visit) }, Modifier.testTag("crewDays.reserve.visit"))
         }
-        if (mine.status == ENDED) {
-            CrewDayButton("Back to my street", onBack, Modifier.testTag("crewDays.reserve.street"), CrewDayButtonStyle.Secondary)
-        }
         if (mine.alternatives.isNotEmpty()) {
             CrewDayHeading("What you agreed to")
-            mine.alternatives.forEach { AgreedDay(it) }
+            mine.alternatives.forEach { day -> key(day.offerId) { AgreedDay(day) { WordsAgreedTo(day.consentText) } } }
         }
         mine.card?.let { card ->
             CrewDayQuiet("Card: ${card.label}." + if (mine.status == OPEN || mine.status == ASSIGNED) " Nothing is held yet." else "")
