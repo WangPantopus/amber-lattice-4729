@@ -17,7 +17,7 @@ final class StorefrontPresenter {
     var booking: BusinessServiceBooking?
     /// The bag opens once the item's sheet has closed.
     @ObservationIgnored private var opensBagNext: StorefrontCheckoutTarget?
-    /// What Pantopus suggested, while the person's own bag holds something else.
+    /// What a link brought to order, while the person's own bag holds something else.
     var replacing: SuggestedBag?
     /// When this page was opened (`StorefrontOpening.take`).
     @ObservationIgnored private let openedAt = Date()
@@ -42,6 +42,7 @@ final class StorefrontPresenter {
         StorefrontActions(
             onAdd: { self.add(StorefrontBagLine(one: $0), to: page, viewModel: viewModel) },
             onOpen: { self.item = $0 },
+            onReload: { Task { await viewModel.refresh() } },
             canBuy: !page.viewerOnTeam,
             marked: marked,
             further: further
@@ -69,7 +70,7 @@ final class StorefrontPresenter {
 
     /// "View bag"; nil for the business's own team, which buys nothing here.
     func bagAction(for page: BusinessProfileContent) -> (@MainActor () -> Void)? {
-        guard !page.viewerOnTeam else { return nil }
+        guard !page.viewerOnTeam, page.storefront?.isUnread != true else { return nil }
         return { self.openBag(page) }
     }
 
@@ -95,14 +96,19 @@ final class StorefrontPresenter {
             marksNext = nil
             return mark(itemId, on: page, viewModel: viewModel)
         }
-        guard !page.viewerOnTeam,
-              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
+        guard let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
+        // Its own team buys nothing here: a link to one item shows them where a customer finds it.
+        if page.viewerOnTeam {
+            if case let .link(link) = wanted, let itemId = link.itemId { mark(itemId, on: page, viewModel: viewModel) }
+            return
+        }
         switch wanted {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
+        case let .again(lines): Task { await openHanded(nil, again: lines, on: page, viewModel: viewModel) }
         case let .link(link):
-            if let suggestion = link.suggestion {
-                Task { await openSuggested(link, suggestion, on: page, viewModel: viewModel) }
+            if link.suggestion != nil || !link.entries.isEmpty {
+                Task { await openHanded(link, on: page, viewModel: viewModel) }
             } else {
                 open(link, on: page, viewModel: viewModel)
             }
@@ -122,31 +128,30 @@ final class StorefrontPresenter {
         }
     }
 
-    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for.
+    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for,
+    /// and one that isn't sold now is said to be gone, not passed over.
     private func mark(_ itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         guard !page.services.contains(where: { $0.id == itemId }) else {
             marked = itemId
             return
         }
         Task {
-            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []), !more.isEmpty else { return }
+            // Unread, or not known to be gone: the page is there.
+            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []) else { return }
+            guard !more.isEmpty else {
+                viewModel.toastSeconds = 6
+                viewModel.toastMessage = page.services.isEmpty
+                    ? "That item isn't for sale right now."
+                    : "That item isn't for sale right now. Here's what \(page.header.displayName) has."
+                return
+            }
             further = more
             marked = itemId
         }
     }
 
     private func open(_ link: StorefrontLink, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        let lines = page.storefront.map(link.lines) ?? []
-        if !lines.isEmpty {
-            // As "Order again" does: the bag is what the link says, and the order says where it came from.
-            StorefrontBags.shared.replace(
-                lines,
-                businessId: page.businessId,
-                businessName: page.header.displayName,
-                wayIn: link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
-            )
-            openBag(page, pickupAt: link.pickupAt)
-        } else if let itemId = link.itemId {
+        if let itemId = link.itemId {
             open(itemId: itemId, on: page, viewModel: viewModel)
         } else if link.opensBag {
             openBagIfAny(page)
@@ -166,7 +171,7 @@ struct StorefrontSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.item, onDismiss: { presenter.itemClosed() }, content: { item in
-                StorefrontItemSheet(item: item) { line in
+                StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
                     if let page { presenter.add(line, to: page, viewModel: viewModel) }
                 }
             })

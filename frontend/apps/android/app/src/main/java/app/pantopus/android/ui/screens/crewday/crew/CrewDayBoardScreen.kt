@@ -49,6 +49,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
@@ -126,7 +127,12 @@ fun CrewDayBoardScreen(
         tag = "crewDay.board",
         toast = toast,
         crew = true,
-        above = { CrewDayUnsentReports(actions.onReport, viewModel.businessId) },
+        above = {
+            CrewDayUnsentReports(actions.onReport, viewModel.businessId)
+            val unread by viewModel.unread.collectAsStateWithLifecycle()
+            val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
+            CrewDayWithoutSignal(unread, actions.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+        },
         action =
             day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
                 ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
@@ -143,6 +149,7 @@ fun CrewDayBoardScreen(
         }
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
+            if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             BoardFirst(page, busy, actions, ::open)
             val onDay = page.onTheDay
@@ -278,7 +285,8 @@ private fun Route(
     onDate: (String) -> Unit,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
-    val next = route.nextStop()
+    val held by viewModel.held.collectAsStateWithLifecycle()
+    val next = route.nextStop(held)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (next != null) {
             StopCard(
@@ -372,6 +380,22 @@ private fun NoHomes(
     }
 }
 
+/** A percent only where it is true for every home of the day; the amount is the server's own. */
+private fun CrewDayMoneyDto.feeRows(): List<CrewDayRowText> {
+    val rate = feePct?.takeIf { !feeMixed && it > 0 }?.let { " (${percent(it)} before tax)" }.orEmpty()
+    val commission = commissionCents
+    val card = cardFeeCents
+    if (commission != null && card != null) {
+        return listOfNotNull(
+            CrewDayRowText("Pantopus fee$rate", crewDollars(-commission)),
+            CrewDayRowText("Card fees", crewDollars(-card)).takeIf { card > 0 },
+        )
+    }
+    // Added up by the server. Only from homes that Pantopus brought is all of it Pantopus's, which pays for the card there.
+    val ours = feeCents == 0 || (rates.isNotEmpty() && rates.all { it.basis == "pantopus" })
+    return listOf(CrewDayRowText(if (ours) "Pantopus fee$rate" else "Pantopus fee and card fees", crewDollars(-feeCents)))
+}
+
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 @Composable
 private fun Money(
@@ -403,20 +427,26 @@ private fun Money(
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
             Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
-                "${homes(money.homes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
                 color = ink,
             )
+            if (money.stoppedHomes > 0) {
+                Text(
+                    "Without ${homes(money.stoppedHomes)} where work stopped, until a price is agreed.",
+                    style = PantopusTextStyle.small,
+                    color = ink,
+                )
+            }
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(
-            listOf(
-                CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
-                CrewDayRowText("Pantopus fee (${percent(money.feePct)} before tax)", crewDollars(-money.feeCents)),
-            ),
+            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows(),
             ink = ink,
             quiet = ink,
         )
+        // Each rate in the server's words: who pays the card's fee goes with it.
+        money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(
@@ -433,7 +463,9 @@ private fun Money(
 /** What is over (called off, or done) no longer says whether it goes ahead or when booking closes. */
 @Composable
 private fun ThisDay(day: CrewDayDetailDto) {
-    val ahead = if (day.confirmed) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
+    // Without a minimum the crew comes whoever books, also before the day opens.
+    val sure = day.confirmed || day.commitment == "guaranteed"
+    val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
     val over = day.status == "cancelled" || day.status == "done"
     CrewDayCard(title = "This day") {
         CrewDayRows(
@@ -441,10 +473,12 @@ private fun ThisDay(day: CrewDayDetailDto) {
                 CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
                 CrewDayRowText("Goes ahead", ahead).takeUnless { over },
                 CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
+                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeUnless { over },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),
         )
+        day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
     }
 }
 
@@ -464,7 +498,7 @@ private fun BoardMore(
         }
         if (can.move) {
             CrewDayButton(
-                "Move for rain",
+                day.onlyRainDate?.let { "Move to ${it.dateText}" } ?: "Move for rain",
                 { onSheet(CrewDayBoardSheet.Move) },
                 Modifier.testTag("crewDay.move"),
                 second,

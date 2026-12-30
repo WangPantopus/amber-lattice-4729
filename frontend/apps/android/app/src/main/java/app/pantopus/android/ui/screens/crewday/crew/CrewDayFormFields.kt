@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
 import app.pantopus.android.data.crewday.crewKeepsCents
@@ -31,9 +33,11 @@ import app.pantopus.android.ui.components.rememberAddressSuggestions
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.crewDollars
@@ -62,16 +66,83 @@ private const val DECIDE_HOUR = 18
 internal fun CrewDayFormFields(
     ui: CrewDayEditorUi,
     viewModel: CrewDayEditorViewModel,
+    /** One step of a new day's form, or null: all of it on one page. */
+    step: Int? = null,
 ) {
-    if (ui.can("service")) {
+    if (step != CrewDayEditorViewModel.PRICES) WorkAndTime(ui, viewModel)
+    if (step != CrewDayEditorViewModel.WORK) PricesAndScope(ui, viewModel)
+}
+
+@Composable
+private fun WorkAndTime(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
+            ui.outside?.service?.let { CrewDayCaution(it) }
         }
     }
     if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
     if (ui.can("capacity")) HowManyHomes(ui, viewModel)
+    if (ui.can("rain_date")) RainDate(ui, viewModel)
+}
+
+private const val RAIN_DAYS = 14L
+
+/** A backup date, said on the invitation. It holds nothing, and the crew's calendar is checked again before it is offered. */
+@Composable
+private fun RainDate(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    val visit = runCatching { LocalDate.parse(form.serviceDate) }.getOrNull()
+    val on = form.rainDate.isNotEmpty()
+    CrewDayCard(title = "Rain date") {
+        CrewDayChoice(
+            on,
+            {
+                val next = if (on) "" else visit?.plusDays(1)?.toString().orEmpty()
+                viewModel.change { it.copy(rainDate = next, rainStart = it.windowStart, rainEnd = it.windowEnd) }
+            },
+            "Offer a rain date",
+            detail = if (visit == null) "Pick the date of the visit first." else "Each home chooses it, or cancels free.",
+            multiple = true,
+            enabled = visit != null,
+        )
+        if (on && visit != null) {
+            CrewDayDateField(
+                "Backup date",
+                form.rainDate,
+                { date -> viewModel.change { it.copy(rainDate = date) } },
+                Modifier.testTag("crewDay.editor.rainDate"),
+                earliest = visit.plusDays(1),
+                hint = listOfNotNull("Within $RAIN_DAYS days of the visit.", ui.limits?.rainText).joinToString(" "),
+            )
+            ui.outside?.rainDate?.let { CrewDayCaution(it) }
+            CrewDayHours(form.rainStart.ifEmpty { form.windowStart }, form.rainEnd.ifEmpty { form.windowEnd }) { start, end ->
+                viewModel.change { it.copy(rainStart = start, rainEnd = end) }
+            }
+            ui.outside?.rainWindow?.let { CrewDayCaution(it) }
+            CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
+        }
+    }
+}
+
+@Composable
+private fun PricesAndScope(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    Template(ui, viewModel)
     Prices(ui, viewModel)
     WhatToKnow(ui, viewModel)
+    if (viewModel.offering) {
+        OfferWords(viewModel)
+        return
+    }
     CrewDayCard(title = "Who can find it") {
         val found = ui.form.discoverable
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -97,46 +168,22 @@ private fun WhereAndWhen(
     viewModel: CrewDayEditorViewModel,
 ) {
     val form = ui.form
-    CrewDayCard(title = "Where and when") {
-        val suggestions = rememberAddressSuggestions()
-        val placed = form.center != null && form.center?.latitude != 0.0 && form.streetLabel.isNotBlank()
-        CrewDayField(
-            label = "Any address on the street",
-            value = ui.street,
-            onValue = { typed ->
-                if (typed != ui.street) {
-                    viewModel.typeStreet(typed)
-                    suggestions?.onTextChanged(typed)
-                }
-            },
-            placeholder = "1410 Maple Street",
-            hint =
-                if (placed) {
-                    "Homes will see \"${form.streetLabel}, ${form.city}\", never this address."
-                } else {
-                    "It sets the middle of the area. Homes see only the street and city. Pick it from the list."
-                },
-            max = 200,
-            testTag = "crewDay.editor.street",
-            keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-        )
-        AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
-            val line = picked.address.orEmpty()
-            val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
-            viewModel.typeStreet(line)
-            viewModel.change {
-                it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
-            }
-        }
-        val reach = REACH.takeIf { all -> all.any { it.first == form.radiusM } } ?: (REACH + (form.radiusM to "${form.radiusM} meters"))
-        CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
+    CrewDayCard(title = if (viewModel.offering) "When" else "Where and when") {
+        // An offer's street and area come from the homes that asked.
+        if (viewModel.offering) CrewDayQuiet("Near ${form.streetLabel}, ${form.city}.") else Street(ui, viewModel)
+        ui.limits?.let { CrewDayQuiet(it.line()) }
         CrewDayDateField(
             "Date",
             form.serviceDate,
             // Another date starts over with its own jobs and its own deadlines.
-            { date -> viewModel.change { it.copy(serviceDate = date, busy = emptyList(), decideBy = null, bookingClosesAt = null) } },
+            {
+                    date ->
+                viewModel.change { it.copy(serviceDate = date, busy = emptyList(), decideBy = null, bookingClosesAt = null, rainDate = "") }
+            },
             Modifier.testTag("crewDay.editor.date"),
+            earliest = viewModel.firstOfferDate(ui),
         )
+        ui.outside?.date?.let { CrewDayCaution(it) }
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
             viewModel.change {
                 val moved = start != it.windowStart
@@ -148,6 +195,7 @@ private fun WhereAndWhen(
                 )
             }
         }
+        ui.outside?.window?.let { CrewDayCaution(it) }
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },
@@ -156,6 +204,105 @@ private fun WhereAndWhen(
             multiple = true,
         )
         if (ui.otherWork) OtherWork(ui, viewModel)
+    }
+}
+
+@Composable
+private fun Street(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    val suggestions = rememberAddressSuggestions()
+    val placed = form.center != null && form.center?.latitude != 0.0 && form.streetLabel.isNotBlank()
+    CrewDayField(
+        label = "Any address on the street",
+        value = ui.street,
+        onValue = { typed ->
+            if (typed != ui.street) {
+                viewModel.typeStreet(typed)
+                suggestions?.onTextChanged(typed)
+            }
+        },
+        placeholder = "1410 Maple Street",
+        hint =
+            if (placed) {
+                "Homes will see \"${form.streetLabel}, ${form.city}\", never this address."
+            } else {
+                "It sets the middle of the area. Homes see only the street and city. Pick it from the list."
+            },
+        max = 200,
+        testTag = "crewDay.editor.street",
+        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+    )
+    AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
+        val line = picked.address.orEmpty()
+        val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
+        viewModel.typeStreet(line)
+        viewModel.change {
+            it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
+        }
+    }
+    val most = ui.limits?.maxRadiusM ?: Int.MAX_VALUE
+    // What a draft already says stays in the list, also when it is too far.
+    val usual = REACH.filter { it.first <= most || it.first == form.radiusM }
+    val reach = usual.takeIf { all -> all.any { it.first == form.radiusM } } ?: (usual + (form.radiusM to "${form.radiusM} meters"))
+    CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
+    if (form.radiusM > most) CrewDayCaution("$most meters at most for now.")
+}
+
+/** The crew's usual prices and work for this service: used with a tap, and kept only with a tap. */
+@Composable
+private fun Template(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val templates = ui.list.templates?.takeIf { ui.editable == null } ?: return
+    val mine = templates.firstOrNull { it.service == ui.form.service }
+    val saved by viewModel.templateSaved.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    CrewDayCard(title = "Your usual prices") {
+        if (mine != null) {
+            CrewDayButton(
+                "Use my saved prices and work",
+                { viewModel.useTemplate(mine) },
+                Modifier.testTag("crewDay.template.use"),
+                CrewDayButtonStyle.Secondary,
+            )
+        }
+        if (saved) {
+            CrewDayIconLine(PantopusIcon.CheckCircle, "Saved for your next days.", tint = PantopusColors.success)
+        } else {
+            CrewDayButton(
+                if (mine == null) "Save what's below as my usual" else "Replace them with what's below",
+                viewModel::saveTemplate,
+                Modifier.testTag("crewDay.template.save"),
+                CrewDayButtonStyle.Quiet,
+                busy = busy == CrewDayEditorViewModel.TEMPLATE,
+            )
+        }
+        CrewDayQuiet("Homes that already agreed keep their price and work.")
+    }
+}
+
+private val OFFER_HOURS = listOf(12, 18, 24)
+
+/** What the homes read beside the terms, and how long the offer stands. */
+@Composable
+private fun OfferWords(viewModel: CrewDayEditorViewModel) {
+    val note by viewModel.offerNote.collectAsStateWithLifecycle()
+    val hours by viewModel.offerHours.collectAsStateWithLifecycle()
+    CrewDayCard(title = "Your offer") {
+        CrewDayField(
+            "A word to the homes (optional)",
+            note,
+            viewModel::writeOfferNote,
+            hint = "Phone numbers and email addresses are taken out.",
+            lines = 2,
+            max = 300,
+            testTag = "crewDay.offer.note",
+        )
+        CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
     }
 }
 
@@ -277,19 +424,26 @@ private fun Prices(
 ) {
     CrewDayCard(title = "Prices") {
         CrewDayQuiet(
-            "Totals homes pay, tax included. Pantopus keeps ${percent(ui.list.feePct)} of the price before tax, card processing " +
-                "included. The price stays the same if someone cancels.",
+            "Totals homes pay, tax included. For a customer new to you, Pantopus keeps ${percent(ui.list.feePct)} of the price " +
+                "before tax, card processing included. One who paid you before has another rate. The price stays the same if " +
+                "someone cancels.",
         )
         if (ui.can("tax_rate_bp")) {
             CrewDayField(
                 label = "Sales tax inside these prices, %",
                 value = ui.tax,
                 onValue = viewModel::typeTax,
-                placeholder = "0",
-                hint = "Leave empty if this work isn't taxed. You report and pay it.",
+                hint = "You report and pay it.",
                 max = 6,
                 testTag = "crewDay.editor.tax",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            )
+            CrewDayChoice(
+                ui.form.notTaxed,
+                { viewModel.sayNotTaxed(!ui.form.notTaxed) },
+                "This work isn't taxed",
+                Modifier.testTag("crewDay.editor.notTaxed"),
+                multiple = true,
             )
         }
         CrewDayHeading("Kinds of homes", style = smallBold)
@@ -338,7 +492,12 @@ private fun PriceRow(
                 label = "Total, tax included",
                 typed = line.typed,
                 onTyped = { onLine(line.copy(typed = it)) },
-                hint = if (cents != null && rate != null) "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))}." else null,
+                hint =
+                    if (cents != null && rate != null) {
+                        "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))} from a customer new to you."
+                    } else {
+                        null
+                    },
                 testTag = "crewDay.editor.$kind.$at.price",
             )
         }

@@ -57,7 +57,7 @@ async function toEveryone(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireCrew(day, userId, 'profile.edit');
   const text = words(body.text);
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status));
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !rules.asking(b)).filter((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status));
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No home has reserved yet.');
   let sent = 0;
   for (const home of homes) {

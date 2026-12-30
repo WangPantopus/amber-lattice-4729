@@ -55,8 +55,12 @@ export function commerceAt(commerce: StorefrontCommerce, place: BusinessLocation
   return { ...commerce, open_for_orders_now: taking && place.is_open_now !== false };
 }
 
+/** How far ahead, in words: "1 hour", "90 min", "24 hours". */
+export const noticeText = (minutes: number) => (minutes % 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : minutes > 1440 && minutes % 1440 === 0 ? `${minutes / 1440} days` : `${minutes / 60} hours`);
+
 /** "Open for orders · Ready in about 15 min", or why not. */
 export function storeLine(commerce: StorefrontCommerce): { open: boolean; text: string } {
+  if (!commerce.ordering_enabled) return { open: false, text: 'Not taking orders right now.' };
   if (pausedNow(commerce)) return { open: false, text: pausedText(commerce.paused_until) };
   if (!commerce.open_for_orders_now && commerce.scheduled_pickup_enabled) return { open: false, text: 'Closed right now. You can schedule a pickup for later.' };
   if (!commerce.open_for_orders_now) return { open: false, text: 'Closed for orders right now. You can still fill your bag.' };

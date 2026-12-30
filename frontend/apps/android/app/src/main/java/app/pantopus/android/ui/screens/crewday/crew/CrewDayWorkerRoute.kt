@@ -12,8 +12,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -26,6 +28,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
@@ -45,7 +48,8 @@ internal fun CrewDayWorkerRoute(
     onDate: (String) -> Unit,
     onLate: () -> Unit,
 ) {
-    val next = route?.nextStop()
+    val held by viewModel.held.collectAsStateWithLifecycle()
+    val next = route?.nextStop(held)
     val finished = route != null && route.total > 0 && route.done == route.total
     CrewDayColumn(modifier = Modifier.testTag("crewDay.worker"), stands = "${day.state.key}${next?.first?.id}${next?.second?.key}") {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -68,19 +72,20 @@ internal fun CrewDayWorkerRoute(
         }
         Dates(day, route, onDate)
         if (route == null) return@CrewDayColumn
+        route.stops.filter { it.stop != null }.forEach { StoppedStop(it, day.managerPhone, busy, actions, viewModel) }
         if (next != null) {
             val home = next.first.withoutMoney()
             val steps = stopSteps(home, day, actions, viewModel)
             StopCard(home, next.second, CrewDayStopPlace(route.stops.indexOf(next.first) + 1, route.stops.size), busy, steps)
-            AgreedWork("Do here", home.agreedWork(day.included), day.excluded)
-            NotNow(home, actions) { steps(CrewDayHomeViewModel.DONE, USUAL_ARRIVAL) }
+            AgreedWork("Do here", home.agreedWork(day.included, day.addOns), day.excluded)
+            NotNow(home, next.second.key, busy, actions) { steps(it, USUAL_ARRIVAL) }
         } else if (finished) {
             CrewDayStateCard("good", "Every stop is reported", "The reports arrived. Thanks.")
-        } else if (day.status !in OVER) {
+        } else if (day.status !in OVER && held.isEmpty() && route.stops.none { it.stop != null }) {
             Ahead(day, route)
         }
         Others(route, next?.first, busy, actions, viewModel)
-        if (next != null) {
+        if (next != null && !next.first.reportLate) {
             CrewDayButton("Running late", onLate, style = CrewDayButtonStyle.Secondary, icon = PantopusIcon.Clock)
         }
     }
@@ -128,15 +133,59 @@ private fun Ahead(
     AgreedWork("At each home", day.included, day.excluded)
 }
 
+private val ASIDE = setOf("extra_note", "extra", "withdraw_extra", "new_time")
+
+/** Asked again after a tap: these open the home, with its own sheet. */
+private val STOPPED_STEPS = setOf(STOP_REPORT, "resume")
+
+/** A stop whose work was stopped stays in sight, above the next one: who was told, whether to wait, and what is still missing. */
+@Composable
+private fun StoppedStop(
+    home: CrewDayHomeDto,
+    manager: CrewDayPhoneDto?,
+    busy: String?,
+    actions: CrewDayBoardActions,
+    viewModel: CrewDayBoardViewModel,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        CrewDayHeading(home.address?.line ?: home.label)
+        StoppedWork(home, manager)
+        home.actions.filter { it.key in STOPPED_STEPS }.forEach { step ->
+            CrewDayButton(
+                step.label,
+                { if (step.key in SIMPLE_STEPS) viewModel.simple(home.id, step.key) else actions.onOpenHome(home.id, step.key) },
+                Modifier.testTag("crewDay.stopped.${step.key}"),
+                crewDayButtonStyle(step.style),
+                busy = busy == step.key,
+                enabled = busy == null || busy == step.key,
+            )
+        }
+    }
+}
+
 /** When this stop can't be done as planned. */
 @Composable
 private fun NotNow(
     home: CrewDayHomeDto,
+    /** The step of the card above. */
+    now: String,
+    busy: String?,
     actions: CrewDayBoardActions,
-    onReport: () -> Unit,
+    onStep: (String) -> Unit,
 ) {
     val open = { step: String -> actions.onOpenHome(home.id, step) }
     CrewDayCard(title = "Something else?") {
+        // The next home is often next door: nobody has to say they are on the way first.
+        if (home.has("start") && now != "start") {
+            CrewDayButton(
+                "Already here? Start work",
+                { onStep("start") },
+                Modifier.testTag("crewDay.stop.start"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == "start",
+                enabled = busy == null || busy == "start",
+            )
+        }
         CrewDayButton(
             "Message this home",
             { open(CrewDayHomeViewModel.MESSAGE) },
@@ -144,18 +193,37 @@ private fun NotNow(
             CrewDayButtonStyle.Secondary,
             PantopusIcon.MessageCircle,
         )
-        if (home.has("new_time")) {
+        home.actions.filter { it.key in ASIDE }.forEach { step ->
+            CrewDayButton(step.label, { open(step.key) }, Modifier.testTag("crewDay.stop.${step.key}"), CrewDayButtonStyle.Secondary)
+        }
+        if (home.has(SKIP)) {
             CrewDayButton(
-                "Offer another time",
-                { open("new_time") },
-                Modifier.testTag("crewDay.stop.newTime"),
+                "Skip for now",
+                { onStep(SKIP) },
+                Modifier.testTag("crewDay.stop.skip"),
                 CrewDayButtonStyle.Secondary,
-                PantopusIcon.CalendarClock,
+                busy = busy == SKIP,
+                enabled = busy == null || busy == SKIP,
+            )
+        }
+        if (home.has(STOP)) {
+            CrewDayButton(
+                "Damage that was already here",
+                { open(DAMAGE) },
+                Modifier.testTag("crewDay.stop.damage"),
+                CrewDayButtonStyle.Quiet,
             )
         }
         // Someone who forgot to tap Start still sends what they did.
-        if (home.has("start")) {
-            CrewDayButton("Already done here? Report it", onReport, Modifier.testTag("crewDay.stop.report"), CrewDayButtonStyle.Quiet)
+        val offered = home.actions.firstOrNull { it.key == CrewDayHomeViewModel.DONE && it.key != now && it.style != "primary" }
+        val late = offered?.label ?: "Already done here? Report it".takeIf { home.has("start") }
+        if (late != null) {
+            CrewDayButton(
+                late,
+                { onStep(CrewDayHomeViewModel.DONE) },
+                Modifier.testTag("crewDay.stop.report"),
+                CrewDayButtonStyle.Quiet,
+            )
         }
     }
 }

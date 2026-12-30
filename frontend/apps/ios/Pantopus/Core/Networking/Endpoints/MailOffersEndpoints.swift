@@ -55,9 +55,11 @@ public enum MailOffersEndpoints {
         Endpoint(method: .get, path: "\(base(deliveryId))/qr", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
-    /// `POST …/release` — route `backend/routes/mailOfferCoupons.js`. Calls off the checkout holding the coupon.
-    public static func release(deliveryId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base(deliveryId))/release")
+    /// `POST …/release { expected_reservation_version }` — route `backend/routes/mailOfferCoupons.js`. Calls off the
+    /// checkout holding the coupon: the one `version` names, never a newer one (409 `COUPON_HOLD_CHANGED`). A checkout
+    /// that lets go of what it held itself has none to give.
+    public static func release(deliveryId: String, version: String? = nil) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/release", body: OfferReleaseRequest(expectedReservationVersion: version))
     }
 
     /// `POST …/dismiss { stop_business }` — route `backend/routes/mailOffers.js`. Off the shelf; with

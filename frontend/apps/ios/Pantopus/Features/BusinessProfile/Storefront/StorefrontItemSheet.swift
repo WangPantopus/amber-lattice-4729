@@ -12,14 +12,18 @@ import SwiftUI
 @MainActor
 struct StorefrontItemSheet: View {
     let item: StorefrontItem
+    /// Whose it is, for "How you can get it"; nil over a Moment, and over the bag, which says where and when itself.
+    var shop: StorefrontShop?
     let onAdd: @MainActor (StorefrontBagLine) -> Void
     /// Adds it and goes straight to the bag; nil leaves the one button.
     var onBuyNow: (@MainActor (StorefrontBagLine) -> Void)?
     /// False where the sheet it is in chooses the size (the Moment buy sheet, which turns into the bag).
     var sizesItself = true
+    /// The line it is in the bag already, whose options are chosen again.
+    private let before: StorefrontBagLine?
     @State private var chosen: [String: [String]]
-    @State private var note = ""
-    @State private var quantity = 1
+    @State private var note: String
+    @State private var quantity: Int
     /// The sheet's width, and how tall what is in it and the button's bar are, for a card sized to them.
     @State private var width: CGFloat = 0
     @State private var height: CGFloat = 0
@@ -30,11 +34,14 @@ struct StorefrontItemSheet: View {
 
     init(
         item: StorefrontItem,
+        shop: StorefrontShop? = nil,
+        before: StorefrontBagLine? = nil,
         sizesItself: Bool = true,
         onBuyNow: (@MainActor (StorefrontBagLine) -> Void)? = nil,
         onAdd: @escaping @MainActor (StorefrontBagLine) -> Void
     ) {
         self.item = item
+        self.shop = shop
         self.sizesItself = sizesItself
         self.onAdd = onAdd
         self.onBuyNow = onBuyNow
@@ -43,7 +50,17 @@ struct StorefrontItemSheet: View {
             guard group.required, let first = group.options.first, first.priceDeltaCents == 0 else { return nil }
             return (group.id, [first.id])
         }
-        _chosen = State(initialValue: Dictionary(usual) { first, _ in first })
+        // What was chosen before and is still there stays; nothing else is chosen for them.
+        let kept = before.map { line in
+            item.options.map { group -> (String, [String]) in
+                let still = group.options.map(\.id).filter { id in line.options.contains { $0.id == id } }
+                return (group.id, Array(still.prefix(max(1, group.maxSelect))))
+            }
+        }
+        self.before = before
+        _chosen = State(initialValue: Dictionary(kept ?? usual) { first, _ in first })
+        _note = State(initialValue: before?.note ?? "")
+        _quantity = State(initialValue: before?.quantity ?? 1)
     }
 
     var body: some View {
@@ -79,12 +96,17 @@ struct StorefrontItemSheet: View {
             detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
             groups: item.options.count,
             choices: item.options.reduce(0) { $0 + $1.options.count },
+            saysHow: shop != nil,
             pageHeight: fillsAPage ? height + barHeight : nil
         ))
         .dismissesKeyboardOnTapOutside()
-        .keepsTypedWords(!note.isEmpty)
+        .keepsTypedWords(isTyping)
         .accessibilityIdentifier("storefront.itemSheet")
-        .closesOnEscape("Cancel", enabled: note.isEmpty) { dismiss() }
+        .closesOnEscape("Cancel", enabled: !isTyping) { dismiss() }
+    }
+
+    private var isTyping: Bool {
+        note != before?.note ?? ""
     }
 
     // MARK: - One column, or the photo beside the choices
@@ -124,6 +146,12 @@ struct StorefrontItemSheet: View {
                     .padding(.top, Spacing.s5)
                     .placeColumn(index < places.choicesLeft ? .leading : .trailing, order: 2 + index, trimsTop: Spacing.s5)
             }
+            // Before the note: at half height it is what shows.
+            if let shop {
+                StorefrontHowToGet(item: item, shop: shop)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
+            }
             PantopusTextField(
                 "Anything to say about it? (optional)",
                 text: $note,
@@ -132,7 +160,7 @@ struct StorefrontItemSheet: View {
             )
             .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
             .padding(.top, Spacing.s5)
-            .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
+            .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
             HStack {
                 Text("How many")
                     .scaledFont(14, weight: .semibold)
@@ -141,7 +169,7 @@ struct StorefrontItemSheet: View {
                 StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
             }
             .padding(.top, Spacing.s5)
-            .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
+            .placeColumn(places.rest, order: rest + 2, trimsTop: Spacing.s5)
         }
     }
 
@@ -293,7 +321,7 @@ struct StorefrontItemSheet: View {
 
     private var addTitle: String {
         if let missing { return "Choose \(missing.name)" }
-        return "Add to bag \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
+        return "\(before != nil ? "Update bag" : "Add to bag") \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
     }
 
     private func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
@@ -407,6 +435,8 @@ private struct ItemSheetSize: ViewModifier {
     let detents: Set<PresentationDetent>
     let groups: Int
     let choices: Int
+    /// With "How you can get it" among them.
+    let saysHow: Bool
     /// How tall what is in it is, for one that is as wide as a page on an iPad; nil for a small card.
     let pageHeight: CGFloat?
     /// The iPad card's height at the default text size: the picture, a note, how many and the button, and a title for
@@ -414,6 +444,7 @@ private struct ItemSheetSize: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var plainHeight: CGFloat = 440
     @ScaledMetric(relativeTo: .body) private var groupHeight: CGFloat = 46
     @ScaledMetric(relativeTo: .body) private var choiceHeight: CGFloat = 54
+    @ScaledMetric(relativeTo: .body) private var howHeight: CGFloat = 200
 
     func body(content: Content) -> some View {
         if sizesItself, let pageHeight {
@@ -422,7 +453,9 @@ private struct ItemSheetSize: ViewModifier {
                 .presentationSizingPageFittedOnIPad(detents, dragIndicator: .visible)
         } else if sizesItself {
             content
-                .frame(idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices))
+                .frame(
+                    idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices) + (saysHow ? howHeight : 0)
+                )
                 .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         } else {
             content.presentationDragIndicator(.visible)

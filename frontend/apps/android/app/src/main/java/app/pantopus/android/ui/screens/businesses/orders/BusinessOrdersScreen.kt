@@ -229,6 +229,9 @@ private fun Queue(
                         decline = { viewModel.open(OrdersSheet.Decline(order.id)) },
                         refund = { viewModel.open(OrdersSheet.Refund(order.id, askId = it)) },
                         sayNo = { viewModel.open(OrdersSheet.SayNo(order.id)) },
+                        paid = { viewModel.recordPayment(order, it) },
+                        code = { viewModel.handOver(order, it) },
+                        codeProblem = ui.codeProblems[order.id],
                     ),
             )
         }

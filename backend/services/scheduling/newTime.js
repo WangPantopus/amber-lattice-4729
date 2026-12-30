@@ -118,9 +118,10 @@ async function actionsFor(user, bookingIds) {
 async function takeOff(booking) {
   const { data, error } = await supabaseAdmin.from('Booking')
     .update({ proposed_start_at: null, proposed_host_id: null, proposed_by: null, updated_at: new Date().toISOString() })
-    .eq('id', booking.id).eq('proposed_start_at', booking.proposed_start_at).in('status', ['pending', 'confirmed']).select('id');
+    .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('proposed_start_at', booking.proposed_start_at)
+    .in('status', ['pending', 'confirmed']).select('updated_at');
   if (error) throw new Error(`Suggested time save failed: ${error.message}`);
-  return data.length > 0;
+  return data[0]?.updated_at;
 }
 
 /** Whether this same yes, from another tap, has just moved the booking there, or is moving it now. */
@@ -143,10 +144,11 @@ async function isKept(bookingId, startAt) {
     && Date.parse(data.start_at) !== Date.parse(startAt);
 }
 
-async function putBack(booking) {
+async function putBack(booking, version) {
   const { error } = await supabaseAdmin.from('Booking')
     .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by })
-    .eq('id', booking.id).is('proposed_start_at', null);
+    .eq('id', booking.id).eq('updated_at', version).eq('start_at', booking.start_at)
+    .in('status', ['pending', 'confirmed']).is('proposed_start_at', null);
   if (error) logger.warn('booking_new_time.not_put_back', { bookingId: booking.id, error: error.message });
 }
 
@@ -180,7 +182,9 @@ async function answerByLink(booking, page, { startAt = booking.proposed_start_at
 
 /** Takes the answer of the customer (`userId`, null for a guest) for the time that was on their screen. */
 async function settle(booking, userId, { startAt, accept, page = null }) {
-  if (!isOpen(booking, userId, Date.now()) || Date.parse(booking.proposed_start_at) !== Date.parse(startAt) || !(await takeOff(booking))) {
+  const version = isOpen(booking, userId, Date.now()) && Date.parse(booking.proposed_start_at) === Date.parse(startAt)
+    && await takeOff(booking);
+  if (!version) {
     if (accept ? await justMoved(booking.id, startAt) : await isKept(booking.id, startAt)) return;
     throw CHANGED();
   }
@@ -190,14 +194,14 @@ async function settle(booking, userId, { startAt, accept, page = null }) {
     return;
   }
   try {
-    await require('./bookingService').rescheduleBooking(booking.id, userId, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true });
+    await require('./bookingService').rescheduleBooking(booking.id, userId, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true, expectedVersion: version });
   } catch (err) {
     if (NOT_FREE.includes(err.code)) {
       await notify.notifyNewTimeAnswer({ booking, answer: 'not_free' });
       const { stays } = wordsOf(booking, { zone: await zoneOf(booking, userId, page), now: new Date() });
       throw fail(409, 'TIME_TAKEN', `${TAKEN.includes(err.code) ? 'That time was just taken' : "That time can't be booked any more"}. Your booking stays ${stays}.`);
     }
-    await putBack(booking);
+    if (err.code !== 'NEW_TIME_CHANGED') await putBack(booking, version);
     throw err;
   }
 }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -36,8 +37,11 @@ import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayOfferView
@@ -45,8 +49,12 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
+private const val LARGE_TEXT = 1.3f
+private const val TAX_UNSAID = "Tick that this work isn't taxed, or keep editing to enter the sales tax inside your prices."
+
 /** Before a day opens: the invitation as homes will see it, then "Open for booking" or back to the form. */
 @Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 fun CrewDayPreviewScreen(
     onBack: () -> Unit,
     /** Back to the form, to change something first. */
@@ -68,9 +76,44 @@ fun CrewDayPreviewScreen(
         val density = LocalDensity.current
         val window = LocalView.current.rootView
         var below by remember { mutableStateOf(0.dp) }
+        // A day somebody else prepared can still be without it: the crew says it here.
+        var untaxed by rememberSaveable { mutableStateOf(false) }
+        var pressed by rememberSaveable { mutableStateOf(false) }
+        val asks = day.can.open && day.notTaxed == false && day.taxRateBp == 0
+        val unsaid = asks && !untaxed
+        // At large text these lines would leave no room for the invitation: they scroll with it then, and stand before it.
+        val large = density.fontScale >= LARGE_TEXT
+        val said: @Composable () -> Unit = {
+            CrewDayPaused(day.paidRoutes)
+            if (asks) {
+                CrewDayChoice(
+                    untaxed,
+                    { untaxed = !untaxed },
+                    "This work isn't taxed",
+                    Modifier.testTag("crewDay.preview.notTaxed"),
+                    detail = day.taxText,
+                    multiple = true,
+                )
+            } else {
+                day.taxText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
+            }
+            day.rainCheck?.text?.let { words ->
+                val text = "Rain date${day.rainDate?.let { ", ${it.dateText}" }.orEmpty()}: ${words.replaceFirstChar(Char::lowercase)}"
+                if (day.rainCheck?.free == true) CrewDayQuiet(text, Modifier.fillMaxWidth(), TextAlign.Center) else CrewDayCaution(text)
+            }
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f)) {
                 CrewDayColumn(padded = false) {
+                    Box(modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s4)) {
+                        CrewDayCreateSteps(CrewDayEditorViewModel.LOOK)
+                    }
+                    if (large) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = Spacing.s4),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                        ) { said() }
+                    }
                     val offer = day.offer()
                     CrewDayOfferView(offer, onOpenBusiness = null) {
                         offer.bookByLine?.let {
@@ -98,11 +141,15 @@ fun CrewDayPreviewScreen(
                         .padding(Spacing.s4),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
-                CrewDayProblem(problem)
+                CrewDayProblem(problem ?: TAX_UNSAID.takeIf { unsaid && pressed })
+                if (!large) said()
                 if (problem == null) CrewDayQuiet("Nobody sees it until you open it.", Modifier.fillMaxWidth(), TextAlign.Center)
                 CrewDayButton(
                     if (day.status == "awaiting_crew") "Approve and open" else "Open for booking",
-                    viewModel::openDay,
+                    {
+                        pressed = true
+                        if (!unsaid) viewModel.openDay(notTaxed = asks)
+                    },
                     Modifier.testTag("crewDay.openForBooking"),
                     busy = busy == CrewDayBoardViewModel.OPEN,
                     enabled = day.can.open,
@@ -166,5 +213,6 @@ private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
         priceOptions = options,
         crew = crew,
         card = card,
+        rainDate = rainDate,
     )
 }

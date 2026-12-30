@@ -26,6 +26,7 @@ const interest = require('./interest');
 const requests = require('./requests');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -131,6 +132,8 @@ async function forHome(offerId, userId) {
   if (!starter && !rows.length) throw notFound();
   return { offer, request, starter, rows, reached: starter || rows.some((row) => interest.suits(row, placeOf(offer, request))) };
 }
+/** An offer as the day it would become, for the pilot's limits. */
+const dayOf = (offer, request) => ({ business_user_id: offer.business_user_id, service: request.service, state: request.state, timezone: request.timezone, radius_m: offer.radius_m, service_date: offer.service_date, window_start: offer.window_start, window_end: offer.window_end, pilot: { rain_date: offer.rain_date } });
 const placeOf = (offer, request) => ({ center_latitude: request.center_latitude, center_longitude: request.center_longitude, radius_m: offer.radius_m, service_date: offer.service_date });
 
 // ── What each side reads ───────────────────────────────────────
@@ -152,9 +155,10 @@ function terms(offer, request) {
 
 /**
  * A request's offers as a home compares them: the live ones, and the ended ones that can be asked again. `rows`: this
- * person's own interest rows (none for the home that asked).
+ * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
+ * nobody can choose while they aren't.
  */
-function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set() }) {
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid }) {
   const checking = offers.find((o) => standing(o) === 'chosen');
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
@@ -164,14 +168,34 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
     const reached = starter || rows.some((row) => interest.suits(row, placeOf(o, request)));
     const mayChoose = open && status === 'pending' && reached && !checking;
     const from = neighborsFrom(o);
-    const now = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
+    const turn = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
+    const taken = pilot.within(paid, 'household', dayOf(o, request));
+    const late = turn && !fits(o, request.timezone, confirmBy(new Date(), request.timezone));
+    const why = !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
+      : !taken.open ? taken.text : late ? 'It is too late to open this day: homes need time to book.' : null;
     return {
-      ...terms(o, request), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
+      ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
       recommended_text: everyone.some((row) => row.recommends_id === o.id && !rows.includes(row)) ? 'A neighbor recommends this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
-      can: { choose: now, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
-      choose_text: mayChoose && !now ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.` : null, asked_again: asked.has(o.id),
+      can: { choose: turn && !why, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
+      choose_text: why, asked_again: asked.has(o.id),
     };
   });
+}
+
+/** For these offers of one crew, by id: "5+ homes fit this offer", or nothing. Only while an offer runs. */
+async function fitting(offers, requests, rows, keys) {
+  const fits = require('./fits');
+  const out = new Map();
+  for (const offer of offers.filter(isLive)) {
+    const request = requests.find((r) => String(r.id) === String(offer.request_id));
+    if (!request) continue; // eslint-disable-line no-continue
+    const place = { ...placeOf(offer, request), service: request.service, price_options: offer.price_options };
+    const minutes = Math.round((Date.parse(`2000-01-01T${rules.hhmm(offer.window_end)}Z`) - Date.parse(`2000-01-01T${rules.hhmm(offer.window_start)}Z`)) / 60000);
+    // eslint-disable-next-line no-await-in-loop -- three streets at most have one
+    const { text } = await fits.count(place, { requests: requests.filter((r) => r.service === request.service), rows, keys, room: fits.roomFor(offer.capacity, minutes, offer.minutes_per_home) });
+    if (text) out.set(String(offer.id), `${text} fit this offer`);
+  }
+  return out;
 }
 
 /** An offer as its own crew reads it. */
@@ -196,9 +220,7 @@ async function send(requestId, userId, body = {}) {
   const businessUserId = String(body.business_id || '');
   await days.editorOf(businessUserId, userId);
   const ready = await store.readiness(businessUserId);
-  if (!ready.ready || !ready.documents_verified) {
-    throw refuse('BUSINESS_NOT_READY', 'Publish your page, set up payouts and have your documents checked before you send an offer.', { missing: [...ready.missing, ...(ready.documents_verified ? [] : ['verify_documents'])] });
-  }
+  if (!ready.can_offer) throw refuse('BUSINESS_NOT_READY', ready.offer_text, { missing: ready.offer_missing });
   const request = await requests.forCrew(requestId, businessUserId);
   const hours = body.hours == null ? OFFER_HOURS.usual : Number(body.hours);
   if (!Number.isInteger(hours) || hours < OFFER_HOURS.min || hours > OFFER_HOURS.usual) throw invalid(`An offer lasts ${OFFER_HOURS.min} to ${OFFER_HOURS.usual} hours.`, 'hours');
@@ -215,6 +237,7 @@ async function send(requestId, userId, body = {}) {
   if (!fits(wanted, request.timezone, latest)) throw refuse('TOO_LITTLE_TIME', `Pick ${rules.formatDay(earliest(request, commitment, latest))} or later. That covers the offer, your calendar check and the time homes need to book.`,
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
   const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
+  days.mustSayTax(form, 'offer');
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
   const row = Object.fromEntries(['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'tax_rate_bp', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note'].map((key) => [key, form[key]]));
   // An offer whose time passed is no longer live, whatever the clock's last run says.
@@ -223,7 +246,7 @@ async function send(requestId, userId, body = {}) {
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
     price_options: await days.withUsualPrices(businessUserId, form.price_options), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
-  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
   await tellHomes(request, offer, 'sent').catch((err) => logger.warn('crewDay.offer_not_told', { offerId: offer.id, error: err.message }));
   return forItsCrew(offer, request);
 }
@@ -293,6 +316,7 @@ async function choose(offerId, userId) {
     throw refuse('STARTER_FIRST', `The home that asked chooses first. From ${rules.formatDeadline(neighborsFrom(offer).toISOString(), request.timezone)} any interested home can.`);
   }
   await paidRoutes.mustBeOpen('household');
+  pilot.mustTake('household', dayOf(offer, request));
   const by = confirmBy(new Date(), request.timezone);
   if (!fits(offer, request.timezone, by)) throw tooLittle(offer, request.timezone, by);
   await end({ request: request.id });
@@ -359,12 +383,13 @@ async function check(offer, request) {
 /** GET /offers/:id/calendar: the crew's own day beside this trip, read now. */
 async function calendar(offerId, userId) {
   const { offer, request } = await forCrew(offerId, userId);
-  const { jobs, clash, late } = await check(offer, request);
+  const [{ jobs, clash, late }, view] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
+  const paid = pilot.within(view, 'crew', dayOf(offer, request));
   const left = Math.max(0, Math.floor(hoursToBook(offer, request.timezone, DateTime.now())));
   const status = standing(offer);
   const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
-    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
-  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late, text };
+    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
+  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && paid.open, text };
 }
 
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
@@ -376,6 +401,7 @@ async function confirm(offerId, userId, body = {}) {
   if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   await paidRoutes.mustBeOpen('crew');
+  pilot.mustTake('crew', dayOf(offer, request));
   const taken = await move(offer, ['chosen'], { status: 'opened' }, (q) => q.gt('confirm_by', nowIso()));
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;
@@ -394,11 +420,22 @@ async function confirm(offerId, userId, body = {}) {
   return day.id;
 }
 
-/** The day an offer becomes: a draft tied to the request first, then opened like any other. */
+/** Whether its crew said that this offer's work isn't taxed. One sent before that was asked says nothing, and nobody says it for the crew. */
+const saidNotTaxed = async (offer) => (await untaxedOf([offer])).has(offer.id);
+/** The ids of those offers. */
+async function untaxedOf(offers) {
+  const some = offers.filter((offer) => !(offer.tax_rate_bp > 0));
+  const { data, error } = some.length ? await supabaseAdmin.from('CrewDayEvent').select('data').in('crew_day_id', [...new Set(some.map((offer) => offer.request_id))]).eq('kind', 'offer_sent').eq('data->>not_taxed', 'true').limit(1000) : { data: [] };
+  if (error) throw store.unavailable('offer_tax', error);
+  const said = new Set((data || []).map((e) => e.data.offer_id));
+  return new Set(some.map((offer) => offer.id).filter((id) => said.has(id)));
+}
+
+/** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
 async function openFrom(offer, request, userId, { discoverable = false } = {}) {
   const start = startsAt(offer, request.timezone);
   const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
-    capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp,
+    capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp, not_taxed: await saidNotTaxed(offer),
     decide_by: offer.commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, price_options: offer.price_options, add_ons: offer.add_ons, included: offer.included, excluded: offer.excluded,
     outside_only: offer.outside_only, prep_note: offer.prep_note, rain_date: offer.rain_date, show_count: offer.commitment === 'conditional', discoverable: discoverable === true });
   const { data: tied, error } = await supabaseAdmin.from('CrewDay').update({ fulfilled_by: draft.id, updated_at: nowIso() }).eq('id', request.id).eq('status', 'requested').is('fulfilled_by', null).select('id').maybeSingle();
@@ -407,7 +444,7 @@ async function openFrom(offer, request, userId, { discoverable = false } = {}) {
     throw error ? store.unavailable('offer_tie', error) : refuse('REQUEST_CLOSED', 'This street already has its day, or took its request back.');
   }
   try {
-    return await days.openDay(draft.id, userId);
+    return await days.openDay(draft.id, userId, {}, { asSent: true });
   } catch (err) {
     await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);
     await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');
@@ -507,4 +544,4 @@ async function run() {
   return result;
 }
 
-module.exports = { firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };
+module.exports = { fitting, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };

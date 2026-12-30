@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Ban, EyeOff, Share2 } from 'lucide-react';
+import { ArrowLeft, Ban, ChevronRight, Clock, EyeOff, Share2 } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import HomeFit, { fitText } from './HomeFit';
+import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
@@ -45,6 +45,13 @@ export function CountMeIn({ request, open, onClose, onDone }: { request: crewDay
     </BottomSheet>
   );
 }
+
+/** A home's own answers to "nothing fits yet", each a change of its request. */
+const CHANGES: Record<string, { label: string; data: Parameters<typeof crewDays.changeRequest>[1]; done: string }> = {
+  months: { label: 'Open it', data: { months: ['any'] }, done: 'Saved. Any month suits you now.' },
+  neighbors: { label: 'Allow it', data: { neighbors: true }, done: 'Neighbors can count themselves in now.' },
+  ask_others: { label: 'Ask them', data: { ask_others: true }, done: 'Other local crews hear about your street now.' },
+};
 
 /** One request, as its home, a neighbor who joined or one who could sees it: where it stands, the offers, and what they may do. */
 export default function RequestPage({ id, onBack }: { id: string; onBack: () => void }) {
@@ -126,6 +133,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
 
   const { request } = page;
   const can = request.can ?? {};
+  // What else a home can do while nothing fits: each is a change of its own request, or an open day.
+  const others = (request.alternatives ?? []).filter((one) => (one.key === 'day' ? Boolean(one.code) : page.role === 'starter' && one.key in CHANGES));
   const offers = request.offers ?? [];
   const live = offers.filter((offer) => offer.status !== 'expired');
   const checking = offers.find((offer) => offer.status === 'chosen');
@@ -142,14 +151,21 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={request.status_text} body={request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
-          {request.offer && <Link href={`/crew-day/${request.offer.code}`} className={primaryButton}>Check my price</Link>}
+          {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
           {(can.ask_others || can.still_right || can.renew) && (
             <div className="space-y-2.5">
-              {can.ask_others && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('others', () => crewDays.changeRequest(id, { ask_others: true }), 'Other local crews hear about your street now.')}><Busy on={busy === 'others'}>Ask other crews too</Busy></button>}
+              {can.ask_others && !others.some((one) => one.key === 'ask_others') && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('others', () => crewDays.changeRequest(id, { ask_others: true }), 'Other local crews hear about your street now.')}><Busy on={busy === 'others'}>Ask other crews too</Busy></button>}
               {can.still_right && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('right', () => crewDays.changeRequest(id, { still_right: true }), 'Thanks. Crews see your request now.')}><Busy on={busy === 'right'}>Yes, still right</Busy></button>}
               {can.renew && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('renew', () => crewDays.changeRequest(id, { renew: true }), 'It stays open.')}><Busy on={busy === 'renew'}>Keep it open</Busy></button>}
             </div>
           )}
+          {others.length > 0 && (
+            <Card title={offers.length ? 'None of them fits you?' : 'Other ways to get it done'}><ul className="-mx-2 divide-y divide-app-border-subtle">{others.map((one) => {
+              const inside = <><span className="min-w-0 flex-1"><span className="block text-[0.9375rem] font-semibold leading-6 text-app-text">{one.title}</span><span className="block text-sm leading-5 text-app-text-secondary">{one.text}</span></span>{one.key === 'day' ? <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /> : <span className="flex-none text-sm font-semibold text-app-link"><Busy on={busy === one.key}>{CHANGES[one.key].label}</Busy></span>}</>;
+              const look = 'flex min-h-14 w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500';
+              return <li key={`${one.key}${one.code ?? ''}`}>{one.key === 'day' ? <Link href={`/crew-day/${one.code}?via=request`} className={look}>{inside}</Link> : <button type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(one.key, () => crewDays.changeRequest(id, CHANGES[one.key].data), CHANGES[one.key].done)}>{inside}</button>}</li>; })}</ul></Card>
+          )}
+          {request.next_word && <p className="flex items-start gap-2 px-1 text-sm leading-5 text-app-text-strong"><Clock className="mt-0.5 h-4 w-4 flex-none text-app-text-muted" aria-hidden />{request.next_word.text}</p>}
           {offers.length > 0 && (
             <section className="space-y-3" aria-labelledby="crew-day-offers">
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
@@ -172,6 +188,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
             </div></Card>
           )}
           {page.role === 'joined' && request.homes_text && <Card title="Nearby"><p className="text-sm leading-5 text-app-text-strong">{request.homes_text} near {request.street_label} are interested. You never see which, and they never see yours.</p></Card>}
+          {page.role === 'starter' && request.fit && <Answers service={request.service} fit={request.fit} />}
           {page.role === 'starter' && asking && <button type="button" className={secondaryButton} onClick={() => { setFit(request.fit ?? {}); setMonths(request.months); setProblem(''); setSheet('details'); }}>Change my answers</button>}
           {(can.withdraw || can.leave) && <button type="button" className={`${quietButton} w-full`} onClick={() => { setProblem(''); setSheet('leave'); }}>{can.leave ? "I'm not interested any more" : 'Take back my request'}</button>}
         </div>

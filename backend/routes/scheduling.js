@@ -37,7 +37,8 @@ const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPr
 const packages = require('../services/scheduling/packageService');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
-const { readAllRows } = require('../services/businessMoney/shared');
+const { readAllRows, readByIds } = require('../services/businessMoney/shared');
+const { getActiveMembership, getRoleRank } = require('../utils/businessPermissions');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
@@ -719,6 +720,47 @@ router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => 
 
 // What the reports count of a booking: when, what and how it ended (`GET /bookings?report=1`).
 const REPORT_COLUMNS = 'id, event_type_id, resource_id, status, start_at, end_at';
+// A calendar reader can count a seat without seeing the guest. Only current
+// staff actually going to a confirmed visit need its destination. Never spread
+// a Booking into this view: snapshots, intake answers and contact fields are private.
+async function teamCalendar(rows, businessId, userId) {
+  const calendar = rows.map(({ id, event_type_id, resource_id, status, start_at, end_at }) => ({
+    id, event_type_id, resource_id, status, start_at, end_at, owner_type: 'business', owner_id: businessId,
+  }));
+  const activeStaff = async () => {
+    const seat = await getActiveMembership(businessId, userId, { throwOnError: true });
+    return getRoleRank(seat?.role_base) >= getRoleRank('staff');
+  };
+  const visits = rows.filter((b) => b.status === 'confirmed' && !b.cohost_of_booking_id);
+  if (!visits.length || !(await activeStaff())) return calendar;
+  const assigned = () => supabaseAdmin.from('Booking').select('id, cohost_of_booking_id, event_type_id, start_at, end_at')
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('host_user_id', userId).eq('status', 'confirmed');
+  const [mine, copies] = await Promise.all([
+    readByIds(visits.filter((b) => b.host_user_id === userId).map((b) => b.id),
+      (ids) => assigned().is('cohost_of_booking_id', null).in('id', ids)),
+    readByIds(visits.map((b) => b.id), (ids) => assigned().in('cohost_of_booking_id', ids)),
+  ]);
+  const claims = new Map([...mine, ...copies].map((c) => [c.cohost_of_booking_id || c.id, c]));
+  const going = visits.filter((b) => {
+    const claim = claims.get(b.id);
+    return claim && claim.event_type_id === b.event_type_id && claim.start_at === b.start_at && claim.end_at === b.end_at;
+  });
+  if (!going.length) return calendar;
+  // A quote's private title in policy_snapshot is not the service name.
+  const descriptions = await describeBookings(going.map((b) => ({ ...b, policy_snapshot: null })), { viewer: 'business' });
+  if (!(await activeStaff())) return calendar;
+  const stops = new Map(going.map((b) => [b.id, b]));
+  const now = Date.now();
+  return calendar.map((row) => {
+    const stop = stops.get(row.id);
+    if (!stop) return row;
+    const { service_name, where_text } = descriptions.get(row.id) || {};
+    // A visit may still be marked confirmed after it ends. Only the service name is needed then.
+    if (!(Date.parse(stop.end_at) > now)) return { ...row, service_name };
+    return { ...row, service_name, location_mode: stop.location_mode, where_text };
+  });
+}
+
 router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   const { ownerType, ownerId } = req.scheduling;
   const status = req.query.status;
@@ -731,6 +773,11 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   }
   if (req.query.from && !Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
   if (req.query.to && !Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
+  res.set('Cache-Control', 'private, no-store');
+  const manages = ownerType !== 'business' || await canManageOwner(ownerType, ownerId, req.user.id, 'edit');
+  // Apply this before every query, including reports. The number of matches
+  // alone would let someone discover whether a particular guest had booked.
+  if (!manages && String(req.query.q || '').trim()) return res.status(403).json({ error: 'FORBIDDEN' });
   const asked = (columns, options) => {
     // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
     // already in this owner-scoped list — including them would show one meeting N times.
@@ -753,19 +800,28 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   // A report counts what it is given: every booking of the window, never the newest 200 of them.
   if (req.query.report === '1') {
     const rows = await readAllRows((from, to) => asked(REPORT_COLUMNS, { count: 'exact' }).order('id').range(from, to));
+    await assertCanManageOwner(ownerType, ownerId, req.user.id, manages ? 'edit' : 'view');
     return res.json({ bookings: rows });
   }
-  const [{ data, error }, runsBookings] = await Promise.all([
-    asked('*').limit(200),
-    ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
-  ]);
+  const { data, error } = await asked('*').limit(200);
   if (error) throw error;
-  const bookings = await forTeam(data || [], req.user.id, runsBookings);
-  if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
+  const bookings = data || [];
+  if (ownerType !== 'business') return res.json({ bookings });
+  if (!manages) {
+    const waiting = status === 'pending' && schedulingOn() ? await waitingToBePaid(bookings) : new Set();
+    const calendar = await teamCalendar(bookings.filter((b) => !waiting.has(b.id)), ownerId, req.user.id);
+    await assertCanManageOwner(ownerType, ownerId, req.user.id, 'view');
+    return res.json({ bookings: calendar });
+  }
+  if (!schedulingOn()) {
+    await assertCanManageOwner(ownerType, ownerId, req.user.id, 'edit');
+    return res.json({ bookings });
+  }
   // The pending list is what needs the business's yes: not a booking still waiting to be paid for.
   const [money, described, waiting] = await Promise.all([
     moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' }), status === 'pending' ? waitingToBePaid(bookings) : new Set(),
   ]);
+  await assertCanManageOwner(ownerType, ownerId, req.user.id, 'edit');
   res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
@@ -789,6 +845,7 @@ async function loadOwnedBooking(req, level = 'view') {
 }
 
 router.get('/bookings/:id', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   let booking;
   try {
     booking = await loadOwnedBooking(req);
@@ -833,6 +890,21 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       },
     });
   }
+  if (booking.owner_type === 'business' && !(await canManageOwner('business', booking.owner_id, req.user.id, 'edit'))) {
+    const canBill = schedulingOn() && await canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage');
+    const canReadMoney = canBill || (schedulingOn() && await canManageOwner('business', booking.owner_id, req.user.id, 'finance.view'));
+    const money = canReadMoney ? (await moneyShown([booking], 'business')).get(booking.id) || null : null;
+    const payLink = canBill ? await payLinkFor(booking, money, null) : null;
+    const [row] = await teamCalendar([booking], booking.owner_id, req.user.id);
+    const level = canBill ? 'finance.manage' : canReadMoney ? 'finance.view' : 'view';
+    await assertCanManageOwner('business', booking.owner_id, req.user.id, level);
+    return res.json({
+      booking: row, attendees: [], eventType: null,
+      where_text: row.where_text || null, service_name: row.service_name || null,
+      ...(canReadMoney ? { money, pay_link: payLink } : {}),
+      actions: { ...bookingActions(booking, { canChange: false }), collect_balance: canBill && canCollect(booking, money), pay_link: Boolean(payLink) },
+    });
+  }
   const business = booking.owner_type === 'business' && schedulingOn();
   // A cancelled one's refund as it stands, read only (Stripe isn't asked), so "Try again" is there after a reload too.
   // One that can't be read now leaves it out (null) and the booking still opens.
@@ -864,7 +936,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     business && canChange ? teamPeople(booking, candidates) : null,
   ]);
   const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others: candidates.length > 0 }) : null;
-  res.json({
+  const result = {
     booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
       money: owed,
@@ -880,7 +952,12 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       cancel_text: actions.cancel || actions.decline ? cancelling : null,
       ...(team || {}),
     } : {}),
-  });
+  };
+  if (booking.owner_type === 'business') {
+    await assertCanManageOwner('business', booking.owner_id, req.user.id, 'edit');
+    if (canBill) await assertCanManageOwner('business', booking.owner_id, req.user.id, 'finance.manage');
+  }
+  res.json(result);
 }));
 
 /**
@@ -1839,6 +1916,14 @@ router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (
   res.json({ manageToken });
 }));
 
+// Read only: the customer's own cancelled visit, never an invitation or a reservation.
+router.get('/my-bookings/:id/same-provider', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (req.params.homeId || Joi.string().uuid().validate(req.params.id).error) return res.json({ option: null });
+  const option = await bookingService.sameProviderFor(req.user.id, req.params.id);
+  res.json({ option });
+}));
+
 // Their yes or no to the new time the business suggested (14-ordering-contract.md, section 9). Every answer carries the
 // booking as it stands, a refusal too.
 router.post('/my-bookings/:id/new-time', requireSchedulingOn, validate(Joi.object({ start_at: Joi.string().isoDate().required(), accept: Joi.boolean().required() })), asyncHandler(async (req, res) => {
@@ -1967,12 +2052,17 @@ router.post('/connected-calendars/connect', asyncHandler(async (req, res) => {
 // ============================================================
 router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req);
-  const { data, error } = await supabaseAdmin.from('SchedulingWaitlist').select('*')
-    .eq('event_type_id', et.id).eq('status', 'waiting')
-    .or(`desired_to.is.null,desired_to.gt.${new Date().toISOString()}`).order('created_at');
-  if (error) throw error;
-  res.json({ waitlist: data || [] });
+  const now = new Date().toISOString();
+  const manages = await canManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const columns = manages ? '*' : 'id, event_type_id, status, created_at, desired_from, desired_to';
+  const waitlist = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist').select(columns, { count: 'exact' })
+    .eq('event_type_id', et.id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).eq('status', 'waiting')
+    .or(`desired_to.is.null,desired_to.gt.${now}`).order('created_at').order('id').range(from, to));
+  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, manages ? 'edit' : 'view');
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ waitlist });
 }));
+
 router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (req, res) => {
   const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
   if (readError) throw readError;
@@ -2105,14 +2195,19 @@ router.get('/team-availability', withOwner('view'), asyncHandler(async (req, res
   if (req.scheduling.ownerType !== 'business') return res.status(400).json({ error: 'BUSINESS_ONLY' });
   const { from, to } = req.query;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
-  const { data: team } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', req.scheduling.ownerId).eq('is_active', true);
-  const memberIds = [...new Set((team || []).map((m) => m.user_id))];
+  const team = await readAllRows((start, end) => supabaseAdmin.from('BusinessTeam')
+    .select('user_id', { count: 'exact' }).eq('business_user_id', req.scheduling.ownerId)
+    .eq('is_active', true).neq('role_base', 'viewer').order('id').range(start, end));
+  const memberIds = [...new Set(team.map((m) => m.user_id))];
   const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', availability_source: 'hybrid' };
   const freeByMember = {};
   for (const id of memberIds) {
-    freeByMember[id] = await availabilityService.computeSlots({
+    const slots = await availabilityService.computeSlots({
       ownerType: 'business', ownerId: req.scheduling.ownerId, hostUserId: id, eventType: probe, from, to, viewerTimezone: req.query.tz,
     });
+    // A removed host can fall back to the owner's opening hours during this read.
+    // Only show times that can actually be assigned to this team member.
+    freeByMember[id] = slots.filter((slot) => slot.eligibleHosts.includes(id));
   }
   res.json({ members: memberIds, freeByMember });
 }));

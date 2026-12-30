@@ -21,6 +21,7 @@ const rules = require('./rules');
 const store = require('./store');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const RAIN_WITHIN_DAYS = 14;
@@ -58,7 +59,7 @@ function optionId(prefix) {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-function parseOptions(list, existing = []) {
+function parseOptions(list, existing = [], service = null) {
   if (!Array.isArray(list) || list.length < 1 || list.length > 6) {
     throw invalid('Add one to six price options.', 'price_options');
   }
@@ -68,12 +69,16 @@ function parseOptions(list, existing = []) {
     const label = text(raw?.label, { field: `price_options.${i}.label`, label: 'Each option', min: 1, max: 60 });
     const needsLook = Boolean(raw?.needs_look);
     const id = raw?.id && known.has(raw.id) && !seen.has(raw.id) ? raw.id : optionId('opt');
+    // Which homes it is for. An older app doesn't send it: what was said before stays while the option keeps its name.
+    const before = existing.find((o) => o.id === id && o.label === label)?.takes;
+    const takes = needsLook ? null : raw?.takes === undefined ? before : require('./fits').takesFrom(raw.takes, service, `price_options.${i}.takes`);
     seen.add(id);
     return {
       id,
       label,
       price_cents: needsLook ? null : money(raw?.price_cents, { field: `price_options.${i}.price_cents`, label: label }),
       needs_look: needsLook,
+      ...(takes ? { takes } : {}),
       ...(!needsLook && raw?.usual_item_id ? { usual_item_id: String(raw.usual_item_id) } : {}),
     };
   });
@@ -228,7 +233,10 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     }
   }
   const rainDate = parseRainDate(input.rain_date !== undefined ? input.rain_date : base.pilot?.rain_date, serviceDate, windowStart, windowEnd);
-  const priceOptions = parseOptions(pick('price_options'), base.price_options || []);
+  const taxRate = pick('tax_rate_bp') == null ? 0 : integer(pick('tax_rate_bp'), { field: 'tax_rate_bp', label: 'The sales tax', min: 0, max: 1500 });
+  const notTaxed = input.not_taxed !== undefined ? input.not_taxed === true : base.pilot?.not_taxed === true;
+  if (input.not_taxed === true && taxRate > 0) throw invalid('Enter the sales tax, or say that this work isn\'t taxed. Not both.', 'tax_rate_bp');
+  const priceOptions = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
   const addOns = parseAddOns(pick('add_ons'), base.add_ons || []);
   const title = input.title !== undefined
     ? (text(input.title, { field: 'title', label: 'The title', min: 1, max: 80 }))
@@ -257,15 +265,36 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     minutes_per_home: minutesPerHome,
     busy,
     reply_hours: pick('reply_hours') == null ? 24 : integer(pick('reply_hours'), { field: 'reply_hours', label: 'The hours you take to answer', min: 1, max: 72 }),
-    tax_rate_bp: pick('tax_rate_bp') == null ? 0 : integer(pick('tax_rate_bp'), { field: 'tax_rate_bp', label: 'The sales tax', min: 0, max: 1500 }),
+    tax_rate_bp: taxRate,
     included: parseLines(pick('included'), { field: 'included', max: 6, words: 'six things the crew does' }),
     excluded: parseLines(pick('excluded'), { field: 'excluded', max: 4, words: 'four things that are extra' }),
     outside_only: pick('outside_only') === undefined || pick('outside_only') === null ? true : Boolean(pick('outside_only')),
     prep_note: text(pick('prep_note'), { field: 'prep_note', label: 'The note for households', max: 500 }),
     price_options: priceOptions,
     add_ons: addOns,
-    pilot: { ...(base.pilot || {}), rain_date: rainDate },
+    // `not_taxed`: the crew's own word that this work isn't taxed. A rate of 0 alone says nothing.
+    pilot: { ...(base.pilot || {}), rain_date: rainDate, not_taxed: notTaxed && taxRate === 0 },
   };
+}
+
+/** Whether the crew said how its work is taxed: a rate inside its prices, or its own word that there is none. Pantopus never decides it. */
+const taxSaid = (day) => day.tax_rate_bp > 0 || day.pilot?.not_taxed === true;
+const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed. You report and pay it.';
+// What to do in an app made before the choice: it shows these words as they are.
+const ELSEWHERE = {
+  day: 'save the day as a draft here, then open it on pantopus.com, in your business under Crew Days',
+  draft: 'open this day on pantopus.com, in your business under Crew Days',
+  offer: 'send the offer from pantopus.com, in your business under Crew Days',
+};
+/** Before homes can see it. */
+function mustSayTax(day, what) {
+  if (!taxSaid(day)) throw invalid(`${TAX_NEEDED} If this app doesn't have that choice, ${ELSEWHERE[what]}.`, 'tax_rate_bp');
+}
+/** The same in words, for the crew. */
+function taxText(day) {
+  if (day.tax_rate_bp > 0) return `Sales tax of ${day.tax_rate_bp / 100}% is inside your prices. You report and pay it.`;
+  if (day.pilot?.not_taxed) return 'You said that this work isn\'t taxed.';
+  return ['draft', 'declined', 'awaiting_crew'].includes(day.status) ? TAX_NEEDED : 'No sales tax is set. You report and pay it.';
 }
 
 // ── Access ─────────────────────────────────────────────────────
@@ -321,7 +350,7 @@ async function withUsualPrices(businessUserId, options) {
 }
 
 const FORM_FIELDS = ['service', 'title', 'street_label', 'city', 'state', 'center', 'radius_m', 'service_date', 'window_start', 'window_end', 'capacity',
-  'booking_closes_at', 'commitment', 'min_homes', 'decide_by', 'show_count', 'discoverable', 'minutes_per_home', 'busy', 'reply_hours', 'tax_rate_bp',
+  'booking_closes_at', 'commitment', 'min_homes', 'decide_by', 'show_count', 'discoverable', 'minutes_per_home', 'busy', 'reply_hours', 'tax_rate_bp', 'not_taxed',
   'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons', 'rain_date'];
 // An open day keeps its place, date and window (it moves only by offering new dates) and how it is decided; homes that
 // reserved keep their prices whatever the list says.
@@ -364,11 +393,13 @@ async function update(day, fields, statuses = [day.status]) {
 }
 
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
+  pilot.mustTake('crew', day);
   parseForm({}, day); // still ahead, with booking open long enough
+  if (!reviewed && !asSent) mustSayTax(day, 'draft');
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
@@ -377,9 +408,9 @@ async function open(day, userId, { reviewed = false } = {}) {
     return waiting;
   }
   const guaranteed = day.commitment === 'guaranteed';
-  const opened = await update(day, { status: 'open', submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
+  const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(day), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
     price_options: await withUsualPrices(day.business_user_id, day.price_options) });
-  await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', visibleTo: 'both' });
+  await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
   return opened;
 }
@@ -406,15 +437,22 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
     const previous = await store.getDay(body.repeat_of, { kind: 'offer' });
     if (!previous || previous.business_user_id !== businessUserId) throw invalid("We couldn't find the Crew Day to repeat.", 'repeat_of');
     repeatOf = previous.id;
+    // Said for the day it repeats, about the same work: it still holds.
+    if (previous.pilot?.not_taxed && previous.service === form.service && !form.tax_rate_bp && body.not_taxed === undefined) form.pilot.not_taxed = true;
+  }
+  // While paid routes are closed, or closed for this crew, the day stays the draft it is.
+  const opens = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  if (opens) {
+    pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
+    mustSayTax(form, 'day');
   }
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
-  if (request) await require('./requests').link(request, day);
+  if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
-  // While paid routes are closed the day stays the draft it is.
-  return body.open && !operatorId && (await paidRoutes.view('crew')).open ? open(day, userId) : day;
+  return opens ? open(day, userId) : day;
 }
 
 /** Only people on the business's team can be put on a route. */
@@ -457,7 +495,7 @@ async function edit(dayId, userId, body = {}) {
     form.price_options = await withUsualPrices(day.business_user_id, form.price_options);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
-      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], pilot: ['rain_date'] };
+      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
   }
   const updated = await update(day, { ...changes, ...team });
@@ -466,13 +504,14 @@ async function edit(dayId, userId, body = {}) {
   return updated;
 }
 
-/** POST /:id/open: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. */
-async function openDay(dayId, userId) {
-  const day = await store.getDay(dayId);
+/** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. `asSent`: from an offer that homes chose. */
+async function openDay(dayId, userId, body = {}, { asSent = false } = {}) {
+  let day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
-  return open(day, userId);
+  if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
+  return open(day, userId, { asSent });
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */
@@ -550,7 +589,7 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
   const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
   const row = {
-    business_user_id: businessUserId, service, price_options: await withUsualPrices(businessUserId, parseOptions(body.price_options)), add_ons: parseAddOns(body.add_ons),
+    business_user_id: businessUserId, service, price_options: await withUsualPrices(businessUserId, parseOptions(body.price_options, [], service)), add_ons: parseAddOns(body.add_ons),
     included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
     outside_only: body.outside_only == null ? true : Boolean(body.outside_only), prep_note: text(body.prep_note, { field: 'prep_note', label: 'The note for households', max: 500 }),
     tax_rate_bp: number('tax_rate_bp', 'The sales tax', { min: 0, max: 1500 }) || 0, capacity: number('capacity', 'How many homes you can take', rules.CAPACITY), radius_m: number('radius_m', 'The reach in meters', rules.RADIUS_M),
@@ -581,6 +620,18 @@ async function jobsOn(businessUserId, userId, date) {
   return jobsFor(businessUserId, date);
 }
 
+/** Visits away from their day's own date, as jobs: homes of one day that share a time are one job. */
+function movedJobs(rows) {
+  const jobs = new Map();
+  for (const { id, day, window_start: from, window_end: to } of rows) {
+    const [start, end] = [rules.hhmm(from), rules.hhmm(to)];
+    const key = `${day.id} ${start} ${end}`;
+    if (jobs.has(key)) jobs.get(key).homes += 1;
+    else jobs.set(key, { id, what: day.title, start, end, crew_day_id: day.id, homes: 1 });
+  }
+  return [...jobs.values()];
+}
+
 async function jobsFor(businessUserId, date) {
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('primary_location_id').eq('business_user_id', businessUserId).maybeSingle();
   const { data: place } = profile?.primary_location_id
@@ -588,15 +639,18 @@ async function jobsFor(businessUserId, date) {
   const zone = place?.timezone && DateTime.now().setZone(place.timezone).isValid ? place.timezone : rules.DEFAULT_TIMEZONE;
   const from = DateTime.fromISO(date, { zone });
   const [start, end] = [from.toUTC().toISO(), from.plus({ days: 1 }).toUTC().toISO()];
-  const [bookings, asked, days] = await Promise.all([
+  const [bookings, asked, days, moved] = await Promise.all([
     supabaseAdmin.from('Booking').select('id, start_at, end_at').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .lt('start_at', end).gt('end_at', start).order('start_at').limit(100),
     supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
       .lt('scheduled_start_at', end).gt('scheduled_end_at', start).order('scheduled_start_at').limit(100),
     supabaseAdmin.from('CrewDay').select('id, title, window_start, window_end').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
       .eq('service_date', date).order('window_start').limit(100),
+    // Visits that moved here from their Crew Day's own date.
+    supabaseAdmin.from('CrewDayBooking').select('id, window_start, window_end, day:crew_day_id!inner(id, title, service_date, business_user_id)').eq('day.business_user_id', businessUserId)
+      .eq('service_date', date).in('status', ['booked', 'on_the_way']).order('window_start').order('id').limit(100),
   ]);
-  for (const result of [bookings, asked, days]) if (result.error) throw store.unavailable('jobs', result.error);
+  for (const result of [bookings, asked, days, moved]) if (result.error) throw store.unavailable('jobs', result.error);
   const local = (iso, edge) => {
     const at = DateTime.fromISO(iso).setZone(zone);
     return at.toISODate() === date ? at.toFormat('HH:mm') : edge;
@@ -605,15 +659,15 @@ async function jobsFor(businessUserId, date) {
     ...bookings.data.map((b) => ({ id: b.id, what: 'Booking', start: local(b.start_at, '00:00'), end: local(b.end_at, '23:59') })),
     ...asked.data.map((d) => ({ id: d.id, what: 'Accepted request', start: local(d.scheduled_start_at, '00:00'), end: local(d.scheduled_end_at, '23:59') })),
     ...days.data.map((d) => ({ id: d.id, what: d.title, start: rules.hhmm(d.window_start), end: rules.hhmm(d.window_end) })),
+    ...movedJobs(moved.data.filter((b) => b.day.service_date !== date)),
   ].filter((job) => job.end > job.start).sort((a, b) => a.start.localeCompare(b.start));
   return { date, timezone: zone, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
 }
 
 /** What the crew already has while a rain date would run, read now: [] when it is free. */
-async function rainClashes(day) {
-  const rain = day.pilot?.rain_date;
+async function rainClashes(day, rain = day.pilot?.rain_date) {
   if (!rain) return [];
-  return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
+  return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
 }
 
 /** The crew's own services with one clear price, to show a saving against. */
@@ -625,6 +679,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, editorOf, withUsualPrices, homesThatFit, templatesOf, saveTemplate, removeTemplate,
 };

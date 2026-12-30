@@ -16,6 +16,7 @@ const rules = require('./rules');
 const store = require('./store');
 const bookings = require('./bookings');
 const money = require('./money');
+const again = require('./again');
 const cards = require('./cards');
 const notices = require('./notices');
 const photos = require('./photos');
@@ -36,7 +37,7 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
 }
 
 /** What a case is called: one opened by a late report says so until its household adds words of its own. */
-const labelOf = (booking) => ((booking.proposal?.case?.stopped || booking.proposal?.case?.incident) && !booking.problem_note ? 'Work stopped' : booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
+const labelOf = (booking) => (booking.proposal?.case?.after_report && !booking.problem_note ? 'Being checked' : (booking.proposal?.case?.stopped || booking.proposal?.case?.incident) && !booking.problem_note ? 'Work stopped' : booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
   && !(booking.paid_at && Date.parse(booking.paid_at) < Date.now() - AFTER_CHARGE_DAYS * 24 * 60 * 60 * 1000);
 
@@ -89,12 +90,16 @@ function backOrSay(booking) {
   throw new CrewDayError(409, 'REFUND_PENDING', giveBack().text(booking, 'operator'));
 }
 
-async function settle(booking, day, operatorId, resolution, note, fields = {}) {
-  const now = booking.proposal?.case || {};
-  const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } };
+async function settle(booking, day, operatorId, resolution, note, { pay = null, ...fields } = {}) {
+  const own = await require('./caseFile').ownAppeal(booking, operatorId);
+  // A return visit agreed or made before this decision is over with it: an appeal starts anew, and nobody accepts the old one.
+  const now = require('./caseFile').withoutReturn(booking);
+  const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', decided: { by: operatorId, at: nowIso() }, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) }, ...(pay ? { pay: { ...again.payOf(booking), ...pay } } : {}) };
   const updated = await bookings.transition(booking, [booking.status], { proposal, problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(), ...fields },
   (q) => asRead(booking)(['done', 'payment_failed'].includes(booking.status) ? money.unclaimed('charge_claimed_at')(q) : q));
   await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'problem_resolved', data: { resolution, ...(note ? { note } : {}) }, visibleTo: 'both' });
+  // Allowed, and written down for staff.
+  if (own) await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'own_appeal', visibleTo: 'operator' });
   return updated;
 }
 
@@ -125,13 +130,16 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   const note = bookings.text(body.note, 1000);
   const tell = (after, line) => notices.problemUpdate(day, after, [line, note].filter(Boolean).join(' ')).catch(() => {});
   const open = booking.problem_status === 'open';
+  if (body.action === 'take') return require('./caseFile').take(booking, day, operatorId);
+  if (body.action === 'hand_over') return require('./caseFile').handOver(booking, day, operatorId, body);
   if (body.action === 'note') {
     if (!note) throw invalid('Write the note.', 'note');
     await store.addEvent({ day, booking, actorUserId: operatorId, actorRole: 'operator', kind: 'operator_note', data: { note }, visibleTo: 'both' });
     await tell(booking, null);
     return booking;
   }
-  if (!open && body.action !== 'refund') throw new CrewDayError(409, 'NO_OPEN_PROBLEM', 'This visit has no open problem.');
+  // An urgent stop that came too late can wait for an answer on a visit with no open problem.
+  if (!open && !['refund', 'clear'].includes(body.action)) throw new CrewDayError(409, 'NO_OPEN_PROBLEM', 'This visit has no open problem.');
   const accepting = booking.proposal?.case?.offer;
   if (open && accepting?.kind === 'lower_price' && accepting.status === 'accepted' && Date.parse(accepting.answered_at) > Date.now() - ACCEPTING_MS) {
     throw new CrewDayError(409, 'CHANGED', 'The household just accepted the crew\'s offer. Refresh to see how it settled.');
@@ -189,10 +197,10 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   const total = booking.price_cents - amount;
   if (total < 50) throw invalid('A card can\'t be charged less than $0.50. Take a little less off, or cancel the whole charge.', 'amount_cents');
   const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), charge_due_at: nowIso(),
+    // Nobody in the household said yes to this charge: it is asked, unless the hold they approved can be taken for less.
+    pay: again.mark(booking, total, { by: 'support' }),
     line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });
-  // Its holds were for more: they are let go, the extras' with them, and what is left is one charge.
-  await money.letGo(lowered);
-  const after = await money.charge(await bookings.loadBooking(lowered.id), { reason: 'lowered' });
+  const after = await money.chargeLower(lowered);
   await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` We charged ${rules.formatReceipt(total)} to ${cards.label(after)}.` : ''}`);
   return after;
 }

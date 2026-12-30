@@ -15,8 +15,12 @@ import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -47,9 +51,21 @@ class CrewDayBoardViewModel
 
         private var reach = CrewDayReachDto()
 
-        override suspend fun read(): NetworkResult<CrewDayDetailDto> = repository.day(dayId)
+        /** Homes whose stop is still on this phone. Once one arrives, the page is read again. */
+        val held: StateFlow<Set<String>> = reports.stops.map { it.keys }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-        fun openDay() = act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId) }
+        init {
+            viewModelScope.launch {
+                held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
+                    .collect { (_, arrived) -> if (arrived) refresh() }
+            }
+        }
+
+        override suspend fun read(): NetworkResult<CrewDayDetailDto> =
+            repository.day(dayId).also { if (it is NetworkResult.Success) reports.keepDay(dayId, it.data.mornings(businessId)) }
+
+        fun openDay(notTaxed: Boolean = false) =
+            act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
 
         fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
 
@@ -101,11 +117,16 @@ class CrewDayBoardViewModel
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
 
+        fun simple(
+            homeId: String,
+            key: String,
+        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
+
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(
             home: CrewDayHomeDto,
-            included: List<String>,
-        ) = reports.begin(home, businessId, home.agreedWork(included))
+            day: CrewDayDetailDto,
+        ) = reports.begin(home, businessId, home.agreedWork(day.included, day.addOns))
 
         /** A step at one home, then the day as it is after it. */
         private fun atHome(
