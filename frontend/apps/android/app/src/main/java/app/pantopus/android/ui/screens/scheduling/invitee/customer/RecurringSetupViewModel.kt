@@ -22,6 +22,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -163,6 +164,7 @@ class RecurringSetupViewModel
                     CreateRecurringRequest(
                         eventTypeId = loaded.eventTypeId,
                         sessions = sessions,
+                        clientRequestId = UUID.randomUUID().toString(),
                         inviteeTimezone = zone.id,
                     )
                 _submit.value =
