@@ -11,7 +11,7 @@
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { BookingSlot, PublicEventType, PublicBookingHost } from "@pantopus/types";
@@ -24,7 +24,7 @@ import {
   type Pillar,
 } from "@/components/scheduling";
 import WaitlistJoinSheet from "@/components/scheduling/bookings-extras/WaitlistJoinSheet";
-import { priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
+import { formatCents, priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
 import HostChoice from "@/components/scheduling/public/HostChoice";
 import { durationLabel, locationIcon } from "./discoveryUtils";
 import { fetchMe } from "@/lib/me";
@@ -51,6 +51,91 @@ function sameClock(a: string, b: string): boolean {
   }
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+// The link suggests a time, never a reservation. Read the ordinary public calendar
+// on arrival and again when the customer chooses to continue to the review.
+function LinkedOpening({ slug, eventType, start, minutes, tz, onReview }: {
+  slug: string;
+  eventType: PublicEventType;
+  start: string;
+  minutes: number;
+  tz: string;
+  onReview: (slot: BookingSlot, minutes: number) => void;
+}) {
+  const [phase, setPhase] = useState<"checking" | "available" | "reviewing" | "gone" | "error">("checking");
+  const at = Date.parse(start);
+  const end = at + minutes * 60_000;
+  const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(start)
+    && Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === start.slice(0, 19)
+    && Number.isInteger(minutes) && minutes >= 5 && minutes <= 1440
+    && (eventType.durations ?? [eventType.default_duration]).includes(minutes);
+
+  useEffect(() => {
+    if (!valid || (phase !== "checking" && phase !== "reviewing")) return;
+    let active = true;
+    // Include adjacent visits and their buffers, even for a non-default length.
+    const range: { from: string; to: string; tz: string; duration_min: number } = {
+      from: new Date(at - DAY_MS).toISOString(),
+      to: new Date(end + DAY_MS).toISOString(),
+      tz, duration_min: minutes,
+    };
+    publicBooking.getPublicSlots(slug, eventType.slug, range)
+      .then(({ eventType: current, slots, status }) => {
+        if (!active) return;
+        const match = slots.find((slot) => Date.parse(slot.start) === at && Date.parse(slot.end) === end);
+        if (!match || at <= Date.now() || status !== "active" || current.id !== eventType.id
+          || current.name !== eventType.name || current.currency !== eventType.currency
+          || current.price_cents !== eventType.price_cents || current.price_text !== eventType.price_text
+          || current.pay_text !== eventType.pay_text) {
+          setPhase("gone");
+        } else if (phase === "reviewing") {
+          onReview(match, minutes);
+        } else {
+          setPhase("available");
+        }
+      })
+      .catch(() => { if (active) setPhase("error"); });
+    return () => { active = false; };
+  }, [valid, phase, slug, eventType, at, end, minutes, tz, onReview]);
+
+  if (!valid || phase === "gone") {
+    return (
+      <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" role="status">
+        This opening is no longer available as shown. Nothing was booked or charged. Check other times below.
+      </p>
+    );
+  }
+  if (phase === "error") {
+    return (
+      <div className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
+        <p role="status">We couldn’t check this opening. Nothing was booked.</p>
+        <button type="button" className="min-h-11 font-semibold text-app-info" onClick={() => setPhase("checking")}>
+          Check again
+        </button>
+      </div>
+    );
+  }
+  if (phase === "checking") return <p role="status" className="text-sm text-app-text-secondary">Checking the opening…</p>;
+  const clock = new Intl.DateTimeFormat(undefined, {
+    timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit", timeZoneName: "short",
+  });
+  return (
+    <section className="space-y-2 rounded-2xl border border-app-border bg-app-surface p-4 text-sm text-app-text">
+      <h2 className="text-lg font-bold">A time opened</h2>
+      <p className="font-semibold">{clock.formatRange(new Date(at), new Date(end))}</p>
+      <p className="break-words">{eventType.name} · {durationLabel(minutes)}</p>
+      <p className="flex justify-between gap-2">Full price <strong>{eventType.price_text ?? formatCents(eventType.price_cents, eventType.currency)}</strong></p>
+      <p className="rounded-xl bg-app-info-bg p-3">Someone else may book this time first. Nothing is held while you review it.</p>
+      <button type="button" className="min-h-11 w-full rounded-xl bg-primary-600 px-4 font-semibold text-white disabled:opacity-60"
+        disabled={phase === "reviewing"} onClick={() => setPhase("reviewing")}>
+        {phase === "reviewing" ? "Checking the opening…" : "Review this opening"}
+      </button>
+    </section>
+  );
+}
+
 export default function PublicSlotPicker({
   slug,
   eventTypeSlug,
@@ -61,6 +146,13 @@ export default function PublicSlotPicker({
   requestedHost = null,
 }: PublicSlotPickerProps) {
   const router = useRouter();
+  const query = useSearchParams();
+  const openingLink = query?.has("opening") || query?.has("minutes");
+  const isolated = query?.getAll("opening").length === 1 && query.getAll("minutes").length === 1
+    && !["slot", "host", "coupon", "offer", "source", "start", "end", "duration"].some((key) => query.has(key));
+  const start = isolated ? query.get("opening") ?? "" : "";
+  const minutesText = isolated ? query.get("minutes") ?? "" : "";
+  const minutes = /^\d{1,4}$/.test(minutesText) ? Number(minutesText) : 0;
   const tk = pillarTokens(pillar);
   // What happens at a place goes by the clock there: somebody booking from far away arrives by that one. A call goes by
   // the visitor's own. Either can be changed in the picker.
@@ -166,22 +258,24 @@ export default function PublicSlotPicker({
     setHostId(id);
     setPicked(null);
     const here = new URL(window.location.href);
+    here.searchParams.delete("opening");
+    here.searchParams.delete("minutes");
     if (id) here.searchParams.set("host", id);
     else here.searchParams.delete("host");
     window.history.replaceState(window.history.state, "", here);
   };
 
-  const handlePick = (slot: BookingSlot) => {
+  const handlePick = useCallback((slot: BookingSlot, reviewedMinutes?: number) => {
+    // An ordinary calendar choice or host change wins over a late opening check.
+    if (reviewedMinutes !== undefined && (!onScreen.current || chosen.current !== null)) return;
     if (hostId && !slot.host_ids?.includes(hostId)) return;
     chosen.current = slot.start;
     setPicked(slot.start);
-    // Hand off to W6 (confirm). The route 404s until W6 merges — expected
-    // during parallel build.
     const params = new URLSearchParams({
       start: slot.start,
       end: slot.end,
       tz,
-      duration: String(eventType.default_duration),
+      duration: String(reviewedMinutes ?? eventType.default_duration),
     });
     if (hostId) params.set("host", hostId);
     // Opened from a mail coupon (Wave E): the coupon goes on to the checkout.
@@ -195,7 +289,7 @@ export default function PublicSlotPicker({
     router.push(
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
-  };
+  }, [eventType.default_duration, eventTypeSlug, hostId, router, slug, tz]);
 
   // A link that already names a time (`?slot=<start>`, from Pantopus's MCP server: an outside AI assistant found the
   // time for the person). When that time is still offered it is chosen, the step a tap on it takes; the booking itself
@@ -205,6 +299,7 @@ export default function PublicSlotPicker({
     if (slotRead.current) return;
     slotRead.current = true;
     const here = new URL(window.location.href);
+    if (here.searchParams.has("opening") || here.searchParams.has("minutes")) return;
     const asked = here.searchParams.get("slot");
     if (!asked) return;
     // Taken out of the address, so coming back to this page shows the times instead of leaving again.
@@ -218,7 +313,6 @@ export default function PublicSlotPicker({
     if (!Number.isFinite(at) || at <= Date.now()) return;
     // A day on each side of the time, not the time alone: what blocks it may lie outside it (a booking beside it
     // with a buffer, the day's limit of bookings), and the server reads only what is in the range asked for.
-    const DAY_MS = 24 * 60 * 60_000;
     publicBooking
       .getPublicSlots(slug, eventTypeSlug, {
         from: new Date(at - DAY_MS).toISOString(),
@@ -240,6 +334,10 @@ export default function PublicSlotPicker({
 
   return (
     <div className="space-y-3">
+      {openingLink && !picked && (
+        <LinkedOpening key={JSON.stringify([slug, eventType.id, start, minutes, tz])}
+          slug={slug} eventType={eventType} start={start} minutes={minutes} tz={tz} onReview={handlePick} />
+      )}
       {hasCoupon ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" role="status" data-testid="booking-coupon-hint">
           Pick a time. Your coupon is taken off before you pay.
@@ -261,7 +359,7 @@ export default function PublicSlotPicker({
             {eventType.name}
           </p>
           <p className="mt-0.5 text-xs text-app-text-secondary">
-            {[dur, `with ${hostName}`].filter(Boolean).join(" · ")}
+            {[openingLink && "Calendar", dur, `with ${hostName}`].filter(Boolean).join(" · ")}
           </p>
           {eventType.where_text && (
             <p className="mt-0.5 break-words text-xs text-app-text-secondary">{eventType.where_text}</p>
