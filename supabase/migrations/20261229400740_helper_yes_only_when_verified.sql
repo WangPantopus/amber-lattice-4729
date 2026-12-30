@@ -20,7 +20,7 @@ BEGIN
  most := (r.config->'auto'->>'most_jobs')::integer;
  buffer := coalesce((SELECT (r.config->>'buffer_minutes')::integer WHERE r.config->>'buffer_minutes' ~ '^[0-9]{1,3}$'), 0);
  SELECT * INTO g FROM public."Gig" WHERE id = p_gig_id FOR UPDATE;
- IF NOT FOUND THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
+ IF NOT FOUND OR g.undo_expires_at > clock_timestamp() THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
  SELECT * INTO b FROM public."GigBid" WHERE gig_id = g.id AND user_id = r.user_id AND sent_by_rule = r.id AND status IN ('pending', 'countered', 'pending_payment', 'accepted') LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('bid', to_jsonb(b), 'reused', true); END IF;
  IF public.deal_yeses_standing(r.id) >= most THEN RETURN jsonb_build_object('error', 'FULL'); END IF;
