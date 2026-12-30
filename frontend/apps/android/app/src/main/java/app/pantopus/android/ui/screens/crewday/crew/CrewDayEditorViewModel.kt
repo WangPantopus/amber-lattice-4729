@@ -302,10 +302,12 @@ class CrewDayEditorViewModel
             _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
         }
 
+        /** The crew said how many homes: here, or when it saved the day. */
+        private val ownHomes: Boolean get() = dayId != null || kept.get<Boolean>(OWN_HOMES) == true
+
         /** A gap takes as many homes as fit in it, up to the usual number, until the crew picks a number itself. */
         private fun CrewDayEditorUi.fitted(): CrewDayEditorUi {
-            val own = dayId != null || kept.get<Boolean>(OWN_HOMES) == true
-            if (!fill || own || form.serviceDate.isEmpty()) return this
+            if (!fill || ownHomes || form.serviceDate.isEmpty()) return this
             val usual = kept.get<Int>(USUAL_HOMES) ?: form.capacity.also { kept[USUAL_HOMES] = it }
             return copy(form = form.copy(capacity = minOf(fits ?: return this, usual).coerceAtLeast(1)))
         }
@@ -472,9 +474,11 @@ class CrewDayEditorViewModel
 
         fun useTemplate(template: CrewDayTemplateDto) =
             ui {
-                val used = it.form.using(template)
                 template.capacity?.let { homes -> kept[USUAL_HOMES] = homes }
-                val form = if (fill && kept.get<Boolean>(OWN_HOMES) == true) used.copy(capacity = it.form.capacity) else used
+                val used = it.form.using(template)
+                // The crew's own number stays, and no template goes below the homes a trip needs.
+                val homes = if (ownHomes) it.form.capacity else maxOf(used.capacity, if (used.conditional) used.minHomes else 1)
+                val form = used.copy(capacity = homes)
                 it.copy(
                     form = form,
                     homes = form.priceOptions.map(::line),
