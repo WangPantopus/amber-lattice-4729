@@ -660,8 +660,8 @@ async function pages(list, userId) {
     const id = String(r.id);
     const starter = String(r.created_by) === String(userId);
     const own_ = rows.get(id).filter((row) => String(row.user_id) === String(userId));
-    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid });
-    const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], rows, keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
+    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid, starterKey: keys.get(id) });
+    const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];
