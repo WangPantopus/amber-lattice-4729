@@ -22,7 +22,7 @@ struct CrewDayPageSheet: View {
         self.day = day
         self.model = model
         self.open = open
-        _text = State(initialValue: sheet == .message ? Self.hello : "")
+        _text = State(initialValue: sheet == .message ? Self.hello : sheet == .move ? CrewDayRainMove.usualNote : "")
         _picked = State(initialValue: Set(day.assignedUserIds))
     }
 
@@ -74,24 +74,42 @@ struct CrewDayPageSheet: View {
     private var move: some View {
         page(
             "Move for rain",
-            line: "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
-            holdsWork: true,
+            line: day.lacksRainDate ? nil : "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
+            holdsWork: !day.lacksRainDate && (day.onlyRainDate == nil || text != CrewDayRainMove.usualNote),
             isLarge: true
-        ) {
+        ) { moving }
+    }
+
+    @ViewBuilder private var moving: some View {
+        if let rain = day.onlyRainDate {
+            CrewDayRainMove(
+                rain: rain,
+                check: day.rainCheck,
+                note: $text,
+                isSending: model.busy == "move",
+                problem: model.problem,
+                onSend: sendMove
+            )
+        } else if day.lacksRainDate {
+            CrewDayNoRainDate(canCancel: day.can.cancel) { model.open(.cancel) }
+        } else {
+            // A day from before the first paid days still moves to other dates, whether or not it named a rain date.
             CrewDayDatesForm(
                 least: 2,
                 windowStart: day.form.windowStart,
                 windowEnd: day.form.windowEnd,
-                note: "Rain is in the forecast.",
+                note: CrewDayRainMove.usualNote,
                 button: "Send new dates",
                 isSending: model.busy == "move",
                 problem: model.problem
             ) { body in
-                Task {
-                    await model.run("move", CrewDayCrewEndpoints.move(day: day.id, body)) { _ in "Sent. Each home answers for itself." }
-                }
+                Task { await sendMove(body) }
             }
         }
+    }
+
+    private func sendMove(_ body: CrewDayDatesBody) async {
+        await model.run("move", CrewDayCrewEndpoints.move(day: day.id, body)) { _ in "Sent. Each home answers for itself." }
     }
 
     private var message: some View {

@@ -133,6 +133,16 @@ async function tellCrew(day, { type, title, body = null, booking = null, mail = 
   }
 }
 
+/**
+ * That Pantopus keeps a note of who opened a home's address (./people.js): to everybody who may be given one, once each, whatever
+ * app they have. `to`: only these people; else everybody on the route and whoever plans it.
+ */
+async function addressNote(day, to = null) {
+  const planners = to ? [] : (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String);
+  await tellCrew(day, { type: visit('address_note'), to: [...new Set([...(to || await crewPeople(day)), ...planners])], key: 'crew-day-address-note', mail: true, push: false,
+    title: 'Homes trust you with their address', body: require('./people').NOTE });
+}
+
 const totalRows = (booking) => [...(booking.line_items || []).map((item) => ({ label: item.label, value: rules.formatReceipt(item.price_cents) })),
   { label: booking.tax_cents ? 'Total, including tax' : 'Total', value: rules.formatReceipt(booking.price_cents), strong: true }];
 const by = (iso, day) => rules.formatDeadline(iso, day.timezone);
@@ -155,6 +165,12 @@ async function linkAgain(day, booking) {
   return queueEmail(() => email(booking.contact_email, { subject: inAccount ? 'Your visit is in your account' : 'Your private link', facts: [day.title, words.visitText(booking)], link: guests.pagePath(inAccount ? booking : guests.withNext(booking)),
     lead: inAccount ? 'You asked for a new link. This visit moved into a Pantopus account, so sign in to open it.' : `${lasts || 'You asked for your link again. This is a new one.'} Once you open it, the link in your earlier emails no longer works.`, button: inAccount ? 'Sign in to open it' : 'Open your visit',
     footer: inAccount ? 'You got this because somebody asked for a link with this email address. If that wasn\'t you, you can ignore it.' : `${GUEST_FOOTER} If you didn't ask for it, you can ignore this email, and nothing changes.` }));
+}
+/** Pantopus support turned a guest's links off: the new one, to the address on the visit. Nobody asked for it. Answers whether it went out. */
+async function linkRenewed(day, booking) {
+  await linkEnd.noteSent(booking, booking.link_version).catch((err) => logger.warn('crewDay.link_sent_unsaved', { error: err.message }));
+  return await queueEmail(() => email(booking.contact_email, { subject: 'Your new private link', facts: [day.title, words.visitText(booking)], link: guests.pagePath(booking), button: 'Open your visit',
+    lead: 'Pantopus support turned off the earlier links to your visit to keep it safe. The link in your earlier emails doesn\'t work any more. Use this one from now on. Your visit itself stays as it is.', footer: GUEST_FOOTER })) === true;
 }
 /** A code to an address that isn't used yet. Answers whether it went out. */
 async function emailCode(day, to, code, minutes) {
@@ -620,9 +636,10 @@ async function offerReminder(request, offer) {
   if (request.created_by) await people([request.created_by], { type: visit('offer'), title: 'An offer is waiting for you', body: `It ends ${by(offer.expires_at, request)}. You choose first; after a while any interested home can.`, link: requestLink(request), metadata: { request_id: request.id, offer_id: offer.id }, key: `crew-day-offer-reminder:${offer.id}`, why: ASKED });
 }
 /** Staff tells every home of a street that nobody has offered a day yet. It changes nothing. */
-async function noCrewYet(request, others, { title, body }) {
+/** `mail`: not again each week, when only the time went by. */
+async function noCrewYet(request, others, { title, body, mail = true }) {
   const shared = { type: visit('request_question'), title, body, link: requestLink(request), button: 'Open your request', metadata: { request_id: request.id }, facts: [request.title] };
-  if (request.created_by) await people([request.created_by], { ...shared, mail: true, why: ASKED });
+  if (request.created_by) await people([request.created_by], { ...shared, mail, why: ASKED });
   await people(others, { ...shared, push: false, why: JOINED });
 }
 /** The offer's own crew: whoever sets up its days. */
@@ -679,5 +696,5 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
+module.exports = { settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
   homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

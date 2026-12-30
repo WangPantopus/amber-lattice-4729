@@ -33,10 +33,16 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let refundAsk: OrderRefundAskDTO?
     /// "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again."
     public let returnedNote: String?
+    /// Until when it can't be handed over, after five wrong codes.
+    public let pickupCodeLockedUntil: String?
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
         case noShow = "no_show"
+        /// For an order with a pickup code: the counter's money, and the handover itself.
+        case recordPayment = "record_payment"
+        case removePayment = "remove_payment"
+        case handOver = "hand_over"
     }
 
     public func allows(_ action: Action) -> Bool {
@@ -114,6 +120,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case rewardBack = "reward_back"
         case refundAsk = "refund_ask"
         case returnedNote = "returned_note"
+        case pickupCodeLockedUntil = "pickup_code_locked_until"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -130,6 +137,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         rewardBack = c.lenient(RewardBack.self, forKey: .rewardBack)
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
         returnedNote = c.lenient(String.self, forKey: .returnedNote)
+        pickupCodeLockedUntil = c.lenient(String.self, forKey: .pickupCodeLockedUntil)
     }
 }
 
@@ -275,6 +283,14 @@ public struct BusinessOrderStatusBody: Encodable, Sendable, Hashable {
     }
 
     public let status: Status
+}
+
+public struct BusinessOrderHandOverBody: Encodable, Sendable, Hashable {
+    public let code: String
+}
+
+public struct BusinessOrderCounterPaymentBody: Encodable, Sendable, Hashable {
+    public let paid: Bool
 }
 
 public enum BusinessOrderDeclineReason: String, Encodable, CaseIterable, Sendable, Hashable {

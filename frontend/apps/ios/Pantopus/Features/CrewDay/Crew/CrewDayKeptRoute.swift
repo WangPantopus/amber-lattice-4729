@@ -85,13 +85,14 @@ struct CrewDayWriting: Hashable, Identifiable {
     }
 }
 
-/// A crew's page that couldn't be read: the reports still on this phone, today's stops to report, then why and "Try again".
-/// The form of a report opens on the page around this, never in here: this goes the moment the page can be read.
+/// A crew's page that couldn't be read: the reports still on this phone, Stop, today's stops to report, then why and "Try
+/// again". What these open lies on the page around this, never in here: this goes the moment the page can be read.
 struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
     var dayId: String?
     let phase: CrewDayPhase<Value>
     let gone: String
     let onWrite: @MainActor (CrewDayWork) -> Void
+    let onStop: @MainActor () -> Void
     let retry: @MainActor () async -> Void
 
     private var stops: [CrewDayWork] {
@@ -99,11 +100,20 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
         return CrewDayReports.shared.workToday.filter { dayId == nil || $0.dayId == dayId }
     }
 
+    /// Also while the page is still being read: with poor signal that can take long, and Stop doesn't wait for it.
+    private var mayStop: Bool {
+        switch phase {
+        case .loading, .failed: !CrewDayReports.shared.placesToStop(dayId: dayId).isEmpty
+        case .loaded, .gone, .kept: false
+        }
+    }
+
     var body: some View {
-        if CrewDayKeptReports.any(dayId: dayId) || !stops.isEmpty {
+        if CrewDayKeptReports.any(dayId: dayId) || !stops.isEmpty || mayStop {
             ScrollView {
                 VStack(spacing: Spacing.s4) {
                     CrewDayKeptReports(dayId: dayId)
+                    if mayStop { stopping }
                     if !stops.isEmpty { unreported }
                     note
                 }
@@ -125,6 +135,14 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
                 GhostButton(title: "Try again") { await retry() }.accessibilityIdentifier("crewDay.failed.retry")
             }
         }
+    }
+
+    private var stopping: some View {
+        CrewDayPanel(title: "Something wrong?", identifier: "crewDay.unread.stop") {
+            CrewDayWords(text: "You can stop work without a connection. Until it's sent, call your manager.")
+            CrewDayProblemButton(title: "Stop work or report a problem", perform: onStop)
+        }
+        .environment(\.mainButtonKind, .business)
     }
 
     private var unreported: some View {

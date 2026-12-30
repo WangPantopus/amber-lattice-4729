@@ -34,6 +34,8 @@ const YES_HOURS = 24;
 const PARTS = { morning: 'morning', afternoon: 'afternoon', any: 'any time' };
 
 const askOf = (b) => b.proposal?.date_ask || null;
+/** Whether its date is the one it asked for itself. */
+const movedByItself = (b) => askOf(b)?.state === 'answered' && askOf(b).offer?.date === b.service_date;
 const live = (b) => ['open', 'offered'].includes(askOf(b)?.state) && b.status === 'booked' && !b.started_at;
 const withAsk = (b, fields) => ({ ...(b.proposal || {}), date_ask: { ...askOf(b), ...fields } });
 const dayText = (date) => rules.formatDay(date);
@@ -46,7 +48,9 @@ const lastMoment = (b, day) => DateTime.fromISO(b.service_date, { zone: day.time
 const dueIn = (b, day, hours) => DateTime.min(DateTime.now().plus({ hours }), lastMoment(b, day)).toUTC().toISO();
 
 /** The sentence beside a tap that lets the card be held for another date. */
-const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}${b.hold_state === 'placed' ? ' again' : ''} before the new date.`;
+/** After a hold is asked again the bank may show the earlier one beside it. */
+const bothText = (earlier, next) => ` Your bank may show both for a few days: ${rules.formatReceipt(earlier + next)}.`;
+const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}${b.hold_state === 'placed' ? ' again' : ''} before the new date.${b.hold_state === 'placed' ? bothText(rules.dueCents(b), b.price_cents) : ''}`;
 const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]))).digest('hex').slice(0, 16);
 
 /** Whether this visit can ask to move now. */
@@ -87,7 +91,7 @@ function datesFrom(b, day, list) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid || date <= today.toISODate() || date > last) throw invalid(`Pick days in the next ${AHEAD_DAYS} days, after today.`, `dates.${i}.date`);
     if (date === b.service_date) throw invalid('That is the day you have. Name another one.', `dates.${i}.date`);
     const part = d.part ?? 'any';
-    pilot.mayBeOn(date, `dates.${i}.date`);
+    pilot.mayBeOn(day, date, `dates.${i}.date`);
     if (!Object.hasOwn(PARTS, part)) throw invalid('Say morning, afternoon or any time.', `dates.${i}.part`);
     return { date, part };
   }).sort((x, y) => x.date.localeCompare(y.date));
@@ -175,7 +179,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('crew');
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
-  pilot.mustFit(to, { field: 'date' });
+  pilot.mustFit(day, to, { field: 'date' });
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
@@ -207,7 +211,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!termsFrom(booking, body.card_ok)) throw invalid('Check the amount and the card, then say yes.', 'card_ok');
-  pilot.mustFit(asked.offer);
+  pilot.mustFit(day, asked.offer);
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   const { moved, failure } = await move(booking, day, asked.offer, 'household');
   if (moved) return moved;
@@ -270,4 +274,4 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   return { ...base, title: home ? 'You asked for another day' : 'This home asked for another day', answer_text: answers[state] };
 }
 
-module.exports = { ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText };
+module.exports = { movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText };
