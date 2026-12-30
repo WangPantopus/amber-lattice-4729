@@ -16,6 +16,8 @@
  *  - A yes counts for the crew only while its home is free for this work (./fits.js: no visit for it) and has a price it
  *    knows. It is never shown as a number: 2+, 5+, 10+, nothing for one home, and never whose it is.
  *  - A yes is kept 60 days from the home's own last tap, and nothing but that tap renews it.
+ *  - A yes belongs to one person in one home. Two people of a home each say, star, take back and read their own (`isOf`), and nobody reads the other's as
+ *    theirs. As a number the home is one, however many of it said yes.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -38,6 +40,7 @@ const COUNTED = ['listed'];
 const NO_TABLE = ['42P01', 'PGRST205'];
 const nowIso = () => new Date().toISOString();
 const refuse = (code, message) => new CrewDayError(409, code, message);
+const notThere = () => new CrewDayError(404, 'NOT_FOUND', "We couldn't find that offer.");
 const listOf = (name) => new Set(String(process.env[name] || '').toLowerCase().split(',').map((one) => one.trim()).filter(Boolean));
 const setting = { on: () => require('./switches').on('pool'), areas: () => listOf('CREW_DAY_POOL_AREAS'), crews: () => listOf('CREW_DAY_POOL_CREWS') };
 
@@ -105,7 +108,16 @@ const placeOf = (offer, request) => ({ ...pointOf(request), center_latitude: req
 const priceFor = (offer, home, service) => (offer.price_options || []).find((option) => fits.priced(home.fit, [option], service)) || null;
 const reaches = (offer, request, home) => interest.wants(home.months, offer.service_date) && rules.inArea(placeOf(offer, request), home);
 
-/** What a home reads of its own yes to an offer, or null. */
+const isOf = (row, userId, key) => String(row.user_id) === String(userId) && row.address_key === key;
+/** Those of these yeses whose person is still on the street with that home: one can be saved in the very moment its person leaves, and a server can stop there. */
+async function onStreet(yeses) {
+  if (!yeses.length) return [];
+  const requests = await store.daysById(yeses.map((row) => row.request_id));
+  const [rows, keys] = await Promise.all([interest.rowsOf([...requests.keys()]), interest.keysOf([...requests.values()])]);
+  return yeses.filter((yes) => { const id = String(yes.request_id); const request = requests.get(id); return isPooled(request) && (isOf(yes, request.created_by, keys.get(id)) || (rows.get(id) || []).some((row) => isOf(yes, row.user_id, row.address_key))); });
+}
+
+/** What a person reads of their own yes to an offer, or null. */
 function mine(row, offer) {
   if (!row) return null;
   const option = (offer.price_options || []).find((one) => one.id === row.option_id);
@@ -128,7 +140,7 @@ async function works({ offer, request, live }, userId, body = {}) {
   // A page from before the switch went off, or a server without the table.
   if (!isPooled(request)) throw request.status === 'requested' && !request.fulfilled_by ? refuse('NOT_A_POOL', 'Saying what works for you isn\'t there on this street right now, so nothing was kept. Refresh to see how its offers are answered.') : refuse('REQUEST_CLOSED', 'This street isn\'t looking for a crew any more.');
   const homes = await homesOf(await street(request), userId);
-  if (!homes.length) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that offer.");
+  if (!homes.length) throw notThere();
   const home = body.home_id ? homes.find((one) => String(one.home_id) === String(body.home_id)) : homes.find((one) => reaches(offer, request, one)) || homes[0];
   if (!home) throw new CrewDayError(422, 'VALIDATION', 'Pick one of your homes on this street.', { field: 'home_id' });
   const own = (query) => query.eq('user_id', userId).eq('address_key', home.address_key);
@@ -148,10 +160,19 @@ async function works({ offer, request, live }, userId, body = {}) {
     const { error } = await own(supabaseAdmin.from('CrewDayAcceptance').update({ first_choice: false }).eq('request_id', home.request_id).eq('first_choice', true));
     if (error) throw failed('pool_first', error);
   }
-  const { error } = await supabaseAdmin.from('CrewDayAcceptance').upsert({ proposal_id: offer.id, request_id: home.request_id, user_id: userId, home_id: home.home_id, address_key: home.address_key, first_choice: first, updated_at: nowIso(),
+  const yes = { proposal_id: offer.id, request_id: home.request_id, user_id: userId, home_id: home.home_id, address_key: home.address_key };
+  const { error } = await supabaseAdmin.from('CrewDayAcceptance').upsert({ ...yes, first_choice: first, updated_at: nowIso(),
     ...(option ? { option_id: option.id, price_state: 'listed', price_cents: option.price_cents } : { option_id: null, price_state: 'asked', price_cents: null }) }, { onConflict: 'proposal_id,user_id,address_key' });
   if (error?.code === '23505') throw refuse('CHANGED', 'Your choices just changed. Refresh and look again.');
+  // Its request, or the offer, was taken back this very moment.
+  if (error?.code === '23503') throw notThere();
   if (error) throw failed('pool_yes', error);
+  // Leaving takes the person off the street first and their yeses after. So either that finds this one, or this look finds them gone.
+  if (!(await onStreet([yes])).length) {
+    const { error: kept } = await own(supabaseAdmin.from('CrewDayAcceptance').delete().eq('proposal_id', offer.id).eq('request_id', home.request_id));
+    if (kept) throw failed('pool_yes_left', kept);
+    throw notThere();
+  }
   return home.request_id;
 }
 
@@ -159,9 +180,12 @@ async function works({ offer, request, live }, userId, body = {}) {
 async function countFor(offer, requests, yeses, room) {
   const request = requests.find((r) => String(r.id) === String(offer.request_id));
   const [rows, keys] = await Promise.all([interest.rowsOf(requests.map((r) => r.id)), interest.keysOf(requests)]);
-  const said = new Set(yeses.filter((row) => COUNTED.includes(row.price_state)).map((row) => row.address_key));
-  const only = (map) => new Map([...map].map(([id, some]) => [id, some.filter((row) => said.has(row.address_key))]));
-  return fits.count(placeOf(offer, request), { requests, rows: only(rows), keys: new Map([...keys].map(([id, key]) => [id, said.has(key) ? key : null])), room });
+  const said = yeses.filter((row) => COUNTED.includes(row.price_state));
+  // By whoever said it: another person of the home may have other months. The home is one all the same (fits.count goes by address).
+  const saidIt = (userId, key) => said.some((yes) => isOf(yes, userId, key));
+  const only = (map) => new Map([...map].map(([id, some]) => [id, some.filter((row) => saidIt(row.user_id, row.address_key))]));
+  const askedBy = new Map(requests.map((r) => [String(r.id), r.created_by]));
+  return fits.count(placeOf(offer, request), { requests, rows: only(rows), keys: new Map([...keys].map(([id, key]) => [id, saidIt(askedBy.get(id), key) ? key : null])), room });
 }
 
 /**
@@ -206,10 +230,10 @@ async function run(now = Date.now()) {
   if (error) throw failed('pool_ended', error);
   const result = { yeses_ended: count || 0, yeses_told: 0 };
   if (!setting.on()) return result;
-  const { data: soon, error: unread } = await supabaseAdmin.from('CrewDayAcceptance').select('id, user_id, updated_at, proposal:proposal_id!inner(id, request_id, business_user_id, service_date, status, expires_at)').eq('proposal.status', 'pending').gt('proposal.expires_at', new Date(now).toISOString()).lte('updated_at', at(SOON_DAYS)).limit(300);
+  const { data: soon, error: unread } = await supabaseAdmin.from('CrewDayAcceptance').select('id, request_id, user_id, address_key, updated_at, proposal:proposal_id!inner(id, request_id, business_user_id, service_date, status, expires_at)').eq('proposal.status', 'pending').gt('proposal.expires_at', new Date(now).toISOString()).lte('updated_at', at(SOON_DAYS)).limit(300);
   if (unread) throw failed('pool_soon', unread);
   const blocks = await streetBlocks.between((soon || []).map((row) => row.user_id), (soon || []).map((row) => row.proposal.business_user_id));
-  for (const row of (soon || []).filter((one) => !blocks.has(one.user_id, one.proposal.business_user_id))) {
+  for (const row of (await onStreet(soon || [])).filter((one) => !blocks.has(one.user_id, one.proposal.business_user_id))) {
     const request = await store.getDay(row.proposal.request_id, { kind: 'request' }); // eslint-disable-line no-await-in-loop -- few
     // Once for each yes, by its key.
     if (request && await require('./notices').yesEnding(request, row, new Date(Date.parse(row.updated_at) + KEPT_DAYS * DAY_MS)).catch((err) => { logger.warn('crewDay.yes_ending_untold', { error: err.message }); return false; })) result.yeses_told += 1; // eslint-disable-line no-await-in-loop
@@ -217,4 +241,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { setting, ready, isPooled, takesPart, street, homesOf, yesesTo, reaches, priceForMe, forOffers, mine, works, countFor, standingYeses, withoutBlocked, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
+module.exports = { setting, ready, isPooled, takesPart, street, homesOf, yesesTo, isOf, onStreet, reaches, priceForMe, forOffers, mine, works, countFor, standingYeses, withoutBlocked, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
