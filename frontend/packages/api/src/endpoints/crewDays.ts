@@ -40,6 +40,8 @@ export interface CrewDayOffer {
   price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
   rain_date?: { date: string; window_start: string; window_end: string; date_text: string; window_text: string; text: string } | null;
+  /** When a home's card is held on this day, as one sentence. Not sent by an older server. */
+  hold_text?: string | null;
 }
 /** Whether a visit still fits while the crew is on the street (`open`), and for which homes. */
 export interface CrewDayToday { open: boolean; title: string; text: string; until_text: string; option_ids: string[] }
@@ -358,7 +360,7 @@ export const withdrawRequest = (requestId: string) => post<{ withdrawn: boolean 
 
 export interface CrewDayCard {
   id: string; code: string; title: string; street_label: string; city: string; service_date: string; date_text: string; window_text: string; status: string;
-  state: { key: string; label: string; tone: Tone; title: string; body: string }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
+  state: { key: string; label: string; tone: Tone; title: string; body: string; /** What the bar under it counts, as its title does. Left out by an older server. */ progress?: { done: number; of: number } }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
 }
 /** How a route's time is used, by the crew's own minutes for a home. For the crew alone; the spans add up to `total_minutes`. */
 export interface CrewDayRouteTime {
@@ -432,6 +434,8 @@ export interface CrewDayList {
   templates?: CrewDayTemplate[];
   /** With no street waiting: how one gets here. */
   requests_note: string | null;
+  /** The same for the form, by how the day goes ahead; only for who may set one up. */
+  hold_texts?: { guaranteed: string; conditional: string } | null;
   usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
@@ -553,6 +557,7 @@ export interface AdminCrewDayProof {
   /** `text` is null for what hasn't happened. */ steps: { key: string; label: string; at: string | null; text: string | null }[]; untold: boolean; reached: { at: string; note: string | null; text: string } | null; can: { tell: boolean; reached: boolean };
 }
 export interface AdminCrewDayVisit {
+  /** How a guest found it, from the first word on. */ guest_rating?: { stars: number; comment: string | null; changed: boolean } | null;
   /** In the list of payments, where a person has to look. */ proof?: AdminCrewDayProof | null;
   /** Who brought this home, written with its first invoice. */ brought_by?: { text: string; unsure?: boolean } | null;
   case_no?: string | null;
@@ -730,6 +735,17 @@ export const adminMatch = (requestId: string) => get<{ request: AdminCrewDayMatc
 export const adminAskCrews = (requestId: string, crewIds: string[]) => post<{ request: AdminCrewDayMatch }>(`${admin}/requests/${id(requestId)}`, { action: 'ask_crews', crew_ids: crewIds });
 export const adminTellHomes = (requestId: string, note: string) => post<{ request: AdminCrewDayMatch }>(`${admin}/requests/${id(requestId)}`, { action: 'tell_homes', ...(note ? { note } : {}) });
 export const adminAnswerRequest = (requestId: string, data: { action: 'offer_ready' | 'no_crew'; crew_day_id?: string; note?: string }) => post<{ answered: boolean }>(`${admin}/requests/${id(requestId)}`, data);
+
+// ── How a guest found a paid visit ─────────────────────────────
+/** A guest's own rating, for the crew alone. Null: not a guest's visit, or not paid. `report`: a low one, and a problem can still be reported. */
+export interface CrewDayGuestRating { can: boolean; ask: boolean; mine: { stars: number; comment: string | null; changed: boolean } | null; until_text: string | null; /** Before taking it back. */ back_text: string | null; why: string | null; text: string; report: boolean }
+export interface CrewDayVisit { rating?: CrewDayGuestRating | null }
+export const rateVisit = (bookingId: string, rating: { stars: number; comment: string | null }, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/rating`, rating, as(who));
+export const takeRatingBack = (bookingId: string, who: CrewDayHousehold = null) => del<Page>(`${visit(bookingId)}/rating`, undefined, as(who));
+export const rateLater = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/rating-later`, {}, as(who));
+/** What the crew reads of its guests' ratings: nothing before three different guests. Never which visit. */
+export interface CrewDayGuestRatings { ratings: { stars: number; comment: string | null }[]; text: string; empty_text: string | null }
+export const guestRatings = (businessId: string) => get<CrewDayGuestRatings>(`${base}/business/${id(businessId)}/guest-ratings`);
 
 // ── The same work by itself, or with the street ────────────────
 // Every field can be missing: the website is live before the server.

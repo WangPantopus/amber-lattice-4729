@@ -42,6 +42,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public var offerDeliveryId: String?
     /// Where the buyer found the business (`StorefrontWayIn`), for its fee and its Insights.
     public var wayIn: String?
+    /// The server's word that it showed them the business that way, one a place (`ShownMarks`).
+    public var originMarks: [String]?
     /// The pickup time as `pickup-slots` gave it; nil orders for now.
     public var scheduledForAt: String?
     public var pickupWindowEndAt: String?
@@ -94,6 +96,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         case couponCode = "coupon_code"
         case offerDeliveryId = "offer_delivery_id"
         case wayIn = "way_in"
+        case originMarks = "origin_mark"
         case scheduledForAt = "scheduled_for_at"
         case pickupWindowEndAt = "pickup_window_end_at"
         case appliesReward = "apply_loyalty_reward"
@@ -115,6 +118,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(couponCode, forKey: .couponCode)
         try c.encodeIfPresent(offerDeliveryId, forKey: .offerDeliveryId)
         try c.encodeIfPresent(wayIn, forKey: .wayIn)
+        try c.encodeIfPresent(originMarks, forKey: .originMarks)
         try c.encodeIfPresent(scheduledForAt, forKey: .scheduledForAt)
         try c.encodeIfPresent(pickupWindowEndAt, forKey: .pickupWindowEndAt)
         try c.encodeIfPresent(appliesReward, forKey: .appliesReward)
@@ -165,6 +169,8 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
     public let cancelLine: String?
     /// What happens with their money, until when the shop answers and whether they can cancel. Nil from an older server.
     public let beforeYouPay: BeforeYouPay?
+    /// Only while a batch is in the bag: when all of it can be picked up.
+    public let pickupWindow: PickupWindowDTO?
 
     public struct BeforeYouPay: Decodable, Sendable, Hashable {
         /// Beside the bag's button.
@@ -297,6 +303,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         case changed
         case cancelLine = "cancel_line"
         case beforeYouPay = "before_you_pay"
+        case pickupWindow = "pickup_window"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -329,6 +336,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         changed = c.lenient(Changed.self, forKey: .changed)
         cancelLine = c.lenient(String.self, forKey: .cancelLine)
         beforeYouPay = c.lenient(BeforeYouPay.self, forKey: .beforeYouPay)
+        pickupWindow = c.lenient(PickupWindowDTO.self, forKey: .pickupWindow)
     }
 
     /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).
