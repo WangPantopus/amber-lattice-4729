@@ -21,6 +21,8 @@ const logger = require('../../utils/logger');
 const statement = require('../businessStatement');
 const { money, readByIds } = require('../businessMoney/shared');
 const { locationPlan } = require('../businessMoney/locationPlan');
+// The fewest different customers a comparison may stand on.
+const LEAST_CUSTOMERS = require('../place/densityReader').K_ANON_MIN;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MOST_FOUND = 20;
@@ -35,6 +37,13 @@ const WORTH = [
     "What an item costs the shop isn't kept, so sales can't be turned into margin."] },
   { key: 'time', label: 'Time saved', text: "We can't tell yet", missing: ['Nobody has counted the minutes this work takes, before or after.'] },
 ];
+
+/** WORTH for this month's payments. One without an account may be the same person again, so only accounts count as different customers. */
+function worthOf(payments) {
+  const customers = new Set(payments.map((p) => p.payer_id).filter(Boolean)).size;
+  const few = customers < LEAST_CUSTOMERS ? [`Fewer than ${LEAST_CUSTOMERS} different customers with an account paid this month, too few to compare.`] : [];
+  return WORTH.map((one) => ({ ...one, missing: [...one.missing, ...few] }));
+}
 
 const fail = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
 async function rows(query) {
@@ -155,7 +164,7 @@ async function read(businessId, month) {
   logger.info('businessPlans.compared', { businessId, month: range.month });
   return {
     business: { id: business.id, name: (business.name || business.username || 'A business').trim(), username: business.username || null },
-    month: range.month, time_zone: range.time_zone, terms, worth: WORTH,
+    month: range.month, time_zone: range.time_zone, terms, worth: worthOf(payments),
     locations: locations.map((location) => ({
       id: location.id, name: [location.label, location.city].filter(Boolean).join(', ') || 'A location', is_primary: location.is_primary === true,
       location_plan: locationPlan(location),
