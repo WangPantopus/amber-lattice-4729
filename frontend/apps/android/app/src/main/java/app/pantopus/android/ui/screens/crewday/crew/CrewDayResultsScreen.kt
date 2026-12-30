@@ -101,6 +101,8 @@ fun CrewDayResultsScreen(
                 MadeOf(day)
                 if (!costs) CrewDayProblem(problem)
                 Next(day, busy, { viewModel.openCosts(day.id) }) { onStatement(day.id) }
+                Compared(day)
+                Beyond(day)
             }
             if (page.days.size > 1) YourDays(page.days, day?.id) { picked = it }
             if (page.next != null) {
@@ -112,6 +114,7 @@ fun CrewDayResultsScreen(
                     busy = busy == CrewDayResultsViewModel.EARLIER,
                 )
             }
+            Seasons(page.seasons)
         }
     }
     if (costs && day != null) {

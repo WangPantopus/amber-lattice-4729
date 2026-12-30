@@ -54,6 +54,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStatementResponse
@@ -508,6 +509,11 @@ interface CrewDayCrewApi {
         @Path("businessId") businessId: String,
         @Query("before") before: String?,
     ): CrewDayResultsDto
+
+    @GET("api/crew-days/business/{businessId}/results/seasons")
+    suspend fun seasons(
+        @Path("businessId") businessId: String,
+    ): CrewDaySeasonsDto
 
     @GET("api/crew-days/{id}/result")
     suspend fun result(
