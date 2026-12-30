@@ -29,9 +29,10 @@ enum ShownMarks {
     private static let word = Data("\"origin_mark".utf8)
     private static let seen = OSAllocatedUnfairLock(initialState: [String: [String]]())
 
-    /// Called with each answer to whoever is still signed in: one that comes after they signed out is never noted. Hands it on as it is.
-    static func noted<Answer>(_ answer: Answer, data: Data, path: String) -> Answer {
-        note(path: path, data: data)
+    /// Hands each answer on as it is. Its marks are noted only while the sign-in it was asked in is still the same (`sameSignIn`), also for
+    /// a request that needs none: one that comes after a sign-out is no word about who comes next.
+    static func noted<Answer>(_ answer: Answer, data: Data, path: String, sameSignIn: Bool) -> Answer {
+        if sameSignIn { note(path: path, data: data) }
         return answer
     }
 
