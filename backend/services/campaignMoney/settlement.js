@@ -551,6 +551,8 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
   } else if (dispute.status === 'lost') {
     // Guard against out-of-order webhooks where dispute.closed arrives before dispute.created moved the campaign out of HOLDING.
     await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
+    // It stays `disputed`, as nothing is left to settle; why says that the bank has decided (resultsPage).
+    must(await supabaseAdmin.from('AdCampaign').update({ close_reason: shared.DISPUTE_LOST }).eq('id', campaign.id).eq('status', 'disputed'), 'dispute.lost');
     // eslint-disable-next-line global-require
     await require('./earn').rejectPendingForCampaign(campaign.id, 'campaign_disputed');
     must(await supabaseAdmin.from('CampaignBudgetShard')
