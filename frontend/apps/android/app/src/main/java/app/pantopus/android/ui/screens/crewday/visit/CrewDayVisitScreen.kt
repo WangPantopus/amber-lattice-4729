@@ -238,7 +238,6 @@ fun CrewDayVisitScreen(
                         // Done, and settled for nothing: the photos and words stay readable.
                         Work(page, "The finished work")
                         PriceCard(page)
-                        BothWays(page.quote?.compare)
                         ByItself(page.byItself, page.day.crew?.name.orEmpty(), actions.onAskCrew)
                         Included(page)
                         PricePhotos(page, viewModel)
@@ -438,6 +437,7 @@ private fun PriceCard(visit: CrewDayVisitDto) {
     CrewDayCard(title = priceTitle(visit), modifier = Modifier.testTag("crewDay.price")) {
         CrewDayRows(visitRows(visit) + priceRows(terms) + cardRows(agreement), lined = true)
         TaxInside(terms)
+        BothWays(visit.quote?.compare)
         terms.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
     }
 }
