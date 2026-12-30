@@ -40,7 +40,11 @@ async function released({ gigId, scopeVersion, expectedCutoff }) {
   // Compare the exact database timestamp too. JavaScript dates lose sub-millisecond changes.
   const query = db.from('Gig').select(COLUMNS)
     .eq('id', gigId).eq('status', 'open').eq('scope_version', scopeVersion)
-    .is('accepted_by', null).is('cancelled_at', null);
+    .is('accepted_by', null).is('cancelled_at', null)
+    // An expired invitation is still private. A visit keeps its number even
+    // when the series is removed and its foreign key is cleared.
+    .is('direct_invite_status', null).is('direct_invite_expires_at', null)
+    .is('direct_invite_counter', null).is('series_id', null).is('series_occurrence_index', null);
   // Only the existing Classic path has immediate posts. Never treat an
   // omitted or stale deadline as permission to alert during Undo.
   const classic = expectedCutoff === null;
