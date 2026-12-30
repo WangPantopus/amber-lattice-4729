@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -78,11 +79,25 @@ class CrewDayBoardViewModel
             date: String,
         ) = act("$LATE$minutes", { "${homes(it.moved)} told." }) { repository.runningLate(dayId, minutes, date) }
 
-        fun invitePast() =
-            act(
-                PAST,
-                { "${it.invited} past ${if (it.invited == 1) "customer" else "customers"} invited." },
-            ) { repository.invitePast(dayId) }
+        private val _past = MutableStateFlow<CrewDayPastCustomersDto?>(null)
+
+        /** Null until asked for and read. */
+        val past: StateFlow<CrewDayPastCustomersDto?> = _past.asStateFlow()
+
+        /** Read anew each time the sheet opens: a colleague may have invited some, or a home taken its yes back. */
+        fun loadPast() {
+            _past.value = null
+            clearProblem()
+            viewModelScope.launch {
+                when (val result = repository.pastCustomers(dayId)) {
+                    is NetworkResult.Success -> _past.value = result.data
+                    is NetworkResult.Failure -> say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                }
+            }
+        }
+
+        fun inviteChosen(homeIds: List<String>) =
+            act(PAST, { "${it.text?.trimEnd('.') ?: "${homes(it.invited)} invited"}." }) { repository.inviteChosen(dayId, homeIds) }
 
         fun cancel(reason: String) = act(CANCEL, { null }) { repository.cancel(dayId, reason.trim()) }
 
@@ -162,6 +177,10 @@ class CrewDayBoardViewModel
             const val MESSAGE = "message"
             const val LATE = "late"
             const val PAST = "past"
+
+            // A server from before the homes' yes would write to every past customer, so nobody is offered there.
+            private const val MISSING = 404
+            private const val NOT_YET = "Choosing who hears isn't ready yet. Please try again in a little while."
             const val CANCEL = "cancel"
             const val ORDER = "order"
             const val TEAM = "team"
