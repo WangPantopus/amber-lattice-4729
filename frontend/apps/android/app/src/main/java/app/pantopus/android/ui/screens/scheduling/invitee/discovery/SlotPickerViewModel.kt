@@ -355,6 +355,7 @@ class SlotPickerViewModel
                 day = day,
                 timezone = tzId,
                 minimumMinutes = minutes,
+                expectedEventTypeId = service.id?.takeIf { it.isNotBlank() } ?: return null,
             )
         }
 

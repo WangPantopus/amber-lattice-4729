@@ -54,6 +54,7 @@ data class WaitlistJoinArgs(
     val day: LocalDate,
     val timezone: String,
     val minimumMinutes: Int,
+    val expectedEventTypeId: String? = null,
 ) {
     // atZone silently shifts missing times and chooses one offset for repeated times.
     fun instant(time: LocalTime): Instant? {
@@ -122,6 +123,7 @@ data class WaitlistJoinUiState(
             desiredFrom = from.toString(),
             desiredTo = to.toString(),
             clientRequestId = clientRequestId ?: UUID.randomUUID().toString(),
+            expectedEventTypeId = service.expectedEventTypeId,
         )
     }
 }
@@ -277,6 +279,12 @@ class WaitlistJoinViewModel
                     copy(error = "We couldn't check your sign-in. Your request wasn't saved. Please try again in a moment.")
                 reason.code == HTTP_UNAUTHORIZED || (reason.code == HTTP_CONFLICT && code == "WAITLIST_ACCOUNT_CHANGED") ->
                     WaitlistJoinUiState(args = args, stopped = true, error = ACCOUNT_CHANGED)
+                reason.code == HTTP_CONFLICT && code == "WAITLIST_SERVICE_CHANGED" ->
+                    WaitlistJoinUiState(
+                        args = args,
+                        stopped = true,
+                        error = "The service changed. Reopen the booking page and check the service before joining.",
+                    )
                 reason.code == HTTP_CONFLICT && code == "WAITLIST_REQUEST_CHANGED" ->
                     uncertain(
                         if (signedIn) {
