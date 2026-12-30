@@ -9,7 +9,7 @@ import { storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { apiError } from '@/components/money/money';
 import { reorder } from '@/components/storefront/bag';
-import { headline, shortStatus, STATUS_TONE } from '@/components/storefront/orderWords';
+import { badgeOf, headline } from '@/components/storefront/orderWords';
 import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from '@/components/storefront/useOrders';
 import { HEADING, Spinner } from './transactions';
 
@@ -19,6 +19,7 @@ import { HEADING, Spinner } from './transactions';
 export function OrderRow({ order }: { order: BuyerOrder }) {
   const router = useRouter();
   const open = !CLOSED.has(order.status);
+  const badge = badgeOf(order);
   const things = order.items.map((line) => `${line.quantity}× ${line.name}`).join(', ');
   const placed = order.placed_at ? new Date(order.placed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
   return (
@@ -33,12 +34,12 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-app-text">{order.business.name}</span>
           <span className="block truncate text-xs text-app-text-secondary">{things}</span>
-          {open && order.scheduled_pickup_text && !headline(order).includes(order.scheduled_pickup_text) && <span className="block text-xs font-medium text-app-text" data-testid="my-order-pickup">Pickup {order.scheduled_pickup_text}</span>}
+          {open && order.scheduled_pickup_text && !headline(order).includes(order.scheduled_pickup_text) && <span className="block text-xs font-medium text-app-text" data-testid="my-order-pickup">{order.delivery ? 'Delivery' : 'Pickup'} {order.scheduled_pickup_text}</span>}
           <span className="block text-[11px] text-app-text-muted">{[order.order_number, placed].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="max-w-[7.5rem] shrink-0 text-right sm:max-w-none">
           <span className="block text-sm font-bold tabular-nums text-app-text">{(order.amount_text || order.total_text).replace(' refunded', '\u00a0refunded')}</span>
-          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : shortStatus(order.status)}</span>
+          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.tone}`}>{badge.text}</span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
       </Link>

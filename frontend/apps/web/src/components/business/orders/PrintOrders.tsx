@@ -9,6 +9,8 @@ import { toast } from '@/components/ui/toast-store';
 
 // Accepted and not handed over yet. A new order isn't on the paper: it may still be declined.
 const TO_HAND_OVER = new Set(['accepted', 'preparing', 'ready']);
+/** One that has left the shop, or is being called off, isn't there to pack. */
+const isGone = (order: QueueOrder) => order.delivery?.state === 'out' || order.delivery?.is_called_off === true;
 
 interface Day { label: string; orders: { order: QueueOrder; time: string }[] }
 
@@ -17,11 +19,11 @@ const dayOf = (at: number, timeZone?: string | null) => new Date(at).toLocaleDat
 
 /** The orders to hand over, by pickup day and time. One for now belongs to today. */
 export function pickupDays(orders: QueueOrder[], now: number): Day[] {
-  const rows = orders.filter((order) => TO_HAND_OVER.has(order.status)).map((order) => {
+  const rows = orders.filter((order) => TO_HAND_OVER.has(order.status) && !isGone(order)).map((order) => {
     // "Sat, Jan 2 · 9:00 AM – 10:00 AM", the business's own day and time.
     const [day, time] = (order.scheduled_pickup_text ?? '').split(' · ');
     const at = Date.parse(order.scheduled_for_at ?? order.ready_by_at ?? order.placed_at ?? '') || now;
-    return { order, at, label: time ? day : dayOf(now, order.pickup_timezone), time: time ?? (order.status === 'ready' ? 'Ready now' : `By ${clockTime(order.ready_by_at, new Date(now)) ?? 'now'}`) };
+    return { order, at, label: time ? day : dayOf(now, order.pickup_timezone), time: time ?? (order.status === 'ready' ? (order.delivery ? 'Packed' : 'Ready now') : `By ${clockTime(order.ready_by_at, new Date(now)) ?? 'now'}`) };
   }).sort((a, b) => a.at - b.at);
   const days = new Map<string, Day>();
   for (const { order, label, time } of rows) {
@@ -65,8 +67,10 @@ function printDay(day: Day): boolean {
     return made;
   };
   add(page.head, 'style', STYLE);
-  page.title = `Pickup orders, ${day.label}`;
-  add(page.body, 'h1', `Pickup orders · ${day.label}`);
+  // With one to deliver among them, they aren't all picked up.
+  const heading = day.orders.some(({ order }) => order.delivery) ? 'Orders' : 'Pickup orders';
+  page.title = `${heading}, ${day.label}`;
+  add(page.body, 'h1', `${heading} · ${day.label}`);
   add(page.body, 'p', plural(day.orders.length, 'order', 'orders'), 'count');
   const table = add(page.body, 'table');
   const head = add(add(table, 'thead'), 'tr');
@@ -85,6 +89,7 @@ function printDay(day: Day): boolean {
     }
     if (order.customer_note) add(what, 'div', `Note for the order: ${order.customer_note}`, 'small');
     const when = add(row, 'td', time);
+    if (order.delivery) add(when, 'div', 'To deliver', 'pay');
     if (order.pickup_place) add(when, 'div', order.pickup_place, 'small');
     add(row, 'td', moneyOf(order), 'pay');
   }

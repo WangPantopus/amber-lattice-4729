@@ -7,8 +7,9 @@ import type { QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
-import { STATUS_TONE } from '@/components/storefront/orderWords';
+import { badgeOf } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
+import DeliverySteps from './DeliverySteps';
 import HandOver from './HandOver';
 import RefundAsk from '@/components/orderHelp/RefundAsk';
 import { refundedOf } from '@/components/money/money';
@@ -45,6 +46,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   const prepaid = order.payment_mode === 'prepaid';
   // Picked up with the customer's four digits, and not with a tap.
   const coded = order.pickup_code_required === true;
+  const { delivery } = order;
+  const badge = badgeOf(order, WORDS);
   // While the customer asks for it, the refund's own button is in what they ask.
   const mayRefund = may('refund') && !order.refund_ask?.actions.some(({ kind }) => kind === 'refund');
   // Who may not refund isn't told how much went back: then no amount stands there at all.
@@ -89,7 +92,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-2xl font-extrabold tracking-tight text-app-text">{order.order_number}</h3>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : WORDS[order.status] ?? order.status}</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.tone}`}>{badge.text}</span>
             {minutesLeft !== null && (
               <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${minutesLeft <= 5 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`} data-testid="accept-countdown">
                 <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 120 ? `Accept by ${clockTime(order.accept_deadline_at, new Date(now), order.pickup_timezone)}` : minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}
@@ -115,11 +118,13 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         <p className="mt-3 flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-app-text" data-testid="ticket-scheduled">
           <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden />
           <span>
-            <span className="block font-bold">Pickup {order.scheduled_pickup_text}</span>
+            <span className="block font-bold">{delivery ? 'Deliver' : 'Pickup'} {order.scheduled_pickup_text}</span>
             {(order.status === 'accepted' || order.status === 'placed') && order.start_prep_at && <span className="text-xs text-app-text-secondary">Start making it at {clockTime(order.start_prep_at, new Date(now), order.pickup_timezone)}</span>}
           </span>
         </p>
       )}
+
+      {delivery && <DeliverySteps.About order={order} now={now} />}
 
       <ul className="mt-3 space-y-2 rounded-xl bg-app-surface-sunken p-3 text-sm">
         {order.items.map((line) => (
@@ -169,10 +174,11 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             </div>
           </>
         )}
+        {delivery && order.status !== 'placed' && <DeliverySteps businessId={businessId} order={order} now={now} onChanged={onChanged} onStale={onStale} />}
         {coded && <HandOver businessId={businessId} order={order} now={now} onChanged={onChanged} onStale={onStale} />}
         {(may('ready') || may('preparing') || (may('completed') && !coded) || may('no_show')) && (
-          <div className={`flex flex-wrap gap-2 ${coded && order.status === 'ready' ? 'mt-2' : ''}`}>
-            {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.customer.first_name || 'Your customer'} knows ${order.order_number} is ready.`)} data-testid="order-ready" className={`${main} bg-emerald-600 hover:bg-emerald-700`}>Ready for pickup</button>}
+          <div className={`flex flex-wrap gap-2 ${delivery || (coded && order.status === 'ready') ? 'mt-2' : ''}`}>
+            {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', delivery ? `${order.order_number} is packed.` : `${order.customer.first_name || 'Your customer'} knows ${order.order_number} is ready.`)} data-testid="order-ready" className={delivery ? second : `${main} bg-emerald-600 hover:bg-emerald-700`}>{delivery ? 'Packed' : 'Ready for pickup'}</button>}
             {may('preparing') && <button type="button" disabled={busy} onClick={() => void move('preparing', `${order.order_number} is being made.`)} className={second}>Start making it</button>}
             {may('completed') && !coded && (
               <button type="button" disabled={busy} onClick={() => void move('completed', `${order.order_number} is done.`)} data-testid="order-picked-up"

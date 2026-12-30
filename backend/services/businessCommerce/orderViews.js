@@ -409,6 +409,8 @@ function guestOutline(order, business) {
     placed_at: iso(order.placed_at),
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
     business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
+    // One the shop brings goes another way than one that is picked up: only how far it is, never where to.
+    ...(delivery().isBrought(order) ? { delivery: { state: delivery().stateOf(order) } } : {}),
     is_guest: !order.customer_user_id,
   };
 }

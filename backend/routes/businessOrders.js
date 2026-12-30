@@ -336,7 +336,7 @@ businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, veri
 businessRouter.get('/:businessId/delivery-people', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
-    res.json({ people: await deliverySteps.people(req.params.businessId) });
+    res.json({ people: await deliverySteps.people(req.params.businessId, req.user.id) });
   } catch (err) {
     sendError(res, err, 'Delivery people error');
   }

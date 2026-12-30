@@ -95,7 +95,7 @@ function keys(order, items, { now = Date.now() } = {}) {
     state, left_at: state === 'here' ? null : iso(d.left_at), back_at: state === 'back' ? iso(d.back_at) : null,
     why: state === 'back' ? d.why : null, why_text: state === 'back' ? WHY[d.why] || WHY.other : null,
     how: d.how || null, how_text: HOW[d.how] || null, delivered_at: iso(d.done_at),
-    is_late: isLate(order, now), left_out: leftOut(order, items),
+    is_late: isLate(order, now), is_called_off: open && isCalledOff(order), left_out: leftOut(order, items),
   } };
 }
 
@@ -118,7 +118,7 @@ function shopKeys(order, items, { people = new Map(), now = Date.now() } = {}) {
   const out = keys(order, items, { now });
   if (!out.delivery) return {};
   const d = order.delivery || {};
-  return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0, is_called_off: OPEN.includes(order.status) && isCalledOff(order),
+  return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0,
     by: d.by ? { id: d.by, first_name: people.get(String(d.by)) || 'Somebody on your team' } : null,
     has_address: Boolean(order.address_sealed), address_removed_at: iso(order.address_cleared_at) } };
 }
@@ -261,12 +261,12 @@ async function settleCalledOff(order) {
   await events().notCalledOff(now);
 }
 
-/** Who on the team can bring an order: [{ id, first_name }]. */
-async function people(businessUserId) {
+/** Who on the team can bring an order: [{ id, first_name, is_you }]. */
+async function people(businessUserId, readerId) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const ids = [...new Set((await getTeamMembersWithPermissions(businessUserId, ['orders.manage'])).map(String))];
   const names = await shared.personNames(ids);
-  return ids.map((id) => ({ id, first_name: names.get(id)?.first || 'Somebody on your team' })).sort((a, b) => a.first_name.localeCompare(b.first_name));
+  return ids.map((id) => ({ id, first_name: names.get(id)?.first || 'Somebody on your team', is_you: id === String(readerId) })).sort((a, b) => a.first_name.localeCompare(b.first_name));
 }
 
 /** The first names of whoever has these orders now, by user id. */
