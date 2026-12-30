@@ -1,9 +1,11 @@
 'use client';
 
+import { whyNot } from './batch';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
+import { keepShown } from './originMark';
 
 // The bag (Wave D): one for each business, kept in this browser so a reload, or coming back tomorrow, finds it as it was.
 // It holds what was chosen, never what it costs: prices come from the business's page, and the total from the server.
@@ -19,7 +21,12 @@ export interface BagLine {
 }
 
 /** A slot to pick it up in (Phase C1), as the server's list gives it. `end` is null for one a link asked for, not yet looked up. */
-export interface BagPickup { start: string; end: string | null }
+export interface BagPickup {
+  start: string;
+  end: string | null;
+  /** Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible". */
+  batch?: boolean;
+}
 
 /** "Saturday harvest box is $42.00 now", and what it was: as the server says it of a suggestion. */
 export interface PriceMove { title: string; line: string | null }
@@ -73,7 +80,7 @@ function parse(text: string | null): Bag {
     const end = typeof kept.pickup?.end === 'string' ? kept.pickup.end : null;
     const startMs = start ? Date.parse(start) : Number.NaN;
     // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
-    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
+    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}) } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
       changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
@@ -141,7 +148,9 @@ export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | 
   const lines = same
     ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
     : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
-  save(businessId, { ...now, lines, ...UNSAID, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  const from = now.lines.length ? now.wayIn ?? wayIn : wayIn;
+  save(businessId, { ...now, lines, ...UNSAID, wayIn: from });
+  keepShown(businessId, from);
   return true;
 }
 
@@ -327,7 +336,7 @@ export function shownLine(line: BagLine, catalog: PublicCatalogItem[], locationI
     name: item?.name || line.name,
     optionsText: chosen.map((option) => option.name).join(', '),
     cents: each == null ? null : each * line.quantity,
-    problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : item.in_stock === false ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
+    problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : whyNot(item) ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
   };
 }
 
