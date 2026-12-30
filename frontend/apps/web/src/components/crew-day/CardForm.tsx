@@ -17,6 +17,12 @@ const REFUSED = ['CARD_DECLINED', 'PAYMENT_METHOD_INVALID', 'EXTRA_CARD_FAILED']
 const OVER = ['TIME_TAKEN', 'NO_TIME_TODAY', 'HOLD_UNSURE'];
 /** What was agreed to isn't what stands now, or the tap carried no yes. Nothing was asked of the bank: the new terms are read first. */
 const ANEW = ['QUOTE_CHANGED', 'REVIEW_PAYMENT'];
+/** The earlier hold is being let go, or it stays because the crew set off: nothing to press here, and the server's sentence says why. */
+const WAITS = ['HOLD_CHANGING', 'HOLD_STAYS'];
+/** The server's own words for this are for an app that can't send the yes. Here the terms stand right below. */
+const READ_AGAIN = 'Please read this again, then press the button.';
+/** With a yes on record the server knows a tap it did already, so the same one can be made again. */
+const NOT_HEARD = "We didn't hear back. Press the button again: nothing is asked of your card twice.";
 type Terms = crewDays.CrewDayYesTerms;
 /** The yes to the terms that were shown. Undefined where there are none. */
 const yesTo = (terms: Terms | null): crewDays.CrewDayYes | undefined => (terms ? { shown: terms.shown, total_cents: terms.total_cents } : undefined);
@@ -32,9 +38,9 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return (await crewDays.checkCard(bookingId, who)).booking;
 }
 
-function Form({ setupId, consent, permission, consentTo, button, terms: now, note, bankNote, page, bookingId, who, send, onDone, onUnsure, onOver }: {
+function Form({ onBusy, setupId, consent, permission, consentTo, button, terms: now, note, bankNote, page, bookingId, who, send, onDone, onUnsure, onOver }: {
   setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
-  send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onUnsure?: (error: unknown) => void; onOver?: (message: string) => void;
+  send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onUnsure?: (error: unknown) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -47,6 +53,7 @@ function Form({ setupId, consent, permission, consentTo, button, terms: now, not
   useEffect(() => { setMayArrange(false); }, [permission]);
   const unticked = (permission && !mayArrange) || (consent && !agreed);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onBusy?.(busy); return () => onBusy?.(false); }, [busy, onBusy]);
   const [problem, setProblem] = useState('');
   // The terms that were read stay, and only a yes to them is sent, also when the page behind reads itself again. Others come after the server refused these.
   const [read, setRead] = useState(now);
@@ -86,14 +93,17 @@ function Form({ setupId, consent, permission, consentTo, button, terms: now, not
       asked = true;
       approved(await approveWithBank(bookingId, approve, who));
     } catch (error) {
-      if (sent && onUnsure && nobodyKnows(error)) { onUnsure(error); return; }
+      const unheard = sent && nobodyKnows(error);
+      // The same card and the same terms stay, to be sent once more. After the bank's own step, and without terms, only a look at the visit tells.
+      if (unheard && !asked && terms) { setProblem(NOT_HEARD); return; }
+      if (unheard && onUnsure) { onUnsure(error); return; }
       const { message, code } = apiError(error);
       if (asked && onOver && OVER.includes(String(code))) { onOver(message); return; }
-      setProblem(message);
+      setProblem(code === 'REVIEW_PAYMENT' ? READ_AGAIN : message);
       // Another card is needed: the form is for a new one again.
       if (code && REFUSED.includes(code)) setSaved(false);
       if (code && ANEW.includes(code)) setAnew(true);
-      if (code === 'HOLD_CHANGING') setWaits(true);
+      if (code && WAITS.includes(code)) setWaits(true);
     } finally {
       setBusy(false);
     }
@@ -130,12 +140,13 @@ function Form({ setupId, consent, permission, consentTo, button, terms: now, not
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, onDone, onUnsure, onOver }: {
+export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, onDone, onUnsure, onOver, onBusy }: {
   bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; /** A payment nobody has an answer about: whoever opened the form says so, and offers no other try. */ onUnsure?: (error: unknown) => void;
   /** The bank said yes and there is no visit after all. */ onOver?: (message: string) => void;
+  /** While a tap is on its way: whoever holds the sheet keeps it open, or its answer would be said nowhere. */ onBusy?: (busy: boolean) => void;
 }) {
   const [setup, setSetup] = useState<crewDays.CrewDayCardSetup | null>(null);
   const [problem, setProblem] = useState('');
@@ -153,7 +164,7 @@ export default function CardForm({ bookingId, who, consent = null, permission = 
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} onDone={onDone} onUnsure={onUnsure} onOver={onOver}
+      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} onDone={onDone} onUnsure={onUnsure} onOver={onOver} onBusy={onBusy}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
