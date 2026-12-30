@@ -133,6 +133,7 @@ export type { ResidencyReviewAction, ResidencyReviewRole, ResidencyReviewCommand
 export * as homeOwnership from './endpoints/homeOwnership'; // Home Ownership (claims, owners, quorum, disputes)
 export * as homeGuest from './endpoints/homeGuest';         // Public guest pass & shared resource views
 export * as admin from './endpoints/admin';                 // Platform admin
+export * as planComparison from './endpoints/planComparison'; // Admins: Core, Growth and Pro beside a business's month
 export * as addressValidation from './endpoints/addressValidation'; // Address validation pipeline
 export * as landlord from './endpoints/landlord';                  // Landlord portal
 export * as tenant from './endpoints/tenant';                      // Tenant landlord verification flow
