@@ -840,7 +840,7 @@ async function holdUnknown(day, booking, taken, key, { first = false } = {}) {
   // Nobody on staff has an account. An email goes once, as an extra; it proves nothing, so nobody counts as told.
   if (!ids.length) {
     if (first) mail();
-    throw new Error('nobody on staff has an account');
+    throw Object.assign(new Error('nobody on staff has an account'), { nobody: true });
   }
   await notify(ids, { type: visit('charge_stuck'), title: subject, body, link: links.admin(day), metadata: { crew_day_id: day.id }, push: false, key });
   const { data: arrived, error: unread } = await store.inParts(ids.map((id) => `${key}:${id}`), 25, (some) => supabaseAdmin.from('Notification').select('id').in('idempotency_key', some));
