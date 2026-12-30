@@ -131,7 +131,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     });
     const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
       || locations.find((l) => l.is_primary) || locations[0] || null;
-    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
+    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.
