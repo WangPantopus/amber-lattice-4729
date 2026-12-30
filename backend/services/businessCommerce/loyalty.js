@@ -129,7 +129,9 @@ function knownOf(events, orderId) {
   // One noted as given back without ever being taken (restore_loyalty_reward) never came back to anybody.
   if (!event || (event.restored_at && event.restored_at === event.at)) {
     // The entry that the customer was told so (toldRef) says it too, after the reward's own has dropped out.
-    return told.includes(true) ? { state: 'back', first: false, full: false, ...own } : null;
+    if (told.includes(true)) return { state: 'back', first: false, full: false, ...own };
+    // So does the one that it had run out by then (keptRef).
+    return all.some((e) => e.ref === `told:refund:${orderId}:kept`) ? { state: 'kept', first: false, full: false, ...own } : null;
   }
   return { state: event.restored_at ? 'back' : told.includes(false) ? 'kept' : 'used', first: at === 0, full: all.length >= MOST_EVENTS, ...own };
 }
