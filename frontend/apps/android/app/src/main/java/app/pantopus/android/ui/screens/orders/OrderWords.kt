@@ -12,7 +12,7 @@ import app.pantopus.android.ui.screens.businesses.money.MoneyText
 /** How far along the four steps an order is: sent, accepted, ready, picked up; null once it ended another way. */
 internal val BuyerOrderDto.step: Int?
     get() =
-        when (status) {
+        when (if (isUnconfirmed) null else status) {
             OrderStatus.PENDING_PAYMENT, OrderStatus.PLACED -> 0
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> 1
             OrderStatus.READY -> 2
@@ -25,6 +25,7 @@ internal val BuyerOrderDto.statusLine: String
     get() {
         // An order for later is ready for its own pickup time, which stands beside this line.
         val ready = clockWords(readyByAt).takeIf { scheduledForAt == null }
+        if (isUnconfirmed) return "Closed"
         return when (status) {
             OrderStatus.PENDING_PAYMENT -> "Payment not finished"
             OrderStatus.PLACED -> "Sent · waiting for an answer"
@@ -41,7 +42,8 @@ internal val BuyerOrderDto.statusLine: String
 
 internal val BuyerOrderDto.statusTone: CommerceTone
     get() =
-        when (status) {
+        when (if (isUnconfirmed) null else status) {
+            null -> CommerceTone.Plain
             OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT -> CommerceTone.Wait
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> CommerceTone.Business
             OrderStatus.READY, OrderStatus.COMPLETED -> CommerceTone.Good
@@ -53,6 +55,8 @@ internal val BuyerOrderDto.endedMoneyLine: String?
     get() =
         when {
             step != null -> null
+            // Nobody knows whether it was picked up, so nothing is said of the money.
+            isUnconfirmed -> "Nobody typed your pickup code, so it was closed after a day. If you didn't get it, ask $businessName."
             // The bank sent a refund back: why it ended says what became of the money.
             refund != null -> null
             // Paid at the counter, or not at all: nothing here knows of money.

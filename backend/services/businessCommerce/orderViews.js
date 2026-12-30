@@ -506,26 +506,22 @@ async function customerCards(businessUserId, orders) {
   const [names, homes, past] = await Promise.all([
     shared.personNames(userIds),
     verifiedHomes(userIds),
-    userIds.length ? shared.readByIds(userIds, (some) => supabaseAdmin.from('BusinessOrder').select('id, customer_user_id')
-      .eq('business_user_id', businessUserId).eq('status', 'completed').in('customer_user_id', some).limit(1000)) : [],
+    // Counted by the database, for each of them: the orders themselves, read for all of them at once, stop at 1,000 together.
+    shared.readByIds(userIds, (some) => supabaseAdmin.from('User').select('id, orders:BusinessOrder!BusinessOrder_customer_user_id_fkey(count)')
+      .in('id', some).eq('orders.business_user_id', businessUserId).eq('orders.status', 'completed')),
   ]);
-  const completed = new Map();
-  for (const row of past) {
-    if (!completed.has(row.customer_user_id)) completed.set(row.customer_user_id, new Set());
-    completed.get(row.customer_user_id).add(row.id);
-  }
+  const completed = new Map(past.map((person) => [person.id, person.orders?.[0]?.count || 0]));
   const out = new Map();
   for (const order of orders) {
     if (!order.customer_user_id) {
       out.set(order.id, { first_name: guestFirstName(order.guest_name), verified_home: false, past_orders_count: 0 });
       continue;
     }
-    const done = completed.get(order.customer_user_id) || new Set();
     out.set(order.id, {
       first_name: names.get(String(order.customer_user_id))?.first || 'Customer',
       verified_home: homes.has(order.customer_user_id),
       // Earlier ones: this order, once completed, is not its own past.
-      past_orders_count: done.size - (done.has(order.id) ? 1 : 0),
+      past_orders_count: Math.max(0, (completed.get(order.customer_user_id) || 0) - (order.status === 'completed' ? 1 : 0)),
     });
   }
   return out;

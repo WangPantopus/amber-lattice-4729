@@ -80,9 +80,11 @@ data class CrewDayBoardActions(
     /** The invitation as homes will see it, before the day opens. */
     val onPreview: () -> Unit,
     val onOpenInvitation: (code: String) -> Unit,
+    /** Every dollar of this day, by home. */
+    val onStatement: () -> Unit,
 )
 
-enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Cancel }
+enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
 
 private const val DAY_REFRESH_MS = 30_000L
 
@@ -171,9 +173,20 @@ fun CrewDayBoardScreen(
             }
             if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
             // A day called off before any work has nothing to project.
-            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let { Money(it, page.confirmed) }
+            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let {
+                Money(it, page.confirmed)
+                if (it.homes > 0) {
+                    CrewDayButton(
+                        "See every dollar",
+                        actions.onStatement,
+                        Modifier.testTag("crewDay.statement.open"),
+                        CrewDayButtonStyle.Secondary,
+                    )
+                }
+            }
             ThisDay(page)
-            BoardMore(page, busy, actions, viewModel, ::open)
+            WalkUps(page, busy, problem, viewModel::setWalkUps)
+            BoardMore(page, actions, ::open)
         }
     }
     if (day != null && sheet != null) CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, actions, onClose = { open(null) }) }
@@ -183,12 +196,22 @@ fun CrewDayBoardScreen(
 private val CrewDayDetailDto.onTheDay: Boolean
     get() = status == "in_progress" || routes.any { route -> route.stops.any { it.address != null } }
 
+/** Read before the first address is opened: whoever opens one leaves a note. */
+@Composable
+internal fun AddressNote(day: CrewDayDetailDto) {
+    // Only for whoever can open one: its planners and the people on the route, not somebody who only sees its money.
+    day.addressNoteText?.takeIf { day.canEdit || day.onRoute }?.let {
+        CrewDayIconLine(PantopusIcon.Lock, it, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+    }
+}
+
 @Composable
 private fun BoardHead(day: CrewDayDetailDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading(day.title, style = PantopusTextStyle.h2)
         CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
         CrewDayChip(day.state.label, day.state.tone)
+        AddressNote(day)
     }
     val needed = day.minHomes?.takeIf { day.state.key == "forming" }
     CrewDayStateCard(
@@ -485,9 +508,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
 @Composable
 private fun BoardMore(
     day: CrewDayDetailDto,
-    busy: String?,
     actions: CrewDayBoardActions,
-    viewModel: CrewDayBoardViewModel,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
     val can = day.can
@@ -498,7 +519,7 @@ private fun BoardMore(
         }
         if (can.move) {
             CrewDayButton(
-                "Move for rain",
+                day.onlyRainDate?.let { "Move to ${it.dateText}" } ?: "Move for rain",
                 { onSheet(CrewDayBoardSheet.Move) },
                 Modifier.testTag("crewDay.move"),
                 second,
@@ -515,11 +536,11 @@ private fun BoardMore(
         }
         if (day.pastCustomers > 0) {
             CrewDayButton(
-                "Invite ${day.pastCustomers} past ${if (day.pastCustomers == 1) "customer" else "customers"} nearby",
-                viewModel::invitePast,
-                style = second,
-                icon = PantopusIcon.UserPlus,
-                busy = busy == CrewDayBoardViewModel.PAST,
+                "Invite past customers nearby (${day.pastCustomers})",
+                { onSheet(CrewDayBoardSheet.Past) },
+                Modifier.testTag("crewDay.past.open"),
+                second,
+                PantopusIcon.UserPlus,
             )
         }
         if (can.repeat) {

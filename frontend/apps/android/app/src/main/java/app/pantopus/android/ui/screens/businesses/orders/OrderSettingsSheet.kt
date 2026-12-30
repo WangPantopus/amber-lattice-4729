@@ -145,7 +145,7 @@ internal data class OrderSettingsForm(
 private val PREP_OPTIONS = listOf(5, 10, 15, 20, 30, 45, 60)
 private val ACCEPT_OPTIONS = listOf(5, 10, 15, 30, 60)
 private val DAYS_AHEAD_OPTIONS = listOf(1, 3, 7, 14)
-private val NOTICE_OPTIONS = listOf(15, 30, 60, 120, 240, 1_440)
+private val NOTICE_OPTIONS = listOf(15, 30, 60, 120, 240, 1_440, 2_880, 4_320, 5_760)
 private val WINDOW_OPTIONS = listOf(15, 30, 60)
 private const val HOUR = 60
 private const val DAY = 1_440

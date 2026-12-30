@@ -777,12 +777,30 @@ data class CrewDayRequestDto(
     @Json(name = "last_no") val lastNo: CrewDayLastNoDto? = null,
     /** Null from an older server, whose requests have no page of their own. */
     val can: CrewDayRequestCanDto? = null,
+    /** What else this home can do while no offer fits it, best first. */
+    val alternatives: List<CrewDayOtherWayDto> = emptyList(),
+    /** When it hears again, in the server's words; null: nothing is said about a time. */
+    @Json(name = "next_word") val nextWord: CrewDayNextWordDto? = null,
     /** To a crew: it asked for any local crew, not this one by name. */
     @Json(name = "any_crew") val anyCrew: Boolean = false,
     /** To a crew: how far it is, and how many homes close by want the same. */
     val detail: String? = null,
     /** To a crew setting up a day for it: who hears, and what they said. */
     @Json(name = "setup_note") val setupNote: String? = null,
+)
+
+/** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOtherWayDto(
+    val key: String = "",
+    val title: String = "",
+    val text: String = "",
+    val code: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayNextWordDto(
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)
@@ -887,7 +905,32 @@ data class CrewDayDetailsBody(
     @Json(name = "add_on_ids") val addOnIds: List<String>? = null,
     val note: String? = null,
     @Json(name = "share_address") val shareAddress: Boolean? = null,
+    /** From where the person came to this day ([CrewDayVia]); left out when that isn't known. */
+    val via: String? = null,
 )
+
+/** The ways to a day that the server knows. `crew` is the crew's own link. No page says anything about it. */
+object CrewDayVia {
+    const val CREW = "crew"
+    const val NEARBY = "nearby"
+    const val REQUEST = "request"
+    const val INVITE = "invite"
+
+    /** A home that shared the day with another. */
+    const val NEIGHBOR = "neighbor"
+    const val SEARCH = "search"
+
+    private val ALL = setOf(CREW, NEIGHBOR, NEARBY, REQUEST, INVITE, SEARCH)
+
+    private const val MARK = "via="
+
+    /** [said] when it is one of them. */
+    fun known(said: String?): String? = said?.takeIf { it in ALL }
+
+    /** Who passed a link on, by its [query]. Marks that contradict each other say nothing. */
+    fun inLink(query: String): String? =
+        known(query.split('&').filter { it.startsWith(MARK) }.map { it.removePrefix(MARK) }.distinct().singleOrNull())
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayShareAddressBody(

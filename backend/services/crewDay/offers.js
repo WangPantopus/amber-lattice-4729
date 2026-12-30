@@ -26,6 +26,7 @@ const interest = require('./interest');
 const requests = require('./requests');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const publicly = require('./publicly');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -158,7 +159,11 @@ function terms(offer, request) {
  * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
  * nobody can choose while they aren't.
  */
-function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid }) {
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid, starterKey = null }) {
+  const at = publicly.lastTime(request.timezone);
+  const own = new Set([starterKey, ...rows.map((row) => row.address_key)]);
+  // From two other homes on, by address, without whoever asked for the day, and only at the fixed times: one home's word is never shown.
+  const neighborsFor = (id) => new Set(everyone.filter((row) => row.recommends_id === id && !own.has(row.address_key) && publicly.before(row.updated_at, at)).map((row) => row.address_key)).size >= publicly.NEIGHBORS;
   const checking = offers.find((o) => standing(o) === 'chosen');
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
@@ -175,11 +180,27 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
       : !taken.open ? taken.text : late ? 'It is too late to open this day: homes need time to book.' : null;
     return {
       ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
-      recommended_text: everyone.some((row) => row.recommends_id === o.id && !rows.includes(row)) ? 'A neighbor recommends this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
+      recommended_text: neighborsFor(o.id) ? 'Neighbors recommend this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
       can: { choose: turn && !why, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
       choose_text: why, asked_again: asked.has(o.id),
     };
   });
+}
+
+/** For these offers of one crew, by id: "5+ homes fit this offer", or nothing. Only while an offer runs. */
+async function fitting(offers, requests, rows, keys) {
+  const fits = require('./fits');
+  const out = new Map();
+  for (const offer of offers.filter(isLive)) {
+    const request = requests.find((r) => String(r.id) === String(offer.request_id));
+    if (!request) continue; // eslint-disable-line no-continue
+    const place = { ...placeOf(offer, request), service: request.service, price_options: offer.price_options };
+    const minutes = Math.round((Date.parse(`2000-01-01T${rules.hhmm(offer.window_end)}Z`) - Date.parse(`2000-01-01T${rules.hhmm(offer.window_start)}Z`)) / 60000);
+    // eslint-disable-next-line no-await-in-loop -- three streets at most have one
+    const { text } = await fits.count(place, { requests: requests.filter((r) => r.service === request.service), rows, keys, room: fits.roomFor(offer.capacity, minutes, offer.minutes_per_home) });
+    if (text) out.set(String(offer.id), `${text} fit this offer`);
+  }
+  return out;
 }
 
 /** An offer as its own crew reads it. */
@@ -528,4 +549,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };
+module.exports = { fitting, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };

@@ -171,6 +171,7 @@ final class CrewDayFormModel {
         }
         draft.included = included(for: draft.service, in: list).map(Line.init(text:))
         draft.capacity = min(draft.capacity, max(list.limits.capacity, 1))
+        startInsideHours(list.pilot)
         startFromUsual(list)
     }
 
