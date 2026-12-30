@@ -13,7 +13,7 @@ struct ScheduledPickupSection: View {
     @Binding var schedule: ScheduledPickupSettings
     let canEdit: Bool
 
-    private static let leads = [15, 30, 60, 120, 240, 720, 1440]
+    private static let leads = [15, 30, 60, 120, 240, 720, 1440, 2880, 4320, 5760]
     private static let lengths = [15, 30, 60]
 
     var body: some View {
@@ -65,6 +65,7 @@ struct ScheduledPickupSection: View {
 
     static func length(_ minutes: Int) -> String {
         guard minutes >= 60, minutes % 60 == 0 else { return "\(minutes) min" }
-        return minutes == 60 ? "1 hour" : minutes == 1440 ? "1 day" : "\(minutes / 60) hours"
+        guard minutes % 1440 != 0 else { return minutes == 1440 ? "1 day" : "\(minutes / 1440) days" }
+        return minutes == 60 ? "1 hour" : "\(minutes / 60) hours"
     }
 }

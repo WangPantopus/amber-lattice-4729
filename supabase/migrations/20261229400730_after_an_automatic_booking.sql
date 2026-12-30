@@ -24,6 +24,8 @@ DECLARE g public."Gig"%ROWTYPE; b public."GigBid"%ROWTYPE; a public."GigPaymentA
 BEGIN
  SELECT * INTO g FROM public."Gig" WHERE id=p_gig_id FOR UPDATE;
  IF NOT FOUND OR g.user_id IS DISTINCT FROM p_payer_id THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
+ -- An open task can still be withdrawn. Check after taking the task lock.
+ IF g.undo_expires_at > clock_timestamp() THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  SELECT * INTO b FROM public."GigBid" WHERE id=p_bid_id AND gig_id=g.id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  SELECT * INTO a FROM public."GigPaymentAcceptance" WHERE gig_id=g.id AND state IN ('initializing','pending','canceling') FOR UPDATE;
@@ -66,7 +68,7 @@ BEGIN
  SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = r.user_id FOR SHARE;
  IF paused IS NOT NULL THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
  SELECT * INTO g FROM public."Gig" WHERE id = p_gig_id FOR UPDATE;
- IF NOT FOUND THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
+ IF NOT FOUND OR g.undo_expires_at > clock_timestamp() THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
  SELECT * INTO b FROM public."GigBid" WHERE gig_id = g.id AND user_id = r.user_id AND sent_by_rule = r.id AND status IN ('pending', 'countered', 'pending_payment', 'accepted') LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('bid', to_jsonb(b), 'reused', true); END IF;
  RETURN jsonb_build_object('error', 'NOT_ELIGIBLE');

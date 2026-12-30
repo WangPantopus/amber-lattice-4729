@@ -142,7 +142,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={request.status_text} body={request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
-          {request.offer && <Link href={`/crew-day/${request.offer.code}`} className={primaryButton}>Check my price</Link>}
+          {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
           {(can.ask_others || can.still_right || can.renew) && (
             <div className="space-y-2.5">
               {can.ask_others && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('others', () => crewDays.changeRequest(id, { ask_others: true }), 'Other local crews hear about your street now.')}><Busy on={busy === 'others'}>Ask other crews too</Busy></button>}

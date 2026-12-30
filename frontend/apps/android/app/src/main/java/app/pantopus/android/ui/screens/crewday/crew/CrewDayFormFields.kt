@@ -81,6 +81,7 @@ private fun WorkAndTime(
     if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
+            ui.outside?.service?.let { CrewDayCaution(it) }
         }
     }
     if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
@@ -118,11 +119,13 @@ private fun RainDate(
                 { date -> viewModel.change { it.copy(rainDate = date) } },
                 Modifier.testTag("crewDay.editor.rainDate"),
                 earliest = visit.plusDays(1),
-                hint = "Within $RAIN_DAYS days of the visit.",
+                hint = listOfNotNull("Within $RAIN_DAYS days of the visit.", ui.limits?.rainText).joinToString(" "),
             )
+            ui.outside?.rainDate?.let { CrewDayCaution(it) }
             CrewDayHours(form.rainStart.ifEmpty { form.windowStart }, form.rainEnd.ifEmpty { form.windowEnd }) { start, end ->
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
+            ui.outside?.rainWindow?.let { CrewDayCaution(it) }
             CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
         }
     }
@@ -168,6 +171,7 @@ private fun WhereAndWhen(
     CrewDayCard(title = if (viewModel.offering) "When" else "Where and when") {
         // An offer's street and area come from the homes that asked.
         if (viewModel.offering) CrewDayQuiet("Near ${form.streetLabel}, ${form.city}.") else Street(ui, viewModel)
+        ui.limits?.let { CrewDayQuiet(it.line()) }
         CrewDayDateField(
             "Date",
             form.serviceDate,
@@ -179,6 +183,7 @@ private fun WhereAndWhen(
             Modifier.testTag("crewDay.editor.date"),
             earliest = viewModel.firstOfferDate(ui),
         )
+        ui.outside?.date?.let { CrewDayCaution(it) }
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
             viewModel.change {
                 val moved = start != it.windowStart
@@ -190,6 +195,7 @@ private fun WhereAndWhen(
                 )
             }
         }
+        ui.outside?.window?.let { CrewDayCaution(it) }
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },
@@ -237,8 +243,12 @@ private fun Street(
             it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
         }
     }
-    val reach = REACH.takeIf { all -> all.any { it.first == form.radiusM } } ?: (REACH + (form.radiusM to "${form.radiusM} meters"))
+    val most = ui.limits?.maxRadiusM ?: Int.MAX_VALUE
+    // What a draft already says stays in the list, also when it is too far.
+    val usual = REACH.filter { it.first <= most || it.first == form.radiusM }
+    val reach = usual.takeIf { all -> all.any { it.first == form.radiusM } } ?: (usual + (form.radiusM to "${form.radiusM} meters"))
     CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
+    if (form.radiusM > most) CrewDayCaution("$most meters at most for now.")
 }
 
 /** The crew's usual prices and work for this service: used with a tap, and kept only with a tap. */

@@ -187,6 +187,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     retry: false,
   });
   const priced: OrderPreview | undefined = ready.length ? preview.data : undefined;
+  // Of a suggestion the server says it; of an earlier order the page knows what it cost then.
+  const changed = (seen !== null && priced?.changed) || store?.bag.changed;
   const settled = asked === wanted && !preview.isFetching && !preview.isPlaceholderData;
   useEffect(() => {
     if (!priced || preview.isPlaceholderData) return;
@@ -571,10 +573,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="space-y-5">
-          {seen !== null && priced?.changed ? (
+          {changed ? (
             <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="bag-price-changed">
-              <p className="font-semibold">{priced.changed.title}</p>
-              {priced.changed.line ? <p className="mt-0.5">{priced.changed.line}</p> : null}
+              <p className="font-semibold">{changed.title}</p>
+              {changed.line ? <p className="mt-0.5">{changed.line}</p> : null}
             </div>
           ) : null}
           <div className="space-y-1.5 text-sm">
