@@ -88,6 +88,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (pilot.unsure(day, b.service_date)) return state('unsure', 'warn', pilot.unsureTitle(b.service_date), `You hear by ${pilot.noonBefore(b.service_date)}. Your visit stays yours until then, and nothing is charged.`, null);
       if (waiting) return state('reserved', 'info', 'Your spot is reserved', `The day goes ahead with ${minimum}. We'll tell you either way. No charge or hold today.`, null);
       if (b.hold_state === 'placed' && b.proposal?.letting_go && b.proposal.new_card) {
+        if (again.lookedInto(b)) return lookingInto(b, state);
         return state('ready', 'good', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${m(b.price_cents)} on ${cards.label(b)} is gone. As soon as it does, we ask you to confirm ${cards.label(b.proposal.new_card)}. We never hold it on both.`, null);
       }
       if (b.hold_state === 'placed') return state('ready', 'good', 'Ready for your visit', `${cards.label(b)} is holding ${m(b.price_cents)}. Nothing has been charged.`, null);
@@ -132,9 +133,10 @@ const awaitingReport = (b, day) => rules.ON_ROUTE.includes(b.status) && Boolean(
 function lostHold(b, state) {
   if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${m(b.price_cents)} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${m(b.price_cents)} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
-  if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${m(b.price_cents)} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
+  if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return lookingInto(b, state);
   return b.hold_state === 'placed' && b.proposal?.letting_go?.lost ? checkingHold(b, state) : null;
 }
+const lookingInto = (b, state) => state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${m(b.price_cents)} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
 const checkingHold = (b, state) => state('confirmed', 'info', 'We\'re checking the hold on your card', `We couldn't confirm the hold of ${m(b.price_cents)} on ${cards.label(b)}, so we're asking your bank. You don't have to do anything yet.`, null);
 /** A late crew, for its home: asked, or it can't come any more. Null when neither holds. For apps that show no questions of their own too. */
 function lateState(b, day, crewName, state) {
@@ -212,7 +214,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
     if (b.hold_state === 'failed') out.push(act('fix_card', [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
-    if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state === 'failed' ? [] : [act('fix_card', 'Use another card', 'quiet')]));
+    if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state !== 'failed' && b.status === 'booked' && !b.started_at && !b.proposal?.letting_go ? [act('fix_card', 'Use another card', 'quiet')] : []));
     if (near && !b.started_at && !b.missed_at && !b.gate_ready_at) out.push(act('gate_ready', 'Gate is ready', b.cant_get_in_at ? 'primary' : 'secondary'));
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
     if (!b.started_at) out.push(leave);

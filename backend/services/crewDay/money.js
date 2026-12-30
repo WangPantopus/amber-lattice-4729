@@ -486,8 +486,8 @@ async function letGoForSure(booking, { card = null, lost = false } = {}) {
   }
   let [gone, failure] = [false, null];
   try {
-    // Where our own record says already that it ended, only the bank can tell whether that is so.
-    gone = now.proposal.letting_go.lost || (await endedInvoices([invoice])).has(invoice) ? await endedAtBank(invoice, now) : await invoiceSettled(invoice, now);
+    // Of every hold only the bank can tell whether it is gone, whatever our own record says. Money that was taken instead is told to staff at once (askAbout).
+    gone = await endedAtBank(invoice, now);
   } catch (err) {
     failure = err;
     logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
