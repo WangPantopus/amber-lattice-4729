@@ -29,7 +29,11 @@ module.exports = {
     if (rest.status === 'rejected') throw rest.reason;
     return { ...rest.value, ...alarm.value };
   }),
-  crewDayHolds: logged('crewDayHolds', () => money.runHolds()),
+  crewDayHolds: logged('crewDayHolds', async () => {
+    const result = await money.runHolds();
+    // An old hold of a visit that moved, which a bank hadn't confirmed as gone (services/crewDay/anotherDay.js).
+    return { ...result, ...await require('../services/crewDay/anotherDay').run().catch((err) => { logger.warn('crewDay.other_day_later', { error: err.message }); return {}; }) };
+  }),
   crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
   crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
   // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.

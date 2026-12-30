@@ -392,6 +392,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'date_agreed': return `${the} can come ${require('./askDate').timeText(d.to)}.`;
     case 'date_refused': return `${the} can't come another day. The visit stays as it is.${d.note ? ` ${d.note}` : ''}`;
     case 'date_kept': return `${them} kept the visit as it is.`;
+    case 'other_day_moved': return `${them} moved the visit to ${rules.formatDay(d.to.date)}.`;
     case 'date_moved': return `The visit moved to ${require('./askDate').timeText(d.to)}.`;
     case 'date_ask_ended': return d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
     case 'ask_sent': return d.kind === 'photo' ? `${the} asked for one more photo.${d.note ? ` ${d.note}` : ''}` : `${the} asked to see the address.`;

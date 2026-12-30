@@ -43,6 +43,8 @@ const homeSave = require('../services/crewDay/homeSave');
 const stops = require('../services/crewDay/stops');
 const review = require('../services/crewDay/review');
 const paidRoutes = require('../services/crewDay/paidRoutes');
+const anotherDay = require('../services/crewDay/anotherDay');
+const notices = require('../services/crewDay/notices');
 const requests = require('../services/crewDay/requests');
 const reservations = require('../services/crewDay/reservations');
 
@@ -149,6 +151,14 @@ router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, 
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
 router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
+// Another open day of the same crew, with the home's own yes (services/crewDay/anotherDay.js). 409 while it is off.
+router.post('/visits/:id/instead', visit('instead', async (id, who, body) => {
+  const { booking, day } = await own(id, who);
+  const done = await anotherDay.move({ booking, day, to: body.code, consent: body.consent, card_ok: body.card_ok, who });
+  if (done.moved) await notices.otherDay(day, done.day, done.booking).catch(() => {});
+  return { booking: done.booking, approve: done.approve };
+}));
+router.post('/visits/:id/instead-no', visit('instead_no', async (id, who, body) => { const { booking, day } = await own(id, who); await anotherDay.hide({ booking, day, code: body.code, who }); return booking; }));
 router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => extras.answer(id, who, body)));
 router.post('/visits/:id/looks-good', visit('looks_good', async (id, who, body) => {
   const { booking, day } = await own(id, who);

@@ -300,6 +300,7 @@ const ENDED = {
   no_crew: ['No crew can come this time', 'None of the days you picked can take place. Nothing was charged, and your card is forgotten. Your request stays open.'],
   too_long: ['Your reservation ended after 60 days', 'No crew came in that time. Nothing was charged. You can reserve again.'],
   own_visit: ['You booked another visit', 'A home has one visit for this work at a time, so this reservation ended.'],
+  moved: ['That day was called off', 'You had moved your visit there. Nothing was charged. Look at your street for the days that are open.'],
   done: ['Done', 'The visit has its own page.'],
 };
 /** Where one alternative stands for a home that waits: { state, text }. `day`: the one its offer opened, or null. */
@@ -420,7 +421,7 @@ async function back(reservation, from) {
 }
 /** Its other alternatives whose day is open already and has a place: the first that works, each tried once. True when it is settled, or left to the clock. */
 async function elsewhere(reservation, stand, tried) {
-  if (!switches.on('reserve_first') || !mayMatch()) return false;
+  if (!switches.on('reserve_first') || !mayMatch() || reservation.mode !== 'match_me') return false;
   const open = reservation.options.map((option) => ({ option, reservation, ...stand.get(String(option.id)) })).filter((one) => one.state === 'possible' && one.offer.status === 'opened' && !tried.includes(String(one.offer.id)));
   for (const { option, offer, day } of open.sort((a, b) => byTurn(a, b) || a.day.service_date.localeCompare(b.day.service_date))) {
     /* eslint-disable no-await-in-loop -- four at most, one after the other */
@@ -531,11 +532,16 @@ async function takeAll(offer, day) {
 
 /** A visit that came of a reservation ended (./bookings.js, end). The home's own choice ends both; else its other alternatives count again. */
 async function visitEnded(booking, day) {
-  const { data: reservation, error } = await supabaseAdmin.from('CrewDayReservation').select('*').eq('id', booking.reservation_id).eq('status', 'visit').maybeSingle();
+  const { data: reservation, error } = await supabaseAdmin.from('CrewDayReservation').select('*, option:CrewDayReservationOption!crew_day_reservation_assigned_fkey(offer:proposal_id(crew_day_id))').eq('id', booking.reservation_id).eq('status', 'visit').maybeSingle();
   if (error) throw store.unavailable('reservation_visit_ended', error);
   if (!reservation) return;
   if (booking.cancelled_by === 'household') {
     await finish(reservation, 'left', ['visit']);
+    return;
+  }
+  // It had moved to another day by itself (./anotherDay.js): it isn't put back on the one it left. It heard that this day was called off, and picks anew.
+  if (String(reservation.option?.offer?.crew_day_id) !== String(booking.crew_day_id)) {
+    await finish(reservation, 'moved', ['visit']);
     return;
   }
   const facts = await store.crewFacts([day.business_user_id]);
