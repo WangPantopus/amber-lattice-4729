@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.shareCrewDay
@@ -76,7 +77,7 @@ fun CrewDayGrowScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     CrewDayPage("Grow my Crew Day", actions.onBack, state, viewModel::load, "crewDay.grow", toast, crew = true) { page ->
         CrewDayColumn {
             CrewDayPaused(page.paidRoutes)

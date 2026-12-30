@@ -196,5 +196,8 @@ fun CrewDayRefreshing(
     }
 }
 
+/** For a page of sums over many days, where a minute changes nothing. */
+const val SLOW_REFRESH_MS = 60_000L
+
 /** Sooner than a list would be: something may be about to happen on the page. */
 const val REFRESH_MS = 20_000L
