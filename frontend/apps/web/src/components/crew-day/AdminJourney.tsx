@@ -88,6 +88,7 @@ function CostForm({ onAdded, onClose }: { onAdded: (date: string) => void; onClo
 
 function Figures({ all, adding, onAdding, onAdded }: { all: Journey; adding: boolean; onAdding: (on: boolean) => void; onAdded: (date: string) => void }) {
   const { routes, homes_lost: lost, minutes } = all;
+  const toButton = () => requestAnimationFrame(() => document.getElementById('crew-day-add-cost')?.focus());
   const spans = all.between.filter((one) => one.median_hours !== null && BETWEEN[`${one.from}-${one.to}`]);
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
@@ -105,7 +106,7 @@ function Figures({ all, adding, onAdding, onAdded }: { all: Journey; adding: boo
           {routes.refused.length > 0 && <><h3 className="mb-1.5 mt-5 text-sm font-bold leading-5 text-app-text">Crews turned away</h3><Why lines={routes.refused.map((one) => ({ key: one.why, text: one.text, value: n(one.times, 'time') }))} /></>}</Card>
         <Card title="Our time"><Rows rows={[{ label: 'In all', value: n(minutes.total, 'minute') }, { label: 'For each route', value: minutes.per_route === null ? 'No route yet' : n(minutes.per_route, 'minute') }, { label: 'On single visits', value: n(minutes.on_cases, 'minute') }]} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">{minutes.text}</p></Card>
         <Card title="What it costs Pantopus"><Costs costs={all.costs} />{all.costs.text && <p className="mt-4 text-sm leading-5 text-app-text-secondary">{all.costs.text}</p>}
-          {adding ? <CostForm onAdded={onAdded} onClose={() => onAdding(false)} /> : <button type="button" className={`${secondaryButton} mt-3 !w-auto`} onClick={() => onAdding(true)}>Write down a cost</button>}</Card>
+          {adding ? <CostForm onAdded={(date) => { onAdded(date); toButton(); }} onClose={() => { onAdding(false); toButton(); }} /> : <button type="button" id="crew-day-add-cost" className={`${secondaryButton} mt-3 !w-auto`} onClick={() => onAdding(true)}>Write down a cost</button>}</Card>
       </div>
     </div>
   );
