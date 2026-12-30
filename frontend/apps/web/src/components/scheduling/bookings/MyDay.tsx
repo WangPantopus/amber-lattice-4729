@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { scheduling } from "@pantopus/api";
+import { authSessionMarker, onTokenChange, scheduling } from "@pantopus/api";
 import { requestId } from "@/components/money/money";
 import { useMe } from "@/lib/me";
 import ErrorState from "@/components/ui/ErrorState";
@@ -34,14 +34,31 @@ const iconButton = "flex h-11 w-11 shrink-0 items-center justify-center rounded-
 /** Read the signed-in person's schedule independently of the full business booking list. */
 export default function MyDay({ businessId }: { businessId: string }) {
   const viewer = useMe();
+  const [session] = useState(authSessionMarker);
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    const check = () => { if (authSessionMarker() !== session) setChanged(true); };
+    const unsubscribe = onTokenChange(check);
+    window.addEventListener("storage", check);
+    window.addEventListener("focus", check);
+    check();
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [session]);
+  if (changed) {
+    return <ErrorState message="Your account changed. Reload to see your schedule." onRetry={() => window.location.reload()} />;
+  }
   if (viewer.isPending) return <p role="status">Loading your account…</p>;
   if (viewer.isError || !viewer.data?.id) {
     return <ErrorState message="We couldn’t load your account." onRetry={() => void viewer.refetch()} />;
   }
-  return <WorkerDay key={`${viewer.data.id}:${businessId}`} workerId={viewer.data.id} businessId={businessId} />;
+  return <WorkerDay key={`${viewer.data.id}:${businessId}`} workerId={viewer.data.id} businessId={businessId} session={session} />;
 }
 
-function WorkerDay({ workerId, businessId }: { workerId: string; businessId: string }) {
+function WorkerDay({ workerId, businessId, session }: { workerId: string; businessId: string; session: string }) {
   const business = useBusinessOwner();
   const [now, setNow] = useState<Date | null>(null);
   const [stop, openStop] = useState<{ opening: string; id: string; start: string; end: string } | null>(null);
@@ -76,10 +93,10 @@ function WorkerDay({ workerId, businessId }: { workerId: string; businessId: str
   const tz = viewerTz();
   const owner = { ownerType: "business" as const, ownerId: businessId };
   const day = useQuery({
-    queryKey: ["scheduling", "my-day", businessId, workerId, date, tz, stop?.id, stop?.opening],
+    queryKey: ["scheduling", "my-day", businessId, workerId, session, business.active?.role, date, tz, stop?.id, stop?.opening],
     queryFn: async () => {
       const result = await scheduling.getMyDay({ date, tz, visit_id: stop?.id }, businessId);
-      if (result.date !== date || result.timezone !== tz ||
+      if (session !== authSessionMarker() || result.date !== date || result.timezone !== tz ||
         !Array.isArray(result.visits) || !Array.isArray(result.busy)) {
         throw new Error("Day unavailable");
       }
@@ -88,8 +105,8 @@ function WorkerDay({ workerId, businessId }: { workerId: string; businessId: str
     enabled: Boolean(date) && business.active?.id === businessId,
     retry: false,
     gcTime: 0,
-    // A notification can be missed while a stop stays open.
-    refetchInterval: stop ? 15_000 : false,
+    // Refresh permissions and assignments even if a calendar notification is missed.
+    refetchInterval: stop ? 15_000 : 60_000,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
   });
@@ -104,6 +121,15 @@ function WorkerDay({ workerId, businessId }: { workerId: string; businessId: str
     row.kind === "visit" && toISODate(new Date(row.start_at)) === date &&
     Date.parse(row.start_at) > (now?.getTime() ?? 0),
   );
+  // A boundary can pass while the screen is open. Keep the calendar even
+  // when the summary no longer matches this worker’s selected day.
+  const brief = day.data?.brief;
+  const showBrief = rows && day.data && brief && brief.date === date && brief.timezone === tz &&
+    brief.confirmed_visits === day.data.visits.length &&
+    brief.next?.start_at === upcoming?.start_at && brief.next?.end_at === upcoming?.end_at &&
+    Array.isArray(brief.busy) && brief.busy.length === day.data.busy.length &&
+    brief.busy.every((block, index) => block?.start_at === day.data?.busy[index]?.start_at &&
+      block?.end_at === day.data?.busy[index]?.end_at);
   const denied = (day.error as { statusCode?: number } | null)?.statusCode === 403;
   const move = (delta: number) => {
     const next = localDay(date, delta);
@@ -173,7 +199,11 @@ function WorkerDay({ workerId, businessId }: { workerId: string; businessId: str
       </Link>
       <h1 className="text-xl font-bold text-app-text">My day</h1>
       <p className="mt-2 break-words font-semibold text-app-text">{business.active.name}</p>
-      <p className="mt-1 text-sm text-app-text-secondary">Your confirmed visits here and other time marked busy.</p>
+      <p className="mt-1 text-sm text-app-text-secondary">
+        {showBrief ? (
+          <>{brief.confirmed_visits} confirmed {brief.confirmed_visits === 1 ? "visit" : "visits"} · {brief.busy.length} other busy {brief.busy.length === 1 ? "period" : "periods"}</>
+        ) : "Your confirmed visits here and other time marked busy."}
+      </p>
       {date && <div className="mb-4 mt-5 flex flex-wrap items-center gap-2">
         <button type="button" className={iconButton} onClick={() => move(-1)} aria-label="Previous day">
           <ChevronLeft className="h-5 w-5" aria-hidden />
@@ -235,6 +265,12 @@ function WorkerDay({ workerId, businessId }: { workerId: string; businessId: str
                 <p className="mt-1 text-sm text-app-text-secondary">
                   {clock(upcoming.start_at, date)} – {clock(upcoming.end_at, date)}
                 </p>
+                {showBrief && (
+                  <button type="button" className="mt-2 min-h-11 text-sm font-semibold text-primary-600 hover:underline"
+                    onClick={() => openStop({ opening: requestId(), id: upcoming.id, start: upcoming.start_at, end: upcoming.end_at })}>
+                    Open {laterDay ? "first" : "next"} visit
+                  </button>
+                )}
               </div>
             )}
             <Link href={`/app/scheduling/availability/blocks?date=${encodeURIComponent(date)}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 text-sm font-semibold text-app-text hover:bg-app-hover">

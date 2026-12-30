@@ -6,6 +6,7 @@
 // ============================================================
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const express = require('express');
 const Joi = require('joi');
 
@@ -1955,12 +1956,29 @@ router.get('/my-day', withOwner('view'), asyncHandler(async (req, res) => {
   }
   const businessId = ownerId.toLowerCase();
   const workerId = req.user.id;
+  const membership = () => getActiveMembership(businessId, workerId, { throwOnError: true });
+  const seat = businessId !== workerId && await membership();
+  if (!seat?.id || getRoleRank(seat.role_base) < getRoleRank('staff')) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
   const stillOnTeam = async () => {
-    const seat = await getActiveMembership(businessId, workerId, { throwOnError: true });
-    return getRoleRank(seat?.role_base) >= getRoleRank('staff');
+    const current = await membership();
+    return current?.id === seat.id && current.role_base === seat.role_base;
   };
-  if (businessId === workerId || !(await stillOnTeam())) return res.status(403).json({ error: 'FORBIDDEN' });
   const { date, tz } = req.query;
+  // A summary is optional. Never give the reader a stop, branch, or worker
+  // from the request. Read the manual calendar last so it wins any race.
+  let brief = null;
+  if (!req.query.visit_id && typeof availabilityService.dayBrief === 'function') {
+    try {
+      const { readWorkerDay } = require('../services/ai/readToolsSchedule');
+      brief = await readWorkerDay?.({
+        userId: workerId, businessId, membershipId: seat.id, role: seat.role_base, purpose: 'my_day',
+      }, { date, tz });
+    } catch {
+      // The independently authorized calendar remains available.
+    }
+  }
   const day = await availabilityService.myDay({ businessId, workerId, date, tz });
   if (!day) return res.status(400).json({ error: 'BAD_DAY' });
   const visit = day.visits.find((v) => v.id === req.query.visit_id?.toLowerCase());
@@ -1969,6 +1987,10 @@ router.get('/my-day', withOwner('view'), asyncHandler(async (req, res) => {
     if (where && Date.parse(visit.end_at) > Date.now()) visit.where_text = where;
   } else if (!(await stillOnTeam())) {
     return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  if (brief) {
+    const current = availabilityService.dayBrief(day, Date.now());
+    if (current && isDeepStrictEqual(brief, current)) day.brief = current;
   }
   res.json(day);
 }));

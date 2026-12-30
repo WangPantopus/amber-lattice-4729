@@ -991,6 +991,13 @@ export function getMyDay(params: { date: string; tz: string; visit_id?: string }
   return get<{
     date: string;
     timezone: string;
+    brief?: {
+      date: string;
+      timezone: string;
+      confirmed_visits: number;
+      next: Interval | null;
+      busy: Interval[];
+    };
     visits: (Interval & { id: string; service_name: string; where_text?: string })[];
     busy: Interval[];
   }>(`${BASE}/my-day`, { ...params, owner_type: "business", owner_id: businessId });
