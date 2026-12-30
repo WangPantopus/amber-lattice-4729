@@ -54,7 +54,7 @@ extension CrewDayVisitModel {
         if pays, isOpen {
             // No second try stands beside those words.
             cardTerms.isShut = true
-            await lost(isDue ? "card" : "hold", card.lastError)
+            await lost(card.lastError)
             sheet = nil
             return
         }

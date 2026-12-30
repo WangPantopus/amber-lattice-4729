@@ -51,7 +51,7 @@ enum CrewDayMoney {
 
 enum CrewDayErrors {
     static func message(_ error: any Error) -> String {
-        if error is CrewDayNotStarted { return CrewDayNotStarted.words }
+        if let error = error as? CrewDayNotStarted { return error.words }
         if let text = CrewDayTryDTO.from(error)?.text, !text.isEmpty { return text }
         return MoneyErrorBody.message(for: error, fallback: "Something went wrong. Please try again.")
     }

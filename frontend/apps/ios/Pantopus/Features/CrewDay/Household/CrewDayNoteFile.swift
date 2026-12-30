@@ -22,8 +22,14 @@ struct CrewDayNoteFile {
         try? Data(contentsOf: path)
     }
 
-    func remove() {
+    var isThere: Bool {
+        FileManager.default.fileExists(atPath: path.path)
+    }
+
+    /// True once it is gone.
+    func remove() -> Bool {
         try? FileManager.default.removeItem(at: path)
+        return !isThere
     }
 
     /// True only once it is on the device's storage: then it is there also after the power failed right away.
