@@ -38,14 +38,16 @@ extension CrewDayFormModel {
         draft.until = CrewDayClock.time(hours.to)
     }
 
-    /// What the pilot asks of the next day. Nil where it asks nothing, for an offer to a street, and for a day that is open already.
+    /// What the pilot asks of the next day. Nil where it asks nothing and for a day that is open already. An offer reads it only
+    /// while the next one may open: it has no draft to keep, and nothing is refused of it before.
     var nextRoute: CrewDayPilotDTO.NextRoute? {
-        isOpenDay || offered != nil ? nil : limits?.nextRoute
+        guard !isOpenDay, let next = limits?.nextRoute, offered == nil || next.isOpen else { return nil }
+        return next
     }
 
     /// A blank day starts with the homes the next one is for. A gap is always guaranteed, and a number the crew picked stays.
     func startAsNextRoute(_ pilot: CrewDayPilotDTO?) {
-        guard let pilot, pilot.isOn, pilot.takesPart, offered == nil, !hasPickedPlaces, let next = pilot.nextRoute else { return }
+        guard let pilot, pilot.isOn, pilot.takesPart, !hasPickedPlaces, let next = pilot.nextRoute else { return }
         if let capacity = next.capacity, capacity > 0 { draft.capacity = capacity }
         if let commitment = next.commitment { draft.isConditional = commitment == "conditional" && !isGap }
         if let least = next.minHomes, least > 1 { draft.minHomes = min(least, max(draft.capacity, 2)) }
