@@ -306,7 +306,7 @@ function orderParts(row, page) {
   const back = (payment?.refunded_amount || 0) + (gift?.backCents || 0);
   return {
     kind_text: 'Shop order', way_in: null, title: `Order ${order.order_number}`, status, status_text: INVOICE_WORDS[status],
-    detail_text: back > 0 && back < total ? `${money(back)} refunded` : null,
+    detail_text: null, // the apps say what came back from the amount
     amount: total, paid: total, refunded: back, due: 0,
     receipts: [receipt('Receipt', 'order', order.id, total, payment?.captured_at || order.accepted_at)],
     pdf_url: null, deep_link: `/app/orders/${order.id}`, related: {}, payments: [payment?.id],
