@@ -341,9 +341,12 @@ router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asy
   res.status(201).json({ eventType: data });
 }));
 
+const readEventType = id => supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
+
 // One access check per request: a route that changes the event type asks for that level here.
 async function loadOwnedEventType(req, level = 'view') {
-  const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', req.params.id).maybeSingle();
+  const { data, error } = await readEventType(req.params.id);
+  if (error) throw Object.assign(new Error('We could not check this service. Try again.'), { statusCode: 503 });
   if (!data) {
     const err = new Error('Event type not found.');
     err.statusCode = 404;
@@ -2098,8 +2101,7 @@ async function checkWaitlistOpening(req, res, next) {
   if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
   // A lookup failure must stop the queue. Only a confirmed no-fit may skip a customer.
-  const { data: et, error: serviceError } = await supabaseAdmin.from('EventType').select('*')
-    .eq('id', entry.event_type_id).maybeSingle();
+  const { data: et, error: serviceError } = await readEventType(entry.event_type_id);
   if (serviceError) {
     return res.status(503).json({ error: 'SERVICE_CHECK_FAILED', message: 'We could not check this service. Try again.' });
   }
