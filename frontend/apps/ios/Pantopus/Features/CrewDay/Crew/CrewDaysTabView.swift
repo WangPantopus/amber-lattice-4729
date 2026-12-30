@@ -145,7 +145,7 @@ struct CrewDaysTabView: View {
         } else if let note = list.requestsNote, !note.isEmpty {
             CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
-        if canMake { gap.crewDaySection(.leading, 2) }
+        if canMake, !isEmpty { gap.crewDaySection(.leading, 2) }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
         if !list.active.isEmpty {
             // Above the days: a long list would hide it.
@@ -290,14 +290,21 @@ struct CrewDaysTabView: View {
         .joined(separator: ", ")
     }
 
-    private var firstTime: some View {
+    @ViewBuilder private var firstTime: some View {
+        CrewDayPanel {
+            Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
+            CrewDayHeading(text: CrewDayGap.title)
+            CrewDayWords(text: "\(CrewDayGap.line) Your other customers stay private.", isQuiet: true)
+            PrimaryButton(title: CrewDayGap.title) { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
+        }
+        .crewDaySection(.leading, 8)
         CrewDayPanel {
             Icon(.calendarPlus, size: 24, color: Theme.Color.business).accessibilityHidden(true)
             CrewDayHeading(text: "Create a Crew Day")
             CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
             GhostButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
-        .crewDaySection(.trailing, 8)
+        .crewDaySection(.trailing, 9)
     }
 }
 

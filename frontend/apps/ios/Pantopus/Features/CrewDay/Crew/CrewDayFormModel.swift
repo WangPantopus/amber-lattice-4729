@@ -102,6 +102,8 @@ final class CrewDayFormModel {
     private(set) var asked = 0
     /// The terms the form started from, for as long as nobody changed them.
     private(set) var given: Terms?
+    /// The crew chose how many homes itself.
+    var hasPickedPlaces = false
     /// What just happened to the crew's usual terms.
     private(set) var usualSaid: String?
 
@@ -158,8 +160,9 @@ final class CrewDayFormModel {
             } else {
                 begin(list)
             }
-            original = draft
             phase = .loaded(list)
+            fillPlaces()
+            original = draft
         } catch is CancellationError {
             return
         } catch {
@@ -182,8 +185,11 @@ final class CrewDayFormModel {
         startInsideHours(list.pilot)
         startHours = [CrewDayClock.hour(draft.from), CrewDayClock.hour(draft.until)]
         startFromUsual(list)
-        // The usual terms may ask for enough homes.
-        if isGap { draft.isConditional = false }
+        // The usual terms may ask for enough homes. And without homes nearby nobody finds a gap.
+        if isGap {
+            draft.isConditional = false
+            draft.isDiscoverable = true
+        }
     }
 
     /// The street that asked, for a day or for an offer.
