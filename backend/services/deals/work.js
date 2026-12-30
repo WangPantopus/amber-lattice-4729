@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGigs } = require('../gigSides');
 const stripeService = require('../../stripe/stripeService');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
@@ -67,7 +68,7 @@ async function openNearby(userId, home, terms) {
   if (!visible.length) return [];
   const ids = visible.map((gig) => gig.id);
   const [{ data: gigs, error }, { data: bids, error: bidsError }] = await Promise.all([
-    supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', ids).eq('status', 'open'),
+    releasedGigs(GIG_FIELDS).in('id', ids).eq('status', 'open'),
     supabaseAdmin.from('GigBid').select('gig_id').eq('user_id', userId).in('gig_id', ids).in('status', ACTIVE_BIDS),
   ]);
   if (error || bidsError) throw new Error(`Tasks read failed: ${(error || bidsError).message}`);
