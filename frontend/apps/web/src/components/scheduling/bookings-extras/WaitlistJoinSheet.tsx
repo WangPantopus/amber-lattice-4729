@@ -10,12 +10,16 @@
 // signed in with their account's email. Shows join → joined states.
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Clock, UserPlus, Users } from "lucide-react";
+import { Check, Clock, UserPlus } from "lucide-react";
+import type { PublicEventType } from "@pantopus/types";
+import { dateFromToday, wallTime } from "@/components/quotes/zonedTime";
+import { formatCents, tzChipLabel } from "@/components/scheduling/public/confirm/confirmUtils";
 import BottomSheet from "@/components/ui/BottomSheet";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { pillarTokens } from "@/components/scheduling/pillarTokens";
 import { Field, InlineError, TextInput } from "./ui";
-import { fmtDate } from "./format";
+import { zoneLabel } from "@/components/scheduling/TimezoneSelector";
+import { fmtDate, fmtTime } from "./format";
 
 export interface WaitlistJoinResult {
   position?: number | null;
@@ -30,12 +34,49 @@ export interface WaitlistJoinResult {
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Plain copy for the statuses the join endpoint returns. */
-function joinErrorMessage(err: unknown): string {
+function joinErrorMessage(err: unknown): string | null {
   const status = (err as { statusCode?: number } | null)?.statusCode;
   if (status === 400) return "Check your email address and try again.";
   if (status === 404) return "This booking page isn’t available anymore.";
   if (status === 429) return "Too many tries. Wait a few minutes, then try again.";
-  return "We couldn’t add you to the waitlist. Try again.";
+  if (status === 422) return "Check the date and times. This service may no longer be taking requests.";
+  if (status === 403) return "This service isn’t taking waitlist requests right now.";
+  return null;
+}
+
+type WaitlistService = Pick<PublicEventType, "price_text" | "price_cents" | "currency" | "durations" | "default_duration">;
+
+// A wall time can describe zero or two instants on a clock-change day. Try the
+// offsets on both sides of that day and require exactly one round trip.
+function uniqueTime(day: string, time: string, zone: string): number | null {
+  const local = Date.parse(`${day}T${time}:00Z`);
+  if (!Number.isFinite(local)) return null;
+  const matches = new Set<number>();
+  for (const offset of [-1, 0, 1]) {
+    const sample = local + offset * 86_400_000;
+    const shown = wallTime(new Date(sample), zone);
+    const at = local + sample - Date.parse(`${shown.date}T${shown.time}:00Z`);
+    const check = wallTime(new Date(at), zone);
+    if (check.date === day && check.time === time) matches.add(at);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
+function requestWindow(day: string, from: string, by: string, zone: string, service: WaitlistService) {
+  try {
+    // Display helpers fall back to the device zone. Never use that fallback for a request.
+    if (!zone) return null;
+    Intl.DateTimeFormat("en-US", { timeZone: zone });
+    const start = uniqueTime(day, from || "00:00", zone);
+    const end = uniqueTime(day, by, zone);
+    if (start == null || end == null) return null;
+    const lengths = service.durations ?? [service.default_duration];
+    const room = end - Math.max(Date.now(), start);
+    if (!lengths.some((n) => Number.isInteger(n) && n > 0 && n * 60_000 <= room)) return null;
+    return { desired_from: new Date(start).toISOString(), desired_to: new Date(end).toISOString() };
+  } catch {
+    return null;
+  }
 }
 
 export default function WaitlistJoinSheet({
@@ -43,6 +84,9 @@ export default function WaitlistJoinSheet({
   onClose,
   hostName,
   eventTypeName,
+  service,
+  day = "",
+  timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   pillar = "personal",
   preview = false,
   defaultEmail,
@@ -53,6 +97,9 @@ export default function WaitlistJoinSheet({
   onClose: () => void;
   hostName?: string;
   eventTypeName?: string;
+  service?: WaitlistService;
+  day?: string;
+  timezone?: string;
   pillar?: Pillar;
   preview?: boolean;
   /** A signed-in visitor's email, filled in when the field is still empty. */
@@ -62,14 +109,22 @@ export default function WaitlistJoinSheet({
   onJoin?: (data: {
     email: string;
     name: string;
+    desired_from?: string;
+    desired_to?: string;
   }) => Promise<WaitlistJoinResult>;
 }) {
   const tk = pillarTokens(pillar);
   const [email, setEmail] = useState(defaultEmail ?? "");
   const [name, setName] = useState(defaultName ?? "");
+  const [date, setDate] = useState(day);
+  const [from, setFrom] = useState("");
+  const [by, setBy] = useState("");
+  const [anyTime, setAnyTime] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<WaitlistJoinResult | null>(null);
+  const [result, setResult] = useState<(WaitlistJoinResult & { windowLabel: string }) | null>(null);
   // State updates land after the click that set them, so a second click in the
   // same moment would still see `submitting === false`. The ref blocks it.
   const inFlight = useRef(false);
@@ -84,11 +139,18 @@ export default function WaitlistJoinSheet({
   if (!open) return null;
 
   const host = hostName || "the host";
-  const canSubmit =
-    !preview && EMAIL_SHAPE.test(email.trim()) && !!onJoin;
+  const price = service?.price_text || (service && service.price_cents > 0 && service.currency
+    ? formatCents(service.price_cents, service.currency) : null);
+  const disabled = preview || submitting || uncertain;
+  const canSubmit = !disabled && consent && (anyTime || (date && by)) && EMAIL_SHAPE.test(email.trim()) && !!onJoin;
 
   const submit = async () => {
-    if (!onJoin || !canSubmit || inFlight.current) return;
+    if (!onJoin || !canSubmit || !service || inFlight.current) return;
+    const range = anyTime ? null : requestWindow(date, from, by, timezone, service);
+    if (!anyTime && !range) {
+      setError("Choose a future window long enough for the visit. Avoid times the clock skips or repeats.");
+      return;
+    }
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
@@ -96,10 +158,21 @@ export default function WaitlistJoinSheet({
       const r = await onJoin({
         email: email.trim(),
         name: name.trim(),
+        ...range,
       });
-      setResult(r);
+      const windowLabel = range
+        ? [
+            fmtDate(range.desired_to, timezone),
+            from && `from ${fmtTime(range.desired_from, timezone)}`,
+            `done by ${fmtTime(range.desired_to, timezone)}`,
+            tzChipLabel(timezone, range.desired_to),
+          ].filter(Boolean).join(" · ")
+        : "Any date and time";
+      setResult({ ...r, windowLabel });
     } catch (err) {
-      setError(joinErrorMessage(err));
+      const message = joinErrorMessage(err);
+      setUncertain(!message);
+      setError(message ?? "We couldn’t confirm your request. You may already be on the list. Please don’t send it again.");
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -114,13 +187,14 @@ export default function WaitlistJoinSheet({
         ? `We’ll notify you in Pantopus if ${host} opens a spot.`
         : result.notifyVia === "email"
           ? `We’ll email you if ${host} opens a spot.`
-          : `We’ll let you know if ${host} opens a spot.`;
+          : `${host} can notify you if a time opens.`;
     const alreadySubtitle = result.joinedAt
       ? `You joined this waitlist on ${fmtDate(result.joinedAt)}. ${notifyLine}`
       : notifyLine;
     return (
       <BottomSheet
         open={open}
+        title="Waitlist"
         onClose={onClose}
         footer={
           <button
@@ -147,12 +221,13 @@ export default function WaitlistJoinSheet({
               <Check className="h-9 w-9" strokeWidth={2.6} aria-hidden />
             )}
           </span>
-          <div>
+          <div role="status">
             <p className="text-lg font-bold text-app-text">
               {already ? "You’re already waiting" : "You’re on the waitlist"}
             </p>
             <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-app-text-secondary">
-              {already ? alreadySubtitle : notifyLine}
+              <span className="mb-1 block">{result.windowLabel}</span>
+              {already ? alreadySubtitle : notifyLine} You don’t have an appointment yet.
             </p>
           </div>
           {typeof result.position === "number" && result.position > 0 && (
@@ -175,6 +250,8 @@ export default function WaitlistJoinSheet({
   return (
     <BottomSheet
       open={open}
+      title="Join the waitlist"
+      tall
       onClose={() => {
         if (!submitting) onClose();
       }}
@@ -194,25 +271,48 @@ export default function WaitlistJoinSheet({
         </button>
       }
     >
-      <div className="px-1">
-        <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-app-warning-bg px-2.5 py-1 text-[11px] font-bold text-app-warning">
-          <Users className="h-3 w-3" aria-hidden />
-          No open times
-        </span>
+      <div className="break-words px-1">
         <h3 className="text-base font-bold text-app-text">
-          {eventTypeName ? `Waitlist for ${eventTypeName}` : "Join the waitlist"}
+          {eventTypeName || "Service"}
         </h3>
         <p className="mt-1.5 text-sm leading-relaxed text-app-text-secondary">
-          Join the waitlist and we’ll let you know if {host} opens a spot.
+          {host} · {price ? `Listed price ${price}` : "Price not listed"}
+          <span className="block">Check the latest price before booking.</span>
         </p>
 
         {preview && (
           <p className="mt-3 rounded-lg bg-app-surface-sunken px-3 py-2 text-xs font-medium text-app-text-muted">
-            Preview — this is what invitees see. Submitting is disabled here.
+            Preview only. You can’t join from here.
           </p>
         )}
 
-        <div className="mt-4 space-y-3">
+        <fieldset
+          className="mt-4 min-w-0 space-y-3"
+          disabled={disabled}
+          onChange={() => { setConsent(false); setError(null); }}
+        >
+          <legend className="font-semibold text-app-text">Which times would work?</legend>
+          {!anyTime && (
+            <>
+              <p className="text-sm text-app-text-secondary">Times in {zoneLabel(timezone)}</p>
+              <Field label="Date">
+                <TextInput type="date" min={dateFromToday(0, timezone)} required value={date}
+                  className="min-h-11 min-w-0 max-w-full" onChange={(e) => setDate(e.target.value)} />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="From (optional)">
+                  <TextInput type="time" value={from} className="min-h-11 min-w-0 max-w-full" onChange={(e) => setFrom(e.target.value)} />
+                </Field>
+                <Field label="Done by">
+                  <TextInput type="time" required value={by} className="min-h-11 min-w-0 max-w-full" onChange={(e) => setBy(e.target.value)} />
+                </Field>
+              </div>
+            </>
+          )}
+          <label className="flex min-h-11 items-center gap-3 text-sm text-app-text">
+            <input type="checkbox" checked={anyTime} onChange={(e) => setAnyTime(e.target.checked)} className="h-5 w-5" />
+            Any date and time
+          </label>
           <Field label="Email">
             <TextInput
               type="email"
@@ -222,7 +322,8 @@ export default function WaitlistJoinSheet({
               autoComplete="email"
               inputMode="email"
               required
-              disabled={preview || submitting}
+              className="min-h-11"
+              disabled={disabled}
             />
           </Field>
           <Field label="Your name">
@@ -231,13 +332,26 @@ export default function WaitlistJoinSheet({
               onChange={(e) => setName(e.target.value)}
               placeholder="Optional"
               autoComplete="name"
-              disabled={preview || submitting}
+              className="min-h-11"
+              disabled={disabled}
             />
           </Field>
+        </fieldset>
+
+        <div className="mt-4 rounded-xl border border-app-border bg-app-surface p-3 text-sm">
+          <p className="font-semibold text-app-text">If a time opens</p>
+          <p className="mt-1 text-app-text-secondary">
+            Any available provider. Others may hear too. Joining is free. Nothing is booked or held.
+          </p>
+          <label className="mt-1 flex min-h-11 items-center gap-3 font-semibold text-app-text">
+            <input type="checkbox" className="h-5 w-5 shrink-0" checked={consent} disabled={disabled}
+              onChange={(e) => setConsent(e.target.checked)} />
+            Notify me in Pantopus or by email if a time fits.
+          </label>
         </div>
 
         {error && (
-          <div className="mt-4">
+          <div role="alert" className="mt-4">
             <InlineError message={error} />
           </div>
         )}
