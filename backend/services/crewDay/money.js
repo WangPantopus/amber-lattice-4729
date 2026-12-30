@@ -1452,7 +1452,7 @@ const stands = (payment, booking) => Boolean(booking) && invoicesOf(booking).inc
 // Held, as far as our own payment knows, or open to a home's approval: its bank may have that already, and nobody told us.
 const MAY_STAND = ['authorized', 'authorize_pending'];
 /**
- * What of all visits' cards isn't settled, by visit id: [{ invoice_id, cents }]. Holds that our own payment calls authorized, which it does until its bank has said that they are gone,
+ * What of all visits' cards isn't settled, by visit id: [{ id, invoice_id, cents }]. Holds that our own payment calls authorized, which it does until its bank has said that they are gone,
  * approvals that are open, and card checks whose answer nobody has. It asks no mark of any visit: whatever let go of something and couldn't write it down, or whoever swallowed its bank's silence, it is here.
  */
 async function unsettledHolds() {
@@ -1461,10 +1461,12 @@ async function unsettledHolds() {
     clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, total_cents, crew_day_booking_id, payment:payment_id(payment_status)').not('crew_day_booking_id', 'is', null).in('status', ['sent', 'viewed']), 'unsettled_open'),
   ]);
   const all = new Map();
-  const add = (visit, invoice, cents) => { const mine = all.get(String(visit)) || new Map(); mine.set(String(invoice), cents); all.set(String(visit), mine); };
-  for (const one of open) if (!one.payment || !OVER.includes(one.payment.payment_status)) add(one.crew_day_booking_id, one.id, one.total_cents);
-  for (const one of held) add(one.metadata.crew_day_booking_id, one.metadata.invoice_id, one.amount_total);
-  return new Map([...all].map(([visit, mine]) => [visit, [...mine].map(([id, cents]) => ({ invoice_id: id, cents }))]));
+  const add = (visit, one) => all.set(String(visit), [...(all.get(String(visit)) || []), one]);
+  // Each payment by itself, also two on one bill; a bill only while no payment of it is known.
+  for (const one of held) add(one.metadata.crew_day_booking_id, { id: one.id, invoice_id: one.metadata.invoice_id, cents: one.amount_total });
+  const paying = new Set(held.map((one) => one.metadata.invoice_id));
+  for (const one of open) if (!paying.has(one.id) && (!one.payment || !OVER.includes(one.payment.payment_status))) add(one.crew_day_booking_id, { id: one.id, invoice_id: one.id, cents: one.total_cents });
+  return all;
 }
 
 /** Holds no home points at any more (a release that failed, a run that stopped halfway): let go, the oldest first. */
