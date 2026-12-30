@@ -23,6 +23,7 @@ const tender = require('./orderTender');
 const views = () => require('./orderViews');
 const events = () => require('./orderEvents');
 const msOf = (at) => require('./pickupSlots').msOf(at);
+const proof = () => require('./deliveryProof');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const OPEN = ['accepted', 'preparing', 'ready'];
@@ -117,7 +118,8 @@ function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
     : fixed ? `${name} has your new address. You'll hear when it leaves.`
     : state === 'back' ? { nobody_there: `Nobody was there. ${ask}`, wrong_address: `${name} couldn't find the address. Check it on your order.` }[order.delivery.why] || `${name} couldn't deliver it. ${ask}`
       : out.delivery.is_late ? `${order.pickup_window_end_at ? 'This is later than planned.' : `${name} accepted this more than a day ago and hasn't delivered it yet.`} ${ask}` : null;
-  return { delivery: { ...out.delivery, line, can_change_address: (open || order.status === 'placed') && state !== 'out' && Boolean(order.address_sealed) } };
+  // Shown once it is delivered: until then it may still be another photo.
+  return { delivery: { ...out.delivery, line, proof: order.status === 'completed' ? proof().outline(order) : null, can_change_address: (open || order.status === 'placed') && state !== 'out' && Boolean(order.address_sealed) } };
 }
 
 /** The shop's own: who has it, and `rev`, which every step sends back as `seen`. `people`: user id → first name. */
@@ -125,7 +127,7 @@ function shopKeys(order, items, { people = new Map(), now = Date.now() } = {}) {
   const out = keys(order, items, { now });
   if (!out.delivery) return {};
   const d = order.delivery || {};
-  return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0,
+  return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0, proof: proof().outline(order),
     by: d.by ? { id: d.by, first_name: people.get(String(d.by)) || 'Somebody on your team' } : null,
     has_address: Boolean(order.address_sealed), address_changed: OPEN.includes(order.status) && isAddressNew(order),
     to_bring_back: order.status === 'cancelled' && stateOf(order) === 'out', address_removed_at: iso(order.address_cleared_at) } };
@@ -190,6 +192,7 @@ async function move(order, body, { actorId }) {
   if (name === 'hand_on' && !by) throw invalid('by', 'Choose who takes it from here.');
   if (name === 'back' && !WHY[body.why]) throw invalid('why', 'Say what happened.');
   if (name === 'done' && !HOW[body.how]) throw invalid('how', 'Say how it was delivered.');
+  if (name === 'done' && body.how === 'at_door' && OPEN.includes(order.status) && !proof().isKept(order)) throw fail(409, 'PHOTO_NEEDED', 'Take a photo of it at the door first.');
   const more = { ...(by && ['leave', 'hand_on'].includes(name) ? { by } : {}), ...(name === 'back' ? { why: body.why } : {}), ...(name === 'done' ? { how: body.how } : {}) };
   const done = await step(order, name, { seen, actorId, more });
   if (name === 'done') {
