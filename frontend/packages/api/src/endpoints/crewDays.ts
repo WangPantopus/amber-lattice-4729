@@ -93,7 +93,13 @@ export interface CrewDayResult {
   id: string; /** Whose day it is. */ business_user_id?: string; title: string; street_text: string; date: string; date_text: string; homes: number; homes_text: string; /** Nobody has paid yet. */ estimate: boolean; /** False while anything can still change. */ settled: boolean;
   net_cents: number; tax_cents: number; before_costs_cents: number; own_costs: CrewDayOwnCosts & { text: string }; /** Null without costs. */ left_cents: number | null; result_cents: number; result_text: string; result_line: string;
   crew_minutes: number | null; minutes_text: string | null; per_hour_cents: number | null; notes: string[];
+  /** What else the day was worth; all left out by an older server. Null or missing: nobody said or measured it. */ tries?: { homes: number; returns: number; text: string } | null; between?: { minutes: number; text: string } | null;
+  given?: { key: string; cents: number; homes: number; text: string }[]; fees?: { text: string; homes: number }[];
+  /** The day beside one more stop and staying home; `compare_text` instead while the crew hasn't said what the day cost. */ compare?: { key: 'route' | 'one_stop' | 'stay_home'; cents: number; per_hour_cents: number | null; text: string }[] | null; compare_text?: string | null;
+  /** What isn't in these numbers, in words. */ assumed?: string[];
 }
+/** Settled days of one season together. */
+export interface CrewDaySeason { key: string; label: string; days: number; homes: number; result_cents: number; per_hour_cents: number | null; text: string }
 export interface CrewDayStatementHome {
   id: string; /** "Home A": never a name or an address. */ label: string; visit_text: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
   /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
@@ -203,9 +209,10 @@ export interface CrewDayNearbyRequest {
   id: string; service: string; service_label: string; area_text: string; title: string; line: string; homes_text: string | null; months: string[]; joined: boolean; joined_text: string | null; my_homes: { id: string; line: string; joined: boolean }[];
 }
 
+export type CrewDayVia = 'crew' | 'neighbor' | 'nearby' | 'request' | 'invite' | 'search';
 export interface CrewDayStart {
   client_request_id: string; name?: string; email?: string; message?: string; option_id?: string; add_on_ids?: string[]; note?: string;
-  home_id?: string; address?: CrewDayAddress; /** The crew may read the address while it works out this home's price. Left out: it may not. */ share_address?: boolean;
+  home_id?: string; address?: CrewDayAddress; /** The crew may read the address while it works out this home's price. Left out: it may not. */ share_address?: boolean; /** What led here: the link's own mark, or the place in Pantopus. Left out when nobody can tell. */ via?: CrewDayVia;
 }
 export type CrewDayStarted = { code_sent: { booking_id: string; email: string; resend_seconds: number }; booking?: undefined } | { booking: CrewDayVisit; code_sent?: undefined };
 export interface CrewDayCardSetup { setup_intent_id: string; client_secret: string; publishable_key: string | null }
@@ -416,9 +423,19 @@ const day = (dayId: string) => `${base}/${id(dayId)}`;
 export const readStatement = (dayId: string) => get<{ statement: CrewDayStatement }>(`${day(dayId)}/statement`);
 export const statementCsvPath = (dayId: string) => `${day(dayId)}/statement.csv`;
 /** How finished days went, the newest first. `next_before` goes back as `before` for more. */
+/** What a crew can still do for its coming days, the soonest first. Every word and amount is the server's. */
+export interface CrewDayGrowDay {
+  id: string; title: string; date: string; date_text: string; window_text: string; state: CrewDayCard['state']; places_left: number; places_text: string; free_minutes: number | null; free_text: string | null;
+  fits: boolean; fits_text: string | null; waiting: number; /** Never said for one home alone. */ interest_text: string | null;
+  /** An estimate, only for whoever sees money. `assumes` always stands beside it. */ one_more: { keeps_cents: number; per_hour_cents: number | null; minutes: number | null; text: string; rests_on: { days: number; text: string | null }; counted: string[]; assumes: string[] } | null;
+  actions: { key: string; label: string; text: string | null; url?: string }[];
+}
+export interface CrewDayGrow { days: CrewDayGrowDay[]; paid_routes?: CrewDayPaidRoutes | null; empty_text: string | null }
+export const readGrow = (businessId: string) => get<CrewDayGrow>(`${base}/business/${id(businessId)}/grow`);
 export const readResults = (businessId: string, before?: string) => get<{ days: CrewDayResult[]; next_before: string | null; empty_text: string | null; text: string }>(`${base}/business/${id(businessId)}/results`, before ? { before } : undefined);
 export const readResult = (dayId: string) => get<{ result: CrewDayResult }>(`${day(dayId)}/result`);
 /** All of it at once; everything null takes it away for good. */
+export const readSeasons = (businessId: string) => get<{ seasons: CrewDaySeason[]; text: string; empty_text: string | null }>(`${base}/business/${id(businessId)}/results/seasons`);
 export const setOwnCosts = (dayId: string, costs: CrewDayOwnCosts) => put<{ result: CrewDayResult }>(`${day(dayId)}/own-costs`, costs);
 const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
 
@@ -493,6 +510,7 @@ export const uploadWorkPhoto = (homeId: string, file: File, purpose: 'done' | 'e
 
 const admin = '/api/admin/street-days';
 export interface AdminCrewDayVisit {
+  /** Who brought this home, written with its first invoice. */ brought_by?: { text: string; unsure?: boolean } | null;
   case_no?: string | null;
   /** At an open case that isn't paid: when the hold ends, and whether that comes before our own time. */ hold_ends?: { at: string; text: string; ended: boolean; before_due: boolean } | null;
   /** A payment its household hasn't approved yet; `unanswered` after 24 hours. */ payment_waits?: { text: string; since_text: string; unanswered: boolean } | null;

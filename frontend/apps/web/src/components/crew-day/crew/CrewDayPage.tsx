@@ -156,7 +156,10 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
 /** One Crew Day for its crew: what needs an answer first, the route, the money, and what they can do about the day. */
 export default function CrewDayPage({ businessId, dayId }: { businessId: string; dayId: string }) {
   const router = useRouter();
-  const wanted = useSearchParams().get('home');
+  const asked = useSearchParams();
+  const wanted = asked.get('home');
+  // From "Grow my Crew Day": its share sheet, or the past customers in it, stands open.
+  const opens = asked.get('open');
   const [day, setDay] = useState<Day | null>(null);
   const [problem, setProblem] = useState('');
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -176,6 +179,14 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const load = useCallback(() => crewDays.readDay(dayId).then((d) => { setDay(d); setProblem(''); }).catch((error) => setProblem(apiError(error).message)), [dayId]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
+  const shareable = day?.can.share;
+  const past = day?.can_edit && day.past_customers > 0;
+  useEffect(() => {
+    if (shareable === undefined || (opens !== 'share' && opens !== 'past')) return;
+    if (shareable) setSheet(opens === 'past' && past ? 'past' : 'share');
+    // Once: closed, it stays closed after a reload.
+    router.replace(window.location.pathname, { scroll: false });
+  }, [opens, shareable, past, router]);
 
   const run = async (key: string, call: () => Promise<{ crew_day: Day; result?: Record<string, number> }>, said?: (result: Record<string, number>) => string) => {
     if (busy) return;
