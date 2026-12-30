@@ -159,6 +159,23 @@ function goodsOf(order, payment, giftBack = 0) {
   };
 }
 
+/**
+ * An amount shared out over parts by their weight, whole cents that add up to exactly that amount: up to each part, what the weights so far come
+ * to, rounded, less what the parts before it have. The same parts in the same order always get the same cents. No part gets more
+ * than its weight while the amount is no more than all of them. Without any weight the last part has it all.
+ */
+function shareOut(cents, weights) {
+  const whole = weights.reduce((sum, weight) => sum + weight, 0);
+  let [upTo, given] = [0, 0];
+  return weights.map((weight, i) => {
+    upTo += weight;
+    const until = i === weights.length - 1 ? cents : whole > 0 ? Math.round((cents * upTo) / whole) : 0;
+    const part = until - given;
+    given = until;
+    return part;
+  });
+}
+
 // ── Checkout: placing ────────────────────────────────────────
 
 /** What create refuses before anything is placed: a reward or a gift card the buyer asked for that can't be used. */
@@ -944,6 +961,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, shareOut, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };
