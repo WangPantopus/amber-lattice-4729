@@ -59,6 +59,9 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   const [mode, setMode] = useState<Mode>(start ? 'this_crew' : 'match_me');
   const [home, setHome] = useState('');
   const [picked, setPicked] = useState<Picked>({});
+  // What was picked for each day, also while it isn't picked: going back to one brings its work and extras back.
+  const before = useRef<Picked>({});
+  useEffect(() => { Object.assign(before.current, picked); }, [picked]);
   const [first, setFirst] = useState<string | null>(null);
   const [preview, setPreview] = useState<crewDays.CrewDayReservePreview | null>(null);
   // Every new wording is one of its own: a tick given to the one before doesn't count for it.
@@ -93,8 +96,8 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       setPicked(Object.fromEntries(can.filter((offer) => from.includes(offer.offer_id)).slice(0, matching ? reservation.most : 1).map((offer) => {
         const agreed = mine?.can.change ? mine.alternatives.find((one) => one.offer_id === offer.offer_id) : undefined;
         const items = agreed?.line_items ?? [];
-        const before = agreed?.option_id ?? items.find((item) => item.kind === 'option')?.id;
-        const option = offer.options.find((one) => one.option_id === before);
+        const had = agreed?.option_id ?? items.find((item) => item.kind === 'option')?.id;
+        const option = offer.options.find((one) => one.option_id === had);
         return [offer.offer_id, option ? { option: option.option_id, extras: (agreed?.add_on_ids ?? items.filter((item) => item.kind !== 'option').map((item) => item.id)).filter((id) => offer.add_ons.some((one) => one.id === id)) } : agreed && offer.options.length > 1 ? { option: '', extras: [] } : usual(offer)];
       })));
       setFirst((mine?.alternatives.find((one) => one.first) ?? null)?.offer_id ?? can.find((offer) => offer.works?.first)?.offer_id ?? null);
@@ -188,10 +191,10 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
 
   const pick = (offer: Reservable) => {
     setProblem('');
-    if (mode === 'this_crew') { setPicked({ [offer.offer_id]: picked[offer.offer_id] ?? usual(offer) }); return; }
+    if (mode === 'this_crew') { setPicked({ [offer.offer_id]: before.current[offer.offer_id] ?? usual(offer) }); return; }
     if (picked[offer.offer_id]) { const { [offer.offer_id]: _gone, ...rest } = picked; setPicked(rest); if (first === offer.offer_id) setFirst(null); return; }
     if (ids.length >= all.most) { setProblem(`Pick ${all.most} at most.`); return; }
-    setPicked({ ...picked, [offer.offer_id]: usual(offer) });
+    setPicked({ ...picked, [offer.offer_id]: before.current[offer.offer_id] ?? usual(offer) });
   };
   const change = (id: string, next: Partial<Picked[string]>) => setPicked({ ...picked, [id]: { ...picked[id], ...next } });
   return (
@@ -204,7 +207,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
           <Choice name="reserve-mode" checked={mode === 'this_crew'} onChange={() => { setProblem(''); setMode('this_crew'); setPicked(ids.length > 1 ? {} : picked); }} title="Reserve one crew" detail="One crew on one day, and no other." />
           <Choice name="reserve-mode" checked={mode === 'match_me'} onChange={() => { setProblem(''); setMode('match_me'); }} title="Let Pantopus match me" detail={`Pick every day that's fine, up to ${all.most}. You get one of them, and no other.`} /></fieldset>}
         {!mine && !all.can.match && all.why && <p className="text-sm leading-5 text-app-text-secondary">{all.why}</p>}
-        {all.homes.length > 1 && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">Which home?</legend>{all.homes.map((one) => <Choice key={one.home_id} name="reserve-home" checked={home === one.home_id} disabled={Boolean(mine)} onChange={() => { setHome(one.home_id); setPicked({}); setFirst(null); load(undefined, one.home_id); }} title={one.label} />)}</fieldset>}
+        {all.homes.length > 1 && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">Which home?</legend>{all.homes.map((one) => <Choice key={one.home_id} name="reserve-home" checked={home === one.home_id} disabled={Boolean(mine)} onChange={() => { setHome(one.home_id); before.current = {}; setPicked({}); setFirst(null); load(undefined, one.home_id); }} title={one.label} />)}</fieldset>}
         <fieldset><legend className="mb-2 text-lg font-bold text-app-text">{mode === 'match_me' ? 'Which days are fine for you?' : 'Which crew and day?'}</legend>
           <ul className="space-y-3">{all.offers.map((offer) => {
             const mineNow = picked[offer.offer_id];
