@@ -44,23 +44,21 @@ extension CrewDayVisitModel {
         // A hold is noted where the server takes its number. An older one takes the same tap once more.
         let pays = isDue || visit?.tries?.contains("card") == true
         guard !pays || unsure == nil else { return }
-        let booking = await card.run(
-            visitId: visitId,
-            isWanted: { self.sheet == .card },
-            send: { setupId in
-                let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
-                return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
-            }
-        )
-        let isOpen = card.lastError.map(leavesOpen) ?? (isDue && card.bankSaidYes && booking?.status == "payment_failed")
+        let isWanted: @MainActor () -> Bool = { self.sheet == .card }
+        let bank = pays ? bank(isDue ? "card" : "hold") : nil
+        let booking = await card.run(visitId: visitId, isWanted: isWanted, bank: bank) { setupId in
+            let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
+            return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
+        }
+        let isOpen = card.lastError.map(leavesOpen) ?? (isDue && came == nil && card.bankSaidYes && booking?.status == "payment_failed")
         if pays, isOpen {
             // No second try stands beside those words.
             cardTerms.isShut = true
-            await lost(isDue ? "card" : "hold", card.lastError, asksBank: card.askedBank)
+            await lost(isDue ? "card" : "hold", card.lastError)
             sheet = nil
             return
         }
-        if pays, let error = card.lastError { isOver(error) } else if pays { answered() }
+        if pays { ended(card.lastError.map(CrewDayTryDTO.from) ?? came) }
         if let booking {
             took(booking, done: nil)
             problem = card.problem
@@ -90,8 +88,8 @@ extension CrewDayVisitModel {
 
     /// An answer to a noted tap: with an open end it counts as none.
     func told(_ answer: CrewDayVisitAnswer) throws -> CrewDayVisitAnswer {
+        came = answer.attempt
         if leavesOpen(answer.attempt) { throw CrewDayOpenEnd(text: answer.attempt?.text) }
-        noteBank(answer)
         return answer
     }
 }

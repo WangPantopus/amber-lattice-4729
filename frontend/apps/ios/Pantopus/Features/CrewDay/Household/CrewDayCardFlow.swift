@@ -19,10 +19,10 @@ final class CrewDayCardFlow {
     private(set) var refusal: String?
     /// What went wrong last.
     private(set) var lastError: (any Error)?
-    /// The last one went on to the bank's own page.
-    private(set) var askedBank = false
-    /// And it said yes there. A payment that still isn't through then is no refusal.
+    /// The bank said yes on its own page. A payment that still isn't through then is no refusal.
     private(set) var bankSaidYes = false
+    /// Around the bank's own page: what has to be done before it opens, and how the visit is asked for after it.
+    typealias Bank = @MainActor (_ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
     private let sheet = StripePaymentSheetPresenter()
@@ -50,17 +50,18 @@ final class CrewDayCardFlow {
     func run(
         visitId: String,
         isWanted: @MainActor () -> Bool = { true },
+        bank: Bank? = nil,
         send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
-        (problem, refusal, lastError, askedBank) = (nil, nil, nil, false)
+        (problem, refusal, lastError, bankSaidYes) = (nil, nil, nil, false)
         defer { isWorking = false }
         do {
             guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
             let answer = try await send(setup)
             saved = nil
-            return try await finish(answer, visitId: visitId)
+            return try await finish(answer, visitId: visitId, bank: bank)
         } catch {
             problem = CrewDayErrors.message(error)
             (refusal, lastError) = (CrewDayErrors.code(error), error)
@@ -71,10 +72,10 @@ final class CrewDayCardFlow {
     }
 
     /// The visit after a step on the card that is saved already: with the bank's own approval first, where it asks for one.
-    func finish(_ answer: CrewDayVisitAnswer, visitId: String) async throws -> CrewDayVisitDTO {
-        (askedBank, bankSaidYes) = (false, false)
+    func finish(_ answer: CrewDayVisitAnswer, visitId: String, bank: Bank? = nil) async throws -> CrewDayVisitDTO {
+        bankSaidYes = false
         guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
-        return try await approved(approve, visitId: visitId)
+        return try await approved(approve, visitId: visitId, bank: bank)
     }
 
     func forget() {
@@ -111,15 +112,18 @@ final class CrewDayCardFlow {
     }
 
     /// The bank's own step, then the visit as Stripe leaves it: approved, or with a card that needs attention.
-    private func approved(_ approve: CrewDayApproveDTO, visitId: String) async throws -> CrewDayVisitDTO {
-        askedBank = true
-        let outcome = await sheet.approve(
-            clientSecret: approve.clientSecret,
-            paymentMethodId: approve.paymentMethodId,
-            publishableKey: approve.publishableKey
-        )
-        if case let .failed(message) = outcome { problem = message }
-        if case .completed = outcome { bankSaidYes = true }
+    private func approved(_ approve: CrewDayApproveDTO, visitId: String, bank: Bank?) async throws -> CrewDayVisitDTO {
+        let open: @MainActor () async -> Void = {
+            let outcome = await self.sheet.approve(
+                clientSecret: approve.clientSecret,
+                paymentMethodId: approve.paymentMethodId,
+                publishableKey: approve.publishableKey
+            )
+            if case let .failed(message) = outcome { self.problem = message }
+            if case .completed = outcome { self.bankSaidYes = true }
+        }
+        if let bank { return try await bank(open).booking }
+        await open()
         let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))
         return answer.booking
     }

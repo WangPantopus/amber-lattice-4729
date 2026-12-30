@@ -11,14 +11,17 @@ import Foundation
 struct CrewDayUnsure: Codable, Equatable {
     /// The tap's own number. It goes with the request, and only what became of this number ends "not known".
     private(set) var id = UUID()
-    /// The tap: `pay`, `card`, `hold`, `looks_good`, `case_accept` or `approve_extra`.
+    /// What it is about: `pay`, `card`, `hold`, `looks_good`, `case_accept` or `approve_extra`.
     let key: String
+    /// The approval on the bank's own page is a tap of its own: that moves money too.
+    let isApproval: Bool
     /// Whose tap it was: nobody else on this device reads of it.
     let account: String
     /// The server took its number. Else the visit's own page decides what became of it.
     var isNumbered: Bool
-    /// The bank was asked in between, so the payment company is asked as well.
-    var asksBank = false
+    /// How it ended is certain, and no other tap is allowed: it went through, or something else of the visit is still being asked.
+    var isOver = false
+    var wentThrough = false
 
     /// By the last part of the address each one goes to.
     static let taps = [
@@ -27,9 +30,10 @@ struct CrewDayUnsure: Codable, Equatable {
     ]
 
     @MainActor
-    init(key: String, visit: CrewDayVisitDTO?) {
-        (self.key, account) = (key, Self.me)
-        isNumbered = Self.taps[key].map { visit?.tries?.contains($0) == true } ?? false
+    init(key: String, visit: CrewDayVisitDTO?, isApproval: Bool = false) {
+        (self.key, self.isApproval, account) = (key, isApproval, Self.me)
+        let tap = isApproval ? "card-check" : Self.taps[key]
+        isNumbered = tap.map { visit?.tries?.contains($0) == true } ?? false
     }
 
     var title: String {
@@ -166,26 +170,45 @@ extension CrewDayVisitModel {
     }
 
     /// A tap that takes money, written down first. Nothing goes out where that can't be done.
-    func noted(_ key: String, _ endpoint: Endpoint) throws -> Endpoint {
-        let mark = CrewDayUnsure(key: key, visit: visit)
+    func noted(_ key: String, _ endpoint: Endpoint, isApproval: Bool = false) throws -> Endpoint {
+        turn += 1
+        let mark = CrewDayUnsure(key: key, visit: visit, isApproval: isApproval)
         guard mark.keep(for: id) else { throw CrewDayNotStarted() }
         noted = mark
         return endpoint.leaves(with: mark, of: id)
     }
 
-    /// The bank wants the household itself to approve it. The tap is over with that, and from here on only the payment company
-    /// knows how it ended.
-    func noteBank(_ answer: CrewDayVisitAnswer) {
-        guard answer.approve != nil, noted != nil else { return }
-        noted?.asksBank = true
-        noted?.isNumbered = false
-        _ = noted?.keep(for: id)
+    /// The bank wants the household itself to approve it. Its page opens only with a note of its own on the device, in place of
+    /// the first tap's, which is over with that.
+    func bank(_ key: String) -> CrewDayCardFlow.Bank {
+        { open in
+            let check = try self.noted(key, CrewDayEndpoints.cardCheck(visit: self.id), isApproval: true)
+            await open()
+            return try await self.told(APIClient.shared.request(check))
+        }
     }
 
-    /// Its answer came, whatever it was.
+    /// Nothing is left to wait for: the note goes, here and on the device.
     func answered() {
-        noted = nil
+        (noted, pending, pendingWords) = (nil, nil, nil)
         CrewDayUnsure.forget(id)
+    }
+
+    /// Its end is certain. The note goes only where the server allows another tap. Else it stays on the device and says so,
+    /// until a visit read after that end asks for this tap no more, is paid, or "Check again" allows another one.
+    func ended(_ attempt: CrewDayTryDTO?) {
+        // Nothing went out: an older note stays as it was.
+        guard let noted else { return }
+        guard noted.isNumbered, attempt?.again == false else { return answered() }
+        isOver(noted, attempt)
+    }
+
+    private func isOver(_ mark: CrewDayUnsure, _ attempt: CrewDayTryDTO?) {
+        var mark = mark
+        (mark.isOver, mark.wentThrough) = (true, attempt?.wentThrough == true)
+        // Where that can't be written, the note stays as it was: open.
+        _ = mark.keep(for: id)
+        (noted, pending, pendingWords) = (nil, mark, attempt?.text)
     }
 
     /// Whether an answer leaves the end of the noted tap open. One that says nothing of its number does.
@@ -202,9 +225,8 @@ extension CrewDayVisitModel {
     }
 
     /// The answer to a tap that takes money got lost, or says that nobody knows: the visit is read, and nothing here pays.
-    func lost(_ key: String, _ error: (any Error)?, says text: String? = nil, asksBank: Bool = false) async {
-        var mark = noted ?? CrewDayUnsure(key: key, visit: visit)
-        mark.asksBank = mark.asksBank || asksBank
+    func lost(_ key: String, _ error: (any Error)?, says text: String? = nil) async {
+        let mark = noted ?? CrewDayUnsure(key: key, visit: visit)
         _ = mark.keep(for: id)
         noted = nil
         problem = nil
@@ -215,20 +237,12 @@ extension CrewDayVisitModel {
         stepped += 1
     }
 
-    /// A refusal that is certain. Where something else of the visit is still being asked, nothing may be tapped all the same.
-    func isOver(_ error: any Error) {
-        let (mark, attempt) = (noted, CrewDayTryDTO.from(error))
-        answered()
-        if let mark, mark.isNumbered, attempt?.again == false { (pending, pendingWords) = (mark, attempt?.text) }
-    }
-
-    /// The visit as the server just said it. Paid is paid. A tap without a number is over once the page doesn't ask for it any
-    /// more; one with a number only by its own end.
+    /// The visit as the server just said it. Paid is paid. What went through, and a tap without a number, is over once the page
+    /// doesn't ask for that tap any more. One that ended without money waits until nothing here asks for any.
     func clearUnsure(_ visit: CrewDayVisitDTO) {
         guard let mark = pending else { return }
-        guard ["paid", "refunded"].contains(visit.status) || (!mark.isNumbered && !mark.isOffered(by: visit)) else { return }
-        (pending, pendingWords) = (nil, nil)
-        answered()
+        let isGone = mark.wentThrough || !mark.isNumbered ? !mark.isOffered(by: visit) : mark.isOver && !CrewDayUnsure.asks(visit)
+        if isGone || ["paid", "refunded"].contains(visit.status) { answered() }
     }
 
     /// "Check again": what became of that very tap.
@@ -236,10 +250,16 @@ extension CrewDayVisitModel {
         guard let mark = unsure, isFree else { return }
         await checking {
             let endpoint = mark.isNumbered ? CrewDayEndpoints.settle(visit: id, number: mark.id)
-                : mark.asksBank ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)
+                : mark.isApproval ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)
             do {
                 let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-                settled(mark, answer)
+                if mark.isApproval, answer.attempt?.outcome == "void", CrewDayUnsure.asks(answer.booking) {
+                    // The app closed before it asked how the approval went. The bank may have it all the same.
+                    show(answer.booking)
+                    await checkApproval(mark.key)
+                } else {
+                    settled(mark, answer)
+                }
             } catch {
                 // An older server knows of no numbers: the visit's own page decides.
                 if mark.isNumbered, CrewDayErrors.isGone(error) {
@@ -252,11 +272,30 @@ extension CrewDayVisitModel {
         }
     }
 
+    private func checkApproval(_ key: String) async {
+        do {
+            let check = try noted(key, CrewDayEndpoints.cardCheck(visit: id), isApproval: true)
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(check)
+            guard let mark = noted else { return }
+            pending = mark
+            settled(mark, answer)
+            noted = nil
+        } catch {
+            if leavesOpen(error) { return await lost(key, error) }
+            ended(CrewDayTryDTO.from(error))
+            if unsure == nil {
+                problem = CrewDayErrors.message(error)
+                await readAgain()
+            } else {
+                toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
+            }
+        }
+    }
+
     private func settled(_ mark: CrewDayUnsure, _ answer: CrewDayVisitAnswer) {
         let attempt = answer.attempt.flatMap { !mark.isNumbered || $0.isOf(mark.id) ? $0 : nil }
         if let attempt, attempt.known {
-            answered()
-            if attempt.again { (pending, pendingWords) = (nil, nil) }
+            if attempt.again { answered() } else { isOver(mark, attempt) }
         }
         show(answer.booking)
         if unsure == nil {
