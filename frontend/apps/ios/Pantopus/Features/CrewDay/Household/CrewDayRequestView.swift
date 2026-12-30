@@ -60,7 +60,11 @@ struct CrewDayRequestView: View {
                 .scaledFont(24, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            CrewDayWords(text: "\(request.streetLabel). Interested, not booked.", isQuiet: true)
+            // Where a day opened this home may have reserved already.
+            CrewDayWords(
+                text: openDay(request) == nil ? "\(request.streetLabel). Interested, not booked." : request.streetLabel,
+                isQuiet: true
+            )
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,7 +96,19 @@ struct CrewDayRequestView: View {
 
     private func state(_ request: CrewDayRequestDTO) -> some View {
         let tone = request.offer != nil || !live(request).isEmpty ? "good" : request.status == "no_crew" ? "neutral" : "info"
-        return CrewDayStateCard(tone: tone, title: request.statusText, words: request.answerNote ?? "", deadline: request.endsText)
+        var words = request.answerNote ?? ""
+        if let opened = openDay(request), opened.openDay?.bookingId == nil {
+            words = "\(opened.crew?.name ?? "A crew") opened \(opened.dateText). Check the work and the total, and reserve if you like."
+        } else if request.pool != nil, request.joined, !live(request).isEmpty {
+            words = "Say which days work for you, as many as you like."
+        }
+        return CrewDayStateCard(tone: tone, title: request.statusText, words: words, deadline: request.endsText)
+    }
+
+    /// The day a crew opened for this street; one this home still can reserve goes first.
+    private func openDay(_ request: CrewDayRequestDTO) -> CrewDayProposalDTO? {
+        let opened = request.offers.filter { $0.openDay != nil }
+        return opened.first { $0.openDay?.bookingId == nil } ?? opened.first
     }
 
     private func live(_ request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
@@ -109,8 +125,10 @@ struct CrewDayRequestView: View {
                 PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                     .accessibilityIdentifier("crewDay.request.price")
             } else if !request.offers.isEmpty {
-                PrimaryButton(title: offersTitle(live.count)) { open(.crewDay(.offers(requestId: request.id))) }
-                    .accessibilityIdentifier("crewDay.request.offers")
+                PrimaryButton(title: offersTitle(live.count, isOpen: openDay(request) != nil)) {
+                    open(.crewDay(.offers(requestId: request.id)))
+                }
+                .accessibilityIdentifier("crewDay.request.offers")
             }
             if request.can?.stillRight == true {
                 PrimaryButton(title: "It's still right", isLoading: model.busy == "still_right") {
@@ -140,8 +158,9 @@ struct CrewDayRequestView: View {
         }
     }
 
-    private func offersTitle(_ live: Int) -> String {
-        switch live {
+    private func offersTitle(_ live: Int, isOpen: Bool) -> String {
+        if isOpen { return "See the day that opened" }
+        return switch live {
         case 0: "See the ended offers"
         case 1: "See the offer"
         default: "Compare \(live) offers"

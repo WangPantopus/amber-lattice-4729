@@ -53,12 +53,19 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         @Kept var text: String
     }
 
+    /// A street that shares its offers: nobody chooses for the others, and it isn't over when one day opens.
+    struct Pool: Decodable, Hashable {
+        @Kept var text: String
+    }
+
     @Kept var id: String
     @Kept var service: String
     @Kept var serviceLabel: String
     @Kept var streetLabel: String
     @Kept var status: String
     @Kept var statusText: String
+    /// Nil wherever a request works as it always did.
+    @KeptPart var pool: Pool?
     @KeptPart var lastNo: LastNo?
     /// The best first; empty when there is nothing, or an offer fits.
     @KeptList var alternatives: [Alternative]
@@ -80,7 +87,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives
+        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool
         case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
@@ -118,8 +125,40 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    /// A home's: choose, recommend, change_mind, ask_again. A crew's: withdraw, confirm, decline.
+    /// This home's own yes to an offer. It books nothing.
+    struct Works: Decodable, Hashable {
+        @Kept var isFirst: Bool
+        /// `listed`, or `asked` where this crew prices homes like it in private.
+        @Kept var priceState: String
+        @KeptPart var priceCents: Int?
+        @KeptPart var optionLabel: String?
+        @Kept var text: String
+
+        private enum CodingKeys: String, CodingKey {
+            case text
+            case isFirst = "first"
+            case priceState = "price_state"
+            case priceCents = "price_cents"
+            case optionLabel = "option_label"
+        }
+    }
+
+    /// The crew opened its day: now each home can confirm for itself.
+    struct OpenDay: Decodable, Hashable {
+        @Kept var code: String
+        @Kept var title: String
+        /// This home has reserved there already.
+        @KeptPart var bookingId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case code, title
+            case bookingId = "booking_id"
+        }
+    }
+
+    /// A home's: works, choose, recommend, change_mind, ask_again. A crew's: withdraw, confirm, decline.
     struct Can: Decodable, Hashable {
+        @Kept var works: Bool
         @Kept var choose: Bool
         @Kept var recommend: Bool
         @Kept var changeMind: Bool
@@ -129,7 +168,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         @Kept var decline: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case choose, recommend, withdraw, confirm, decline
+            case works, choose, recommend, withdraw, confirm, decline
             case changeMind = "change_mind"
             case askAgain = "ask_again"
         }
@@ -165,13 +204,33 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var chooseText: String?
     @Kept var askedAgain: Bool
     @KeptPart var can: Can?
+    @KeptPart var works: Works?
+    /// Whether this crew can be booked at all yet, and what is said where it can't.
+    @KeptPart var bookingOpen: Bool?
+    @KeptPart var bookingText: String?
+    @KeptPart var openDay: OpenDay?
+    /// To its own crew, in a street that shares its offers: "5+ homes say this works", and whether it can open its day now.
+    @Kept var isPooled: Bool
+    @KeptPart var worksText: String?
+    /// Enough homes said so for its own minimum.
+    @Kept var isEnough: Bool
+    @Kept var canOpen: Bool
+    @KeptPart var openText: String?
     /// To its own crew: where it stands, and the day it became.
     @KeptPart var title: String?
     @KeptPart var text: String?
     @KeptPart var crewDayId: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, crew, included, excluded, note, can, title, text
+        case id, status, crew, included, excluded, note, can, title, text, works
+        case bookingOpen = "booking_open"
+        case bookingText = "booking_text"
+        case openDay = "open_day"
+        case isPooled = "pooled"
+        case worksText = "works_text"
+        case canOpen = "can_open"
+        case isEnough = "enough"
+        case openText = "open_text"
         case dateText = "date_text"
         case windowText = "window_text"
         case needsText = "needs_text"
@@ -192,6 +251,17 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case chooseText = "choose_text"
         case askedAgain = "asked_again"
         case crewDayId = "crew_day_id"
+    }
+}
+
+/// What this home says to an offer. `isFirst` nil leaves its first choice as it is.
+struct CrewDayWorksBody: Encodable {
+    let isOn: Bool
+    var isFirst: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case isOn = "on"
+        case isFirst = "first"
     }
 }
 

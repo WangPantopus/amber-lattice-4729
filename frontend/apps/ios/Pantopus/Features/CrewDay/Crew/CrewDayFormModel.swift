@@ -61,6 +61,7 @@ final class CrewDayFormModel {
         var decideBy: Date?
         var isDiscoverable = false
         var replyHours = 24
+        var offerDays = 14
         var tax = ""
         /// Ticked by the crew alone. A rate and this word never stand together.
         var isNotTaxed = false
@@ -341,7 +342,12 @@ final class CrewDayFormModel {
             }
             if let offered {
                 let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
-                let body = CrewDayOfferBody(businessId: businessId, fields: fields, note: note.isEmpty ? nil : note)
+                let body = CrewDayOfferBody(
+                    businessId: businessId,
+                    fields: fields,
+                    note: note.isEmpty ? nil : note,
+                    days: isForPool ? draft.offerDays : nil
+                )
                 let answer: CrewDayProposalAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.offer(toRequest: offered, body))
                 changed()
                 return answer.offer.id
@@ -480,20 +486,5 @@ extension CrewDayFormModel {
         draft.city = address.city ?? ""
         draft.state = address.state ?? ""
         draft.center = CrewDayPoint(latitude: latitude, longitude: longitude)
-    }
-
-    /// How many homes fit in the time left, to say as they fill it in; the server has the last word.
-    var fits: Int? {
-        guard draft.hasOtherWork, draft.minutesPerHome > 0 else { return nil }
-        // Each home takes one stretch: two short gaps never make a visit.
-        let until = CrewDayClock.minutes(draft.until)
-        var (homes, at) = (0, CrewDayClock.minutes(draft.from))
-        let spans = draft.busy.map { (start: CrewDayClock.minutes($0.from), end: CrewDayClock.minutes($0.until)) }
-            .sorted { $0.start < $1.start }
-        for span in spans + [(start: until, end: until)] {
-            homes += max(0, (min(until, span.start) - at) / draft.minutesPerHome)
-            at = max(at, span.end)
-        }
-        return homes
     }
 }

@@ -42,7 +42,9 @@ struct CrewDayOffersView: View {
 
     @ViewBuilder
     private func sections(_ request: CrewDayRequestDTO) -> some View {
-        let closed = model.phase.value?.paidRoutes?.closedText
+        // A street that shares its offers says for each crew whether it can be booked.
+        let closed = request.pool == nil ? model.phase.value?.paidRoutes?.closedText : nil
+        let openDays = request.offers.filter { $0.openDay != nil }
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let day = request.offer {
                 CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
@@ -56,6 +58,11 @@ struct CrewDayOffersView: View {
                         + (request.offers.count > 1 ? " The other offers stay until they end." : ""),
                     deadline: checking.confirmByText.map { "They answer by \($0)" }
                 )
+            } else if request.pool != nil {
+                // A day that opened comes first: there is something to do there, and only there.
+                if openDays.isEmpty { CrewDayWorksIntro(request: request) } else {
+                    CrewDayHeading(text: openDays.count == 1 ? "A day is open" : "Days that are open")
+                }
             } else {
                 CrewDayWords(
                     text: "Choosing a crew doesn't book your visit or anyone else's. The crew first checks that it is really free. "
@@ -70,10 +77,31 @@ struct CrewDayOffersView: View {
         if request.offers.isEmpty {
             CrewDayPanel { CrewDayWords(text: "No offers right now. We tell you when a crew sends one.") }.crewDaySection(.leading, 1)
         }
-        ForEach(Array(request.offers.enumerated()), id: \.element.id) { index, offer in
-            CrewDayOfferCard(offer: offer, model: model, isClosed: closed != nil) { open(.business(username: $0)) }
-                // Two across where there is room: the first beside the second, then below.
-                .crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, 2 + index)
+        let running = request.offers.filter { $0.openDay == nil }
+        if request.pool != nil, !openDays.isEmpty {
+            cards(openDays, of: request, isClosed: false, from: 2)
+            if !running.isEmpty {
+                VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .crewDaySection(.leading, 20)
+                cards(running, of: request, isClosed: false, from: 22)
+            }
+        } else {
+            cards(request.offers, of: request, isClosed: closed != nil, from: 2)
+        }
+    }
+
+    private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
+        ForEach(Array(offers.enumerated()), id: \.element.id) { index, offer in
+            CrewDayOfferCard(
+                offer: offer,
+                model: model,
+                isClosed: isClosed,
+                isPooled: request.pool != nil,
+                open: open
+            )
+            // Two across where there is room: the first beside the second, then below.
+            .crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, order + index)
         }
     }
 }
@@ -83,7 +111,8 @@ private struct CrewDayOfferCard: View {
     let model: CrewDayRequestModel
     /// New paid bookings are closed: no crew can be asked now, and the page says so.
     let isClosed: Bool
-    let onCrew: @MainActor (String) -> Void
+    let isPooled: Bool
+    let open: CrewDayOpen
 
     private var isEnded: Bool {
         offer.status == "expired"
@@ -96,7 +125,13 @@ private struct CrewDayOfferCard: View {
     var body: some View {
         CrewDayPanel(identifier: "crewDay.offer") {
             if let crew = offer.crew { CrewDayCrewLine(crew: crew, onOpen: opener(crew)) }
-            if let recommended = offer.recommendedText { CrewDayChip(text: recommended, tone: "info") }
+            if isPooled, let day = offer.openDay {
+                CrewDayChip(text: day.bookingId == nil ? "Open for booking" : "Reserved", tone: "good")
+            }
+            if let recommended = offer.recommendedText {
+                // In a shared street it says that the date suits others too, not that the crew is praised.
+                CrewDayChip(text: isPooled ? "Works for other homes too" : recommended, tone: "info")
+            }
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
@@ -104,14 +139,18 @@ private struct CrewDayOfferCard: View {
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
-            if let from = offer.chooseText { CrewDayQuietLine(icon: .clock, text: from) }
-            buttons
+            if isPooled {
+                CrewDayWorksForMe(offer: offer, model: model, open: open)
+            } else {
+                if let from = offer.chooseText { CrewDayQuietLine(icon: .clock, text: from) }
+                buttons
+            }
         }
     }
 
     private func opener(_ crew: CrewDayCrewDTO) -> (@MainActor () -> Void)? {
         guard let username = crew.username, !username.isEmpty else { return nil }
-        return { onCrew(username) }
+        return { open(.business(username: username)) }
     }
 
     /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.

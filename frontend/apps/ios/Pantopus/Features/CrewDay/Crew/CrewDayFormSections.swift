@@ -70,6 +70,14 @@ struct CrewDayFormSections: View {
                     lines: 2...6,
                     identifier: "crewDay.form.note"
                 )
+                if model.isForPool {
+                    CrewDayPicker(
+                        label: "How long your offer stands",
+                        choices: [14, 10, 7, 5, 3].map { ($0, "\($0) days") },
+                        selection: $model.draft.offerDays,
+                        identifier: "crewDay.form.offerDays"
+                    )
+                }
             }
         } else { FormFieldGroup("Who can find it") {
             CrewDayChoice(

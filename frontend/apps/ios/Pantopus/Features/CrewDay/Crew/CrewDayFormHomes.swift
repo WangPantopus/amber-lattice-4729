@@ -91,6 +91,21 @@ enum CrewDayGap {
 }
 
 extension CrewDayFormModel {
+    /// How many homes fit in the time left, to say as they fill it in; the server has the last word.
+    var fits: Int? {
+        guard draft.hasOtherWork, draft.minutesPerHome > 0 else { return nil }
+        // Each home takes one stretch: two short gaps never make a visit.
+        let until = CrewDayClock.minutes(draft.until)
+        var (homes, at) = (0, CrewDayClock.minutes(draft.from))
+        let spans = draft.busy.map { (start: CrewDayClock.minutes($0.from), end: CrewDayClock.minutes($0.until)) }
+            .sorted { $0.start < $1.start }
+        for span in spans + [(start: until, end: until)] {
+            homes += max(0, (min(until, span.start) - at) / draft.minutesPerHome)
+            at = max(at, span.end)
+        }
+        return homes
+    }
+
     /// As many places as fit into the free time, never more than usual, until the crew picks a number itself.
     func fillPlaces() {
         guard isGap, !hasPickedPlaces, draft.date != nil, let fits else { return }
