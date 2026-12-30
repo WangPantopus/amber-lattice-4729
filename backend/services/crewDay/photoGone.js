@@ -48,13 +48,15 @@ async function leaveOut(day, booking, sender, path, purposes) {
   return { deleting: true, in_use: await named(booking.id, path) };
 }
 
-/** Before any list of photos is saved (routes/crewDays.js): one that is going or gone can't be named any more. Stopping work never waits for a photo: it goes through without it. */
+/**
+ * Before any list of photos is saved (routes/crewDays.js): one that is going or gone can't be named any more. Stopping work never waits for a photo: it goes through without it.
+ * A finished report, sent from a phone's queue perhaps hours later, isn't held up when this can't be read. */
 async function refuseGone(req, res, next) {
   const paths = Array.isArray(req.body?.photo_paths) ? [...new Set(req.body.photo_paths.map(String))].slice(0, 20) : [];
   if (!paths.length) return next();
   const stopping = /\/stop\/?$/.test(req.path);
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').in('id', paths.map(noteId)).eq('kind', KIND);
-  if (error) return stopping ? next() : res.status(503).json({ error: "We couldn't check your photos just now, so nothing was sent. Please try again.", code: 'UNAVAILABLE' });
+  if (error) return stopping || /\/done\/?$/.test(req.path) ? next() : res.status(503).json({ error: "We couldn't check your photos just now, so nothing was sent. Please try again.", code: 'UNAVAILABLE' });
   const gone = data.filter((note) => !note.data.look_at).map((note) => note.data.path);
   if (gone.length && !stopping) return res.status(409).json({ error: 'One of these photos was left out before and is deleted. Take it off, add it again, and send this once more.', code: 'PHOTO_GONE' });
   if (gone.length) req.body.photo_paths = paths.filter((path) => !gone.includes(path));
