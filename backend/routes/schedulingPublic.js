@@ -99,19 +99,26 @@ function pagePolicy(page) {
   return page.owner_type === 'business' && schedulingOn() ? null : page.cancellation_policy || null;
 }
 
-/**
- * Attach the host's intake questions to a public event-type payload. Custom questions are a
- * real feature (B3 editor, PUT /event-types/:id/questions) but the public flow never sent
- * them, so invitees only ever saw the built-in name/email/phone fields and every custom
- * (even required) question was silently skipped. Clients read `eventType.questions`.
- */
-async function withQuestions(etView, eventTypeId) {
-  const { data: questions } = await supabaseAdmin
+// Use the same question set for the form and its review. A provider can
+// replace questions without editing the service itself. Never treat a failed
+// or incomplete read as a form with no required answers.
+async function bookingQuestions(eventTypes) {
+  const byService = new Map();
+  if (!eventTypes.length) return byService;
+  const { data, error, count } = await supabaseAdmin
     .from('EventTypeQuestion')
-    .select('id, label, field_type, options, required, sort_order')
-    .eq('event_type_id', eventTypeId)
-    .order('sort_order');
-  return { ...etView, questions: questions || [] };
+    .select('event_type_id, id, label, field_type, options, required, sort_order', { count: 'exact' })
+    .in('event_type_id', eventTypes.map((et) => et.id))
+    .order('sort_order')
+    .order('id');
+  if (error || !data || data.length !== count) {
+    throw new bookingService.BookingError('Could not check the booking questions. Please try again.', 503, 'UNAVAILABLE');
+  }
+  for (const { event_type_id: id, ...question } of data) {
+    if (!byService.has(id)) byService.set(id, []);
+    byService.get(id).push(question);
+  }
+  return byService;
 }
 
 function publicEventTypeView(et) {
@@ -143,22 +150,29 @@ function publicEventTypeView(et) {
 }
 
 /** Event types as customers see them; a business's, while scheduling is on, with where each is done. */
-async function publicEventTypeViews(eventTypes, forReview = false) {
-  const places = await placesFor(eventTypes);
+async function publicEventTypeViews(eventTypes, { review = false, detail = false } = {}) {
+  const [places, questions] = await Promise.all([
+    placesFor(eventTypes),
+    review ? bookingQuestions(eventTypes) : null,
+  ]);
   return eventTypes.map((et) => {
     const view = publicEventTypeView(et);
-    if (et.owner_type !== 'business' || !schedulingOn()) return view;
-    Object.assign(view, eventTypeWhere(et, places));
-    if (forReview) {
+    const intake = questions?.get(et.id) || [];
+    const business = et.owner_type === 'business' && schedulingOn();
+    if (business) Object.assign(view, eventTypeWhere(et, places));
+    if (business && review) {
       // Compare the customer-facing offer, including price_text for pay-at-visit services
       // whose price_cents is zero. No staff, calendar, guest or payment records go into it.
-      const terms = JSON.stringify([et.visibility, et.no_show_fee_cents, view]);
+      const offer = [et.visibility, et.no_show_fee_cents, view];
+      if (intake.length) offer.push(intake);
+      const terms = JSON.stringify(offer);
       view.terms_revision = createHash('sha256').update(terms).digest('hex');
     }
+    if (detail) view.questions = intake;
     return view;
   });
 }
-const publicEventType = async (et, forReview) => (await publicEventTypeViews([et], forReview))[0];
+const publicEventType = async (et, review = false) => (await publicEventTypeViews([et], { review, detail: review }))[0];
 
 /** What a business's customer pays when they book and after, worked out here and drawn as it is. */
 function payTerms(et) {
@@ -246,7 +260,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
       // Whether its packages can be bought without an account.
       ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
-    eventTypes: await publicEventTypeViews(eventTypes || [], true),
+    eventTypes: await publicEventTypeViews(eventTypes || [], { review: page.owner_type === 'business' && schedulingOn() }),
     packages: await packagesOnSale(page, eventTypes || []),
   });
 }));
@@ -309,7 +323,7 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
   noteNoTimes(req, { eventType, slots, tz, times });
   // Who could host is internal. A service shared out among several people names them, by an id of this service's own.
   res.json({
-    eventType: await withQuestions(view, eventType.id),
+    eventType: view,
     timezone: tz,
     status: 'active',
     ...await withHosts(eventType, slots),
@@ -504,7 +518,7 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
     slots = computed;
   }
   const offered = Boolean(tok.offered_slots && tok.offered_slots.length);
-  res.json({ eventType: await withQuestions(await publicEventType(eventType, true), eventType.id), single_use: tok.single_use,
+  res.json({ eventType: await publicEventType(eventType, true), single_use: tok.single_use,
     // Times the business picked itself say nothing of who is free, so there is nobody to choose.
     ...(offered ? { hosts: [], slots } : await withHosts(eventType, slots)) });
 }));
