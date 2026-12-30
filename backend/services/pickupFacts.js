@@ -5,29 +5,31 @@
  * (scripts/eval/monthly-contribution.js `fieldReview`, S0). Facts only: nothing here counts who came back, says who brought
  * whom, or adds anybody up. No route calls it, and it writes, sends and stores nothing.
  *
- *   needsUntil(through, { shops })   every pickup order up to a moment, in that report's words
- *   mailBetween(from, to)            what mail earned, what it paid readers, and what is or was lost in a dispute
+ *   needsUntil(through, { mapper, shops })   every pickup order up to a moment, in that report's words
+ *   mailBetween(from, to)                    what mail earned, what it paid readers, and what is or was lost in a dispute
  *
  * A pickup is confirmed only by the customer's code or the shop's own tap (orderTender.wasPickedUp). The clock, an accept or a
  * payment confirms nothing. Money is what stayed, in microdollars: a card payment and a gift card's part less what went back, or
  * the counter's. A reward, a coupon, a card hold and a gift card's own purchase are never money here.
  *
- * Nobody can be told from a row: keys are made with a secret of the server's, the same for the same home, owner or order each
- * time. A person has none. A buyer whose home isn't proven, who has two, a guest and a deleted account all have `household` null,
- * and are never joined by an email, an address, a device or a name.
+ * Nobody can be told from a row. No id leaves here: the study that asks brings one `mapper(kind, id)` for all lanes, kept in its
+ * memory, and only its answers stand in the rows. A person has none. A buyer whose home isn't proven, who has two, a guest and a
+ * deleted account all have `household` null, and are never joined by an email, an address, a device or a name.
+ *
+ * What nobody recorded is 'unknown'. A quiet week isn't proof that somebody came by themselves, and what the app says of the way
+ * in isn't proof that Pantopus showed them the shop.
  */
 
-const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { readAllRows, readByIds } = require('./businessMoney/shared');
 const { onlyHousehold, MAIL_PROVEN_SOURCES } = require('../utils/homeMailAccess');
 const { lineOf } = require('./businessStatement');
 const tender = require('./businessCommerce/orderTender');
-const guestCheckout = require('./guestCheckout');
-const { DISCOVERED } = require('./businessCommerce/pricing');
+const saleOrigin = require('./businessCommerce/saleOrigin');
 
 const MICRO = 10000; // of a cent
-const NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const NOTICE_MS = 7 * 24 * HOUR_MS;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
 const ORDER_COLUMNS = 'id, business_user_id, customer_user_id, payment_mode, status, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, way_in, fee_basis, '
   + 'payment_id, coupon_redemption_id, loyalty_reward_applied, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, completed_at, closed_at, '
@@ -38,12 +40,6 @@ const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'pr
 const TOLD = ['saved_search_match', 'mail_coupon_expiring', 'mail_coupon_returned', 'review_nudge'];
 const PROMPTED = { none: 'self', pantopus: 'reminder' };
 const PAYMENT_COLUMNS = 'id, payer_id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, dispute_id, dispute_status, captured_at, metadata';
-
-/** The same home, owner or order always has the same key. `kind` keeps a home's from ever being an order's. */
-function keyOf(kind, id) {
-  if (!id) return null;
-  return crypto.createHmac('sha256', guestCheckout.keys()[0]).update(`pantopus:return-study:v1:${kind}:${String(id).toLowerCase()}`).digest('base64url').slice(0, 27);
-}
 
 /** Every row for these ids, however many each has: `read` answers the query for some of them, with a count and in a fixed order. */
 async function allFor(ids, read) {
@@ -56,12 +52,12 @@ async function allFor(ids, read) {
   return out;
 }
 
-/** Buyer → { home, since }: the one home they are proven to live at. Somebody with none, or with two, isn't in it. */
+/** Buyer → { home, since }: the one home they are proven to live at, since they last moved in. Somebody with none, or with two, isn't in it. */
 async function homesOf(userIds) {
   const homes = new Map();
-  for (const row of await allFor(userIds, (some) => onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('id, user_id, home_id, created_at', { count: 'exact' }).in('user_id', some))
+  for (const row of await allFor(userIds, (some) => onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('id, user_id, home_id, created_at, start_at', { count: 'exact' }).in('user_id', some))
     .in('verification_source', MAIL_PROVEN_SOURCES).neq('role_base', 'guest'))) {
-    homes.set(row.user_id, [...(homes.get(row.user_id) || []), { home: row.home_id, since: Date.parse(row.created_at) }]);
+    homes.set(row.user_id, [...(homes.get(row.user_id) || []), { home: row.home_id, since: Math.max(Date.parse(row.created_at), Date.parse(row.start_at || row.created_at)) }]);
   }
   return new Map([...homes].filter(([, all]) => all.length === 1).map(([user, [one]]) => [user, one]));
 }
@@ -96,19 +92,39 @@ async function noticesOf(orders) {
   return times;
 }
 
-/** Every batch these shops offered up to a moment, once each: { id, provider, kind, publishedAt, trigger }. Changing an open one is no new one. */
-async function offersOf(until, shops) {
+/** The orders for which Pantopus has it noted, by a signed mark, that it had shown this shop to this buyer in search. */
+async function shownOf(orders) {
+  const orderOf = new Map(orders.map((order) => [saleOrigin.eventId('order', order.id), order.id]));
+  const notes = await readByIds([...orderOf.keys()], (some) => supabaseAdmin.from('AnalyticsEvent').select('id, outcome:properties->>outcome').in('id', some).eq('event', saleOrigin.EVENT));
+  return new Set(notes.filter((note) => note.outcome === 'shown').map((note) => orderOf.get(note.id)));
+}
+
+/** Whether a batch is the one before it put right, not a new one: for the same pickup day, or put up within an hour of taking that one back. */
+function sameOffer(batch, last) {
+  const [from, was, opened, closed] = [batch.from, last.from, batch.opened_at, last.closed_at].map((at) => Date.parse(at));
+  return Math.abs(from - was) < 12 * HOUR_MS || (closed < Date.parse(last.order_until) && opened - closed < HOUR_MS);
+}
+
+/**
+ * Every batch these shops are recorded to have offered up to a moment, once each: { id, provider, kind, publishedAt, trigger }.
+ * An item keeps its last thirteen (batch.js). Null where none is recorded at all: that isn't known to be none.
+ */
+async function offersOf(until, shops, keyOf) {
   const items = await readAllRows((from, to) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select('id, business_user_id, batch:details->batch, past:details->batch_past', { count: 'exact' })
       .or('details->batch.not.is.null,details->batch_past.not.is.null');
     if (shops) query = query.in('business_user_id', shops);
     return query.order('id').range(from, to);
   });
+  if (!items.length) return null;
   const owners = await ownersOf(items.map((item) => item.business_user_id));
-  return items.flatMap((item) => [...(item.batch ? [item.batch, ...(item.batch.before || [])] : []), ...(item.past || [])]
-    .filter((batch) => batch?.opened_at && Date.parse(batch.opened_at) <= until)
-    .map((batch) => ({ id: keyOf('offer', `${item.id}:${batch.opened_at}`), provider: keyOf('owner', owners.get(item.business_user_id) || item.business_user_id), kind: 'pickup',
-      publishedAt: Date.parse(batch.opened_at), trigger: PROMPTED[batch.prompted] || 'unknown' })));
+  return items.flatMap((item) => {
+    const all = [...(item.batch ? [item.batch, ...(item.batch.before || [])] : []), ...(item.past || [])].filter((batch) => batch?.opened_at && Date.parse(batch.opened_at) <= until)
+      .sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at));
+    return all.filter((batch, i) => i === 0 || !sameOffer(batch, all[i - 1]))
+      .map((batch) => ({ id: keyOf('offer', `${item.id}:${batch.opened_at}`), provider: keyOf('owner', owners.get(item.business_user_id) || item.business_user_id), kind: 'pickup',
+        publishedAt: Date.parse(batch.opened_at), trigger: PROMPTED[batch.prompted] || 'unknown' }));
+  });
 }
 
 const OUTCOMES = { completed: 'completed', no_show: 'no_show', cancelled: 'canceled', declined: 'declined', expired: 'expired' };
@@ -150,40 +166,44 @@ function moneyOf(order, payment, giftBack, confirmed) {
   return parts;
 }
 
-/** 'paid': out of a shop's mail, by its coupon or its button. 'organic': the app says Pantopus showed them the shop. A link of the shop's own can't be told yet. */
-function sourceOf(order, mailCoupons) {
-  if (mailCoupons.has(order.coupon_redemption_id) || order.way_in === 'mail_coupon') return 'paid';
-  return DISCOVERED.has(order.way_in) || order.way_in === 'assistant' ? 'organic' : 'unknown';
+/** 'paid': a coupon out of a mail campaign was used. 'organic': Pantopus has it noted that it showed them the shop. Else 'unknown', whatever the app says (`came_by`). */
+function sourceOf(order, mailCoupons, shown) {
+  if (mailCoupons.has(order.coupon_redemption_id)) return 'paid';
+  return shown.has(order.id) ? 'organic' : 'unknown';
 }
 
 /**
  * Every pickup order placed with a shop up to `through` (ms), oldest first: { through, needs, charges, offers }.
  *   needs     the report's own fields, and beside them what they are made of (`tenders`, `discount`, `came_by`, `sure`, `linked`)
  *   charges   one a settled means of payment that paid for goods; none for a reward or a tip alone. `at` is when the money was taken
- *   offers    each batch a shop offered, once
+ *   offers    each batch a shop is recorded to have offered, once, or null where none is recorded
  * All of it is every order up to that moment. A month's statement needs the charges with an `at` in that month, and a completion
  * only in the month it happened.
  * `household` is the buyer's one proven home, and only for orders placed since they were in it: an earlier order may have been from
- * another one. `trigger` is 'self' only where Pantopus had told them nothing of that shop in the seven days before (a watch, a
- * coupon, mail they opened, its own suggestion), otherwise 'unknown'. It can't know of a reminder by somebody else, or that the
- * founder helped.
+ * another one. `trigger` is always 'unknown': nothing records why somebody came. Beside it `told` says whether Pantopus had told
+ * them something of that shop in the seven days before (a watch, a coupon's reminder, a review question, mail they opened); null
+ * for a guest. It is no proof either way.
+ * @param {(kind: string, id: string) => string} mapper  the study's own, the same for every lane; kinds: home, owner, need, charge, offer
  */
-async function needsUntil(through, { shops = null } = {}) {
+async function needsUntil(through, { mapper, shops = null } = {}) {
+  if (typeof mapper !== 'function') throw new Error('needsUntil needs the study\'s mapper');
   if (!Number.isSafeInteger(through) || through <= 0) throw new Error('needsUntil needs a moment in milliseconds');
+  const keyOf = (kind, id) => (id ? mapper(kind, String(id).toLowerCase()) : null);
   const until = new Date(through).toISOString();
   const orders = await readAllRows((from, to) => {
     let query = supabaseAdmin.from('BusinessOrder').select(ORDER_COLUMNS, { count: 'exact' }).eq('fulfillment_mode', 'pickup').not('placed_at', 'is', null).lte('placed_at', until);
     if (shops) query = query.in('business_user_id', shops);
     return query.order('placed_at').order('id').range(from, to);
   });
-  const [payments, gifts, coupons, homes, owners, notices, offers] = await Promise.all([
+  const [payments, gifts, coupons, homes, owners, notices, shown, offers] = await Promise.all([
     readByIds(orders.map((order) => order.payment_id), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
     tender.refundedOf(orders),
     readByIds(orders.map((order) => order.coupon_redemption_id), (some) => supabaseAdmin.from('OfferRedemption').select('id, campaign_id').in('id', some)),
     homesOf(orders.map((order) => order.customer_user_id)),
     ownersOf(orders.map((order) => order.business_user_id)),
     noticesOf(orders),
-    offersOf(through, shops),
+    shownOf(orders),
+    offersOf(through, shops, keyOf),
   ]);
   const paymentOf = new Map(payments.map((payment) => [payment.id, payment]));
   const mailCoupons = new Set(coupons.filter((coupon) => coupon.campaign_id).map((coupon) => coupon.id));
@@ -193,7 +213,8 @@ async function needsUntil(through, { shops = null } = {}) {
     const payment = paymentOf.get(order.payment_id) || null;
     // Over after the moment asked for: at that moment it was still open.
     const ended = Date.parse(order.completed_at || order.closed_at || '') || null;
-    const outcome = ended > through ? 'open' : outcomeOf(order, payment);
+    const now = outcomeOf(order, payment);
+    const outcome = now !== 'unsettled' && ended > through ? 'open' : now;
     const confirmed = outcome === 'completed' && tender.wasPickedUp(order);
     const parts = moneyOf(order, payment, gifts.get(order.id) || 0, confirmed);
     const sum = (of) => parts.reduce((total, part) => total + of(part), 0);
@@ -201,8 +222,7 @@ async function needsUntil(through, { shops = null } = {}) {
     const placed = Date.parse(order.placed_at);
     const home = homes.get(order.customer_user_id);
     const linked = home && home.since <= placed ? home.home : null;
-    const source = sourceOf(order, mailCoupons);
-    const told = source === 'paid' || order.way_in === 'assistant' || (notices.get(`${order.customer_user_id}:${order.business_user_id}`) || []).some((at) => at < placed && at >= placed - NOTICE_MS);
+    const told = (notices.get(`${order.customer_user_id}:${order.business_user_id}`) || []).some((at) => at < placed && at >= placed - NOTICE_MS);
     needs.push({
       id, kind: 'pickup', channel: 'platform', outcome, confirmed,
       household: keyOf('home', linked),
@@ -210,7 +230,7 @@ async function needsUntil(through, { shops = null } = {}) {
       completedAt: confirmed ? Date.parse(order.completed_at) : null,
       netPaid: sum((part) => part.left) * MICRO, refunded: sum((part) => part.goods - part.left) * MICRO,
       tender: parts.length === 0 ? 'unknown' : parts.length === 1 ? parts[0].tender : 'mixed',
-      source, trigger: order.customer_user_id && !told ? 'self' : 'unknown', eventWeek: null,
+      source: sourceOf(order, mailCoupons, shown), trigger: 'unknown', eventWeek: null, told: order.customer_user_id ? told : null,
       linked: order.customer_user_id ? (linked ? 'home' : 'account') : 'none',
       sure: confirmed ? (order.pickup_proof === 'code' ? 'code' : 'shop') : null,
       came_by: order.way_in || null,
@@ -252,4 +272,4 @@ async function mailBetween(from, to) {
   return { reads: kept.length, settledMail: sum(kept, (row) => row.amount_cents), rewards: sum(credits, (row) => row.amount), disputed: sum(disputed, (row) => row.amount_cents) };
 }
 
-module.exports = { needsUntil, mailBetween, keyOf };
+module.exports = { needsUntil, mailBetween };
