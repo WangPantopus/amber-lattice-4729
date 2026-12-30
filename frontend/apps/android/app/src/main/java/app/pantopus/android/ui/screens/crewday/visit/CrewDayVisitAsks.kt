@@ -188,6 +188,7 @@ internal fun AskDateSheet(
             )
         },
     ) {
+        may.daysText?.let { CrewDayQuiet("For now, visits are ${listOfNotNull(it, may.hoursText).joinToString(", ")}.") }
         days.forEachIndexed { at, day ->
             val date = day.substringBefore('|')
             val part = day.substringAfter('|')

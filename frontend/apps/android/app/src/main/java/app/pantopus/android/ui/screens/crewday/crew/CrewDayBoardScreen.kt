@@ -174,10 +174,12 @@ fun CrewDayBoardScreen(
                     group.homes.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
                 }
             }
-            if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
+            if (page.groups.all { it.homes.isEmpty() } && page.status == "open" && page.stands) {
+                NoHomes(page) { open(CrewDayBoardSheet.Share) }
+            }
             route?.let { RouteTime(it, severalDates = page.routes.size > 1) }
             // A day called off before any work has nothing to project.
-            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let {
+            page.money?.takeUnless { page.calledOff && page.committed == 0 }?.let {
                 Money(it, page.confirmed)
                 if (it.homes > 0) {
                     CrewDayButton(
@@ -195,6 +197,15 @@ fun CrewDayBoardScreen(
     }
     if (day != null && sheet != null) CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, actions, onClose = { open(null) }) }
 }
+
+private const val CALLED_OFF = "called_off"
+private val UNSURE = setOf(CALLED_OFF, "unsure", "moving")
+
+/** Off for good: by the crew, or by Pantopus, whose day keeps its status a little longer. */
+internal val CrewDayDetailDto.calledOff: Boolean get() = status == "cancelled" || state.key == CALLED_OFF
+
+/** Its date is sure: nothing beside the server's words says so while they say otherwise. */
+private val CrewDayDetailDto.stands: Boolean get() = status != "cancelled" && status != "done" && state.key !in UNSURE
 
 /** The route is up: on the day, and from the evening before, when the addresses open. */
 private val CrewDayDetailDto.onTheDay: Boolean
@@ -488,20 +499,19 @@ private fun Money(
     }
 }
 
-/** What is over (called off, or done) no longer says whether it goes ahead or when booking closes. */
+/** A day that is over, called off or not sure doesn't say that it goes ahead or when booking closes. */
 @Composable
 private fun ThisDay(day: CrewDayDetailDto) {
     // Without a minimum the crew comes whoever books, also before the day opens.
     val sure = day.confirmed || day.commitment == "guaranteed"
     val ahead = if (sure) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
-    val over = day.status == "cancelled" || day.status == "done"
     CrewDayCard(title = "This day") {
         CrewDayRows(
             listOfNotNull(
-                CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
-                CrewDayRowText("Goes ahead", ahead).takeUnless { over },
-                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
-                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeUnless { over },
+                CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled").takeUnless { day.calledOff },
+                CrewDayRowText("Goes ahead", ahead).takeIf { day.stands },
+                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeIf { day.stands },
+                day.rainDate?.let { CrewDayRowText("Rain date", "${it.dateText}, ${it.windowText}") }.takeIf { day.stands },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),
