@@ -336,6 +336,9 @@ async function placeHold(row, day, { quiet = false, first = false } = {}) {
   // One that stands is kept, however long it lasts, and one that ended isn't replaced by itself: its household gives a card again.
   // Once the work began its card is never in the way: it is reported, and only the payment waits (./again.js).
   if (row.hold_state === 'placed' && (row.started_at || Date.parse(row.hold_expires_at) > Date.now())) return row;
+  // Never two holds for one visit: one that was let go, for a new date or a missed visit, may still stand while the bank hasn't said that it is gone.
+  // Then nothing is asked now, and the clock comes back to it.
+  if (!first && !row.hold_state && !(await allKnown(row))) return row;
   const booking = await claimHold(row);
   if (!booking) return readBooking(row.id);
   const before = booking.invoice_id;
