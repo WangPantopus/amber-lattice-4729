@@ -249,7 +249,7 @@ fun CrewDayRequestScreen(
             if (reserved == null) CrewDayTimeline("What happened", request.steps)
             if (page.role == "nearby") Join(request, busy, viewModel)
             if (page.role == "starter") Yours(request, busy, viewModel) { answering = true }
-            Promises()
+            Promises(reserved = request.liveReservation != null)
             if (reserved != null && (can?.withdraw == true || can?.leave == true)) {
                 CrewDayQuiet("To take back your request, leave your reservation first.")
             } else if (can?.withdraw == true || can?.leave == true) {
@@ -318,7 +318,7 @@ private fun RequestHead(request: CrewDayRequestDto) {
 
 /** What stays true whatever happens here. */
 @Composable
-private fun Promises() {
+private fun Promises(reserved: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayIconLine(
             PantopusIcon.EyeOff,
@@ -326,12 +326,14 @@ private fun Promises() {
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextSecondary,
         )
-        CrewDayIconLine(
-            PantopusIcon.Ban,
-            "Interest isn't a reservation. No card is asked for.",
-            style = PantopusTextStyle.small,
-            color = PantopusColors.appTextSecondary,
-        )
+        if (!reserved) {
+            CrewDayIconLine(
+                PantopusIcon.Ban,
+                "Interest isn't a reservation. No card is asked for.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
     }
 }
 

@@ -87,7 +87,8 @@ private fun Group(
         }
         check.text?.let { if (check.canConfirm) CrewDayQuiet(it) else CrewDayCaution(it) }
     }
-    CrewDayQuiet("Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.")
+    val whose = if (group.stops == 1) "this home on it. Its card is" else "these homes on it. Their cards are"
+    CrewDayQuiet("Saying yes opens the day with $whose held 24 to 48 hours before.")
 }
 
 @Composable

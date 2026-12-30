@@ -385,24 +385,36 @@ class CrewDayVisitViewModel
 
         /** A day that is put away, as long as that can be taken back: the server has no way back. */
         val hiding: StateFlow<CrewDayInsteadDto?> = _hiding.asStateFlow()
-        private var putAway: Job? = null
+        private var undoable: Job? = null
+        private val _putAway = MutableStateFlow(emptySet<String>())
+
+        /** Days whose "no" is on its way or there: they stay out of the list, and nothing takes that back. */
+        val putAway: StateFlow<Set<String>> = _putAway.asStateFlow()
 
         fun hideDay(day: CrewDayInsteadDto) {
+            undoable?.cancel()
             // Another one still waits: it is put away now.
-            _hiding.value?.let { before -> viewModelScope.launch { repository.hideInstead(id, before.code) } }
-            putAway?.cancel()
+            _hiding.value?.let { before -> viewModelScope.launch { putAway(before) } }
             _hiding.value = day
-            putAway =
+            undoable =
                 viewModelScope.launch {
                     delay(UNDO_MS)
-                    val done = repository.hideInstead(id, day.code)
-                    if (done is NetworkResult.Success && busy.value == null) show(done.data)
+                    // From here on it can't be undone, so nothing offers that.
+                    _putAway.update { it + day.code }
                     _hiding.value = null
+                    viewModelScope.launch { putAway(day) }
                 }
         }
 
+        private suspend fun putAway(day: CrewDayInsteadDto) {
+            _putAway.update { it + day.code }
+            val done = repository.hideInstead(id, day.code)
+            if (done is NetworkResult.Success && busy.value == null) show(done.data)
+            if (done is NetworkResult.Failure) _putAway.update { it - day.code }
+        }
+
         fun keepShowing() {
-            putAway?.cancel()
+            undoable?.cancel()
             _hiding.value = null
         }
 
@@ -617,7 +629,7 @@ class CrewDayVisitViewModel
             const val REVIEW_KEY = "review"
             const val DETAILS = "details"
             const val MOVE = "instead"
-            private const val UNDO_MS = 8_000L
+            private const val UNDO_MS = 15_000L
 
             /** At once, then 4 and 12 seconds after the yes. */
             private val LOOKS_AFTER = listOf(0L, 4_000L, 8_000L)

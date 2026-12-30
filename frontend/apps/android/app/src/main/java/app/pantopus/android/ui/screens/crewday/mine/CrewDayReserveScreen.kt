@@ -316,7 +316,8 @@ private fun ReadAndAgree(
                     if (untold) CrewDayProblem(problem)
                 }
                 CrewDayCard(title = "Your card") {
-                    CrewDayQuiet("We save it now. Nothing is held until 24 to 48 hours before your visit.")
+                    val which = if (changing) "The one you saved stays." else "We save it now."
+                    CrewDayQuiet("$which Nothing is held until 24 to 48 hours before your visit.")
                     if (changing) {
                         CrewDayButton(
                             "Use another card",

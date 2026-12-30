@@ -39,11 +39,12 @@ internal fun OtherDays(
 ) {
     val said by viewModel.moving.collectAsStateWithLifecycle()
     val hiding by viewModel.hiding.collectAsStateWithLifecycle()
+    val putAway by viewModel.putAway.collectAsStateWithLifecycle()
     // The very day that was read: a page that looks again by itself must not change it under the yes.
     var picked by remember { mutableStateOf<CrewDayInsteadDto?>(null) }
     LaunchedEffect(Unit) { viewModel.done.collect { if (it.key == CrewDayVisitViewModel.MOVE) picked = null } }
     val stands = !visit.visit.off
-    val days = visit.instead.filter { it.code != hiding?.code }
+    val days = visit.instead.filter { it.code != hiding?.code && it.code !in putAway }
     if (days.isNotEmpty() || said != null || hiding != null) {
         CrewDayCard(title = "Other days ${visit.day.crew?.name ?: "this crew"} comes", modifier = modifier.testTag("crewDay.instead")) {
             CrewDayProblem(said.takeIf { picked == null })
