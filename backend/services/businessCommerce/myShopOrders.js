@@ -16,7 +16,7 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const pricing = require('./pricing');
 const settingsOf = require('./settings');
-const { openLocationIds } = require('./soldAt');
+const { openLocations } = require('./soldAt');
 const views = require('./orderViews');
 
 const MOST_OPEN = 8;
@@ -32,10 +32,11 @@ const HOME_ZONE = 'America/Los_Angeles';
 const UNKNOWN = { state: 'unknown', says: "We couldn't read your orders just now. Please try again." };
 const SIGN_IN = { state: 'sign_in', says: 'Sign in to see your orders.' };
 
-/** "3:15 PM" today, "Mon, Dec 28, 3:15 PM" on another day, by the clock where it is picked up. */
+/** "3:15 PM" today, "Mon, Dec 28, 3:15 PM" on another day, with its year when that isn't this one, by the clock where it is picked up. */
 function clockAt(at, zone, now) {
   const here = DateTime.fromISO(at, { zone: zone || HOME_ZONE, locale: 'en-US' });
-  return here.toFormat(here.hasSame(DateTime.fromMillis(now, { zone: here.zoneName }), 'day') ? 'h:mm a' : 'ccc, LLL d, h:mm a');
+  const today = DateTime.fromMillis(now, { zone: here.zoneName });
+  return here.toFormat(here.hasSame(today, 'day') ? 'h:mm a' : here.year === today.year ? 'ccc, LLL d, h:mm a' : 'LLL d, yyyy, h:mm a');
 }
 
 /** When it is picked up or ready, or until when the shop answers; null when there is nothing to say. */
@@ -47,8 +48,16 @@ function whenLine(view, zone, now) {
     return [pickup, open ? `They have until ${clockAt(view.accept_deadline_at, zone, now)} to answer` : null].filter(Boolean).join('. ') || null;
   }
   if (view.status === 'ready') return pickup || (view.ready_at ? `Ready since ${clockAt(view.ready_at, zone, now)}` : null);
+  // Accepted for a time, with more to do than fits before it.
+  if (pickup && Date.parse(view.ready_by_at) > Date.parse(view.pickup_window_end_at)) return `${pickup}. The shop said it would be ready around ${clockAt(view.ready_by_at, zone, now)}`;
   if (pickup || !view.ready_by_at) return pickup;
   return Date.parse(view.ready_by_at) > now ? `Ready around ${clockAt(view.ready_by_at, zone, now)}` : `It was to be ready around ${clockAt(view.ready_by_at, zone, now)}`;
+}
+
+/** Where the code is, never what it is. An order without one says nothing of it. */
+function codeLine(view) {
+  if (!view.pickup_code_required || !views.OPEN.includes(view.status)) return null;
+  return view.status === 'ready' ? "Your code is on the order's page." : "Your code will be on the order's page once it's ready.";
 }
 
 const itemText = ({ quantity, name, modifiers_summary: options }) => `${quantity} × ${name}${options ? ` (${options})` : ''}`;
@@ -65,9 +74,9 @@ function told(view, zone, now) {
     when_line: whenLine(view, zone, now),
     ordered_line: `Ordered ${clockAt(view.placed_at, zone, now).replace(/^(?=\d)/, 'today, ')}`,
     payment_line: view.payment_state_text,
-    amount_line: view.amount_text,
-    // The code itself is on that page alone.
-    code_line: view.status === 'ready' && view.pickup_code_required ? "Your code is on the order's page." : null,
+    // Nobody recorded whether it was paid at the counter: then what it cost, not "Not charged".
+    amount_line: view.pickup_proof === 'unconfirmed' && view.payment_state === 'not_collected' ? view.total_text : view.amount_text,
+    code_line: codeLine(view),
     // The order's own page, where "Order again" stands too.
     link: `pantopus://order/${view.id}`,
   };
@@ -88,6 +97,8 @@ async function ordersOf(userId, statuses, most, { readyFirst = false } = {}) {
 async function read(orders) {
   if (!orders.length) return [];
   const [items, payments, shops, gifts] = await Promise.all([views.itemsOf(orders.map((order) => order.id)), views.paymentsOf(orders), views.businessCards(orders), views.giftOf(orders)]);
+  // giftOf leaves out what it couldn't read, and a refund onto a gift card would then look as if it never came.
+  if (orders.some((order) => order.gift_card_id && order.gift_card_applied_cents > 0 && !gifts.has(order.id))) throw new Error('Gift cards unread');
   return orders.map((order) => {
     const business = shops.get(order.id);
     return { order, zone: business?.timezone || null, view: views.buyerView({
@@ -109,7 +120,7 @@ async function myShopOrders(userId, { now = Date.now() } = {}) {
   if (!userId) return SIGN_IN;
   try {
     const [open, past] = await Promise.all([ordersOf(userId, views.OPEN, OPEN_READ, { readyFirst: true }), ordersOf(userId, views.CLOSED, MOST_PAST + 1)]);
-    if (!open.length && !past.length) return { state: 'none', says: "You haven't ordered from a shop on Pantopus yet." };
+    if (!open.length && !past.length) return { state: 'none', says: "There are no shop orders on your account. One you made without signing in isn't shown here." };
     const shown = await read([...open.sort(soonest).slice(0, MOST_OPEN), ...past.slice(0, MOST_PAST)]);
     const lines = shown.map(({ view, zone }) => told(view, zone, now));
     return {
@@ -126,84 +137,107 @@ async function myShopOrders(userId, { now = Date.now() } = {}) {
 // ─── The same as last time ─────────────────────────────────────────────────
 
 const isRefusal = (err) => err?.statusCode >= 400 && err.statusCode < 500;
-/** Refusals that concern the shop or the person, not a thing in the bag. Closed is only for now: the order page takes a later time. */
-const NOT_NOW = new Set(['STORE_CLOSED', 'STORE_PAUSED']);
-const NOT_THERE = new Set(['UNPUBLISHED_BUSINESS', 'OWN_BUSINESS', 'BLOCKED']);
+const refusedIsNull = (promise) => promise.catch((err) => { if (isRefusal(err)) return null; throw err; });
+// So many things are asked about at a time.
+const AT_ONCE = 8;
 
-const lineOf = (item) => ({ catalog_item_id: item.catalog_item_id, quantity: item.quantity, modifier_option_ids: item.selected_modifiers.map((one) => `${one.group_id}:${one.option_id}`) });
+const lineOf = ({ item, quantity }) => ({ catalog_item_id: item.catalog_item_id, quantity, modifier_option_ids: item.selected_modifiers.map((one) => `${one.group_id}:${one.option_id}`) });
+const soldOut = (answer) => answer.warnings.find(({ code }) => code === 'OUT_OF_STOCK')?.details?.items || [];
 
-/** Why one thing can't be ordered as it was then, or null: asked of the checkout's own prices, by itself. */
-async function whyNot(item, { order, settings, place, userId }) {
-  try {
-    const { outOfStock } = await pricing.price({
-      businessUserId: order.business_user_id, settings, body: { items: [lineOf(item)] }, viewer: { id: userId }, paymentMode: 'prepaid', locationId: place, cardOrders: false,
-    });
-    if (!outOfStock.length) return null;
-    return outOfStock[0].available > 0 ? `has only ${outOfStock[0].available} left` : 'is sold out';
-  } catch (err) {
-    if (!isRefusal(err)) throw err;
-    return err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now";
-  }
+/** Where an earlier order would be picked up now: { id, moved }, as the checkout chooses it when the place it was is gone. */
+async function placeNow(order, profile) {
+  const open = await openLocations(order.business_user_id);
+  if (open.some(({ id }) => id === order.location_id)) return { id: order.location_id, moved: false };
+  const next = open.find(({ id }) => id === profile.primary_location_id) || open.find((one) => one.is_primary) || open[0];
+  return { id: next?.id || null, moved: Boolean(order.location_id && next) };
 }
 
-/** One earlier order, looked at as an order for now: { have, missing, answer }, or null when nothing of it can be had. */
-async function nowOf(order, view, userId) {
-  const open = await openLocationIds(order.business_user_id);
-  // Where it was picked up, or the shop's own place when that one is gone.
-  const place = open.has(order.location_id) ? order.location_id : null;
-  const bag = (items) => require('./orders').preview(order.business_user_id, { payment_mode: 'prepaid', location_id: place, items: items.map(lineOf) }, { id: userId });
-  const sold = view.items.filter((item) => item.catalog_item_id);
-  const missing = view.items.filter((item) => !item.catalog_item_id).map((item) => ({ item, why: "isn't sold any more" }));
-  const without = (items) => items.filter((item) => !missing.some((one) => one.item === item));
-  const soldOut = (answer) => answer.warnings.find(({ code }) => code === 'OUT_OF_STOCK')?.details?.items || [];
-  let answer = sold.length ? await bag(sold).catch((err) => { if (isRefusal(err)) return null; throw err; }) : null;
-  if (sold.length && (!answer || soldOut(answer).length)) {
-    const { settings } = await settingsOf.read(order.business_user_id);
-    const why = await Promise.all(sold.map((item) => whyNot(item, { order, settings, place, userId })));
-    sold.forEach((item, i) => { if (why[i]) missing.push({ item, why: why[i] }); });
-    const left = without(sold);
-    answer = left.length ? await bag(left) : null;
-    // Each alone is there, and together they are more than the shop has.
-    for (const { catalog_item_id: id, available } of answer ? soldOut(answer) : []) {
-      for (const item of without(sold).filter((one) => one.catalog_item_id === id)) missing.push({ item, why: `has only ${available} left` });
+/**
+ * One earlier order, looked at as an order for now, by the checkout's own prices: { lines, answer, place, pay }, or null when nothing of it can be
+ * had. `lines`: [{ item, quantity, why }], `quantity` being how many can be had now, 0 for none. `pay`: what stands in the way of paying, in the checkout's words.
+ */
+async function nowOf(order, view, userId, until) {
+  const { settings, profile } = await settingsOf.read(order.business_user_id);
+  if (!profile?.is_published || !settings.ordering_enabled) return null;
+  const place = await placeNow(order, profile);
+  const lines = view.items.map((item) => (item.catalog_item_id ? { item, quantity: item.quantity, why: null } : { item, quantity: 0, why: "isn't sold any more" }));
+  const left = () => lines.filter(({ quantity }) => quantity > 0);
+  const bag = async (mode = 'prepaid') => (left().length ? refusedIsNull(require('./orders').preview(order.business_user_id, {
+    payment_mode: mode, location_id: place.id, items: left().map(lineOf),
+  }, { id: userId })) : null);
+
+  let answer = await bag();
+  if (!answer) {
+    // Something in it can never be ordered as it was. Which, each says by itself.
+    const asked = left();
+    for (let i = 0; i < asked.length; i += AT_ONCE) {
+      if (Date.now() > until) throw new Error('Out of time');
+      // eslint-disable-next-line no-await-in-loop -- a few at a time
+      await Promise.all(asked.slice(i, i + AT_ONCE).map((line) => pricing.price({
+        businessUserId: order.business_user_id, settings, body: { items: [lineOf(line)] }, viewer: { id: userId }, paymentMode: 'prepaid', locationId: place.id, cardOrders: false,
+      }).catch((err) => {
+        if (!isRefusal(err)) throw err;
+        Object.assign(line, { quantity: 0, why: err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
+      })));
     }
+    answer = await bag();
   }
-  const have = without(view.items);
-  if (!have.length || !answer || answer.warnings.some(({ code }) => NOT_THERE.has(code))) return null;
-  const { prepaid, pay_at_pickup_eligible: atPickup } = answer.payment_modes_available;
-  return prepaid || atPickup ? { have, missing, answer: soldOut(answer).length ? { ...answer, subtotal_text: null } : answer } : null;
+  if (answer && soldOut(answer).length) {
+    // Two of the three croissants are still something. A thing on two lines shares what is left.
+    for (const { catalog_item_id: id, available } of soldOut(answer)) {
+      let rest = available || 0;
+      for (const line of left().filter(({ item }) => item.catalog_item_id === id)) {
+        const quantity = Math.min(line.quantity, rest);
+        if (quantity < line.quantity) Object.assign(line, { quantity, why: available > 0 ? `only ${available} left` : 'sold out' });
+        rest -= quantity;
+      }
+    }
+    answer = await bag();
+    if (answer && soldOut(answer).length) throw new Error('The stock changed while it was read');
+  }
+  if (!answer || answer.warnings.some(({ code }) => ['OWN_BUSINESS', 'BLOCKED', 'UNPUBLISHED_BUSINESS'].includes(code))) return null;
+  const ways = answer.payment_modes_available;
+  if (ways.prepaid) return { lines, answer, place, pay: null };
+  if (!ways.pay_at_pickup) return null;
+  // Paid at the counter only, where this person may be held to something first; a limit that can't be read is an error here.
+  const counter = await bag('pay_at_pickup');
+  if (!counter) return null;
+  return { lines, answer: counter, place, pay: counter.warnings.find(({ code }) => code.startsWith('PAY_AT_PICKUP'))?.message || null };
 }
 
 /**
  * The last completed order of which something can still be ordered, and what of it can't be had any more. Nothing is put in a bag here: "Order
  * again" on the order's page does that, and compares the prices once more.
  * @param {string|null} userId  the signed-in person
- * @returns {Promise<{ state: 'again', order: object, can_text: string[], cant_text: string[], price_line: string|null, shop_line: string|null, skipped_text: string[] }
- *   |{ state: 'none'|'unknown'|'sign_in', says: string, skipped_text?: string[] }>}
- *   `skipped_text`: later orders of which nothing can be had now, so that nobody takes an older one for the last.
+ * @returns {Promise<{ state: 'again', order: object, can_text: string[], cant_text: string[], price_line: string, place_line: string|null, shop_line: string|null,
+ *   pay_line: string|null, skipped_text: string[] }|{ state: 'none'|'unknown'|'sign_in', says: string, skipped_text?: string[] }>}
+ *   `can_text`: as the shop calls it now. `place_line`: only when it would be picked up somewhere else. `skipped_text`: later orders of which nothing can
+ *   be had now, so that nobody takes an older one for the last.
  */
 async function lastOrderAgain(userId, { now = Date.now() } = {}) {
   if (!userId) return SIGN_IN;
   try {
     const found = await read(await ordersOf(userId, ['completed'], LOOK_BACK));
-    if (!found.length) return { state: 'none', says: "You don't have an earlier order to repeat yet." };
+    if (!found.length) return { state: 'none', says: 'There is no completed shop order on your account to repeat.' };
     const until = Date.now() + LOOK_MS;
     const skipped = [];
     for (const { order, view, zone } of found) {
       if (Date.now() > until) throw new Error('Out of time');
       // eslint-disable-next-line no-await-in-loop -- an older order only when nothing of the later ones can be had
-      const can = await nowOf(order, view, userId);
+      const can = await nowOf(order, view, userId, until);
       if (can) {
-        const { have, missing, answer } = can;
-        const notNow = answer.warnings.find(({ code }) => NOT_NOW.has(code));
-        const before = have.reduce((sum, item) => sum + item.line_total_cents, 0);
+        const { lines, answer, place, pay } = can;
+        const had = lines.filter(({ quantity }) => quantity > 0);
+        const before = had.reduce((sum, { item, quantity }) => sum + (item.unit_price_cents + item.modifiers_cents) * quantity, 0);
         return {
           state: 'again', order: told(view, zone, now),
-          can_text: have.map(itemText), cant_text: missing.map(({ item, why }) => `${itemText(item)} ${why}`),
-          price_line: !answer.subtotal_text ? null
-            : `${answer.subtotal_text} before tax and tip${answer.subtotal_cents === before ? ', the same as then' : `. It was ${money(before)} then`}.`,
-          shop_line: notNow ? notNow.message : null,
-          skipped_text: skipped,
+          can_text: answer.items.map((item, i) => `${itemText({ ...item, modifiers_summary: item.selected_modifiers.map((one) => one.option_name).join(', ') })}${had[i].why ? `, instead of ${had[i].item.quantity}` : ''}`),
+          cant_text: lines.filter(({ why }) => why).map(({ item, why }) => `${itemText(item)}: ${why}`),
+          price_line: `${answer.subtotal_text} before tax and tip${answer.subtotal_cents === before ? ', the same as then' : `. It was ${money(before)} then`}.`,
+          // Not which: a shop may hide its address, and the bag says where.
+          place_line: place.moved ? "It can't be picked up at the same place any more. The bag shows where." : null,
+          shop_line: answer.warnings.find(({ code }) => ['STORE_CLOSED', 'STORE_PAUSED'].includes(code))?.message || null,
+          pay_line: pay, skipped_text: skipped,
         };
       }
       skipped.push(`Nothing of order ${view.order_number} from ${view.business.name} can be ordered now.`);
