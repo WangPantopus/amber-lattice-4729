@@ -149,9 +149,9 @@ class CrewDayBoardViewModel
             var said = CrewDayHomeViewModel.TOLD
             stepSaying(ARRIVING, { said }) {
                 val refused = (repository.arriving(homeId, minutes) as? NetworkResult.Failure)?.error
-                val outside = refused?.crewDayCode == OUTSIDE_WINDOW
+                val outside = refused?.offersAnotherDay == true
                 _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
-                // Asked whether later is fine: that is done, and nothing to try again.
+                // Asked whether that is fine: that is done, and nothing to try again.
                 if (refused?.crewDayCode == HOME_ASKED) said = refused.crewDayMessage
                 if (refused == null || refused.crewDayCode == HOME_ASKED) repository.day(dayId) else NetworkResult.Failure(refused)
             }

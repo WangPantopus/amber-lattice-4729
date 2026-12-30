@@ -573,10 +573,14 @@ data class CrewDayHomeSaveDto(
     @Json(name = "can_save") val canSave: Boolean = false,
     /** Why it can't be, in words; null: nothing to say. */
     val why: String? = null,
+    /** "age": the profile has no date of birth yet. */
+    @Json(name = "why_key") val whyKey: String? = null,
     val saved: Boolean = false,
     val entry: CrewDayHomeEntryDto? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
     @Json(name = "readers_text") val readersText: String? = null,
+    /** Stands for who can read it and for the price, as they are shown here; null from an older server. */
+    val shown: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -590,6 +594,8 @@ data class CrewDayHomeEntryDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeSaveBody(
     @Json(name = "show_price") val showPrice: Boolean,
+    /** What was on the screen: it is saved for these people, or not at all. */
+    val shown: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -674,7 +680,7 @@ data class CrewDayAskedOfferDto(
 data class CrewDayAskDto(
     val id: String = "",
     val kind: String = "",
-    /** `open`, `offered`, `answered`, `refused`, `ended` or `taken_back`. */
+    /** `open`, `offered`, `answered`, `refused`, `ended`, `taken_back`, or `moving`: agreed, and the bank isn't done with the old hold. */
     val state: String = "",
     val title: String = "",
     val text: String? = null,
@@ -687,6 +693,8 @@ data class CrewDayAskDto(
     val offer: CrewDayAskedOfferDto? = null,
     /** The sum and the card a yes to another day holds again. */
     val card: CrewDayPayDto? = null,
+    /** The card on file couldn't be held for that day: another one can be. */
+    @Json(name = "needs_card") val needsCard: Boolean = false,
 )
 
 /** A home that reserved may ask for another day until [untilText]. */
@@ -1026,14 +1034,14 @@ object CrewDayVia {
 
     private val ALL = setOf(CREW, NEIGHBOR, NEARBY, REQUEST, INVITE, SEARCH)
 
-    private const val MARK = "via="
+    private const val MARK = "via"
 
     /** [said] when it is one of them. */
     fun known(said: String?): String? = said?.takeIf { it in ALL }
 
-    /** Who passed a link on, by its [query]. Marks that contradict each other say nothing. */
+    /** Who passed a link on, by its [query]. Marks that contradict each other say nothing, also one without a value. */
     fun inLink(query: String): String? =
-        known(query.split('&').filter { it.startsWith(MARK) }.map { it.removePrefix(MARK) }.distinct().singleOrNull())
+        known(query.split('&').filter { it.substringBefore('=') == MARK }.map { it.substringAfter('=', "") }.distinct().singleOrNull())
 }
 
 @JsonClass(generateAdapter = true)

@@ -48,6 +48,7 @@ const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
 
 const router = express.Router();
+router.use(require('../services/crewDay/photoGone').refuseGone);
 
 const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
   message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
@@ -159,7 +160,7 @@ router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.
 router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
-router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
+router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths, body.covered === true)));
 // How a guest found a paid visit: its own word, for the crew alone.
 const rating = (fn) => async (id, who, body) => { const { booking, day } = await own(id, who); return fn(booking, day, body); };
 router.put('/visits/:id/rating', visit('rate', rating(guestRating.rate)));
@@ -182,6 +183,7 @@ const onePhoto = (req, res, next) => photoUpload.single('photo')(req, res, (err)
 });
 router.post('/visits/:id/uploads', onePhoto, answer('visit_upload', (req) => dayOf.upload(req.params.id, { who: req.who,
   purpose: req.body?.purpose === 'problem' ? 'problem' : 'request', buffer: req.file?.buffer }), 201));
+router.post('/visits/:id/uploads/left-out', answer('visit_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { who: req.who, path: req.body?.path })));
 // A guest signs in with the same email address and keeps the visit in the account.
 router.post('/claim', verifyToken, answer('claim', async (req) => {
   const token = String(req.headers['x-crew-day-token'] || '');
@@ -291,6 +293,8 @@ router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
 router.post('/homes/:id/stop', verifyToken, answer('home_stop', async (req) => {
   const { booking, sent } = await stops.stop(req.params.id, req.user.id, req.body || {});
+  // A stop never waits for its photos. Without some of them it says so, in the words both phones show.
+  if (req.photosLeftOut && sent.taken !== 'again') sent.text = `${sent.text} ${require('../services/crewDay/photoGone').leftOutText(req.photosLeftOut, Boolean(booking?.started_at))}`;
   // Whoever is off the route by now reads the answer to the stop, not the home.
   return { home: booking ? await reads.crewHomePage(req.params.id, req.user.id) : null, stop_sent: sent };
 }));
@@ -301,6 +305,7 @@ router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => d
 router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
 router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
 router.post('/homes/:id/problem-appeal', verifyToken, home('problem_appeal', (id, userId, body) => cases.appealByCrew(id, userId, body)));
+router.post('/homes/:id/uploads/left-out', verifyToken, answer('home_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { crewUserId: req.user.id, path: req.body?.path })));
 router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: ['extra', 'answer'].includes(req.body?.purpose) ? req.body.purpose : 'done', buffer: req.file?.buffer }), 201));
 
 module.exports = router;

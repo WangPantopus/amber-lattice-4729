@@ -208,7 +208,7 @@ private fun Tracker(
             )
         }
         PickupCode(order, renewingCode, actions.newCode)
-        if (order.wasPickedUp) PickedUp(order, actions)
+        if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
             if (order.isOpen) PickupNote(business)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -241,7 +241,7 @@ private fun Tracker(
         }
         if (order.help != null) help()
         ReceiptCard(order)
-        if (!order.isOpen && !order.wasPickedUp) {
+        if (!order.isOpen && !order.asksHow) {
             CommerceButton(
                 title = "Order again",
                 onClick = actions.again,
@@ -277,7 +277,8 @@ private fun Tracker(
     }
 }
 
-private val BuyerOrderDto.wasPickedUp: Boolean get() = status == OrderStatus.COMPLETED && !isUnconfirmed
+/** Picked up, or closed by the clock where the server still lets them review: they may well have it. */
+private val BuyerOrderDto.asksHow: Boolean get() = status == OrderStatus.COMPLETED && (!isUnconfirmed || canReview == true)
 
 /** The four digits the buyer says at the counter, once the order is ready. The shop types them in and never sees them. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -493,7 +494,7 @@ private fun PickedUp(
     actions: OrderTrackerActions,
 ) {
     CommerceBanner(
-        title = "Picked up! How was ${order.businessName}?",
+        title = (if (order.isUnconfirmed) "" else "Picked up! ") + "How was ${order.businessName}?",
         text =
             when {
                 order.canReview != true -> "Thanks for ordering."
