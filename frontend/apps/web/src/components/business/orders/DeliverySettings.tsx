@@ -346,7 +346,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
         // Kept in view while something is changed; its right end is left free for the page's round buttons.
         <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 mt-4 py-3 pl-4 pr-20 max-lg:border-t max-lg:border-app-border max-lg:bg-app-surface sm:-mx-6 sm:pl-6 lg:ml-auto lg:mr-0 lg:w-[calc(50%-0.75rem)] lg:bg-app lg:pl-0 min-[1440px]:pr-0">
           {problems.length > 0 && <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">{problems.find((one) => one.field === 'save')?.text ?? 'Look at what is marked above.'}</p>}
-          <p className="mb-2 text-sm text-app-text-secondary">Changes count for new orders only.</p>
+          <p className="mb-2 text-sm text-app-text-secondary">{before.seal === undefined ? 'Changes count for new orders only.' : 'Except for the seal, changes count for new orders only.'}</p>
           <button type="button" disabled={busy} onClick={() => void save()} data-testid="save-delivery" className="h-12 w-full rounded-xl bg-violet-600 text-base font-bold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       ) : <p className="mt-4 text-sm text-app-text-secondary">Your role can see these. Ask the owner or an admin to change them.</p>}
