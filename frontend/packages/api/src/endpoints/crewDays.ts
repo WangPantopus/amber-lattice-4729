@@ -41,7 +41,14 @@ export interface CrewDayOffer {
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
   rain_date?: { date: string; window_start: string; window_end: string; date_text: string; window_text: string; text: string } | null;
 }
+/** Whether a visit still fits while the crew is on the street (`open`), and for which homes. */
+export interface CrewDayToday { open: boolean; title: string; text: string; until_text: string; option_ids: string[] }
+/** A home joining on the day itself. No hold, no visit: `asking` has its card asked, and the crew sees nothing of it yet. */
+export interface CrewDayWalkUp { state: 'price' | 'asking' | 'joined' | 'closed'; /** Once it has joined: whether anybody is before it. */ title?: string | null; total_cents?: number | null; card_text?: string | null; arrives_text: string | null; done_by_text: string | null; text: string; consent_text?: string | null }
+/** Whether homes may join on the day itself. `why`: what the crew has to do first. */
+export interface CrewDayWalkUps { on: boolean; spare_minutes: number; can_change: boolean; title: string; text: string; why: string | null }
 export interface CrewDayInvitation extends CrewDayOffer {
+  /** Null or left out where the day isn't about joining today. */ today?: CrewDayToday | null;
   availability: 'open' | 'full' | 'closed' | 'cancelled' | 'fell_through' | 'done';
   card: { tone: Tone; title: string; body: string; progress: { committed: number; needed: number } | null };
   spots_left: number | null; crew: CrewDayCrew | null; share_url: string; book_by_line: string | null;
@@ -80,6 +87,22 @@ export interface CrewDayChargeOk { total_cents: number; card_last4: string | nul
 export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by: 'crew' | 'household'; state: 'open' | 'offered' | 'answered' | 'refused' | 'ended' | 'taken_back'; title: string; text: string | null; note: string | null; ends_text: string | null; answer_text: string | null; actions: CrewDayAction[];
   /** Another day: those the home named, what the crew agreed to, and, beside a yes that lets the card be held again, its sentence. */
   dates?: { date: string; part: 'morning' | 'afternoon' | 'any'; date_text: string; part_text: string }[]; crew_note?: string | null; offer?: { date: string; window_start: string; window_end: string; text: string } | null; card?: { total_cents: number; card_last4: string | null; text: string } | null }
+/** What a day cost the crew, by its own word: for whoever sees its money. */
+export interface CrewDayOwnCosts { work_cents: number | null; trip_cents: number | null; minutes: number | null; note: string | null }
+export interface CrewDayResult {
+  id: string; /** Whose day it is. */ business_user_id?: string; title: string; street_text: string; date: string; date_text: string; homes: number; homes_text: string; /** Nobody has paid yet. */ estimate: boolean; /** False while anything can still change. */ settled: boolean;
+  net_cents: number; tax_cents: number; before_costs_cents: number; own_costs: CrewDayOwnCosts & { text: string }; /** Null without costs. */ left_cents: number | null; result_cents: number; result_text: string; result_line: string;
+  crew_minutes: number | null; minutes_text: string | null; per_hour_cents: number | null; notes: string[];
+}
+export interface CrewDayStatementHome {
+  id: string; /** "Home A": never a name or an address. */ label: string; visit_text: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
+  /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
+}
+/** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
+export interface CrewDayStatement {
+  title: string; visit_text: string; state: { key: 'estimate' | 'waiting' | 'on_its_way' | 'paid_out' | 'delayed'; title: string; amount_cents: number; text: string }; lines: { key: string; label: string; amount_cents: number }[];
+  tax: { amount_cents: number; text: string } | null; delayed: { amount_cents: number; text: string; homes: string[] } | null; /** Homes that haven't paid, in no line. */ open: { homes: number; amount_cents: number; text: string } | null; homes: CrewDayStatementHome[];
+}
 /** What a home needs to ask for another day; null when it can't. `card_text` stands beside that tap. */
 export interface CrewDayCanAskDate { until_text: string; first_date: string; last_date: string; card_text: string; total_cents: number; card_last4: string | null }
 /** What is being done about a report, as this reader may see it. */
@@ -111,7 +134,8 @@ export interface CrewDayDates {
 }
 /** A household's own page. */
 export interface CrewDayVisit {
-  id: string; status: string; is_guest: boolean; contact: { name: string; email: string; /** The address with most of it hidden, and when it was proven. */ email_text?: string; verified_text?: string | null; can_change_email?: boolean;
+  /** Null or left out unless it is joining on the day itself. */ walk_up?: CrewDayWalkUp | null;
+  id: string; status: string; is_guest: boolean; contact: { name: string; email: string; /** The address with most of it hidden, and when it was proven. */ email_text?: string; verified_text?: string | null; can_change_email?: boolean; /** How long the private link works, once the visit is over. */ link_text?: string | null;
     /** A code is on its way to another address; the old one stays in use until it is entered. */ email_change?: { email_text: string; expires_text: string | null; resend_seconds: number } | null } | null;
   day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean; card: CrewDayInvitation['card'] | null };
   state: CrewDayState; actions: CrewDayAction[];
@@ -137,7 +161,7 @@ export interface CrewDayVisit {
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
   /** Every payment of the visit, the first one included. */
   receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string }[];
-  refunded_cents: number; remind_next_season: boolean; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
+  refunded_cents: number; remind_next_season: boolean; /** The same switch with its date; null once it went out, left out by an older server. */ reminder?: CrewDayReminder | null; /** Whether this crew may write when it is back near; null while anything on the visit waits. */ hear_again?: { on: boolean; title: string; text: string } | null; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
   calendar: { title: string; location: string; notes: string } | null; created_at: string;
   paid_routes?: CrewDayPaidRoutes;
 }
@@ -222,15 +246,17 @@ export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHouseho
 export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
 export const cardSetup = (bookingId: string, who: CrewDayHousehold = null) => post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, {}, as(who));
 type CardChoice = { setup_intent_id: string } | { payment_method_id: string };
+/** Joining on the day waits for the card's hold: up to 45 seconds while the bank is slow. */
+const BANK_MS = 60_000;
 type CardResult = Page & { approve?: CrewDayApprove | null };
-export const reserve = (bookingId: string, data: { quote_no: number; total_cents: number; consent: boolean; may_arrange?: boolean } & CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/reserve`, data, as(who));
-export const changeCard = (bookingId: string, data: CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/card`, data, as(who));
-export const checkCard = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/card-check`, {}, as(who));
+export const reserve = (bookingId: string, data: { quote_no: number; total_cents: number; consent: boolean; may_arrange?: boolean } & CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/reserve`, data, { ...as(who), timeout: BANK_MS });
+export const changeCard = (bookingId: string, data: CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/card`, data, { ...as(who), timeout: BANK_MS });
+export const checkCard = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/card-check`, {}, { ...as(who), timeout: BANK_MS });
 export const leave = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/leave`, {}, as(who));
 export const setAccess = (bookingId: string, note: string, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/access`, { note }, as(who));
 export const gateReady = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/gate-ready`, {}, as(who));
 export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice }, as(who));
-export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/extra-answer`, data, as(who));
+export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/extra-answer`, data, { ...as(who), timeout: BANK_MS });
 export const looksGood = (bookingId: string, who: CrewDayHousehold = null, chargeOk?: CrewDayChargeOk) => post<Page>(`${visit(bookingId)}/looks-good`, chargeOk ? { charge_ok: chargeOk } : {}, as(who));
 /** A payment that waits, approved on the card that is saved. Answers as a new card does. */
 export const payVisit = (bookingId: string, chargeOk: CrewDayChargeOk, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/pay`, { charge_ok: chargeOk }, as(who));
@@ -251,6 +277,16 @@ export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo'
 export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
 export const endOwnAsk = (bookingId: string, askId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-end`, { id: askId }, as(who));
 export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
+/** One reminder for a paid visit, in half a year or a year. Each choice says around when. */
+export interface CrewDayReminder { on: boolean; months: number; choices: { months: number; label: string; text: string }[]; text: string }
+export const setReminder = (bookingId: string, data: { on: boolean; months?: number }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/reminder`, data, as(who));
+/** The home's own yes to this crew's emails about new days. */
+export const hearAgain = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/hear-again`, { on }, as(who));
+/** From an email's "Stop these emails": whose they are. Reading it stops nothing. */
+export interface CrewDayStopEmails { stopped: boolean; title: string; text: string; button: string | null }
+export const readStopEmails = (token: string) => get<CrewDayStopEmails>(`${base}/hear-again/stop`, undefined, as(token));
+/** It only ever stops, and says the same the second time. */
+export const stopEmails = (token: string) => post<CrewDayStopEmails>(`${base}/hear-again/stop`, { token }, PUBLIC_PAGE);
 export const remindNextSeason = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => patch<Page>(visit(bookingId), { remind_next_season: on }, as(who));
 
 const upload = (url: string, file: File, fields: Record<string, string>, config: Record<string, unknown>) => {
@@ -289,7 +325,13 @@ export interface CrewDayCard {
   id: string; code: string; title: string; street_label: string; city: string; service_date: string; date_text: string; window_text: string; status: string;
   state: { key: string; label: string; tone: Tone; title: string; body: string }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
 }
+/** How a route's time is used, by the crew's own minutes for a home. For the crew alone; the spans add up to `total_minutes`. */
+export interface CrewDayRouteTime {
+  from_text: string; to_text: string; total_minutes: number; spans: { kind: 'stop' | 'busy' | 'free'; home_id: string | null; label: string | null; minutes: number; from_text: string }[];
+  /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; cards_text: string; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
+}
 export interface CrewDayHome {
+  /** On a route, where the crew said how long a home takes. */ minutes?: number | null; about_text?: string | null;
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
   address: (CrewDayAddress & { latitude: number; longitude: number }) | null; access_note: string | null; has_access_note: boolean; gate_ready: boolean;
@@ -321,11 +363,16 @@ export interface CrewDayMoney {
 }
 export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; usual_item_id?: string; usual_price_cents?: number }
 export interface CrewDayPhone { text: string; number: string }
+/** What the first paid days keep to. Weekdays: 1 is Monday. `takes_part`: whether this crew is one of them. */
+export interface CrewDayPilot {
+  on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean;
+}
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
-  routes: { date: string; date_text: string; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
+  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null;
+  routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
@@ -340,6 +387,7 @@ export interface CrewDayStreet {
   homes_text?: string | null; my_offer?: CrewDayMyOffer | null; /** A home asks whether this crew is still free. */ asked_again?: boolean; can_offer?: boolean; months_text?: string; fit_text?: string | null; detail: string; /** Read while the crew sets up a day for it. */ setup_note: string; center: { latitude: number; longitude: number };
 }
 export interface CrewDayList {
+  /** Left out by an older server. */ pilot?: CrewDayPilot | null;
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean; /** Whether offers may be sent to streets, and in words what is still missing. */ can_offer?: boolean; offer_missing?: string[]; offer_text?: string | null }; fee_pct: number;
   needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
   requests: CrewDayStreet[];
@@ -362,6 +410,14 @@ export interface CrewDayDatesInput { dates: { date: string; window_start?: strin
 type Day = { crew_day: CrewDayDetail };
 type Home = { home: CrewDayHomePage };
 const day = (dayId: string) => `${base}/${id(dayId)}`;
+/** Every dollar of one day by home, for whoever may see money there. The same as a file is at statementCsvPath. */
+export const readStatement = (dayId: string) => get<{ statement: CrewDayStatement }>(`${day(dayId)}/statement`);
+export const statementCsvPath = (dayId: string) => `${day(dayId)}/statement.csv`;
+/** How finished days went, the newest first. `next_before` goes back as `before` for more. */
+export const readResults = (businessId: string, before?: string) => get<{ days: CrewDayResult[]; next_before: string | null; empty_text: string | null; text: string }>(`${base}/business/${id(businessId)}/results`, before ? { before } : undefined);
+export const readResult = (dayId: string) => get<{ result: CrewDayResult }>(`${day(dayId)}/result`);
+/** All of it at once; everything null takes it away for good. */
+export const setOwnCosts = (dayId: string, costs: CrewDayOwnCosts) => put<{ result: CrewDayResult }>(`${day(dayId)}/own-costs`, costs);
 const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
 
 /** What a crew charges and does for one kind of work, kept to start a day or an offer from. Nothing of a street, a date or a home. */
@@ -384,11 +440,16 @@ export const createDay = (data: CrewDayForm & { business_id: string; open?: bool
 export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
 export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
 export const openDay = (dayId: string, data: { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
+export const setWalkUps = (dayId: string, data: { on: boolean; spare_minutes?: number }) => put<Day>(`${day(dayId)}/walk-ups`, data);
 export const confirmDay = (dayId: string) => post<Day>(`${day(dayId)}/confirm`, {});
 export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
 export const moveDay = (dayId: string, data: CrewDayDatesInput) => post<Day>(`${day(dayId)}/propose-dates`, data);
 export const messageAll = (dayId: string, text: string) => post<Day & { result: { sent: number } }>(`${day(dayId)}/message-all`, { text });
-export const invitePast = (dayId: string) => post<Day & { result: { invited: number } }>(`${day(dayId)}/invite-past`, {});
+/** Past customers near a day who said they want to hear: a street, the work and a date, never a name or an address. */
+export interface CrewDayPastCustomers { homes: { id: string; street_text: string; service_text: string; last_text: string }[]; empty_title: string | null; empty_text: string | null }
+export const pastCustomers = (dayId: string) => get<CrewDayPastCustomers>(`${day(dayId)}/past-customers`);
+/** Those that were chosen. An address of its own: a server from before the choice would read `invite-past` as everybody. */
+export const inviteChosen = (dayId: string, ids: string[]) => post<Day & { result: { invited: number; text: string } }>(`${day(dayId)}/invite-chosen`, { ids });
 export const setRouteOrder = (dayId: string, bookingIds: string[]) => post<Day>(`${day(dayId)}/route/order`, { booking_ids: bookingIds });
 export const runningLate = (dayId: string, minutes: number, date: string) => post<Day & { result: { moved: number } }>(`${day(dayId)}/running-late`, { minutes, date });
 /** The crew asked by name can't come (the household hears), or this business passes on an open request (nobody does). */
@@ -463,11 +524,25 @@ export interface AdminCrewDayDetail { day: Omit<CrewDayOffer, never> & AdminCrew
 /** `find`: a case by its number, closed ones too. */
 export const adminList = (tab: AdminCrewDayTab, find?: string) => get<AdminCrewDayList>(admin, { tab, ...(find ? { find } : {}) });
 /** What Pantopus has at risk on paid routes. For staff alone. */
+/** One charge that counts. `waits_for_bank`: its card was asked and the bank hasn't said what it holds, since `claimed_at`. */
+export interface AdminCrewDayCounted {
+  key: string; kind: 'visit' | 'extra' | 'link' | 'dispatch'; booking_id?: string | null; day_id?: string | null; cents: number; risk_cents: number; why: string; until?: string | null; /** A bank's dispute is open on it. */ disputed?: boolean; waits_for_bank?: boolean; claimed_at?: string | null;
+}
+/** What staff wrote after a stop. It opens nothing by itself. */
+export interface AdminCrewDayReviewNote { cause: string; remedy: string; decision: string; next_review: string; at: string; by: string | null; loss_cents?: number; outstanding_cents?: number }
 export interface AdminCrewDayExposure {
-  limits: { reserve_cents: number | null; max_outstanding_cents: number | null; contingency_cents: number | null; max_loss_cents: number | null };
+  // From `set` to `review_fields`: left out by an older server.
+  set?: string | null; /** What the server's setting names; `set` is what the checked money covers. */ named_set?: string | null;
+  /** `cents`: what counts today, 0 without a check that is young enough. */ funding?: { cents: number; said_cents: number | null; verified_on: string | null; good_until: string | null; good: boolean };
+  room_cents?: number; counted?: AdminCrewDayCounted[]; losses?: { payment_id: string; booking_id?: string | null; day_id?: string | null; dispute?: string | null; cents: number }[];
+  /** What each charge counts beyond itself. */ extra_cents?: number; /** `counted` may be cut: what waits for a bank and what is in dispute always comes first. */ counted_total?: number;
+  stops?: { key: 'dispute' | 'loss'; text: string }[]; review?: AdminCrewDayReviewNote | null; /** The newest review is about everything that stopped it: only the founder's own date is missing. */ review_covers_stops?: boolean;
+  /** What a review has to answer, by field, in the order it is asked. */ review_fields?: Record<string, string>;
+  limits: { reserve_cents: number | null; max_outstanding_cents: number | null; contingency_cents: number | null; max_loss_cents: number | null } | null;
   outstanding_cents: number; loss_cents: number; state: 'open' | 'closed' | 'paused'; reasons: string[]; next_review: string | null;
 }
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
+export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
 export const adminReview = (dayId: string, approve: boolean, note: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/review`, { approve, note });
 export const adminCancel = (dayId: string, reason: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/cancel`, { reason });

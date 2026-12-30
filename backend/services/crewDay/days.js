@@ -21,6 +21,7 @@ const rules = require('./rules');
 const store = require('./store');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const RAIN_WITHIN_DAYS = 14;
@@ -393,6 +394,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
+  pilot.mustTake('crew', day);
   const start = rules.localInstant(day.service_date, day.window_start, day.timezone);
   // Still ahead, with booking open long enough. From here on the minimum is counted in cards that hold, a day before the visit;
   // homes still need their time before the reservations are counted.
@@ -406,7 +408,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
     return waiting;
   }
   const guaranteed = day.commitment === 'guaranteed';
-  const opened = await update(day, { status: 'open', submitted_at: day.submitted_at || now, pilot: { ...(day.pilot || {}), ...rules.holdRule(day.commitment) },
+  const opened = await update(day, { status: 'open', submitted_at: day.submitted_at || now, pilot: { ...require('./payouts').opened(day), ...rules.holdRule(day.commitment) },
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
     price_options: await withUsualPrices(day.business_user_id, day.price_options) });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
@@ -439,9 +441,12 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
     // Said for the day it repeats, about the same work: it still holds.
     if (previous.pilot?.not_taxed && previous.service === form.service && !form.tax_rate_bp && body.not_taxed === undefined) form.pilot.not_taxed = true;
   }
-  // While paid routes are closed the day stays the draft it is.
-  const opens = Boolean(body.open) && !operatorId && (await paidRoutes.view('crew')).open;
-  if (opens) mustSayTax(form, 'day');
+  // While paid routes are closed, or closed for this crew, the day stays the draft it is.
+  const opens = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  if (opens) {
+    pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
+    mustSayTax(form, 'day');
+  }
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
@@ -679,8 +684,7 @@ async function jobsFor(businessUserId, date) {
 }
 
 /** What the crew already has while a rain date would run, read now: [] when it is free. */
-async function rainClashes(day) {
-  const rain = day.pilot?.rain_date;
+async function rainClashes(day, rain = day.pilot?.rain_date) {
   if (!rain) return [];
   return (await jobsFor(day.business_user_id, rain.date)).jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id && job.start < rain.window_end && job.end > rain.window_start);
 }

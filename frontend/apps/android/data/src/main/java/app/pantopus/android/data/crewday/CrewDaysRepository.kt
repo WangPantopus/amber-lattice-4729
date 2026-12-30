@@ -2,8 +2,12 @@
 
 package app.pantopus.android.data.crewday
 
+import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
@@ -11,6 +15,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
 import app.pantopus.android.data.api.models.crewday.CrewDayQuestionDto
@@ -166,7 +171,15 @@ open class CrewDaysRepository
             body: CrewDayExtraAnswerBody,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerExtra(id, body) }
 
-        open suspend fun looksGood(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id) }
+        open suspend fun looksGood(
+            id: String,
+            yes: CrewDayChargeOkDto? = null,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id, CrewDayPayBody(yes)) }
+
+        open suspend fun pay(
+            id: String,
+            yes: CrewDayChargeOkDto,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.pay(id, CrewDayPayBody(yes)) }
 
         open suspend fun reportProblem(
             id: String,
@@ -177,6 +190,21 @@ open class CrewDaysRepository
             id: String,
             on: Boolean,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.shareAddress(id, CrewDayShareAddressBody(on)) }
+
+        open suspend fun answerAsk(
+            id: String,
+            body: CrewDayAskAnswerBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerAsk(id, body) }
+
+        open suspend fun askDate(
+            id: String,
+            body: CrewDayAskDateBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.askDate(id, body) }
+
+        open suspend fun endAsk(
+            id: String,
+            askId: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.endAsk(id, CrewDayAskIdBody(askId)) }
 
         open suspend fun settleProblem(
             id: String,

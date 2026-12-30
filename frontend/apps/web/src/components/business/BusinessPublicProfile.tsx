@@ -64,6 +64,8 @@ interface BusinessPublicProfileProps {
   initialData?: Record<string, any> | null;
 }
 
+const ITEM_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export default function BusinessPublicProfile({ username, currentUser, initialSlug, initialData = null }: BusinessPublicProfileProps) {
   const router = useRouter();
   // Signed-out visitors come back to this page after signing in.
@@ -303,9 +305,22 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     return () => { ignore = true; };
   }, [currentUser?.id, business?.id]);
 
+  // Signing in comes back to what they were looking at, and still says where they came from. The sign-in page is told only
+  // the item, that the link asked for the menu or the reviews, and a source we know: nothing else the address may hold.
+  const signIn = () => {
+    const asked = new URLSearchParams(window.location.search);
+    const back = new URLSearchParams();
+    const itemId = asked.get('item');
+    if (itemId && ITEM_ID.test(itemId)) back.set('item', itemId);
+    for (const intent of ['order', 'review', 'reviews']) if (asked.get(intent) === '1') back.set(intent, '1');
+    const from = pageOrigin();
+    if (from && from !== 'direct_link') back.set('source', from);
+    router.push(authPageHref('/login', back.size ? `${pathname}?${back}` : pathname));
+  };
+
   const handleFollow = async () => {
     if (!currentUser) {
-      router.push(authPageHref('/login', pathname));
+      signIn();
       return;
     }
     if (!business?.id || currentUser.id === business.id) return;
@@ -371,7 +386,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
-    if (!currentUser) { router.push(authPageHref('/login', pathname)); return; }
+    if (!currentUser) { signIn(); return; }
     if (!business?.id) return;
     setOpeningChat(true);
     try {
@@ -386,7 +401,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   };
   // The page's contact form: the typed message is sent into the same inquiry chat, which then opens.
   const handleSendContactMessage = async (text: string): Promise<boolean> => {
-    if (!currentUser) { router.push(authPageHref('/login', pathname)); return false; }
+    if (!currentUser) { signIn(); return false; }
     if (!business?.id) return false;
     try {
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
@@ -1053,7 +1068,7 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
     <div className={shop ? 'space-y-4' : 'space-y-6'}>
       {first && renderItem(first)}
       <MenuFilters menu={menu} />
-      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
+      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">{menu.words.trim() ? `Nothing here matches “${menu.words.trim()}”.` : 'Nothing is for sale here right now.'}</p>}
       {/* What has no group of its own comes after those that have one. */}
       {Object.entries(grouped).sort(([a], [b]) => {
         if (shop && lead && (a === leadGroup || b === leadGroup)) return Number(b === leadGroup) - Number(a === leadGroup);

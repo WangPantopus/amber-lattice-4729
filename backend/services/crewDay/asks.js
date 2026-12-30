@@ -27,28 +27,28 @@ function may(b, kind) {
   return kind === 'photo' || (Boolean(b.address_line) && b.proposal?.share_address !== true);
 }
 
-/** `proposal` while a home is priced: whether its address is shared, and what it was asked. Null when there is neither. */
-function kept(share, asks = {}) {
-  const proposal = { ...(share ? { share_address: true } : {}), ...(Object.keys(asks).length ? { asks } : {}) };
+/** `proposal` while a home is priced: whether its address is shared, what it was asked, and a bank that hasn't answered yet (./walkUp.js). Null when there is none. */
+function kept(b, share, asks = {}) {
+  const proposal = { ...(b.proposal?.walk_unsure ? { walk_unsure: b.proposal.walk_unsure } : {}), ...(share ? { share_address: true } : {}), ...(Object.keys(asks).length ? { asks } : {}) };
   return Object.keys(proposal).length ? proposal : null;
 }
 /** One ask closed as `state`; one that isn't open stays as it is. */
 const closed = (b, kind, state) => (open(b, kind) ? { ...asksOf(b), [kind]: { ...asksOf(b)[kind], state, closed_at: nowIso() } } : asksOf(b));
 
 /** The home turned its address on or off. Turning it on answers the crew. */
-const sharing = (b, on) => kept(on, on ? closed(b, 'address', 'answered') : asksOf(b));
+const sharing = (b, on) => kept(b, on, on ? closed(b, 'address', 'answered') : asksOf(b));
 /** New details: what was asked stays, but an ask about another address went with that address. */
 function carried(b, share, sameAddress) {
   const { address, ...rest } = share ? sharing(b, true)?.asks || {} : asksOf(b);
-  return kept(share, sameAddress && address ? { ...rest, address } : rest);
+  return kept(b, share, sameAddress && address ? { ...rest, address } : rest);
 }
 /** The price goes out: nothing is asked any more. */
 const ended = (b) => {
   const asks = Object.fromEntries(Object.entries(asksOf(b)).map(([kind, ask]) => [kind, ask.state === 'open' ? { ...ask, state: 'ended', closed_at: nowIso() } : ask]));
-  return kept(b.proposal?.share_address === true, asks);
+  return kept(b, b.proposal?.share_address === true, asks);
 };
 /** Photos that came the usual way: a new one answers the crew. */
-const withPhotos = (b, paths) => (open(b, 'photo') && paths.some((path) => !(b.request_photo_paths || []).includes(path)) ? { proposal: kept(b.proposal?.share_address === true, closed(b, 'photo', 'answered')) } : {});
+const withPhotos = (b, paths) => (open(b, 'photo') && paths.some((path) => !(b.request_photo_paths || []).includes(path)) ? { proposal: kept(b, b.proposal?.share_address === true, closed(b, 'photo', 'answered')) } : {});
 
 // ── Asking, answering, taking back ─────────────────────────────
 
@@ -82,7 +82,7 @@ async function ask(booking, day, userId, body = {}) {
       throw new CrewDayError(409, 'ALREADY_ASKED', open(now, kind) ? 'You already asked, and they haven\'t answered yet.'
         : kind === 'address' ? (now.proposal?.share_address === true ? 'They already share their address.' : 'You already asked for the address. You can quote without it.') : 'You asked twice. Quote with what you have, or say that you can\'t.');
     }
-    return { proposal: kept(now.proposal?.share_address === true, { ...asksOf(now), [kind]: { id: crypto.randomUUID(), state: 'open', note, count: (asksOf(now)[kind]?.count || 0) + 1, asked_at: nowIso(), closed_at: null } }) };
+    return { proposal: kept(now, now.proposal?.share_address === true, { ...asksOf(now), [kind]: { id: crypto.randomUUID(), state: 'open', note, count: (asksOf(now)[kind]?.count || 0) + 1, asked_at: nowIso(), closed_at: null } }) };
   });
   await tell(day, asked, { actorUserId: userId, actorRole: 'crew' }, 'ask_sent', { kind, note });
   await require('./notices').asked(day, asked, { kind, note }).catch(() => {});
@@ -107,11 +107,11 @@ async function answer(booking, day, who, body = {}) {
     same = was === state;
     if (same) return {};
     if (!open(now, kind)) throw over(was === 'open' ? 'ended' : was);
-    if (body.answer !== 'photo') return { proposal: kept(body.answer === 'share' || now.proposal?.share_address === true, closed(now, kind, state)) };
+    if (body.answer !== 'photo') return { proposal: kept(now, body.answer === 'share' || now.proposal?.share_address === true, closed(now, kind, state)) };
     const paths = require('./photos').validPaths(now, 'request', body.photo_paths, { min: 1, max: 3 });
     if (!paths) throw new CrewDayError(422, 'VALIDATION', 'Send one to three photos.', { field: 'photo_paths' });
     if (!paths.some((path) => !(now.request_photo_paths || []).includes(path))) throw new CrewDayError(422, 'VALIDATION', 'Add a new photo first.', { field: 'photo_paths' });
-    return { request_photo_paths: paths, proposal: kept(now.proposal?.share_address === true, closed(now, 'photo', 'answered')) };
+    return { request_photo_paths: paths, proposal: kept(now, now.proposal?.share_address === true, closed(now, 'photo', 'answered')) };
   });
   if (same) return done;
   await tell(day, done, { actorUserId: who.userId || null, actorRole: 'household' }, body.answer === 'share' ? 'address_shared' : 'ask_answered', body.answer === 'share' ? {} : { kind, answer: body.answer });
@@ -125,7 +125,7 @@ async function takeBack(booking, body = {}) {
     const kind = kindOf(now, body.id);
     if (kind && asksOf(now)[kind].state === 'taken_back') return {};
     if (!kind || !open(now, kind)) throw new CrewDayError(409, 'ASK_CLOSED', 'They already answered, or it is over. Refresh to see.');
-    return { proposal: kept(now.proposal?.share_address === true, closed(now, kind, 'taken_back')) };
+    return { proposal: kept(now, now.proposal?.share_address === true, closed(now, kind, 'taken_back')) };
   });
 }
 

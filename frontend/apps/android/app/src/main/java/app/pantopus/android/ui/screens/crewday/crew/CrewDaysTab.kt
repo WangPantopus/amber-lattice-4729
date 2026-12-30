@@ -158,13 +158,20 @@ fun CrewDaysTab(
         "crewDays.crew",
         toast,
         crew = true,
-        above = { CrewDayUnsentReports(actions.onReport, businessId) },
+        above = {
+            CrewDayUnsentReports(actions.onReport, businessId)
+            val unread by viewModel.unread.collectAsStateWithLifecycle()
+            CrewDayWithoutSignal(unread, actions.onReport, { it.businessId == businessId }, onAgain = viewModel::arrive)
+        },
     ) { list ->
         val open: (CrewDayRowDto) -> Unit = { actions.onOpenDay(businessId, it.id) }
         val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
         CrewDayColumn {
             val keeps = percent(list.feePct)
-            CrewDayQuiet("Serve several homes on one trip. Pantopus keeps $keeps of each price before tax, card processing included.")
+            CrewDayQuiet(
+                "Serve several homes on one trip. For a customer new to you, Pantopus keeps $keeps of the price before tax, card " +
+                    "processing included. One who paid you before has another rate.",
+            )
             Readiness(list, businessId, actions)
             if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready

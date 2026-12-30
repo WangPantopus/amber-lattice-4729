@@ -159,6 +159,7 @@ struct CrewDayVisitView: View {
             CrewDayExtraLast(last: last).crewDaySection(.leading, 2)
         }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 2) }
+        CrewDayDamageNoted(damage: visit.existingDamage).crewDaySection(.leading, 2)
         // Work that was finished and costs nothing in the end: what the crew sent stays.
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
@@ -194,6 +195,7 @@ struct CrewDayVisitView: View {
         // What waits for an answer comes before what they have seen already.
         if let problem = visit.problem { theCase(problem, visit: visit, order: 1) }
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
+        CrewDayDamageNoted(damage: visit.existingDamage).crewDaySection(.leading, 2)
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         CrewDayAgreedPanel(visit: visit).crewDaySection(.trailing, 4)
         CrewDayQuietLine(icon: .lock, text: "Only you, \(crewName(visit)) and Pantopus support see these photos.")
