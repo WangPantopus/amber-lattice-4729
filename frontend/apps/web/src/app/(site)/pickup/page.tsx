@@ -14,7 +14,7 @@ import type { ItemSearchResult } from '@pantopus/api/endpoints/businesses';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import SiteFooter from '@/components/site/SiteFooter';
 import { fetchBizJson } from '@/lib/site/business';
-import { townOnly } from '@/lib/site/townOnly';
+import { pickupPlace } from '@/lib/site/pickupPlace';
 
 type Found = ItemSearchResult & { low_stock?: boolean; ready_text?: string; order_by_text?: string; business: { town?: string | null } };
 interface Answer { area: string; day: string | null; items: Found[]; total: number; next_day: string | null }
@@ -50,9 +50,8 @@ export const metadata: Metadata = {
 
 /** Why the page came back without a place (find/route.ts). */
 const ASKS: Record<string, string> = {
-  town: 'A town or a ZIP code is enough. We leave streets and house numbers out, so please type the town.',
-  unknown: 'We didn’t find that place. Try a town and state, like Camas, WA, or a ZIP code.',
-  later: 'We couldn’t look that place up right now. Please try again in a moment, or type a ZIP code.',
+  unknown: 'We don’t know a town or ZIP code by that name. Try a town and state, like Camas, WA, or a ZIP code. We don’t need a street.',
+  later: 'We couldn’t look right now. Please try again in a moment.',
 };
 
 const chip = (on: boolean) => `inline-flex h-11 items-center whitespace-nowrap rounded-full border px-4 text-sm font-medium transition ${
@@ -89,12 +88,13 @@ export default async function PickupPage({ searchParams }: { searchParams: Promi
   const params = await searchParams;
   const ask = askedIn(params);
   const { near, day, q } = ask;
-  // A link somebody made by hand: a street in it goes the same way.
-  const town = near ? townOnly(near) : '';
-  if (town !== near) redirect(town ? hrefOf({ ...ask, near: town }) : `/pickup?${new URLSearchParams({ ask: 'town', ...(day ? { day } : {}), ...(q ? { q } : {}) })}`);
+  // Only the name of a town or a ZIP stays in the address, also of a link that somebody made by hand; anything else is neither kept nor shown.
+  const place = near ? await pickupPlace(near) : null;
+  if (typeof place === 'string') redirect(`/pickup?${new URLSearchParams({ ask: place, ...(day ? { day } : {}), ...(q ? { q } : {}) })}`);
+  if (place && place.near !== near) redirect(hrefOf({ ...ask, near: place.near }));
   const why = near ? undefined : ASKS[one(params.ask)];
   const query = new URLSearchParams({ near, ...(day ? { day } : {}), ...(q ? { q } : {}) }).toString();
-  const { data, status } = near.length > 1 ? await fetchBizJson<Answer>(`/api/businesses/items/to-pick-up?${query}`, 0) : { data: null, status: 0 };
+  const { data } = near.length > 1 ? await fetchBizJson<Answer>(`/api/businesses/items/to-pick-up?${query}`, 0) : { data: null };
   // The day it was found for is a date where the shops are; its name is what the page is asked with.
   const nextDay = data?.next_day ? WEEK[new Date(`${data.next_day}T12:00:00Z`).getUTCDay()] : null;
   const link = 'font-semibold text-violet-700 hover:underline';
@@ -115,7 +115,7 @@ export default async function PickupPage({ searchParams }: { searchParams: Promi
           {day && <input type="hidden" name="day" value={day} />}
           <button type="submit" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-700"><Search className="h-4 w-4" aria-hidden /> Search</button>
         </form>
-        <p className="m-0 mt-2 text-sm text-app-text-secondary" data-testid="pickup-how">A town or ZIP is enough. A map service finds it for us, and we don’t ask where you are.</p>
+        <p className="m-0 mt-2 text-sm text-app-text-secondary" data-testid="pickup-how">A town or ZIP is enough. We don’t need a street, and we don’t ask where you are.</p>
         {near && (
           <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Day">
             {['', 'today', 'tomorrow', 'friday', 'saturday', 'sunday', ...(['', 'today', 'tomorrow', 'friday', 'saturday', 'sunday'].includes(day) ? [] : [day])].map((entry) => (
@@ -127,8 +127,7 @@ export default async function PickupPage({ searchParams }: { searchParams: Promi
         )}
         <div className="mt-6">
           {why ? <Note alert>{why}</Note> : !near ? <Note>Type a town or a ZIP code. You don’t need an account.</Note>
-            : status === 404 || status === 400 ? <Note>We didn’t find that place. Try a town and state, like Camas, WA, or a ZIP code.</Note>
-              : !data ? <Note alert>We couldn’t look right now. <a href={hrefOf(ask)} className={link}>Try again</a></Note>
+            : !data ? <Note alert>We couldn’t look right now. <a href={hrefOf(ask)} className={link}>Try again</a></Note>
                 : !data.items.length ? (
                   <Note>
                     <p className="m-0">{q ? `No shop near ${data.area} has “${q}”` : `No shop near ${data.area} takes orders`} for pickup {day ? dayWords(day) : 'in the next 7 days'}.</p>

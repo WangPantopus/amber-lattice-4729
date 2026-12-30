@@ -21,7 +21,7 @@ const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
 const { businessMapOn } = require('../services/businessMap/on');
 const saleOrigin = require('../services/businessCommerce/saleOrigin');
-const { resolveArea } = require('../mcp/geocode');
+const { townOrZip } = require('../services/businessDiscovery/townOrZip');
 const { elsewhere } = require('../services/businessDiscovery/elsewhere');
 const { clientIpKey } = require('../utils/clientIpKey');
 
@@ -91,15 +91,12 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
 
 // ── What can still be picked up near a place on a day, for the web's public page (/pickup). Signed in or out, the same answer. ──
 //
-//   ?near=  a town and state or a ZIP code (looked up as the outside tools do, mcp/geocode.js). Never a street or a point: the web takes them off
-//           before it asks (lib/site/townOnly.ts), and they are refused here
+//   ?near=  a town and state or a ZIP code, just as the lists of them say it (businessDiscovery/townOrZip.js): nothing else gets into an address. What
+//           somebody typed goes to POST /items/pickup-place first, in the body, and comes back as that
 //   &day=   today, tomorrow, a weekday or weekend; left out: the next seven days
 //   &q=     a thing; left out: everything that can be ordered for then, three of a shop at most
-//   &only=place  just the town that was meant: { area }
 
 const DAYS = ['today', 'tomorrow', 'weekend', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-// Letters, and a ZIP at the end.
-const TOWN = /^(?:[\p{L}\s.,'’-]+|(?:[\p{L}\s.,'’-]*[\s,])?\d{5})$/u;
 const pickupLimiter = rateLimit({
   windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
   keyGenerator: (req) => `items-to-pick-up:${clientIpKey(req)}`,
@@ -108,21 +105,20 @@ const pickupLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
 });
 
+/** What somebody typed as their place: { near } as the page's address may carry it, or 404. It isn't repeated, kept or logged, and nobody else is asked. */
+router.post('/items/pickup-place', pickupLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const place = townOrZip(req.body?.near);
+  return place ? res.json({ near: place.near }) : res.status(404).json({ error: 'Try a town and state, like Camas, WA, or a ZIP code.', code: 'NO_SUCH_PLACE' });
+});
+
 router.get('/items/to-pick-up', pickupLimiter, async (req, res) => {
   const day = DAYS.includes(req.query.day) ? req.query.day : null;
   const words = storefrontItems.searchText(typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : null);
-  const near = typeof req.query.near === 'string' ? req.query.near.trim().slice(0, 80) : '';
-  let area;
-  try {
-    area = await resolveArea({ location_text: TOWN.test(near) ? near : null });
-  } catch (err) {
-    const code = err.toolError?.code;
-    const gone = { LOCATION_REQUIRED: 400, LOCATION_NOT_FOUND: 404 }[code];
-    return res.status(gone || 503).json({ error: gone ? 'Try a town and state, like Camas, WA, or a ZIP code.' : "We couldn't look that place up right now.", code: gone ? code : 'UNAVAILABLE' });
-  }
   // What somebody looks for is kept nowhere on the way.
   res.set('Cache-Control', 'no-store');
-  if (req.query.only === 'place') return res.json({ area: area.label || near });
+  const area = townOrZip(req.query.near);
+  if (!area || area.near !== req.query.near) return res.status(area ? 400 : 404).json({ error: 'Try a town and state, like Camas, WA, or a ZIP code.', code: 'NO_SUCH_PLACE' });
   try {
     const look = (on) => publicItemSearch.searchItems({
       lat: area.lat, lon: area.lon, orderableOnly: true, inStockOnly: true, pageSize: MAX_PAGE_SIZE, kinds: storefrontItems.PICKED_UP,
