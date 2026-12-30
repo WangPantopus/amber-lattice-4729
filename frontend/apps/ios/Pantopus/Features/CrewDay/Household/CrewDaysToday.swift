@@ -40,7 +40,7 @@ struct CrewDaysToday: View {
             if !isEmpty { CrewDayHeading(text: visits.isEmpty ? "Coming to your street" : "Your Crew Day") }
             ForEach(visits) { visit in CrewDayVisitRow(visit: visit) { pages.open(.crewDay(.visit(id: visit.id))) } }
             if let nearby {
-                CrewDayNearbyRow(day: nearby) { pages.open(.crewDay(.invitation(code: nearby.code))) }
+                CrewDayNearbyRow(day: nearby) { pages.open(.crewDay(.invitation(code: nearby.code, via: .nearby))) }
                 CrewDayQuietButton(title: "Not for me", fills: false) { model.dismiss(nearby) }
                     .accessibilityIdentifier("crewDay.today.dismiss")
             }
@@ -67,7 +67,7 @@ struct CrewDaysOfBusiness: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if !days.isEmpty || canAsk { BizSectionHeader(title: "Crew Days") }
             ForEach(days, id: \.code) { day in
-                CrewDayNearbyRow(day: day) { pages?.open(.crewDay(.invitation(code: day.code))) }
+                CrewDayNearbyRow(day: day) { pages?.open(.crewDay(.invitation(code: day.code, via: .search))) }
             }
             if canAsk {
                 CrewDayIconButton(title: "Ask for a Crew Day on your street", icon: .calendarPlus) {

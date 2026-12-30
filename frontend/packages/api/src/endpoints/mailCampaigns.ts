@@ -211,11 +211,16 @@ export async function estimateReach(businessId: string, input: EstimateReachInpu
 // ---- drafts ----
 
 /** What the business wants from a mailing; it chooses what the composer offers first. */
-export type CampaignGoal = 'new_customers' | 'bring_back' | 'sell_item' | 'fill_bookings' | 'announce' | 'update_customers';
+export type CampaignGoal = 'new_customers' | 'bring_back' | 'sell_item' | 'fill_bookings' | 'announce' | 'update_customers' | 'sell_remaining';
 
 export interface MailCampaignInput {
   name?: string;
   goal?: CampaignGoal | null;
+  /** The storefront item this mail is there to sell, and whether it stops charging for reads once that is sold out. */
+  sell_item_id?: string | null;
+  pause_when_sold_out?: boolean;
+  /** The headline that item brought, so that it goes when the item does. */
+  item_headline?: string | null;
   format: CampaignFormat;
   /** 'own_customers' goes with 'customer_note', and only with it. */
   audience_mode: CampaignAudienceMode;
@@ -302,6 +307,11 @@ export interface MailCampaignComposer {
   name: string | null;
   /** Absent from a server from before goals. */
   goal?: CampaignGoal | null;
+  /** Absent from a server from before "Sell what I have left". */
+  sell_item_id?: string | null;
+  pause_when_sold_out?: boolean;
+  /** The headline that item brought, so that it goes when the item does. */
+  item_headline?: string | null;
   format: CampaignFormat;
   audience_mode: CampaignAudienceMode;
   audience_segment: CampaignAudienceSegment;
@@ -435,8 +445,17 @@ export async function getCampaignForecast(businessId: string, campaignId: string
   return get(`/api/businesses/${businessId}/mail-campaigns/${campaignId}/forecast`);
 }
 
+/** What a shop has left: its counted items a customer can order now, the slowest first, in the server's words. */
+export interface RemainingItems {
+  label: string;
+  question: string;
+  items: Array<{ id: string; name: string; price_cents: number; price_text: string; left: number; line: string; note: string | null; headline: string; url: string }>;
+}
+
 export interface ComposerHelp {
   goals: Array<{ key: CampaignGoal; label: string; format: CampaignFormat; segment: CampaignAudienceSegment | null }>;
+  /** Null when nothing with a count can be ordered; absent from an older server. */
+  remaining?: RemainingItems | null;
   /** Words to start a postcard or a note from; what is in [brackets] is for the business to fill in. */
   notices: Array<{ key: string; label: string; headline: string; body: string; cta: { label: string; url: string } | null }>;
   /** Where a button can lead: only what is open now. */

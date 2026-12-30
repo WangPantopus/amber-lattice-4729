@@ -17,7 +17,8 @@ stand unless the founder changes one.
 
 1. **Locked. Paid reads and what was spent are exact** on a paid campaign, from the first read, because they are the
    business's bill. Everything else a home did stays private under 10. The footer on every results page: "Your bill, orders,
-   and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below 10 homes."
+   and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below 10 homes. Above that, what
+   homes did is rounded down to tens." (Tens since December 30: 24 opened and an hour later 25 said that one home had.)
 2. **Locked. Sales you missed comes in two steps.** 4a: orders started and not finished, and orders turned down as sold out.
    4b: times people wanted and couldn't have. Its row stays out until every app counts it, and whenever booking is off.
 3. **Coupon uses and recorded sales are exact**, even from 1 to 9. The business already made those sales.
@@ -34,14 +35,15 @@ stand unless the founder changes one.
 |---|---|
 | The bill: funded, spent, paid reads, refunded | Exact |
 | Sales the business made: coupons used, recorded sales, discounts, uses without an amount | Exact |
-| What homes did with the mail: shown, opened, dismissed, stopped, taps, when they opened | Shown from 10 homes up |
+| What homes did with the mail: shown, opened, dismissed, stopped, taps, when they opened | Shown from 10 homes up, rounded down to tens ("20+") |
 | Groups inside customers: new, returning, came back, came back without a discount | Shown when the group and the rest of it both have 10 or more |
 
 - **Subtraction counts.** A number is withheld when it and any other number shown, the exact ones included, leave a group of
-  1 to 9. Example: 15 opened beside an exact 12 paid reads gives away 3 homes, so Opened is withheld.
-  Two overlapping counts and their total give groups away too: 24 Directions and 19 page visits by 32 homes leaves 8 who
-  only visited. Two exact numbers side by side (12 paid reads, 4 uses) are allowed: both are the business's own.
-- **One count inside another counts too.** Opening the code clips the coupon, so clipped 31 beside code opened 22 leaves 9.
+  1 to 9. Rounding does most of it: "10+" opened beside an exact 12 paid reads leaves 0 to 7 homes, and nobody knows whether
+  there is one. Near the top it isn't enough: "10+" of 10 homes is 10, and beside 1 paid read it leaves 9, so Opened is withheld.
+  Two exact numbers side by side (12 paid reads, 4 uses) are allowed: both are the business's own.
+- **The same number read twice counts too.** 24 opened, and an hour later 25, says that one home had. That is why it is rounded.
+- **What is withheld is decided by what can be seen alone**, so that a line never comes or goes with one home.
   The same goes for two periods of one number (30 and 90 days), and for percentages with a known total.
 - A withheld number always says **Kept private**, because one hidden by subtraction can be above 10. Zero, "still arriving"
   and "no amount" are never written the same way.
@@ -59,8 +61,6 @@ stand unless the founder changes one.
 | Delivered | Homes it was sent to, fixed when delivery finishes. A later opt-out never lowers it |
 | Shown in the mailbox | At least half of the piece was on screen for a second, on an open shelf. Once a home |
 | Opened | The first time the offer was opened. Once a home |
-| Shown, not opened | Shown less opened. Never called ignored |
-| Not seen yet, as far as we know | Delivered, and neither shown nor opened |
 | Dismissed | Taken off the shelf without being clipped or used, and without stopping the business |
 | Stopped your offers | The stop came from this piece (`stopped_business_at`), not from settings |
 | Visited your page, website, Directions, clipped, started an order, opened the code | The first time each home did it. Not steps of one path |
