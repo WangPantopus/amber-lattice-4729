@@ -89,8 +89,12 @@ const atRisk = (charge, { extra_cents: extra }) => charge.cents + extra;
  * it, less the card's fee, less the bank's fees. `charge`: { cents, back_cents, crew_cents, card_fee_cents, dispute, contested, more_cents }.
  */
 function lossOf(charge) {
+  return Math.max(0, -(charge.cents - charge.back_cents - charge.crew_cents - charge.card_fee_cents - feesOf(charge)));
+}
+/** What a bank took for a dispute, and whatever it took beyond the charge. */
+function feesOf(charge) {
   const fees = charge.dispute ? RULES.dispute_fee_cents + (charge.contested && charge.dispute !== 'won' ? RULES.contest_fee_cents : 0) : 0;
-  return Math.max(0, -(charge.cents - charge.back_cents - charge.crew_cents - charge.card_fee_cents - fees - (charge.more_cents || 0)));
+  return fees + (charge.more_cents || 0);
 }
 /**
  * The same with what came back apart: { lost_cents, recovered_cents, loss_cents }, the first less the second is the third. A dispute
@@ -100,6 +104,26 @@ function lossesOf(charge) {
   const known = charge.disputed ? { ...charge, dispute: null, more_cents: 0 } : charge;
   const [lost, loss] = [lossOf({ ...known, crew_cents: known.crew_cents + (known.recovered_cents || 0) }), lossOf(known)];
   return { lost_cents: lost, recovered_cents: lost - loss, loss_cents: loss };
+}
+/**
+ * The losses of charges, and beside them what two people settled in writing (./moneySettled.js). All that was settled of one payment is added
+ * up, or of one visit where no payment is named. Where its own charges show a loss already the larger of the two counts, never both.
+ */
+function withSettled(losses, settled) {
+  const all = losses.map((one) => ({ ...one }));
+  const together = new Map();
+  // Payments first: what is said of a visit is held against them.
+  for (const one of [...settled].sort((a, b) => Number(Boolean(b.payment_id)) - Number(Boolean(a.payment_id)))) {
+    const id = one.payment_id || one.booking_id || one.key;
+    together.set(id, { ...one, cents: one.cents + (together.get(id)?.cents || 0) });
+  }
+  for (const { key, payment_id: payment, booking_id: booking, day_id: day, cents } of together.values()) {
+    const own = all.filter((one) => (payment ? one.payment_id === payment : booking && one.booking_id === booking));
+    const more = cents - own.reduce((sum, one) => sum + one.loss_cents, 0);
+    if (!own.length) all.push({ payment_id: payment || null, kind: 'settled', key, booking_id: booking || null, day_id: day || null, business_user_id: null, dispute: null, lost_cents: cents, recovered_cents: 0, loss_cents: cents });
+    else if (more > 0) Object.assign(own[0], { lost_cents: own[0].lost_cents + more, loss_cents: own[0].loss_cents + more });
+  }
+  return all;
 }
 
 /** What a review has to say before it counts. The rest, what is at risk and the money set aside, is written down with it by the server. */
@@ -135,4 +159,4 @@ function stops({ disputes, loss_cents: loss, reviews, remembered = null }, confi
   return out;
 }
 
-module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, lossesOf, missingIn, stops };
+module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, feesOf, lossesOf, missingIn, stops, withSettled };

@@ -409,6 +409,9 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
     case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;
     case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
+    case 'review_not_told': return 'The home couldn\'t be told that the work is done.';
+    case 'review_sent_again': return d.arrived ? 'Staff sent the notice again, and it arrived.' : 'Staff sent the notice again. It didn\'t arrive.';
+    case 'review_reached': return `Staff reached the home another way: ${d.note}`;
     case 'report_late': return 'The report came after midnight, with no start time. Pantopus is checking it.';
     case 'problem_withdrawn': return `${them} took the report back. It was a mistake.`;
     case 'problem_note': return `${them} added: ${d.note}`;

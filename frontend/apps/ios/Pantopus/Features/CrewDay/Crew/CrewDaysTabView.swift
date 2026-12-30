@@ -141,8 +141,8 @@ struct CrewDaysTabView: View {
                     .accessibilityIdentifier("crewDay.fill")
             }
             CrewDayWords(
-                text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "
-                    + "card processing included.",
+                text: "Serve several homes on one trip. For a customer new to you, Pantopus keeps \(list.feePct.formatted())% of the "
+                    + "price before tax, card processing included. One who paid you before has another rate.",
                 isQuiet: true
             )
         }
