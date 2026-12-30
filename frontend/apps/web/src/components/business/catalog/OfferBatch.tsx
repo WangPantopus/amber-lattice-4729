@@ -416,7 +416,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
                 </dl>
               )}
               <p className="flex items-start gap-2 text-sm text-app-text"><Package className="mt-0.5 h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden /><span>{batch.pickup_line}<br />{batch.order_line}{at && <><br />{at}</>}</span></p>
-              {!now.partial && (now.ordered > 0 || batch.round > 1) && <BatchResults businessId={businessId} itemId={item.id} />}
+              {!now.partial && (now.ordered > 0 || batch.round > 1) && <BatchResults businessId={businessId} itemId={item.id} round={batch.round} />}
               <div className="space-y-2 pt-1">
                 {goesOn && <button type="button" onClick={() => fill(batch)} disabled={busy} className={QUIET}>Change it</button>}
                 {goesOn && <button type="button" onClick={() => void takeBack(false)} disabled={busy} className={`${QUIET} text-red-600`} data-testid="batch-take-back">Stop orders</button>}
