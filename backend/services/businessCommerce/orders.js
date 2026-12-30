@@ -280,7 +280,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     closedNow = (await openNow(location)) === false;
   } else {
     // A batch is picked up in its own window: "as soon as possible" only while that lasts.
-    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes);
+    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) warnings.push(refusal);
   }
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
@@ -612,7 +612,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
   } else {
-    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes);
+    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) throw refusalError(refusal);
   }
   try {
