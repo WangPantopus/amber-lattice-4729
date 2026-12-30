@@ -205,9 +205,8 @@ private fun Reported(
     verticalArrangement = Arrangement.spacedBy(3.dp),
 ) {
     Plain("Reported missing${clockWords(report.at, timezone)?.let { " at $it" }.orEmpty()}", bold = true)
-    // Their words begin with the items.
-    val words = report.words?.takeIf { it.isNotBlank() }
-    if (words == null) report.items.orEmpty().forEach { Plain("${it.quantity} × ${it.name}") } else Quiet("\u201C$words\u201D")
+    report.items.orEmpty().forEach { Plain("${it.quantity} × ${it.name}") }
+    report.words?.takeIf { it.isNotBlank() }?.let { Quiet("\u201C$it\u201D") }
     Quiet(
         when {
             !report.asksMoney -> "They told you, and asked for nothing."

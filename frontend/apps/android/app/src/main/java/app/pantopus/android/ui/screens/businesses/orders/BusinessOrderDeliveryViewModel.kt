@@ -23,6 +23,7 @@ import app.pantopus.android.data.orders.AtDoor
 import app.pantopus.android.data.orders.DeliveryPhotos
 import app.pantopus.android.data.orders.OrderDeliveryRepository
 import app.pantopus.android.data.orders.PackedPhoto
+import app.pantopus.android.data.orders.PhotoPlace
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.WaitingPhoto
 import app.pantopus.android.data.orders.commerceProblem
@@ -46,7 +47,6 @@ import java.io.File
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
-import kotlin.math.ceil
 
 /** An address somebody opened, for the very step of the order it was read at: the customer may change it at the next. */
 data class ShownAddress(
@@ -225,7 +225,7 @@ sealed interface DoorSpot {
 
     data object Reading : DoorSpot
 
-    class Shared(val latitude: Double, val longitude: Double, val accuracyM: Int) : DoorSpot
+    class Shared(val latitude: Double, val longitude: Double, val accuracyM: Double?) : DoorSpot
 
     data class Failed(val why: String) : DoorSpot
 }
@@ -542,7 +542,8 @@ class BusinessOrderDeliveryViewModel
         fun sendSeal() {
             val now = _ui.value.sealing ?: return
             if (now.sending || now.number.isEmpty()) return
-            val packed = PackedPhoto(now.requestId, now.shot.of.orderId, now.number, now.jpeg, now.shot.of.rev, now.shot.leftOut)
+            val shot = now.shot
+            val packed = PackedPhoto(now.requestId, shot.of.orderId, now.number, now.jpeg, shot.of.rev, shot.leftOut, shot.sealedAt)
             _ui.update { it.copy(sealing = now.but(sending = true)) }
             viewModelScope.launch {
                 when (val result = withContext(NonCancellable) { deliveries.sendSeal(businessId, packed) }) {
@@ -591,11 +592,11 @@ class BusinessOrderDeliveryViewModel
             viewModelScope.launch {
                 val here = location.read(SPOT_TIMEOUT_MS)
                 val shared =
-                    when {
-                        here == null -> DoorSpot.Failed(NOT_FOUND)
-                        // A rough one would say "2 miles away" of somebody at the door.
-                        here.accuracyM > EXACT_ENOUGH_M -> DoorSpot.Failed(TOO_ROUGH)
-                        else -> DoorSpot.Shared(here.latitudeSent, here.longitudeSent, ceil(here.accuracyM).toInt())
+                    if (here == null) {
+                        DoorSpot.Failed(NOT_FOUND)
+                    } else {
+                        // How rough it is goes along as the phone says it: the server judges what it is good for.
+                        DoorSpot.Shared(here.latitudeSent, here.longitudeSent, here.accuracyM.takeIf { it < NO_ACCURACY_M })
                     }
                 spot(door, shared)
             }
@@ -617,7 +618,7 @@ class BusinessOrderDeliveryViewModel
             if (door.saving || door.shot.toCheck != null && door.seal == null) return
             _ui.update { it.copy(door = door.with(saving = true, problem = null)) }
             viewModelScope.launch {
-                val place = (door.spot as? DoorSpot.Shared)?.let { Triple(it.latitude, it.longitude, it.accuracyM) }
+                val place = (door.spot as? DoorSpot.Shared)?.let { PhotoPlace(it.latitude, it.longitude, it.accuracyM) }
                 val kept = photos.keep(businessId, door.shot.of, door.jpeg, door.takenAt, place, door.seal)
                 _ui.update { it.copy(door = if (kept) null else door.with(problem = NO_ROOM)) }
             }
@@ -730,8 +731,9 @@ class BusinessOrderDeliveryViewModel
             const val CAMERA = "camera"
             const val MOST_OF_A_SEAL = 20
             val SEAL_LETTERS = ('A'..'Z') + ('0'..'9') + '-'
-            const val EXACT_ENOUGH_M = 100.0
-            const val TOO_ROUGH = "Place not shared: your phone knows only roughly where it is. The photo counts without it."
+
+            /** What the reading has where the phone gave none (`HomeLocationProof`). */
+            const val NO_ACCURACY_M = 9_999.0
             const val STILL_THERE_MS = 3 * 60_000L
             const val SPOT_TIMEOUT_MS = 10_000L
             const val TAKEN_AGO = "Place not shared: this photo was taken a while ago. Take it again at the door to share it."

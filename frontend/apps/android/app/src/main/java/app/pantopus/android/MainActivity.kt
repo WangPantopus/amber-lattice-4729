@@ -43,6 +43,7 @@ import app.pantopus.android.data.homerecord.HomeRecordFixtures
 import app.pantopus.android.data.moments.MomentsDot
 import app.pantopus.android.data.moments.MomentsFeature
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.orders.DeliveryPhotos
 import app.pantopus.android.data.plans.PlansFeature
 import app.pantopus.android.data.profile.LinkProofReturns
 import app.pantopus.android.data.pulse.PulseReinventedFeature
@@ -105,6 +106,9 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var activeChatThread: ActiveChatThread
 
     @Inject lateinit var chatOutbox: ChatOutbox
+
+    /** A photo of a delivery that waited for a connection goes as the app opens, whatever screen it opens on. */
+    @Inject lateinit var deliveryPhotos: DeliveryPhotos
 
     /** Live chat reconnects as soon as the network returns or the app comes back, not after socket.io's backoff. */
     @Inject lateinit var socketManager: SocketManager
