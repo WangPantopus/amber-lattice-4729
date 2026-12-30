@@ -55,6 +55,7 @@ struct QuoteSendSheet: View {
         .task { await viewModel.load() }
         .task(id: day) { if let day { await calendar.read(day) } }
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
+        .onChange(of: viewModel.noteProblem) { previous, _ in viewModel.clearNoteError(previous) }
     }
 
     @ViewBuilder private var content: some View {

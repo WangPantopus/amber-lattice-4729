@@ -2,12 +2,8 @@
 //  QuoteSendViewModel.swift
 //  Pantopus
 //
-//  The draft behind the quote sheet (business Wave C): one line at the start
-//  (what, price), everything else asked for with one tap. The server says what
-//  the customer pays and what the business gets as the draft changes
-//  (`…/quotes/preview`), and one `client_request_id` goes with a draft across
-//  its retries, so a lost answer or a second tap never sends two. "Change
-//  quote" starts from the quote as it was sent; sending it replaces that one.
+//  The server previews the price and proceeds. Each draft keeps one
+//  client_request_id across retries. Sending a changed quote replaces it.
 //
 
 import Foundation
@@ -327,6 +323,10 @@ final class QuoteSendViewModel: Identifiable {
                 isPreviewing = false
             }
         }
+    }
+
+    func clearNoteError(_ previous: String?) {
+        if let previous, sendError == previous { sendError = nil }
     }
 
     // MARK: - Sending
