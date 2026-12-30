@@ -93,6 +93,13 @@ function mine(row, offer) {
  * POST /offers/:id/works { on?, first?, home_id? }: a home's own yes to one offer, its first choice, or its yes taken back. The same tap again renews
  * it. `found`: { offer, request, live } as ./offers.js read them.
  */
+/** What an offer costs this home, before it says anything: { cents, label }, or null when the crew prices it. */
+function priceForMe(offer, home, service) {
+  const option = home && priceFor(offer, home, service);
+  return option ? { cents: option.price_cents, label: option.label } : null;
+}
+/** For a crew's form: how long an offer to a street of a pool may last. */
+const forOffers = () => ({ days: { ...OFFER_DAYS }, text: `Your offer stands ${OFFER_DAYS.least} to ${OFFER_DAYS.usual} days. Homes say which days work for them, and you open your day yourself.` });
 async function works({ offer, request, live }, userId, body = {}) {
   if (!isPooled(request)) throw refuse('REQUEST_CLOSED', 'This street isn\'t looking for a crew any more.');
   const homes = await homesOf(await street(request), userId);
@@ -103,7 +110,7 @@ async function works({ offer, request, live }, userId, body = {}) {
   if (body.on === false) {
     const { error } = await own(supabaseAdmin.from('CrewDayAcceptance').delete().eq('proposal_id', offer.id));
     if (error) throw store.unavailable('pool_take_back', error);
-    return request.id;
+    return home.request_id;
   }
   if (!live) throw refuse('OFFER_ENDED', 'This offer has ended.');
   if (!reaches(offer, request, home)) throw refuse('NOT_YOUR_HOME', 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.');
@@ -120,7 +127,7 @@ async function works({ offer, request, live }, userId, body = {}) {
     ...(option ? { option_id: option.id, price_state: 'listed', price_cents: option.price_cents } : { option_id: null, price_state: 'asked', price_cents: null }) }, { onConflict: 'proposal_id,user_id,address_key' });
   if (error?.code === '23505') throw refuse('CHANGED', 'Your choices just changed. Refresh and look again.');
   if (error) throw store.unavailable('pool_yes', error);
-  return request.id;
+  return home.request_id;
 }
 
 /** How many homes an offer really has: free for this work, in reach, with a price they know, and no more than it can take. { homes, text }. */
@@ -169,4 +176,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { setting, isPooled, takesPart, street, homesOf, yesesTo, reaches, mine, works, countFor, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
+module.exports = { setting, isPooled, takesPart, street, homesOf, yesesTo, reaches, priceForMe, forOffers, mine, works, countFor, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
