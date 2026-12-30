@@ -186,9 +186,19 @@ async function agreedBasis(day, booking) {
 /** What the crew keeps of another total for this home, at the rate it was agreed at. */
 const keeps = async (day, booking, totalCents, taxCents) => (await shareOf(day, totalCents, taxCents, await agreedBasis(day, booking))).net_cents;
 
+/**
+ * The id of the bill for a card check, worked out from what it is for: `extra`, the extra work and the mark of its claim; `hold` and `charge`, this very reservation and the number of the
+ * attempt. It is on record before any bank is asked, so whoever counts can tell whose a hold is without going by its sum (unsettledHolds, ./paidRoutes.js). Null where nothing says it.
+ */
+function billOf(booking, what, mark = booking.extra?.claim?.mark) {
+  const why = what === 'extra' ? booking.extra?.id && mark && [booking.extra.id, mark] : booking.quote_accepted_at && [Date.parse(booking.quote_accepted_at), booking[`${what}_attempts`] || 0];
+  return why ? rail().uuidFrom(['crew-day-bill', booking.id, what, ...why].join(':')) : null;
+}
+
 /** An invoice for `booking`'s price and lines: a home's first agreement (rules.basePart), or one extra of it. */
-async function makeInvoice(day, booking) {
-  const id = crypto.randomUUID();
+async function makeInvoice(day, booking, { part = false, id: given = null } = {}) {
+  const whose = !part ? (claimLive(booking.charge_claimed_at) ? 'charge' : 'hold') : booking.line_items[0]?.id === booking.extra?.id ? 'extra' : null;
+  const id = given || (whose && billOf(booking, whose)) || crypto.randomUUID();
   const asGuest = cards.paysAsGuest(booking);
   const basis = await agreedBasis(day, booking);
   const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis);
@@ -212,6 +222,8 @@ async function makeInvoice(day, booking) {
     memo: `Crew Day: ${day.title}, ${rules.formatDay(booking.service_date)}${booking.line_items.every((item) => item.kind === 'extra') ? ', extra work' : ''}`.slice(0, 200),
     crew_day_booking_id: booking.id,
   }).select('*').single();
+  // The same attempt asks once more (an approval after a refusal): a bill of its own, which its visit names.
+  if (error?.code === '23505') return makeInvoice(day, booking, { part, id: crypto.randomUUID() });
   if (error) {
     logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
     throw store.unavailable('invoice', error);
@@ -285,7 +297,7 @@ function cardFailure(err) {
  */
 async function authorize(day, whole, { onSession = false, part = false } = {}) {
   const booking = part ? whole : rules.basePart(whole);
-  const invoice = await makeInvoice(day, booking);
+  const invoice = await makeInvoice(day, booking, { part });
   try {
     const sheet = await rail().startPayment(invoice, payerOf(booking, invoice), {
       paymentMethodId: booking.payment_method_id, offSession: !onSession, attemptKey: invoice.id, expectedTotalCents: booking.price_cents,
@@ -1521,6 +1533,6 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  marksOf, unsettledHolds, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  marksOf, billOf, unsettledHolds, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
