@@ -2,6 +2,7 @@ import type { crewDays } from '@pantopus/api';
 
 type Pilot = crewDays.CrewDayPilot;
 type Hours = { date?: string | null; window_start?: string | null; window_end?: string | null };
+const RETURN_WITHIN_DAYS = 21;
 const NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /** The limits, where this crew takes part in the first paid days. Anybody else only drafts and answers, and nothing is said of days and hours. */
@@ -23,6 +24,15 @@ export function outside(pilot: Pilot | null, form: { service: string; service_da
     ...(rain && !dayFits(pilot.rain_days, rain.date) ? { rain_date: `Pick a day from ${NAMES[pilot.rain_days[0]]} to ${NAMES[pilot.rain_days[pilot.rain_days.length - 1]]}.` } : {}),
     ...(rainHours && !hoursFit(pilot, rainHours) ? { rain_hours: `Keep it inside ${pilot.hours_text}.` } : {}),
   } as Partial<Record<'service' | 'service_date' | 'hours' | 'radius_m' | 'rain_date' | 'rain_hours', string>>;
+}
+/** Whether hours lie inside the pilot's, the first before the second. */
+export const insideHours = (pilot: Pilot, { from, to }: { from: string; to: string }) => from < to && hoursFit(pilot, { window_start: from, window_end: to });
+/** The days a crew can come back to finish, as the clock on that street says them: the pilot's own, three weeks at most, and today only while its hours last. */
+export function returnDays(pilot: Pilot, timezone: string, now = new Date()): string[] {
+  const today = now.toLocaleDateString('en-CA', { timeZone: timezone });
+  const time = now.toLocaleTimeString('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit' });
+  return Array.from({ length: RETURN_WITHIN_DAYS + 1 }, (_, i) => { const at = new Date(`${today}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + i); return at.toISOString().slice(0, 10); })
+    .filter((date) => dayFits(pilot.days, date) && (date !== today || time < pilot.to));
 }
 /** One line for a form. */
 export const limitsLine = (pilot: Pilot) => `For now, Crew Days run ${pilot.days_text}, ${pilot.hours_text}, up to ${pilot.max_radius_m} meters from the street.`;
