@@ -198,8 +198,12 @@ function read(campaign, budget, now = new Date()) {
 /** What is still to go back to the card. */
 const leftOver = (budget) => (budget ? budget.refund_pending_cents || budget.refundable_cents || 0 : 0);
 
+/** The bank decided for the business: it has its money back, and nothing more comes of the campaign. */
+const takenBack = ({ campaign, status }) => status === 'disputed' && campaign.close_reason === shared.DISPUTE_LOST;
+
 function statusOf(c) {
   const { campaign, status, note } = c;
+  if (takenBack(c)) return { text: 'Over · your bank returned the payment', tone: 'neutral' };
   if (note && !['draft', 'cancelled'].includes(status)) return c.arrived ? { text: 'Sent · free', tone: 'info' } : { text: `Goes out ${day(campaign, campaign.starts_at)}`, tone: 'info' };
   if (status === 'disputed') return { text: 'On hold · payment disputed', tone: 'error' };
   if (c.budget?.refund_note) return { text: 'Refund came back', tone: 'error' };
@@ -217,6 +221,7 @@ function statusOf(c) {
 function stateOf(c) {
   const { campaign, status, budget } = c;
   const until = campaign.ends_at ? longDay(campaign, campaign.ends_at) : null;
+  if (takenBack(c)) return { title: 'Your bank gave you this payment back.', body: `The campaign is over, and no reads are charged.${c.coupon && until ? ` Coupons already clipped still work through ${until}.` : ''}` };
   if (status === 'disputed') return { title: 'Your bank is looking into this payment.', body: 'No new reads are charged while it does. Your results stay here, and clipped coupons still work.' };
   if (budget?.refund_note) {
     return { title: budget.refund_note, body: 'We still owe it to you, and someone at Pantopus is looking at it.' };
@@ -231,6 +236,8 @@ function stateOf(c) {
   }
   if (status === 'settling' && leftOver(budget) > 0) {
     const after = campaign.ends_at ? at(campaign, new Date(campaign.ends_at).getTime() + shared.CLEARING_MS).toFormat('cccc') : null;
+    const late = campaign.ends_at && c.now.getTime() > new Date(campaign.ends_at).getTime() + shared.CLEARING_MS + 24 * HOUR;
+    if (late) return { title: `${cash(leftOver(budget))} goes back to your card.`, body: 'This one is taking longer than usual. There is nothing for you to do.' };
     return { title: `${cash(leftOver(budget))} goes back to your card${after ? ` after ${after}` : ''}.`, body: 'We wait 48 hours so late reads are counted.' };
   }
   if (c.note || !c.arrived || !c.running) return null;
@@ -245,10 +252,12 @@ function stateOf(c) {
   return null;
 }
 
-function meterOf({ budget, status, reads }) {
+function meterOf(c) {
+  const { budget, status, reads } = c;
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
-  if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
+  if (takenBack(c)) foot = 'Your bank returned what you paid, so nothing is refunded here.';
+  else if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
   else if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
   else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
   else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
