@@ -149,7 +149,7 @@ async function standing(now = Date.now()) {
   const closed = !config.on || config.missing.length > 0 || product.missing.length > 0;
   const room = commitment.ceiling(config);
   const full = !config.on || config.missing.length || outstanding < room ? null : `${outstanding > room ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(room)}.`;
-  const three = config.on ? gates.all({ config, stopped, alarm, product, full }) : [];
+  const three = config.on ? gates.all({ config, stopped, alarm, product, full, untold: require('./lostHolds').reason(await require('./lostHolds').unsettled(now)) }) : [];
   return { config, counted, charges, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, woken: alarm.ok, product, gates: three, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: room,
     state: closed ? 'closed' : three.some((gate) => !gate.open) ? 'paused' : 'open',
     reasons: config.on ? three.flatMap((gate) => gate.reasons) : ['The founder hasn\'t opened paid routes.', ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text)] };

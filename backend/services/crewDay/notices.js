@@ -790,7 +790,7 @@ async function requestNew(request, told) {
   await team(told ? 'A street asked for a Crew Day' : 'A street needs a crew', request, { type: visit('request_new'), body: `${request.title}, ${monthsText(request.request_months)}. ${told ? `${told} local ${told === 1 ? 'crew was' : 'crews were'} told.` : 'No local crew on Pantopus does this yet, so nobody was told. It needs one found.'}` });
 }
 /** A hold that was lost, whose bank says that it took the money (`taken` cents), or says nothing. For whoever runs Crew Days: the home reads it on its page. */
-async function holdUnknown(day, booking, taken, key) {
+async function holdUnknown(day, booking, taken, key, { first = false } = {}) {
   const where = `The visit on ${onDate(booking.service_date)}, ${day.title}, for ${rules.formatReceipt(booking.price_cents)} (visit ${booking.id})`;
   const subject = taken ? 'A Crew Day card was charged, and our record says it wasn\'t' : 'A bank doesn\'t answer about a Crew Day hold';
   const body = taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide.`
@@ -799,10 +799,10 @@ async function holdUnknown(day, booking, taken, key) {
   if (error) throw error;
   const ids = data.map((u) => String(u.id));
   const mail = () => staffEmail(subject, day, body, ids);
-  // Nobody on staff has an account: the email is all there is.
+  // Nobody on staff has an account. An email goes once, as an extra; it proves nothing, so nobody counts as told.
   if (!ids.length) {
-    if (!await mail()) throw new Error('nobody on staff could be told');
-    return () => {};
+    if (first) mail();
+    throw new Error('nobody on staff has an account');
   }
   await notify(ids, { type: visit('charge_stuck'), title: subject, body, link: links.admin(day), metadata: { crew_day_id: day.id }, push: false, key });
   const { data: arrived, error: unread } = await store.inParts(ids.map((id) => `${key}:${id}`), 25, (some) => supabaseAdmin.from('Notification').select('id').in('idempotency_key', some));
