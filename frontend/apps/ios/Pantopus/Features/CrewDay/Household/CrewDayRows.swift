@@ -34,7 +34,7 @@ struct CrewDayNearbyRow: View {
 
     var body: some View {
         CrewDayRowButton(icon: .truck, identifier: "crewDay.nearbyRow", onOpen: onOpen) {
-            FittingTitle(title: day.title, chip: nil)
+            FittingTitle(title: day.title, chip: day.standing.flatMap { $0.label.isEmpty ? nil : $0.label })
             Text([day.crew?.name ?? (day.city.isEmpty ? nil : day.city), day.dateText].compactMap { $0 }.joined(separator: ", "))
                 .scaledFont(13.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)

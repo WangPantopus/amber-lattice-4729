@@ -69,9 +69,7 @@ struct CrewDayInvitationView: View {
                         .accessibilityIdentifier("crewDay.invitation.today")
                 }
             } else if let card = offer.card {
-                CrewDayStateCard(tone: card.tone, title: card.title, words: card.body) {
-                    if let progress = card.progress { CrewDayProgress(committed: progress.committed, needed: progress.needed) }
-                }
+                CrewDayStateCard(tone: card.tone, title: card.title, words: card.body) { EmptyView() }
             }
             if let crew = offer.crew { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }
         }

@@ -409,6 +409,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var canEdit: Bool
     /// The reader works this route; nil from a server that doesn't say.
     @KeptPart var onRoute: Bool?
+    /// What homes read of this day now; none until it is open.
+    @KeptPart var publicStanding: CrewDayStandingDTO?
     @KeptPart var managerPhone: CrewDayPhoneDTO?
     @Kept var editableFields: [String]
     @Kept var assignedUserIds: [String]
@@ -436,6 +438,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
+        case publicStanding = "public_standing"
         case runningLate = "running_late"
         case walkUps = "walk_ups"
         case managerPhone = "manager_phone"
@@ -459,6 +462,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _discoverable = try container.decode(Kept<Bool>.self, forKey: .discoverable)
         _canEdit = try container.decode(Kept<Bool>.self, forKey: .canEdit)
         _onRoute = try container.decode(KeptPart<Bool>.self, forKey: .onRoute)
+        _publicStanding = try container.decode(KeptPart<CrewDayStandingDTO>.self, forKey: .publicStanding)
         _managerPhone = try container.decode(KeptPart<CrewDayPhoneDTO>.self, forKey: .managerPhone)
         _editableFields = try container.decode(Kept<[String]>.self, forKey: .editableFields)
         _assignedUserIds = try container.decode(Kept<[String]>.self, forKey: .assignedUserIds)

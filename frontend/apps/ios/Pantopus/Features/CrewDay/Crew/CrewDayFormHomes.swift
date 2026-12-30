@@ -77,13 +77,5 @@ struct CrewDayFormHomes: View {
                 identifier: "crewDay.form.decideBy"
             ) }
         }
-        if model.can("show_count") {
-            CrewDayChoice(
-                title: "Show how many homes have joined",
-                detail: "A number on the invitation, never who or which homes.",
-                isBox: true,
-                isOn: model.draft.showsCount
-            ) { model.draft.showsCount.toggle() }
-        }
     }
 }

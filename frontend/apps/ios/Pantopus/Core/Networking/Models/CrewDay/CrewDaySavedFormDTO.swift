@@ -17,7 +17,6 @@ extension CrewDayDetailDTO {
         @Kept var commitment: String
         @KeptPart var decideBy: String?
         @KeptPart var bookingClosesAt: String?
-        @Kept var showCount: Bool
         @KeptPart var minutesPerHome: Int?
         @KeptList var busy: [CrewDayBusy]
         @Kept var replyHours: Int
@@ -34,7 +33,6 @@ extension CrewDayDetailDTO {
             case windowEnd = "window_end"
             case decideBy = "decide_by"
             case bookingClosesAt = "booking_closes_at"
-            case showCount = "show_count"
             case minutesPerHome = "minutes_per_home"
             case replyHours = "reply_hours"
             case taxRateBp = "tax_rate_bp"
