@@ -34,6 +34,9 @@ const K_ANON_MIN = require('../place/densityReader').K_ANON_MIN || 10;
 /** What a paper postcard costs per home, printed and posted (the composer's comparison uses the same figure). */
 const PAPER_COST_PER_HOME_CENTS = 85;
 
+/** `close_reason` of a campaign whose card payment the business's bank took back for good. */
+const DISPUTE_LOST = 'dispute_lost';
+
 /** Statuses in which a campaign holds money that is not settled yet. */
 const HOLDING = ['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted', 'settling'];
 
@@ -149,7 +152,7 @@ function rpcNumber(data, keys) {
 
 module.exports = {
   CAMPAIGNS_FLAG, EARN_FLAG, FUNDING_TYPE, MIN_BUDGET_CENTS, MAX_BUDGET_CENTS, CLEARING_MS, K_ANON_MIN,
-  PAPER_COST_PER_HOME_CENTS, HOLDING, OURS,
+  PAPER_COST_PER_HOME_CENTS, HOLDING, OURS, DISPUTE_LOST,
   stripe, fail, campaignsOn, campaignsAnywhere, money, must, loadCampaign, moveCampaign, writeLedger, ledgerRows,
   ledgerCount, shardTotals, rpc, rpcNumber,
 };

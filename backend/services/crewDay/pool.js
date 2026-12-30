@@ -25,6 +25,7 @@ const store = require('./store');
 const interest = require('./interest');
 const fits = require('./fits');
 const publicly = require('./publicly');
+const streetBlocks = require('./streetBlocks');
 
 const { CrewDayError } = rules;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -163,6 +164,21 @@ async function countFor(offer, requests, yeses, room) {
   return fits.count(placeOf(offer, request), { requests, rows: only(rows), keys: new Map([...keys].map(([id, key]) => [id, said.has(key) ? key : null])), room });
 }
 
+/**
+ * The yeses that still stand, by offer: without those of homes that have a block with its crew, whoever blocked whom (./streetBlocks.js). The home itself has no such
+ * offer from that moment. For everybody else, the crew too, it shows at the fixed times only. Nothing is deleted: without the block the yes counts again.
+ */
+function standingYeses(yeses, crewOf, blocks, { viewer = null, timezone }) {
+  const at = publicly.lastTime(timezone);
+  const stands = (row, crew) => { const since = blocks.since(row.user_id, crew); return !since || (String(row.user_id) !== String(viewer) && !publicly.before(since, at)); };
+  return new Map([...yeses].map(([id, rows]) => [id, rows.filter((row) => stands(row, crewOf.get(id)))]));
+}
+/** The same for a crew's own offers, read anew. `zoneOf`: an offer's timezone. */
+async function withoutBlocked(yeses, offers, zoneOf) {
+  const blocks = await streetBlocks.between([...yeses.values()].flat().map((row) => row.user_id), offers.map((offer) => offer.business_user_id));
+  return new Map(offers.flatMap((offer) => { const id = String(offer.id); return [...standingYeses(new Map([[id, yeses.get(id) || []]]), new Map([[id, offer.business_user_id]]), blocks, { timezone: zoneOf(offer) })]; }));
+}
+
 /** "Neighbors recommend this": two other homes on, at the fixed times (./publicly.js). */
 function neighborsSay(yeses, own, timezone) {
   const at = publicly.lastTime(timezone);
@@ -192,7 +208,8 @@ async function run(now = Date.now()) {
   if (!setting.on()) return result;
   const { data: soon, error: unread } = await supabaseAdmin.from('CrewDayAcceptance').select('id, user_id, updated_at, proposal:proposal_id!inner(id, request_id, business_user_id, service_date, status, expires_at)').eq('proposal.status', 'pending').gt('proposal.expires_at', new Date(now).toISOString()).lte('updated_at', at(SOON_DAYS)).limit(300);
   if (unread) throw failed('pool_soon', unread);
-  for (const row of soon || []) {
+  const blocks = await streetBlocks.between((soon || []).map((row) => row.user_id), (soon || []).map((row) => row.proposal.business_user_id));
+  for (const row of (soon || []).filter((one) => !blocks.has(one.user_id, one.proposal.business_user_id))) {
     const request = await store.getDay(row.proposal.request_id, { kind: 'request' }); // eslint-disable-line no-await-in-loop -- few
     // Once for each yes, by its key.
     if (request && await require('./notices').yesEnding(request, row, new Date(Date.parse(row.updated_at) + KEPT_DAYS * DAY_MS)).catch((err) => { logger.warn('crewDay.yes_ending_untold', { error: err.message }); return false; })) result.yeses_told += 1; // eslint-disable-line no-await-in-loop
@@ -200,4 +217,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { setting, ready, isPooled, takesPart, street, homesOf, yesesTo, reaches, priceForMe, forOffers, mine, works, countFor, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
+module.exports = { setting, ready, isPooled, takesPart, street, homesOf, yesesTo, reaches, priceForMe, forOffers, mine, works, countFor, standingYeses, withoutBlocked, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
