@@ -425,7 +425,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     report: () => void reportNow(), add_to_report: () => open('report'), leave: () => open('leave'), receipt: () => void receipt(),
     cancel_dates: () => open('drop'),
     gate_ready: () => void run('gate_ready', () => crewDays.gateReady(id, who), 'We told the crew.'),
-    looks_good: () => void run('looks_good', () => crewDays.looksGood(id, who, besideGood ? chargeOk(besideGood) : undefined)),
+    looks_good: () => void run('looks_good', (tryId) => crewDays.looksGood(id, who, besideGood ? chargeOk(besideGood) : undefined, tryId), undefined, besideGood ? { way: 'looks-good', about: 'pay' } : undefined),
     approve_extra: () => visit.extra && void run('approve_extra', () => crewDays.answerExtra(id, { id: visit.extra!.id, approve: true, total_cents: visit.extra!.total_cents }, who)),
     decline_extra: () => visit.extra && void run('decline_extra', () => crewDays.answerExtra(id, { id: visit.extra!.id, approve: false, total_cents: visit.extra!.total_cents }, who)),
     ask_another_day: () => document.getElementById('crew-day-thread')?.scrollIntoView({ behavior: 'smooth' }),
@@ -536,7 +536,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               {besideYes && !uncertain ? <p className={`${who ? '' : besidePlus} text-sm font-medium leading-5 text-app-text`}>{besideYes.text} Your yes also closes this report.</p> : charges && !uncertain ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
               {!sheet && !uncertain && <Problem>{problem}</Problem>}
               {uncertain && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : <><div className="space-y-2.5">
-                {answers.map(([key, label, answer, look]) => <button key={key} type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(key, () => crewDays.answerProblem(id, { answer, ...(answer === 'help' ? {} : { offer_id: offered.id, ...(offered.kind === 'lower_price' && answer === 'accept' && offered.total_cents !== null ? { total_cents: offered.total_cents } : {}), ...(besideYes && answer === 'accept' ? { charge_ok: chargeOk(besideYes) } : {}) }) }, who))}><Busy on={busy === key}>{label}</Busy></button>)}
+                {answers.map(([key, label, answer, look]) => <button key={key} type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(key, (tryId) => crewDays.answerProblem(id, { answer, ...(answer === 'help' ? {} : { offer_id: offered.id, ...(offered.kind === 'lower_price' && answer === 'accept' && offered.total_cents !== null ? { total_cents: offered.total_cents } : {}), ...(besideYes && answer === 'accept' ? { charge_ok: chargeOk(besideYes) } : {}) }) }, who, tryId), undefined, besideYes && answer === 'accept' ? { way: 'problem-answer', about: 'pay' } : undefined)}><Busy on={busy === key}>{label}</Busy></button>)}
               </div>
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
