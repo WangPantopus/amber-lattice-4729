@@ -128,8 +128,7 @@ struct ShopAreaButton: View {
         .accessibilityIdentifier("orderBookShop.changeArea")
         .sheet(isPresented: isOpen) {
             if let picker {
-                FeedLocationSwitcherSheet(viewModel: picker)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { ShopAreaSearch(picker: picker) }
+                ShopAreaSheet(picker: picker)
                     // A plain sheet, which the list fills: in one sized to its content the search box stood in the middle on
                     // an iPad.
                     .sheetLeavesScreenColumn()
@@ -142,9 +141,24 @@ struct ShopAreaButton: View {
     }
 }
 
+/// Pulse's places, with a search at the foot.
+private struct ShopAreaSheet: View {
+    let picker: FeedContextBarViewModel
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        FeedLocationSwitcherSheet(viewModel: picker)
+            .safeAreaInset(edge: .bottom, spacing: 0) { ShopAreaSearch(picker: picker, isTyping: $isTyping) }
+            // Room for the keyboard only while there is one: an iPad turned on its side after typing upright still kept the old
+            // keyboard's room in the next sheet, and the search box stood in the middle of the list.
+            .ignoresSafeArea(isTyping ? [] : .keyboard, edges: .bottom)
+    }
+}
+
 /// A town or an address typed by hand: for a person who doesn't share where they are and saved no place.
 private struct ShopAreaSearch: View {
     let picker: FeedContextBarViewModel
+    @FocusState.Binding var isTyping: Bool
     @State private var text = ""
     @State private var suggestions = AddressSuggestions(streetOnly: false)
     /// The place picked has no point on the map.
@@ -161,12 +175,13 @@ private struct ShopAreaSearch: View {
                 Task { if let place = await suggestions.choose(suggestion) { await choose(place) } }
             }
             TextField("Search a city or address", text: $text)
+                .focused($isTyping)
                 .font(.system(size: 15))
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 44)
-                .typesInFieldOnTap()
+                .typesInFieldOnTap($isTyping)
                 .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .accessibilityIdentifier("shopArea.field")
