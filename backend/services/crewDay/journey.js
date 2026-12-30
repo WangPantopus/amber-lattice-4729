@@ -7,7 +7,8 @@
  *  - A home is one address, however many people or visits it has. The address is turned into a key that says nothing before anything is
  *    counted, and neither it nor a name, a note or a way in is ever answered.
  *  - A reason is one that is on record. What isn't is `unknown`, and nobody guesses.
- *  - Small groups aren't shown: nothing of a stretch with fewer than five homes, and one or two homes read "fewer than 3".
+ *  - Small groups aren't shown: nothing of a stretch with fewer than five homes, and one or two homes read "fewer than 3", or "not shown" with others
+ *    where the total would give them away.
  *  - Minutes stand as minutes. What comes back with every route and what was paid once are two lists and never one sum.
  */
 
@@ -71,12 +72,20 @@ function whyFailed(day, visits) {
 
 const hidden = (n) => n > 0 && n < LEAST.count;
 const shown = (n) => (hidden(n) ? { homes: null, homes_text: `fewer than ${LEAST.count}` } : { homes: n, homes_text: String(n) });
-/** A list of reasons beside its total: when just one is hidden, the smallest shown is too, or the rest would give it away. */
+/**
+ * A list of reasons beside its total, from which nobody can work out a small number. When only one is small, or the rest says that all small ones are one or
+ * all are two, the next smallest is hidden with them. Then all of those read alike, and their order says nothing. Without a next one no reason is named.
+ */
 function reasons(counts) {
   const list = [...counts].map(([why, n]) => ({ why, n })).sort((a, b) => b.n - a.n || (a.why < b.why ? -1 : 1));
   const small = list.filter((one) => hidden(one.n));
-  const extra = small.length === 1 ? list.filter((one) => !hidden(one.n)).pop() : null;
-  return list.map((one) => ({ why: one.why, text: WHY[one.why], ...(one === extra ? { homes: null, homes_text: 'not shown' } : shown(one.n)) }));
+  const large = list.filter((one) => !hidden(one.n));
+  const rest = small.reduce((sum, one) => sum + one.n, 0);
+  const told = small.length > 0 && (small.length === 1 || rest === small.length || rest === (LEAST.count - 1) * small.length);
+  if (told && !large.length) return [];
+  const least = told ? large[large.length - 1].n : 0;
+  const away = [...small, ...large.filter((one) => one.n === least)].sort((a, b) => (a.why < b.why ? -1 : 1));
+  return [...large.filter((one) => one.n !== least).map((one) => ({ why: one.why, text: WHY[one.why], ...shown(one.n) })), ...away.map((one) => ({ why: one.why, text: WHY[one.why], ...(told ? { homes: null, homes_text: 'not shown' } : shown(one.n)) }))];
 }
 const count = (list) => list.reduce((map, one) => map.set(one, (map.get(one) || 0) + 1), new Map());
 
