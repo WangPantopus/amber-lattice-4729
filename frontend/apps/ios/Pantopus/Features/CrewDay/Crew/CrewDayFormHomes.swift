@@ -17,6 +17,9 @@ struct CrewDayFormHomes: View {
 
     var body: some View {
         FormFieldGroup("Homes") {
+            if let next = model.nextRoute, next.isOpen, let text = next.text {
+                if model.isUnlikeNextRoute { CrewDayProblemNote(text: text) } else { CrewDayQuietLine(icon: .info, text: text) }
+            }
             CrewDayPicker(
                 label: "How many homes can you do?",
                 hint: "Up to \(most). A full route offers a waitlist.",
@@ -93,7 +96,7 @@ enum CrewDayGap {
 extension CrewDayFormModel {
     /// As many places as fit into the free time, never more than usual, until the crew picks a number itself.
     func fillPlaces() {
-        guard isGap, !hasPickedPlaces, draft.date != nil, let fits else { return }
+        guard isGap, !hasPickedPlaces, nextRoute?.capacity == nil, draft.date != nil, let fits else { return }
         let most = max(list?.limits.capacity ?? draft.capacity, 1)
         let places = min(usual?.capacity ?? Draft().capacity, most, max(fits, 1))
         if places != draft.capacity { draft.capacity = places }

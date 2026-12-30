@@ -291,6 +291,8 @@ export interface ShownLine extends BagLine {
   optionsText: string;
   /** For the bag's own running figure, from the page; the server prices the order. Null when it has no price. */
   cents: number | null;
+  /** Of its options, the one that is sold out by itself ("Large"). */
+  optionOut: string | null;
   /** Why it can't be ordered as it is. */
   problem: 'gone' | 'not_here' | 'sold_out' | 'options_changed' | null;
 }
@@ -316,7 +318,7 @@ export function placeFor(bag: Bag, catalog: PublicCatalogItem[], places: Busines
 
 export function optionsOk(groups: ModifierGroup[] | null | undefined, optionIds: string[]): boolean {
   const all = groups ?? [];
-  const known = new Set(all.flatMap((group) => group.options.map((option) => option.id)));
+  const known = new Set(all.flatMap((group) => group.options.filter((option) => !option.sold_out).map((option) => option.id)));
   return optionIds.every((id) => known.has(id)) && all.every((group) => {
     const chosen = group.options.filter((option) => optionIds.includes(option.id)).length;
     return chosen <= Math.max(1, group.max_select) && (!group.required || chosen >= 1);
@@ -333,6 +335,7 @@ export function shownLine(line: BagLine, catalog: PublicCatalogItem[], locationI
     name: item?.name || line.name,
     optionsText: chosen.map((option) => option.name).join(', '),
     cents: each == null ? null : each * line.quantity,
+    optionOut: chosen.find((option) => option.sold_out)?.name ?? null,
     problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : whyNot(item) ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
   };
 }
