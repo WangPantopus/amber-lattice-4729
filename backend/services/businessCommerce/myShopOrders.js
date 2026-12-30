@@ -152,9 +152,16 @@ async function placeNow(order, profile) {
   return { id: next?.id || null, moved: Boolean(order.location_id && next) };
 }
 
+/** What somebody has to do before paying at the counter, at a shop that takes no cards: the checkout's own words offer a card as well. */
+function counterOnly({ code, message, details }) {
+  if (code === 'PAY_AT_PICKUP_LIMIT_REACHED') return 'You already have two orders to pay for at pickup. Pick those up first.';
+  if (code === 'PAY_AT_PICKUP_CAP_EXCEEDED') return `This shop takes up to ${details.cap_text} at pickup, and no cards here. Order less of it.`;
+  return message;
+}
+
 /**
  * One earlier order, looked at as an order for now, by the checkout's own prices: { lines, answer, place, pay }, or null when nothing of it can be
- * had. `lines`: [{ item, quantity, why }], `quantity` being how many can be had now, 0 for none. `pay`: what stands in the way of paying, in the checkout's words.
+ * had. `lines`: [{ item, quantity, why }], `quantity` being how many can be had now, 0 for none. `pay`: what stands in the way of paying at the counter.
  */
 async function nowOf(order, view, userId, until) {
   const { settings, profile } = await settingsOf.read(order.business_user_id);
@@ -201,8 +208,10 @@ async function nowOf(order, view, userId, until) {
   if (!ways.pay_at_pickup) return null;
   // Paid at the counter only, where this person may be held to something first; a limit that can't be read is an error here.
   const counter = await bag('pay_at_pickup');
-  if (!counter) return null;
-  return { lines, answer: counter, place, pay: counter.warnings.find(({ code }) => code.startsWith('PAY_AT_PICKUP'))?.message || null };
+  const limit = counter?.warnings.find(({ code }) => code.startsWith('PAY_AT_PICKUP'));
+  // Held to paying by card, which this shop doesn't take.
+  if (!counter || limit?.code === 'PAY_AT_PICKUP_RESTRICTED') return null;
+  return { lines, answer: counter, place, pay: limit ? counterOnly(limit) : null };
 }
 
 /**
