@@ -88,6 +88,8 @@ internal fun StorefrontCheckoutSheet(
     onVerifyPhone: () -> Unit = {},
     /** Opens a line's item over the bag, for its options to be chosen again. */
     onChooseAgain: (BagLine) -> Unit = {},
+    /** What a link asked for that couldn't go in. */
+    missing: String? = null,
 ) {
     val palette = commercePalette
     // While the order is on its way the sheet stays: swiped out of sight, it would still be over the page.
@@ -117,6 +119,7 @@ internal fun StorefrontCheckoutSheet(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
+            missing?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.missing")) }
             PickupCard(ui, onPlace = viewModel::pickUpAt)
             if (ui.unheard) {
                 Unheard(viewModel)
@@ -146,6 +149,10 @@ internal fun StorefrontCheckoutSheet(
             // "Your ginger bowl is $13.90 now": the price moved since Pantopus suggested it.
             ui.preview?.changed?.takeIf { ui.bag.seenCents != null }?.let {
                 CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMoved"))
+            }
+            // "Saturday harvest box is $42.00 now": since it was ordered before.
+            ui.bag.priceMove?.let {
+                CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMove"))
             }
             ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
             ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }

@@ -187,23 +187,27 @@ async function preview(link, viewer = null) {
  * same day, so it doesn't count. When it can't be told, the crew's own rate: nobody is charged more on a guess.
  */
 async function basisFor(row, viewer) {
-  const crewId = row.business_user_id;
-  const before = (payer) => payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
-    .in('payment_status', HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
-    .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
   try {
-    const accounts = viewer.id ? [viewer.id] : (await findAccounts(viewer.guest.email)).map((account) => account.id);
-    const counts = await Promise.all([
-      ...(accounts.length ? [before((query) => query.in('payer_id', accounts))] : []),
-      ...(viewer.guest ? [before((query) => query.eq('is_guest', true).eq('metadata->>guest_email_hash', guestCheckout.sha256(viewer.guest.email)))] : []),
-    ]);
-    const failed = counts.find((answer) => answer.error);
-    if (failed) throw new Error(failed.error.message);
-    return counts.some((answer) => answer.count > 0) ? 'own' : 'pantopus';
+    return await paidBefore(row, viewer) ? 'own' : 'pantopus';
   } catch (err) {
     logger.warn('crewDayLinks.basis_unread', { linkId: row.crew_day_link_id, error: err.message });
     return 'own';
   }
+}
+/** The question itself. Throws when it can't be read. */
+async function paidBefore(row, viewer) {
+  const crewId = row.business_user_id;
+  const before = (payer) => payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
+    .in('payment_status', HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
+    .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
+  const accounts = viewer.id ? [viewer.id] : (await findAccounts(viewer.guest.email)).map((account) => account.id);
+  const counts = await Promise.all([
+    ...(accounts.length ? [before((query) => query.in('payer_id', accounts))] : []),
+    ...(viewer.guest ? [before((query) => query.eq('is_guest', true).eq('metadata->>guest_email_hash', guestCheckout.sha256(viewer.guest.email)))] : []),
+  ]);
+  const failed = counts.find((answer) => answer.error);
+  if (failed) throw new Error(failed.error.message);
+  return counts.some((answer) => answer.count > 0);
 }
 
 const rowId = (link, payer) => crypto.createHash('sha256').update(`pantopus:crew-day-pay:v1:${link.id}:${payer}`.toLowerCase()).digest('hex').slice(0, 32);
@@ -372,4 +376,4 @@ async function linksOf(crewId) {
   return { links: views, missing };
 }
 
-module.exports = { isLink, preview, start, mustTakePayments, letGo, mayCapture, whyLetGo, basisFor, rowToConfirm, makeLink, stopLink, linksOf };
+module.exports = { isLink, preview, start, mustTakePayments, letGo, mayCapture, whyLetGo, basisFor, paidBefore, rowToConfirm, makeLink, stopLink, linksOf };

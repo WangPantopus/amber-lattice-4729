@@ -45,6 +45,13 @@ data class BagLine(
     val totalCents: Int get() = (unitCents + modifiersCents) * quantity
 }
 
+/** "Saturday harvest box is $42.00 now", and what it was: said of an earlier order's things in the bag again. */
+@JsonClass(generateAdapter = true)
+data class PriceMove(
+    val title: String,
+    val line: String? = null,
+)
+
 /** What a person is about to order from one business, kept on this phone until it is ordered or emptied. */
 @JsonClass(generateAdapter = true)
 data class StorefrontBag(
@@ -64,6 +71,8 @@ data class StorefrontBag(
     val locationId: String? = null,
     /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
     val seenCents: Int? = null,
+    /** What costs more or less than when it was ordered before ("Order again"), until something in it changes. */
+    val priceMove: PriceMove? = null,
     /** They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves. */
     val expectsLess: Boolean = false,
     /** What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again. */
@@ -92,9 +101,9 @@ data class StorefrontBag(
                 .hashCode().toString()
 
     fun adding(line: BagLine): StorefrontBag {
-        val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line, seenCents = null)
+        val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line, seenCents = null, priceMove = null)
         val merged = line.copy(quantity = (same.quantity + line.quantity).coerceAtMost(MAX_QUANTITY))
-        return copy(lines = lines.map { if (it.key == line.key) merged else it }, seenCents = null)
+        return copy(lines = lines.map { if (it.key == line.key) merged else it }, seenCents = null, priceMove = null)
     }
 
     /**
@@ -123,6 +132,7 @@ data class StorefrontBag(
     ): StorefrontBag =
         copy(
             seenCents = null,
+            priceMove = null,
             lines =
                 lines.mapNotNull { line ->
                     if (line.key != key) return@mapNotNull line
@@ -139,7 +149,7 @@ data class StorefrontBag(
         if (lines.none { it.key == key }) return this
         val twin = lines.firstOrNull { it.key == to.key && it.key != key }
         val whole = to.copy(quantity = (to.quantity + (twin?.quantity ?: 0)).coerceAtMost(MAX_QUANTITY))
-        return copy(seenCents = null, lines = lines.filter { it !== twin }.map { if (it.key == key) whole else it })
+        return copy(seenCents = null, priceMove = null, lines = lines.filter { it !== twin }.map { if (it.key == key) whole else it })
     }
 
     /** Each line at what the server just priced it, so the bag says what the total says. [items] come back in the bag's order. */
@@ -191,6 +201,9 @@ data class StorefrontBag(
 
         /** `way_in` of a bag Pantopus suggested. */
         const val SUGGESTED = "assistant"
+
+        /** `way_in` of an earlier order put in the bag again. */
+        const val REORDER = "reorder"
     }
 }
 
@@ -214,7 +227,33 @@ class StorefrontBagStore
          */
         private val writes = MutableStateFlow(0)
 
-        private fun accountId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+        /** An order to be put in its business's bag again, for the person who asked: that business's page takes it up as it opens. */
+        private data class Again(
+            val owner: String?,
+            val businessId: String,
+            val lines: List<BagLine>,
+            val at: Long = System.currentTimeMillis(),
+        )
+
+        @Volatile
+        private var again: Again? = null
+
+        fun wantAgain(
+            businessId: String,
+            lines: List<BagLine>,
+        ) {
+            again = Again(accountId(), businessId, lines)
+        }
+
+        /** What was asked for at this business, once. */
+        fun takeAgain(businessId: String?): List<BagLine>? {
+            val asked = again?.takeIf { it.businessId == businessId } ?: return null
+            again = null
+            return asked.lines.takeIf { asked.owner == accountId() && System.currentTimeMillis() - asked.at < AGAIN_MS }
+        }
+
+        /** Who is signed in now; null while nobody is. */
+        fun accountId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         private fun keyOf(
             accountId: String,
@@ -239,8 +278,17 @@ class StorefrontBagStore
             businessId: String,
             change: (StorefrontBag) -> StorefrontBag,
         ) {
-            val account = accountId() ?: return
-            val key = keyOf(account, businessId)
+            accountId()?.let { updateFor(it, businessId, change) }
+        }
+
+        /** Changes the bag only while [owner] is still the one signed in. False when they aren't: nothing was changed. */
+        suspend fun updateFor(
+            owner: String,
+            businessId: String,
+            change: (StorefrontBag) -> StorefrontBag,
+        ): Boolean {
+            if (accountId() != owner) return false
+            val key = keyOf(owner, businessId)
             runCatching {
                 context.storefrontBags.edit { prefs ->
                     val next = change(read(prefs[key]))
@@ -252,6 +300,7 @@ class StorefrontBagStore
                 }
             }
             writes.update { it + 1 }
+            return true
         }
 
         suspend fun clear(businessId: String) = update(businessId) { StorefrontBag() }
@@ -266,6 +315,9 @@ class StorefrontBagStore
         companion object {
             /** A bag left this long is forgotten: its prices and items are another season's. */
             private const val KEPT_MS = 30L * 24 * 60 * 60 * 1000
+
+            /** The page "Order again" opens is there within moments. */
+            private const val AGAIN_MS = 60_000L
 
             /** Sign-out: no bag of the last account stays on the phone. */
             suspend fun forgetAccounts(context: Context) {

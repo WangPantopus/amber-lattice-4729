@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayCaseFile
 import app.pantopus.android.ui.screens.crewday.CrewDayComingBack
 import app.pantopus.android.ui.screens.crewday.CrewDayHistory
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
@@ -72,6 +73,7 @@ internal fun Report(
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(report.photos, "Photo from your report")
         report.moneyText?.let { CrewDayQuiet(it) }
+        CrewDayCaseFile(report.caseNo, report.next, report.ownerText)
         report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
         if (report.can.withdraw) {
             CrewDayButton(

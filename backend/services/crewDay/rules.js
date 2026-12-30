@@ -87,6 +87,8 @@ const HOLD_WITHIN_HOURS = 48;
 // A conditional day is decided before any card is held.
 const DECIDE_BEFORE_HOURS = 48;
 const CHARGE_DELAY_HOURS = 24;
+// A report may come this long after the visit's hours, and only then the household's 24 hours begin.
+const LATE_REPORT_HOURS = 12;
 
 class CrewDayError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -325,6 +327,7 @@ module.exports = {
   HOLD_WITHIN_HOURS,
   DECIDE_BEFORE_HOURS,
   CHARGE_DELAY_HOURS,
+  LATE_REPORT_HOURS,
   CrewDayError,
   newShareCode,
   SHARE_CODE_PATTERN,

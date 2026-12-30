@@ -51,9 +51,19 @@ export function became(order: Known): Became {
 /** What this tab keeps of one person's order here: their account's own, or a guest's. */
 export const bagScopeOf = (businessId: string, account: string | null) => (account ? `bag:${businessId}:${account}` : `bag:${businessId}`);
 
-/** The order as the server has it now; null while nobody knows, also when it can't be read as whoever is here now. */
-export const asItIs = (orderId: string, token: string | null): Promise<Known | null> =>
-  asMyself(() => storefrontOrders.getOrder(orderId, token)).then((answer) => answer.order as Known, () => null);
+/**
+ * The order as the server has it now; null while nobody knows, also when it can't be read as whoever is here now. A guest who
+ * confirmed their email for it on this tab hears all of it.
+ */
+export async function asItIs(orderId: string, token: string | null): Promise<Known | null> {
+  try {
+    if (!token) return (await asMyself(() => storefrontOrders.getOrder(orderId))).order;
+    const proof = keptPurchase(`order:${orderId}`)?.proof;
+    return (await asMyself<{ order: unknown }>(() => (proof ? storefrontOrders.openGuestOrder(token, proof) : storefrontOrders.getGuestOutline(orderId, token)))).order as Known;
+  } catch {
+    return null;
+  }
+}
 
 /** Calls the order off and answers how it stands. */
 export const callOff = (orderId: string, token: string | null): Promise<Known | null> =>

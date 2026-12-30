@@ -281,6 +281,7 @@ private fun NavGraphBuilder.householdPages(
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
                 onAsk = { nav.navigate(CrewDayRoutes.ask()) },
                 onOpenRequest = { nav.navigate(CrewDayRoutes.requestPage(it)) },
+                onReport = nav::openCrewDayReport,
             ),
         )
     }

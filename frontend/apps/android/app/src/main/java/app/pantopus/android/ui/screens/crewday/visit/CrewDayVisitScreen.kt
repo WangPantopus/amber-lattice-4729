@@ -79,7 +79,7 @@ data class CrewDayVisitActions(
 /** The steps that open a sheet; the others are done with the tap. */
 
 /** [NoDate]: none of the offered dates work, which cancels the visit. */
-enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave }
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave, AskPhoto, AskDate }
 
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
@@ -87,6 +87,8 @@ private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
         CrewDayVisitSheet.Reserve -> visit.quote != null
         CrewDayVisitSheet.Card -> visit.actions.any { it.key == "fix_card" }
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
+        CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
+        CrewDayVisitSheet.AskDate -> visit.canAskDate != null
         else -> true
     }
 
@@ -200,6 +202,7 @@ fun CrewDayVisitScreen(
                         page.stop?.holdText?.let { CrewDayQuiet(it) }
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
+                        Asks(page, busy, viewModel) { open(CrewDayVisitSheet.AskPhoto) }
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
@@ -237,6 +240,15 @@ fun CrewDayVisitScreen(
                         crew()
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)
+                        if (page.canAskDate != null) {
+                            CrewDayButton(
+                                "Ask for another day",
+                                { open(CrewDayVisitSheet.AskDate) },
+                                Modifier.testTag("crewDay.askDate"),
+                                CrewDayButtonStyle.Quiet,
+                                enabled = busy == null,
+                            )
+                        }
                         Steps(page, page.stepsLast(), busy, onStep)
                     }
                 }

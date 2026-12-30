@@ -158,7 +158,11 @@ fun CrewDaysTab(
         "crewDays.crew",
         toast,
         crew = true,
-        above = { CrewDayUnsentReports(actions.onReport, businessId) },
+        above = {
+            CrewDayUnsentReports(actions.onReport, businessId)
+            val unread by viewModel.unread.collectAsStateWithLifecycle()
+            CrewDayWithoutSignal(unread, actions.onReport, { it.businessId == businessId }, onAgain = viewModel::arrive)
+        },
     ) { list ->
         val open: (CrewDayRowDto) -> Unit = { actions.onOpenDay(businessId, it.id) }
         val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
