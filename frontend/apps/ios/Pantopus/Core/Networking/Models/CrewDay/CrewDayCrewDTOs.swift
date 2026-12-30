@@ -411,6 +411,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var rain: Rain?
     @KeptPart var rainCheck: RainCheck?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
+    @KeptPart var pilot: CrewDayPilotDTO?
     let can: Can
     /// The words of the question before calling the day off.
     @KeptPart var cancelText: String?
@@ -422,7 +423,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, capacity, discoverable, money, groups, routes, rain, can
+        case status, capacity, discoverable, money, groups, routes, rain, can, pilot
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
@@ -454,30 +455,10 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _rain = try container.decode(KeptPart<Rain>.self, forKey: .rain)
         _rainCheck = try container.decode(KeptPart<RainCheck>.self, forKey: .rainCheck)
         _paidRoutes = try container.decode(KeptPart<CrewDayPaidRoutesDTO>.self, forKey: .paidRoutes)
+        _pilot = try container.decode(KeptPart<CrewDayPilotDTO>.self, forKey: .pilot)
         can = try container.decode(Can.self, forKey: .can)
         _cancelText = try container.decode(KeptPart<String>.self, forKey: .cancelText)
         _pastCustomers = try container.decode(Kept<Int>.self, forKey: .pastCustomers)
         _invitationsOpened = try container.decode(Kept<Int>.self, forKey: .invitationsOpened)
     }
-}
-
-/// The day after a step, and how many homes it reached.
-struct CrewDayDetailAnswer: Decodable {
-    struct Result: Decodable, Hashable {
-        @Kept var sent: Int
-        @Kept var invited: Int
-        @Kept var moved: Int
-    }
-
-    let crewDay: CrewDayDetailDTO
-    @KeptPart var result: Result?
-
-    private enum CodingKeys: String, CodingKey {
-        case result
-        case crewDay = "crew_day"
-    }
-}
-
-struct CrewDayHomeAnswer: Decodable {
-    let home: CrewDayHomePageDTO
 }
