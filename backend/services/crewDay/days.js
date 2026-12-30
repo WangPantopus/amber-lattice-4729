@@ -91,7 +91,7 @@ function parseOptions(list, existing = [], service = null) {
 const MINUTES = { min: 10, max: 600 };
 /**
  * How long each kind of home takes, and the day's number: { options, minutes }. Either no kind has minutes of its own, or every kind has them, and then the day's number is
- * always the longest: whatever gives out a place counts with that one, so a day never takes more homes than fit. For the crew alone, never in what a home reads.
+ * the longest, or what an older app said beyond it: whatever gives out a place counts with that one, so a day never takes more homes than fit. For the crew alone, never in what a home reads.
  *
  * `raw`: the options as they were sent, or undefined. `sent`: the day's number as it was sent, or undefined. `before`: { options, minutes } as they stood.
  * An app from before this sends the day's number alone: a kind keeps its own while it keeps its id and name, and those that had the longest follow a new number.
@@ -102,14 +102,14 @@ function kindMinutes(options, { raw, sent, before }) {
   const without = ({ minutes: _minutes, ...option }) => option;
   if (Array.isArray(raw) && raw.some((o) => o?.minutes !== undefined)) {
     if (raw.every((o) => o?.minutes == null)) return { options: options.map(without), minutes: day };
-    const own = options.map((option, i) => ({ ...option, minutes: raw[i]?.minutes ?? day }));
-    own.forEach((option, i) => integer(option.minutes, { field: `price_options.${i}.minutes`, label: `The minutes for ${option.label}`, ...MINUTES }));
+    const own = options.map((option, i) => ({ ...option, minutes: integer(raw[i]?.minutes ?? day, { field: `price_options.${i}.minutes`, label: `The minutes for ${option.label}`, ...MINUTES }) }));
     return { options: own, minutes: longest(own) };
   }
   const had = (option) => before.options.find((o) => o.id === option.id && o.label === option.label)?.minutes;
   if (day == null || !options.some(had)) return { options: options.map(without), minutes: day };
   const own = options.map((option) => { const its = had(option); return { ...option, minutes: !its || its > day || its === before.minutes ? day : its }; });
-  return { options: own, minutes: longest(own) };
+  // None is longer than what this app said for the day, so that stands, also when the longest kind went.
+  return { options: own, minutes: day };
 }
 
 function parseAddOns(list, existing = []) {
@@ -526,6 +526,13 @@ async function edit(dayId, userId, body = {}) {
     if (rows.some((b) => ['waitlisted', ...rules.ASKING].includes(b.status) && [b.option_id, ...(b.add_on_ids || [])].some((id) => id && !kept.has(id)))) {
       throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
     }
+    // Its time on the route goes by its kind (./dayTime.js, ownMinutes): without it a long visit would count as a short one, and the day take more homes than fit.
+    const byKind = form.price_options.some((o) => o.minutes);
+    if (day.price_options.some((o) => (o.minutes || byKind) && !kept.has(o.id) && committed.some((b) => b.option_id === o.id))) {
+      throw new CrewDayError(409, 'OPTION_IN_USE', 'A home reserved that option, and its time on your route goes by it. Keep it, and change its price or minutes if you need to.');
+    }
+    // A home whose kind went before anybody said minutes for one counts with the day's number, so that never goes down while it is there.
+    if (byKind && ['open', 'in_progress'].includes(day.status) && committed.some((b) => !kept.has(b.option_id))) form.minutes_per_home = Math.max(form.minutes_per_home, day.minutes_per_home || 0);
     form.price_options = await compare.withUsualPrices(day.business_user_id, form.price_options, { ...day, ...form }, rows);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
