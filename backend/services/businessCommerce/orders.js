@@ -42,6 +42,7 @@ const payments = require('./orderPayments');
 const pickupCode = require('./pickupCode');
 const views = require('./orderViews');
 const events = require('./orderEvents');
+const endNotice = require('./endNotice');
 const slots = require('./pickupSlots');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
@@ -1188,22 +1189,21 @@ async function cancelPaid(order, words, actorId) {
   return ended;
 }
 
-const ENDED_NOTICE = { declined: 'order_declined', expired: 'order_expired', cancelled: 'order_cancelled' };
 /** Somebody with an account is to hear of this end. Not of one they called off (that tells nobody but the shop), nor of one a refund ended (it has its own notice). */
-const isToHear = (order) => Boolean(ENDED_NOTICE[order.status] && order.placed_at && order.customer_user_id)
+const isToHear = (order) => Boolean(endNotice.TYPES[order.status] && order.placed_at && order.customer_user_id)
   && (order.status !== 'cancelled' || (Boolean(order.accepted_at) && order.decline_reason !== 'Refunded'));
 const TO_HEAR = 'status.in.(declined,expired),and(status.eq.cancelled,accepted_at.not.is.null,or(decline_reason.is.null,decline_reason.neq.Refunded))';
 
 /**
  * Orders of the last hour that ended by the shop or by the clock without the buyer having heard: the server stopped between the two. Told now, by
  * the same steps, with what is known by now of their money. The notice has a key of its own, so nobody hears twice, also when two servers look at
- * once. Not a guest: their email has none. Answers how many notices this look stored.
+ * once, nor whoever deleted it (endNotice.js). Not a guest: their email has none. Answers how many notices this look stored.
  *
  * All of that hour is looked through, page by page (`size`), so that a busy one leaves nobody out, and only what somebody is to hear of takes a place.
  */
 async function sweepUntoldEnds({ now = Date.now(), size = 200 } = {}) {
   const [from, until] = [60, 2].map((minutes) => new Date(now - minutes * 60 * 1000).toISOString());
-  const keyOf = (order) => `${ENDED_NOTICE[order.status]}:${order.id}`;
+  await endNotice.forgetOld(now).catch((err) => logger.warn('businessOrders.old_traces_kept', { error: err.message }));
   let told = 0;
   for (let last = null; ;) {
     let asked = supabaseAdmin.from('BusinessOrder').select('id, status, closed_at').not('placed_at', 'is', null).not('customer_user_id', 'is', null).or(TO_HEAR)
@@ -1215,22 +1215,29 @@ async function sweepUntoldEnds({ now = Date.now(), size = 200 } = {}) {
     if (error) throw new Error(error.message);
     const ended = data || [];
     // eslint-disable-next-line no-await-in-loop
-    const heard = new Set((await shared.readByIds(ended.map(keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
-    for (const { id } of ended.filter((order) => !heard.has(keyOf(order)))) {
+    const heard = new Set((await shared.readByIds(ended.map(endNotice.keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
+    const missing = ended.filter((order) => !heard.has(endNotice.keyOf(order)));
+    // eslint-disable-next-line no-await-in-loop -- after the notices: the trace comes before the deletion
+    const deleted = missing.length ? await endNotice.deletedOf(missing) : new Set();
+    for (const { id } of missing.filter((order) => !deleted.has(order.id))) {
       // One that can't be told now doesn't keep the others from it.
       // eslint-disable-next-line no-await-in-loop -- few, and each settles its money first
       told += await tellEnd(id).catch((err) => { logger.warn('businessOrders.close_events_skipped', { orderId: id, error: err.message }); return 0; });
     }
-    if (ended.length < size) return told;
+    if (ended.length < size) break;
     last = ended[ended.length - 1];
   }
+  return told;
 }
 
 /** Read again: a refund can have ended it, or the account be gone, since the page was read. 1 when this call stored the notice. */
 async function tellEnd(id) {
   const order = await readOrder(id);
   if (!order || !isToHear(order)) return 0;
-  return await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled: await payments.settleEnded(order) }) ? 1 : 0;
+  const settled = await payments.settleEnded(order);
+  // Asked last: another server can have told them since the page was read, and they deleted it.
+  if ((await endNotice.deletedOf([order])).size) return 0;
+  return await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled }) ? 1 : 0;
 }
 
 /** The buyer calls off their own order, only before the business accepts it. */
