@@ -132,7 +132,7 @@ private fun Choosing(
                     CrewDayChoice(
                         picks.mode == THIS_CREW,
                         { viewModel.pickMode(THIS_CREW) },
-                        "Reserve this crew",
+                        "Reserve one crew",
                         Modifier.testTag("crewDays.reserve.thisCrew"),
                         detail = "One crew on one day, and no other.",
                     )
