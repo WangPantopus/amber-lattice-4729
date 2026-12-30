@@ -17,8 +17,11 @@ final class CrewDayReservationModel {
     }
 
     struct Pick: Hashable {
-        var optionId: String
+        /// Nil until the person says what fits: nothing is picked for them that they could overlook.
+        var optionId: String?
         var addOns: Set<String> = []
+        /// What was reserved, where the server doesn't say which option that was: it is picked again.
+        var reserved: String?
     }
 
     let requestId: String
@@ -62,8 +65,32 @@ final class CrewDayReservationModel {
         isChanging ? page?.mine?.card?.label : nil
     }
 
-    private var isChanging: Bool {
+    /// What stands is being changed. The server then says that nothing new can be reserved, which isn't what is asked.
+    var isChanging: Bool {
         isPicking && ["open", "assigned"].contains(page?.mine?.status ?? "")
+    }
+
+    /// The yes is on its way: nothing leads out of the page until its answer is there.
+    var isSending: Bool {
+        busy == "reserve" || busy == "leave" || card.isWorking
+    }
+
+    private var reservable: [CrewDayReservationPageDTO.Offer] {
+        offers.filter { $0.can?.reserve == true }
+    }
+
+    var canPick: Bool {
+        page?.can?.reserve == true || (isChanging && page?.mine?.can?.change == true && !reservable.isEmpty)
+    }
+
+    /// With fewer than two days to pick from there is only the one crew.
+    var canMatch: Bool {
+        page?.can?.match == true || (isChanging && page?.mine?.mode == Mode.matchMe.rawValue && reservable.count > 1)
+    }
+
+    /// The home it is for, where it has a name.
+    var homeLabel: String? {
+        page?.homes.first { $0.id == homeId }?.label
     }
 
     var offers: [CrewDayReservationPageDTO.Offer] {
@@ -83,8 +110,9 @@ final class CrewDayReservationModel {
                 CrewDayEndpoints.reservation(request: requestId, homeId: homeId)
             )
             guard busy == nil else { return }
+            let before = page?.mine
             phase = .loaded(answer.reservation)
-            if !hasStarted { start(answer.reservation) }
+            if !hasStarted { start(answer.reservation) } else { keepWhatStands(before: before) }
             keepWhatIsThere()
         } catch is CancellationError {
             return
@@ -95,14 +123,22 @@ final class CrewDayReservationModel {
 
     private func start(_ page: CrewDayReservationPageDTO) {
         hasStarted = true
-        homeId = page.homeId ?? page.homes.first?.id
+        homeId = page.mine?.homeId ?? page.homeId ?? page.homes.first?.id
         isPicking = page.mine == nil || (wanted != nil && page.mine?.status == "ended")
         if let wanted, let offer = page.offers.first(where: { $0.id == wanted }) { choose(offer) }
     }
 
-    /// An offer that ended meanwhile isn't picked any more.
+    /// Reserved meanwhile on another phone, or a crew is checking it now: the page shows that instead of the form.
+    private func keepWhatStands(before: CrewDayReservationDTO?) {
+        guard isPicking, let mine = page?.mine, mine.status != "ended" else { return }
+        guard mine.can?.change != true || before == nil || before?.id != mine.id || before?.status == "ended" else { return }
+        (isPicking, preview, hasAgreed) = (false, nil, false)
+    }
+
+    /// An offer that ended meanwhile isn't picked any more; what else was picked stays.
     private func keepWhatIsThere() {
-        let there = Set(offers.filter { $0.can?.reserve == true }.map(\.id))
+        if isPicking, mode == .matchMe, !canMatch { use(.thisCrew) }
+        let there = Set(reservable.map(\.id))
         guard !Set(picks.keys).isSubset(of: there) else { return }
         picks = picks.filter { there.contains($0.key) }
         if let first, picks[first] == nil { self.first = nil }
@@ -132,18 +168,20 @@ final class CrewDayReservationModel {
     /// Picks an offer or lets it go. With one crew the new one takes the other's place.
     func choose(_ offer: CrewDayReservationPageDTO.Offer) {
         problem = nil
-        if picks[offer.id] != nil, mode == .matchMe {
+        if picks[offer.id] != nil {
+            // The one crew stays picked, with its work and extras.
+            guard mode == .matchMe else { return }
             picks[offer.id] = nil
             if first == offer.id { first = nil }
             return
         }
-        guard offer.can?.reserve == true, let option = offer.options.first(where: \.isSuggested) ?? offer.options.first else { return }
+        guard offer.can?.reserve == true, !offer.options.isEmpty else { return }
         if mode == .thisCrew { picks = [:] }
         guard picks.count < most else {
             problem = "Pick \(most) at most."
             return
         }
-        if picks[offer.id] == nil { picks[offer.id] = Pick(optionId: option.id) }
+        picks[offer.id] = Pick(optionId: offer.fitting?.id)
         if mode == .matchMe, offer.works?.isFirst == true, first == nil { first = offer.id }
     }
 
@@ -167,17 +205,21 @@ final class CrewDayReservationModel {
     /// Opens the form with what stands now, where the server says what was picked.
     func change() {
         guard let mine = page?.mine else { return }
+        begin()
         mode = mine.mode == Mode.matchMe.rawValue ? .matchMe : .thisCrew
         homeId = mine.homeId ?? homeId
         (picks, first) = ([:], nil)
         for one in mine.alternatives where one.state != "over" {
             guard let offer = offers.first(where: { $0.id == one.id }), offer.can?.reserve == true else { continue }
-            let option = one.optionId ?? offer.options.first(where: \.isSuggested)?.id ?? offer.options.first?.id
-            guard let option else { continue }
-            picks[one.id] = Pick(optionId: option, addOns: Set(one.addOnIds))
+            // What isn't known is asked again. Filling something in would quietly change what this home reserved.
+            if let option = one.optionId, let addOns = one.addOnIds, offer.options.contains(where: { $0.id == option }) {
+                picks[one.id] = Pick(optionId: option, addOns: Set(addOns))
+            } else {
+                picks[one.id] = Pick(reserved: one.workText)
+            }
             if one.isFirst { first = one.id }
         }
-        begin()
+        if mode == .matchMe, !canMatch { use(.thisCrew) }
     }
 
     func begin() {
@@ -205,9 +247,8 @@ final class CrewDayReservationModel {
             mode: mode.rawValue,
             homeId: homeId,
             options: offers.compactMap { offer in
-                picks[offer.id].map {
-                    .init(offerId: offer.id, optionId: $0.optionId, addOnIds: $0.addOns.sorted(), isFirst: first == offer.id)
-                }
+                guard let pick = picks[offer.id], let option = pick.optionId else { return nil }
+                return .init(offerId: offer.id, optionId: option, addOnIds: pick.addOns.sorted(), isFirst: first == offer.id)
             }
         )
     }
@@ -216,6 +257,10 @@ final class CrewDayReservationModel {
         guard busy == nil else { return }
         guard !picks.isEmpty, mode == .thisCrew || picks.count > 1 else {
             problem = mode == .thisCrew ? "Pick a crew and a day first." : "Pick at least two days, or reserve one crew."
+            return
+        }
+        if let open = offers.first(where: { picks[$0.id] != nil && picks[$0.id]?.optionId == nil }) {
+            problem = "Pick what fits your home at \(open.crew?.name ?? "this crew")."
             return
         }
         busy = "preview"
@@ -258,7 +303,7 @@ final class CrewDayReservationModel {
             )
             card.forget()
             busy = nil
-            took(answer.reservation, done: keeps ? "Changed. Nothing is held or charged." : "Reserved. Nothing is held or charged.")
+            took(answer.reservation, done: "Reserved. Nothing is held or charged.")
         } catch {
             await refused(error)
         }
@@ -290,7 +335,7 @@ final class CrewDayReservationModel {
 
     private func isUnanswered(_ error: any Error) -> Bool {
         switch error as? APIError {
-        case .transport, .invalidResponse, .server, .retriesExhausted: true
+        case .transport, .invalidResponse, .server, .decoding, .retriesExhausted: true
         default: false
         }
     }
@@ -300,13 +345,17 @@ final class CrewDayReservationModel {
         busy = "leave"
         problem = nil
         do {
-            let answer: CrewDayReservationAnswer = try await APIClient.shared.request(CrewDayEndpoints.leaveReservation(request: requestId))
+            let answer: CrewDayReservationAnswer = try await APIClient.shared.request(
+                CrewDayEndpoints.leaveReservation(request: requestId, homeId: page?.mine?.homeId)
+            )
             busy = nil
-            took(answer.reservation, done: "You left. Nothing was charged.")
+            took(answer.reservation, done: "You left. Nothing was held or charged.")
         } catch {
             busy = nil
             problem = CrewDayErrors.message(error)
             await load()
+            // It arrived all the same, and only its answer was lost.
+            if isUnanswered(error), page?.mine?.status == "ended" { problem = nil }
         }
     }
 
@@ -316,5 +365,12 @@ final class CrewDayReservationModel {
         (isPicking, preview, hasAgreed) = (page.mine == nil, nil, false)
         toast = ToastMessage(text: done, kind: .success)
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+}
+
+extension CrewDayReservationPageDTO.Offer {
+    /// What a tap picks: the one that suits this home, or the only one there is.
+    var fitting: CrewDayReservationPageDTO.Option? {
+        options.first(where: \.isSuggested) ?? (options.count == 1 ? options.first : nil)
     }
 }

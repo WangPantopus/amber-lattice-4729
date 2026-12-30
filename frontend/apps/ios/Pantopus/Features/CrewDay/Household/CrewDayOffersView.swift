@@ -19,9 +19,14 @@ struct CrewDayOffersView: View {
         self.open = open
     }
 
+    /// This home reserved: the page holds only what isn't part of that.
+    private var isBeside: Bool {
+        model.request?.reservation?.isWaiting == true
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Compare offers", onBack: onBack, action: nil, scalesType: true)
+            ContentDetailTopBar(title: isBeside ? "Other offers" : "Compare offers", onBack: onBack, action: nil, scalesType: true)
             if let request = model.request {
                 CrewDayColumns(onRefresh: model.load) { sections(request) }
             } else {
@@ -44,40 +49,26 @@ struct CrewDayOffersView: View {
     private func sections(_ request: CrewDayRequestDTO) -> some View {
         // A street that shares its offers says for each crew whether it can be booked.
         let closed = request.pool == nil ? model.phase.value?.paidRoutes?.closedText : nil
-        let openDays = request.offers.filter { $0.openDay != nil }
+        let offers = model.offers(of: request)
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if let day = request.offer {
-                CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
-                    PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
-                }
-            } else if let checking = request.offers.first(where: { $0.status == "chosen" }) {
-                CrewDayStateCard(
-                    tone: "info",
-                    title: "\(checking.crew?.name ?? "The crew") is checking its calendar",
-                    words: (waiting(checking, in: request) ?? "Nothing is booked and no money moves.")
-                        + (request.offers.count > 1 ? " The other offers stay until they end." : ""),
-                    deadline: checking.confirmByText.map { "They answer by \($0)" }
-                )
-            } else if request.pool != nil {
-                // A day that opened comes first: there is something to do there, and only there.
-                if openDays.isEmpty { CrewDayWorksIntro(request: request) } else {
-                    CrewDayHeading(text: openDays.count == 1 ? "A day is open" : "Days that are open")
-                }
+            if isBeside {
+                CrewDayHeading(text: "Other offers on your street")
+                CrewDayWords(text: "They aren't part of your reservation. A yes here books nothing.")
             } else {
-                CrewDayWords(
-                    text: "Choosing a crew doesn't book your visit or anyone else's. The crew first checks that it is really free. "
-                        + "If it says yes, the day opens and each home checks its own price."
-                )
+                intro(request)
             }
             if let closed { CrewDayQuietLine(icon: .info, text: closed) }
             CrewDayProblemNote(text: model.problem)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)
-        if request.offers.isEmpty {
-            CrewDayPanel { CrewDayWords(text: "No offers right now. We tell you when a crew sends one.") }.crewDaySection(.leading, 1)
+        if offers.isEmpty {
+            CrewDayPanel {
+                CrewDayWords(text: isBeside ? "No other offers right now." : "No offers right now. We tell you when a crew sends one.")
+            }
+            .crewDaySection(.leading, 1)
         }
-        if canReserve(request), request.offers.filter({ $0.can?.reserve == true }).count > 1 {
+        if canReserve(request), offers.filter({ $0.can?.reserve == true }).count > 1 {
             CrewDayPanel(title: "Don't want to wait for one crew?") {
                 CrewDayWords(text: "Say which of these days are fine, and Pantopus puts you with one of them.", isQuiet: true)
                 GhostButton(title: "Let Pantopus match me") { open(.crewDay(.reservation(requestId: request.id))) }
@@ -85,17 +76,55 @@ struct CrewDayOffersView: View {
             }
             .crewDaySection(.leading, 1)
         }
-        let running = request.offers.filter { $0.openDay == nil }
+        lists(offers, of: request, isClosed: closed != nil)
+    }
+
+    /// Where the street stands, and what a yes means here.
+    @ViewBuilder
+    private func intro(_ request: CrewDayRequestDTO) -> some View {
+        let openDays = request.offers.count { $0.openDay != nil }
+        if let day = request.offer {
+            CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
+                PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
+            }
+        } else if let checking = request.offers.first(where: { $0.status == "chosen" }) {
+            CrewDayStateCard(
+                tone: "info",
+                title: "\(checking.crew?.name ?? "The crew") is checking its calendar",
+                words: (waiting(checking, in: request) ?? "Nothing is booked and no money moves.")
+                    + (request.offers.count > 1 ? " The other offers stay until they end." : ""),
+                deadline: checking.confirmByText.map { "They answer by \($0)" }
+            )
+        } else if request.pool != nil {
+            // A day that opened comes first: there is something to do there, and only there.
+            if openDays == 0 { CrewDayWorksIntro(request: request) } else {
+                CrewDayHeading(text: openDays == 1 ? "A day is open" : "Days that are open")
+            }
+        } else {
+            CrewDayWords(
+                text: "Choosing a crew doesn't book your visit or anyone else's. The crew first checks that it is really free. "
+                    + "If it says yes, the day opens and each home checks its own price."
+            )
+        }
+    }
+
+    /// Open days first in a street that shares its offers. Beside a reservation nothing between them asks for a yes.
+    @ViewBuilder
+    private func lists(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool) -> some View {
+        let openDays = offers.filter { $0.openDay != nil }
+        let running = offers.filter { $0.openDay == nil }
         if request.pool != nil, !openDays.isEmpty {
             cards(openDays, of: request, isClosed: false, from: 2)
             if !running.isEmpty {
-                VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .crewDaySection(.leading, 20)
+                if !isBeside {
+                    VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .crewDaySection(.leading, 20)
+                }
                 cards(running, of: request, isClosed: false, from: 22)
             }
         } else {
-            cards(request.offers, of: request, isClosed: closed != nil, from: 2)
+            cards(offers, of: request, isClosed: isClosed, from: 2)
         }
     }
 

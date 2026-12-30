@@ -110,8 +110,11 @@ struct CrewDayReservationDTO: Decodable, Hashable {
         /// `possible`, `chosen`, `kept` or `over`.
         @Kept var state: String
         @KeptPart var stateText: String?
+        /// The words this home agreed to for it, as they are kept.
+        @KeptPart var consentText: String?
+        /// Nil where the server doesn't say what was picked.
         @KeptPart var optionId: String?
-        @Kept var addOnIds: [String]
+        @KeptPart var addOnIds: [String]?
 
         private enum CodingKeys: String, CodingKey {
             case state
@@ -122,6 +125,7 @@ struct CrewDayReservationDTO: Decodable, Hashable {
             case priceCents = "price_cents"
             case isFirst = "first"
             case stateText = "state_text"
+            case consentText = "consent_text"
             case optionId = "option_id"
             case addOnIds = "add_on_ids"
         }
@@ -195,10 +199,13 @@ struct CrewDayReservationPreviewDTO: Decodable, Hashable {
     let version: String
     let consentText: String
     let alternatives: [Alternative]
+    /// What the yes allows, where the server says it itself.
+    @KeptPart var permissionText: String?
 
     private enum CodingKeys: String, CodingKey {
         case version, alternatives
         case consentText = "consent_text"
+        case permissionText = "permission_text"
     }
 }
 

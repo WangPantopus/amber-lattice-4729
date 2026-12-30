@@ -33,7 +33,7 @@ extension CrewDayEndpoints {
     }
 
     /// `DELETE`: out again, free.
-    static func leaveReservation(request id: String) -> Endpoint {
-        Endpoint(method: .delete, path: reservation(id))
+    static func leaveReservation(request id: String, homeId: String?) -> Endpoint {
+        Endpoint(method: .delete, path: reservation(id), query: homeId.map { ["home_id": $0] } ?? [:])
     }
 }

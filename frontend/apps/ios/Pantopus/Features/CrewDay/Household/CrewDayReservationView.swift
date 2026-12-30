@@ -14,6 +14,8 @@ struct CrewDayReservationView: View {
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
     private static let consent = "crewDay.reservation.consent"
+    static let top = "crewDay.reservation.top"
+    static let nothingHeld = "Nothing is held now, and nothing is charged."
 
     init(requestId: String, offerId: String?, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
         _model = State(initialValue: CrewDayReservationModel(requestId: requestId, offerId: offerId))
@@ -26,12 +28,15 @@ struct CrewDayReservationView: View {
             ContentDetailTopBar(title: title, onBack: back, action: nil, scalesType: true)
             if let page = model.page {
                 CrewDayColumns(onRefresh: model.load) { sections(page) }
-                if model.mine == nil, page.can?.reserve == true { dock }
+                if model.mine == nil, model.canPick { dock }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This isn't here any more") { await model.load() }
             }
         }
         .readsAgain(every: .seconds(30)) { if model.preview == nil { await model.load() } }
+        // Each step starts at its top, also when other words take the place of those that were read.
+        .crewDayShowsPartsAtTop(press: model.preview.hashValue, missing: Self.top)
+        .swipeBackDisabled(model.isSending || model.preview != nil || model.isBackToMine, onlyStepsBack: !model.isSending)
         .crewDayToast($model.toast)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.reservation")
@@ -43,6 +48,8 @@ struct CrewDayReservationView: View {
 
     /// Back leads to the step before, never out of the page with everything that was picked.
     private func back() {
+        // The answer to a yes is read here, not guessed later.
+        if model.isSending { return }
         if model.preview != nil {
             pressed = false
             model.backToPicking()
@@ -57,7 +64,7 @@ struct CrewDayReservationView: View {
     private func sections(_ page: CrewDayReservationPageDTO) -> some View {
         if let mine = model.mine {
             CrewDayReservationStands(mine: mine, model: model, onBack: onBack, open: open)
-        } else if page.can?.reserve != true {
+        } else if !model.canPick {
             CrewDayStateCard(tone: "neutral", title: "You can't reserve right now", words: page.why) { EmptyView() }
                 .crewDaySection(.leading, 0)
         } else if let preview = model.preview {
@@ -83,11 +90,12 @@ struct CrewDayReservationView: View {
                 }
                 .accessibilityIdentifier("crewDay.reservation.words")
             }
-            Text(model
-                .preview == nil ? "Nothing is held now, and nothing is charged." : "You can leave free until the crew starts the work.")
-                .scaledFont(13)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
+            if model.preview != nil {
+                Text("You can leave free until the crew starts the work.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(maxWidth: .infinity)
+            }
         }
     }
 
@@ -120,7 +128,23 @@ private struct CrewDayReservationWords: View {
         return days > 1 ? "I agree to this for each of these \(days) days." : "I agree to this."
     }
 
+    /// A match may also be a day that is open already, so no crew's yes comes in between.
+    private var permission: String {
+        if let words = preview.permissionText, !words.isEmpty { return words }
+        return preview.alternatives.count > 1
+            ? "As soon as one of these days has a place for you, the visit is yours. We don't ask you again."
+            : "When the crew says yes, the visit is yours. We don't ask you again."
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayWords(text: CrewDayReservationView.nothingHeld)
+            CrewDayWords(text: permission)
+            if let home = model.homeLabel, !home.isEmpty { CrewDayWords(text: "It is for \(home).") }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(CrewDayReservationView.top)
+        .crewDaySection(.leading, 0)
         ForEach(Array(preview.alternatives.enumerated()), id: \.element.id) { index, one in
             CrewDayPanel {
                 CrewDayHeading(text: one.crewName)
@@ -129,7 +153,7 @@ private struct CrewDayReservationWords: View {
                 CrewDayRows(rows: rows(one))
                 CrewDayWords(text: one.consentText)
             }
-            .crewDaySection(.leading, index)
+            .crewDaySection(.leading, 1 + index)
         }
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayWords(text: preview.consentText)
@@ -224,10 +248,22 @@ private struct CrewDayReservationStands: View {
             CrewDayRows(rows: [.init(label: one.workText, value: CrewDayMoney.text(one.priceCents), under: "Including tax")])
             if one.isFirst { CrewDayWords(text: "My first choice", isQuiet: true) }
             if let state = one.stateText { CrewDayChip(text: state, tone: one.state == "chosen" ? "info" : "neutral") }
+            if let words = one.consentText, !words.isEmpty { agreed(words, to: one) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func agreed(_ words: String, to one: CrewDayReservationDTO.Alternative) -> some View {
+        DisclosureGroup("The work and the words you agreed to") {
+            CrewDayWords(text: words).padding(.top, Spacing.s2)
+        }
+        .scaledFont(14)
+        .tint(Theme.Color.appTextSecondary)
+        .foregroundStyle(Theme.Color.appText)
+        .accessibilityHint("\(one.crewName), \(one.whenText)")
+        .accessibilityIdentifier("crewDay.reservation.agreed")
     }
 
     private var leave: some View {

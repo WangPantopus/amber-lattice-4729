@@ -13,11 +13,14 @@ struct CrewDayReservationPicking: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if page.homes.count > 1 { homes }
-            if page.can?.match == true { modes }
+            CrewDayWords(text: CrewDayReservationView.nothingHeld)
+            if model.canMatch { modes }
+            // A change stays with the home it was made for.
+            if page.homes.count > 1, !model.isChanging { homes }
             CrewDayHeading(text: model.mode == .matchMe ? "Which days are fine for you?" : "Which crew and day?")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .id(CrewDayReservationView.top)
         .crewDaySection(.leading, 0)
         ForEach(Array(page.offers.enumerated()), id: \.element.id) { index, offer in
             CrewDayReservationOffer(offer: offer, model: model)
@@ -42,7 +45,7 @@ struct CrewDayReservationPicking: View {
     private var modes: some View {
         CrewDayField(label: "How do you want to reserve?", isGroup: true) {
             VStack(spacing: Spacing.s2) {
-                CrewDayChoice(title: "Reserve this crew", detail: "One crew on one day, and no other.", isOn: model.mode == .thisCrew) {
+                CrewDayChoice(title: "Reserve one crew", detail: "One crew on one day, and no other.", isOn: model.mode == .thisCrew) {
                     model.use(.thisCrew)
                 }
                 .accessibilityIdentifier("crewDay.reservation.thisCrew")
@@ -91,17 +94,19 @@ private struct CrewDayReservationOffer: View {
 
     /// "One story, $217.60 including tax": what is picked with a tap.
     private var from: String? {
-        guard let option = offer.options.first(where: \.isSuggested) ?? offer.options.first else { return nil }
+        guard let option = offer.fitting else { return nil }
         return "\(option.label), \(CrewDayMoney.text(option.priceCents)) including tax"
     }
 
     @ViewBuilder
     private func work(_ pick: CrewDayReservationModel.Pick) -> some View {
-        if offer.options.count > 1 {
+        if let reserved = pick.reserved { CrewDayWords(text: "You reserved: \(reserved). Pick it again, extras too.") }
+        if offer.options.count > 1 || pick.optionId == nil {
             CrewDayPicker(
                 label: "What fits your home?",
-                choices: offer.options.map { ($0.id, "\($0.label), \(CrewDayMoney.text($0.priceCents))") },
-                selection: Binding(get: { pick.optionId }, set: { model.use(option: $0, for: offer.id) }),
+                choices: (pick.optionId == nil ? [("", "Pick one")] : [])
+                    + offer.options.map { ($0.id, "\($0.label), \(CrewDayMoney.text($0.priceCents))") },
+                selection: Binding(get: { pick.optionId ?? "" }, set: { if !$0.isEmpty { model.use(option: $0, for: offer.id) } }),
                 identifier: "crewDay.reservation.option"
             )
         }

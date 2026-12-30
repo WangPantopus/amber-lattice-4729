@@ -9,6 +9,7 @@ import SwiftUI
 
 struct CrewDayGroupCard: View {
     let group: CrewDayGroupDTO
+    static let top = "crewDay.group"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -34,5 +35,31 @@ struct CrewDayGroupCard: View {
                 }
             }
         }
+    }
+}
+
+/// In place of the yes and the no once the group isn't the one that was read. Reading it again brings them back.
+struct CrewDayGroupReadAgain: View {
+    let group: CrewDayGroupDTO
+    let onRead: @MainActor ([String]) -> Void
+    @Environment(\.crewDayShowAtTop) private var showAtTop
+
+    var body: some View {
+        CrewDayWords(text: "The group changed while you looked. Read how it stands now before you answer.")
+        PrimaryButton(title: "Read it again") {
+            let read = group.whatCounts
+            showAtTop(CrewDayGroupCard.top)
+            // The yes comes back in this place: not under a finger that taps twice.
+            try? await Task.sleep(for: .milliseconds(800))
+            onRead(read)
+        }
+        .accessibilityIdentifier("crewDay.group.readAgain")
+    }
+}
+
+extension CrewDayGroupDTO {
+    /// Everything a yes is given to. Its deadline and its sentences may move without making it another group.
+    var whatCounts: [String] {
+        [state, String(stops), minutesText ?? "", String(totalCents), netText ?? ""] + work.map { "\($0.homes) \($0.label)" }.sorted()
     }
 }

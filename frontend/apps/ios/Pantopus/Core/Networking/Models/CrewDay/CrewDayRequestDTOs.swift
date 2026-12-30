@@ -55,14 +55,21 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
 
     /// This home's reservation, for the card on the page; its own page has the rest.
     struct Reservation: Decodable, Hashable {
+        @Kept var id: String
+        /// `open`, `assigned`, `visit` or `ended`.
         @Kept var status: String
         @Kept var title: String
         @KeptPart var text: String?
         @KeptPart var bookingId: String?
 
         private enum CodingKeys: String, CodingKey {
-            case status, title, text
+            case id, status, title, text
             case bookingId = "booking_id"
+        }
+
+        /// Reserved, and no crew has said yes.
+        var isWaiting: Bool {
+            ["open", "assigned"].contains(status)
         }
     }
 

@@ -13,6 +13,8 @@ import Observation
 final class CrewDayRequestModel {
     let id: String
     private(set) var phase = CrewDayPhase<CrewDayRequestPageDTO>.loading
+    /// What this home reserved, read with each look: a crew that can't come changes it without another title.
+    private(set) var mine: CrewDayReservationDTO?
     private(set) var busy: String?
     var problem: String?
     var toast: ToastMessage?
@@ -32,12 +34,29 @@ final class CrewDayRequestModel {
         guard busy == nil else { return }
         do {
             let page: CrewDayRequestPageDTO = try await APIClient.shared.request(CrewDayEndpoints.request(id))
-            if busy == nil { phase = .loaded(page) }
+            let reserved = await reservation(in: page)
+            if busy == nil { (phase, mine) = (.loaded(page), reserved) }
         } catch is CancellationError {
             return
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    private func reservation(in page: CrewDayRequestPageDTO) async -> CrewDayReservationDTO? {
+        guard case let .mine(request) = page.page, request.reservation?.isWaiting == true else { return nil }
+        let answer: CrewDayReservationAnswer? = try? await APIClient.shared.request(
+            CrewDayEndpoints.reservation(request: id, homeId: nil)
+        )
+        return answer?.reservation.mine ?? mine
+    }
+
+    /// The offers this page may show: beside a reservation only those that aren't part of it, and none while that isn't known.
+    func offers(of request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
+        guard request.reservation?.isWaiting == true else { return request.offers }
+        guard let mine else { return [] }
+        let agreed = Set(mine.alternatives.map(\.id))
+        return request.offers.filter { !agreed.contains($0.id) }
     }
 
     /// One step that answers with the whole request.
