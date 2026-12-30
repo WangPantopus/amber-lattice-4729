@@ -184,7 +184,7 @@ private struct OrderSealSheet: View {
 struct OrderCountRow: View {
     let line: StorefrontOrderLineDTO
     let detail: String
-    let count: Int
+    let chosen: Int
     let most: Int
     /// "left out", "missing": how the number is read.
     let word: String
@@ -202,13 +202,13 @@ struct OrderCountRow: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Spacing.s2)
-            step(.minus, "One \(line.name) less \(word)", isOn: count > 0) { onChange(count - 1) }
-            Text("\(count)")
+            step(.minus, "One \(line.name) less \(word)", isOn: chosen > 0) { onChange(chosen - 1) }
+            Text("\(chosen)")
                 .scaledFont(16, weight: .bold)
                 .monospacedDigit()
                 .frame(minWidth: 24)
-                .accessibilityLabel("\(line.name) \(word): \(count)")
-            step(.plus, "One more \(line.name) \(word)", isOn: count < most) { onChange(count + 1) }
+                .accessibilityLabel("\(line.name) \(word): \(chosen)")
+            step(.plus, "One more \(line.name) \(word)", isOn: chosen < most) { onChange(chosen + 1) }
         }
     }
 

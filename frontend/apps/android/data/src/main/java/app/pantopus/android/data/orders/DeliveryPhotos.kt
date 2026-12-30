@@ -52,8 +52,11 @@ data class WaitingPhoto(
     val businessId: String,
     val orderId: String,
     val orderNumber: String,
-    /** The order's `rev` it was taken at: for this trip alone. */
+    /** The order's `rev` it was taken at, or where it is since on the very same trip. */
     val seen: Int,
+    /** The trip it was taken on, and who had the order then. */
+    val trip: Int = 0,
+    val by: String? = null,
     val takenAt: Long,
     /** Where it was taken, shared by a tap for this photo. */
     val latitude: Double? = null,
@@ -70,6 +73,15 @@ data class WaitingPhoto(
     /** Printed, in a log or a crash report, it says nothing of where a customer lives. */
     override fun toString(): String = "WaitingPhoto(hidden)"
 }
+
+/** What a photo of a door is of: the order as the person saw it when they opened the camera. */
+data class AtDoor(
+    val orderId: String,
+    val orderNumber: String,
+    val rev: Int,
+    val trip: Int,
+    val by: String?,
+)
 
 /** What the server said about one, for the queue that shows it: the order as it is now, if it is still theirs to see. */
 data class HeardPhoto(
@@ -123,6 +135,8 @@ class DeliveryPhotos
             scope.launch {
                 combine(network.isOnline, auth.state) { online, _ -> account() to online }.distinctUntilChanged().collect { (me, _) ->
                     if (me == null) all.value = emptyList()
+                    // Sign-out empties the folder before it says so: what was written in between goes too. Not while nobody knows yet who is in.
+                    if (auth.state.value == AuthRepository.State.SignedOut) disk.withLock { files.removeAll() }
                     sendWaiting()
                 }
             }
@@ -138,8 +152,7 @@ class DeliveryPhotos
         @Suppress("LongParameterList") // what a photo is
         suspend fun keep(
             businessId: String,
-            order: BusinessOrderDto,
-            seen: Int,
+            order: AtDoor,
             jpeg: ByteArray,
             takenAt: Long,
             place: Triple<Double, Double, Int>?,
@@ -150,9 +163,11 @@ class DeliveryPhotos
                     id = UUID.randomUUID().toString(),
                     accountId = me,
                     businessId = businessId,
-                    orderId = order.id,
+                    orderId = order.orderId,
                     orderNumber = order.orderNumber,
-                    seen = seen,
+                    seen = order.rev,
+                    trip = order.trip,
+                    by = order.by,
                     takenAt = takenAt,
                     latitude = place?.first,
                     longitude = place?.second,
@@ -162,7 +177,7 @@ class DeliveryPhotos
                 disk.withLock {
                     val written = withContext(Dispatchers.IO) { files.write(photo, jpeg) }
                     if (written && account() == me) {
-                        gone { it.orderId == order.id }
+                        gone { it.orderId == order.orderId }
                         all.update { it + photo }
                     } else {
                         files.remove(photo.id)
@@ -191,14 +206,16 @@ class DeliveryPhotos
             going.forEach { files.remove(it.id) }
         }
 
-        /** What lies on this phone from before the app was opened. One of somebody else, or older than a day, goes. */
-        private suspend fun readKept() =
+        /** What lies on this phone from before the app was opened. One of somebody else goes, and one older than a day, with a word about it. */
+        private suspend fun readKept() {
             disk.withLock {
-                val me = account() ?: return@withLock
+                val me = account() ?: return
                 val known = all.value.map { it.id }.toSet()
                 all.update { it + files.all().filter { one -> one.id !in known } }
-                gone { it.accountId != me || System.currentTimeMillis() - it.takenAt > KEPT_MS }
+                gone { it.accountId != me || System.currentTimeMillis() - it.takenAt > 2 * KEPT_MS }
             }
+            all.value.filter { it.waits && System.currentTimeMillis() - it.takenAt > KEPT_MS }.forEach { refuse(it, TOO_LONG) }
+        }
 
         // ---- sending ----
 
@@ -266,8 +283,8 @@ class DeliveryPhotos
             photo: WaitingPhoto,
             error: NetworkError,
         ): Boolean {
-            val code = error.code ?: return false
-            if (code !in REFUSALS || code in WAITS) return false
+            val code = error.code
+            if (code == null || code !in REFUSALS || code in WAITS) return false
             val words = error.commerceProblem("The photo wasn't taken. Take it again.").message
             if (code in NOT_THEIRS) {
                 disk.withLock { gone { it.id == photo.id } }
@@ -281,8 +298,7 @@ class DeliveryPhotos
                 order == null -> false
                 // Only the answer was lost.
                 order.status == OrderStatus.COMPLETED && order.delivery?.isCollected != true -> delivered(photo, order)
-                order.status !in OrderStatus.CLOSED && order.delivery?.state == DeliveryState.OUT && order.delivery.rev == photo.seen ->
-                    refuse(photo, words)
+                order.isStillOn(photo) -> stillOut(photo, order, words)
                 else -> {
                     disk.withLock { gone { it.id == photo.id } }
                     _heard.emit(HeardPhoto(photo.businessId, order, words))
@@ -290,6 +306,23 @@ class DeliveryPhotos
                 }
             }
         }
+
+        /** Something else was done with it meanwhile. On the same trip and in the same hands the photo counts as before: false, it goes again. */
+        private suspend fun stillOut(
+            photo: WaitingPhoto,
+            order: BusinessOrderDto,
+            words: String,
+        ): Boolean {
+            val rev = order.delivery?.rev ?: photo.seen
+            if (rev == photo.seen || order.delivery?.by?.id != photo.by) return refuse(photo.copy(seen = rev), words)
+            replace(photo.copy(seen = rev), keepsPicture = !photo.sent)
+            return false
+        }
+
+        /** On its way on the very trip the photo was taken on. */
+        private fun BusinessOrderDto.isStillOn(photo: WaitingPhoto): Boolean =
+            status !in OrderStatus.CLOSED &&
+                delivery?.let { it.state == DeliveryState.OUT && !it.isCalledOff && it.trips == photo.trip } == true
 
         /** The photo is no use any more; why stays on the ticket until another one is taken. */
         private suspend fun refuse(
@@ -300,17 +333,23 @@ class DeliveryPhotos
             return true
         }
 
-        private suspend fun replace(photo: WaitingPhoto) =
-            disk.withLock {
-                if (all.value.none { it.id == photo.id }) return@withLock
-                all.update { photos -> photos.map { if (it.id == photo.id) photo else it } }
-                files.rewrite(photo)
-            }
+        private suspend fun replace(
+            photo: WaitingPhoto,
+            keepsPicture: Boolean = false,
+        ) = disk.withLock {
+            if (all.value.none { it.id == photo.id }) return@withLock
+            all.update { photos -> photos.map { if (it.id == photo.id) photo else it } }
+            files.rewrite(photo, keepsPicture)
+        }
 
         private companion object {
             const val FIRST_WAIT_MS = 15_000L
             const val LONGEST_WAIT_MS = 120_000L
             val KEPT_MS = TimeUnit.DAYS.toMillis(1)
+
+            /** On the ticket of one that waited too long; the photo and its place are gone. */
+            const val TOO_LONG =
+                "Your photo waited more than a day without being sent, so it was deleted. Take another one, or look at the order again."
             val REFUSALS = 400..499
 
             /** The session, a slow line or too many at once: no answer about this photo. */
@@ -362,11 +401,18 @@ class DeliveryPhotoFiles
             }.onFailure { remove(photo.id) }.isSuccess
 
         /** Its picture is sent, or no use any more. */
-        fun rewrite(photo: WaitingPhoto) {
+        fun rewrite(
+            photo: WaitingPhoto,
+            keepsPicture: Boolean,
+        ) {
             runCatching {
                 write(words(photo.id), adapter.toJson(photo).toByteArray())
-                picture(photo.id).delete()
+                if (!keepsPicture) picture(photo.id).delete()
             }.onFailure { Timber.w("A waiting delivery photo could not be written down again") }
+        }
+
+        fun removeAll() {
+            root.deleteRecursively()
         }
 
         fun remove(id: String) {

@@ -24,8 +24,11 @@ final class DeliveryPhotos {
         let businessId: String
         let orderId: String
         let orderNumber: String
-        /// The order's `rev` it was taken at: for this trip alone.
-        let seen: Int
+        /// The order's `rev` it was taken at, or where it is since on the very same trip.
+        var seen: Int
+        /// The trip it was taken on, and who had the order then.
+        let trip: Int
+        let by: String?
         let takenAt: Date
         /// Shared by a tap, for this photo.
         var place: Place?
@@ -42,8 +45,13 @@ final class DeliveryPhotos {
             let accuracyMeters: Double
         }
 
+        /// Its photo is deleted after a day, the word about that after another one.
         var isOver: Bool {
             Date().timeIntervalSince(takenAt) > 24 * 60 * 60
+        }
+
+        var isLongOver: Bool {
+            Date().timeIntervalSince(takenAt) > 48 * 60 * 60
         }
 
         /// Printed, in a log or a crash report, it says nothing of where a customer lives.
@@ -76,6 +84,10 @@ final class DeliveryPhotos {
         }
     }
 
+    /// On the ticket of one that waited too long; the photo and its place are gone.
+    private static let tooLong = "Your photo waited more than a day without being sent, so it was deleted. "
+        + "Take another one, or look at the order again."
+
     private var all: [Waiting] = []
     /// The order whose photo is on its way now.
     private(set) var sending: String?
@@ -100,9 +112,10 @@ final class DeliveryPhotos {
         return nil
     }
 
-    func waiting(for orderId: String) -> Waiting? {
+    /// Why one wasn't taken is said while the order is where it was then.
+    func waiting(for order: BusinessOrderDTO) -> Waiting? {
         guard let account else { return nil }
-        return all.first { $0.orderId == orderId && $0.account == account }
+        return all.first { $0.orderId == order.id && $0.account == account && ($0.said == nil || $0.seen == order.delivery?.rev) }
     }
 
     // MARK: - Keeping
@@ -117,6 +130,8 @@ final class DeliveryPhotos {
             orderId: order.id,
             orderNumber: order.orderNumber,
             seen: seen,
+            trip: order.delivery?.trips ?? 0,
+            by: order.delivery?.by?.id,
             takenAt: shot.takenAt,
             place: shot.place,
             seal: shot.seal
@@ -158,16 +173,20 @@ final class DeliveryPhotos {
         let known = Set(all.map(\.id))
         all += DeliveryPhotoFiles.all().filter { !known.contains($0.id) }
         // One left from somebody else, whose session ended some other way, goes too.
-        drop { $0.account != account || ($0.isOver && sending != $0.orderId) }
+        drop { $0.account != account || $0.isLongOver }
+        for photo in all where photo.isOver && photo.said == nil && sending != photo.orderId {
+            refuse(photo, Self.tooLong)
+        }
     }
 
     // MARK: - Sending
 
-    /// Everything that waits, one after another. A second call while one is on its way does nothing.
-    func sendWaiting() {
+    /// Everything that waits, one after another. A second call while one is on its way does nothing. `now`: at a person's tap, also where
+    /// the phone thinks that it has no connection.
+    func sendWaiting(now: Bool = false) {
         guard sending == nil else { return }
         readKept()
-        guard NetworkMonitor.shared.isOnline, let first = next([]) else { return }
+        guard now || NetworkMonitor.shared.isOnline, let first = next([]) else { return }
         again?.cancel()
         background.begin()
         sending = first.orderId
@@ -254,8 +273,17 @@ final class DeliveryPhotos {
         if order.status == .completed, order.delivery?.isCollected != true {
             // Only the answer was lost.
             isDelivered(photo, order)
-        } else if order.status.isOpen, order.delivery?.state == .out, order.delivery?.rev == photo.seen {
-            refuse(photo, words)
+        } else if order.status.isOpen, let now = order.delivery, now.state == .out, !now.isCalledOff, now.trips == photo.trip {
+            if now.rev != photo.seen, now.by?.id == photo.by {
+                // Something else was done with it meanwhile, and it is the same trip in the same hands: the photo counts as before.
+                var moved = photo
+                moved.seen = now.rev
+                replace(moved, keepsPicture: !photo.isSent)
+                return false
+            }
+            var stays = photo
+            stays.seen = now.rev
+            refuse(stays, words)
         } else {
             drop { $0.id == photo.id }
             heard = Heard(businessId: photo.businessId, order: order, toast: ToastMessage(text: words, kind: .neutral))
@@ -270,10 +298,10 @@ final class DeliveryPhotos {
         replace(photo)
     }
 
-    private func replace(_ photo: Waiting) {
+    private func replace(_ photo: Waiting, keepsPicture: Bool = false) {
         guard let at = all.firstIndex(where: { $0.id == photo.id }) else { return }
         all[at] = photo
-        DeliveryPhotoFiles.rewrite(photo)
+        DeliveryPhotoFiles.rewrite(photo, keepsPicture: keepsPicture)
     }
 
     /// With a connection that didn't carry it: after a quarter of a minute, then a little later each time.
@@ -353,10 +381,10 @@ enum DeliveryPhotoFiles {
 
     /// Its picture is sent, or no use any more. While the phone is locked nothing can be written down: then it stays, and the same request
     /// is sent again, which changes nothing.
-    static func rewrite(_ photo: DeliveryPhotos.Waiting) {
+    static func rewrite(_ photo: DeliveryPhotos.Waiting, keepsPicture: Bool) {
         guard let data = try? JSONEncoder().encode(photo),
               (try? data.write(to: words(photo.id), options: [.atomic, .completeFileProtection])) != nil else { return }
-        try? FileManager.default.removeItem(at: picture(photo.id))
+        if !keepsPicture { try? FileManager.default.removeItem(at: picture(photo.id)) }
     }
 
     static func remove(_ id: String) {

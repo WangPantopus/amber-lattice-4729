@@ -32,6 +32,8 @@ struct BusinessDoorPhotoSheet: View {
     /// The place is where the photo was taken only while they still stand there.
     private static let stillThere: TimeInterval = 3 * 60
 
+    private static let exactEnough: Double = 100
+
     private var customer: String {
         opened.customer.firstName
     }
@@ -53,14 +55,14 @@ struct BusinessDoorPhotoSheet: View {
         )
         // Another photo is of another moment: its place is asked for anew.
         .onChange(of: taken) { _, _ in (spot, problem) = (.notAsked, nil) }
-        .closesOnceMoved(opened, in: viewModel, isSending: false, byStep: true)
+        .closesOnceMoved(opened, in: viewModel, isSending: false, byStep: true, byMoney: false)
     }
 
     // MARK: - The photo
 
     @ViewBuilder
     private func below(_ taken: DeliveryPhotoTaken) -> some View {
-        words("\(customer) gets it with the time. \(customer) sees where it was taken only if you share it.")
+        words("\(customer) gets the photo with the time. \(customer) sees where it was taken only if you share it.")
         if let toCheck { check(toCheck) }
         place(taken)
         if let problem {
@@ -128,6 +130,9 @@ struct BusinessDoorPhotoSheet: View {
         // Taken again meanwhile: this was asked for the one before.
         guard self.taken?.at == taken.at, spot == .reading else { return }
         switch answer {
+        // A rough one would say "2 miles away" of somebody at the door.
+        case let .reading(place) where place.accuracyMeters > Self.exactEnough:
+            spot = .failed("Place not shared: your phone knows only roughly where it is. The photo counts without it.")
         case let .reading(place):
             spot = .shared(.init(latitude: place.latitude, longitude: place.longitude, accuracyMeters: place.accuracyMeters))
         case .denied:
@@ -231,7 +236,7 @@ struct BusinessDoorPhotoWaiting: View {
                 )
                 if !isSending {
                     HStack(spacing: Spacing.s4) {
-                        link("Send it now", id: "photoSend") { DeliveryPhotos.shared.sendWaiting() }
+                        link("Send it now", id: "photoSend") { DeliveryPhotos.shared.sendWaiting(now: true) }
                         link("Don\u{2019}t use this photo", id: "photoDrop") { DeliveryPhotos.shared.remove(photo.orderId) }
                     }
                 }

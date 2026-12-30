@@ -52,7 +52,7 @@ private struct OrderMissingSheet: View {
                             OrderCountRow(
                                 line: line,
                                 detail: "\(brought(line)) ordered",
-                                count: model.missing[line.id] ?? 0,
+                                chosen: model.missing[line.id] ?? 0,
                                 most: brought(line),
                                 word: "missing",
                                 changes: model.busy == nil

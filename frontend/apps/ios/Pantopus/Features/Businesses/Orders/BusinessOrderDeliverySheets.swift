@@ -8,6 +8,23 @@
 
 import SwiftUI
 
+/// The queue's sheet about an order the shop brings.
+@MainActor
+struct BusinessDeliverySheet: View {
+    let sheet: BusinessOrdersSheet
+    let viewModel: BusinessOrdersViewModel
+
+    var body: some View {
+        switch sheet {
+        case let .deliveryPeople(order): BusinessDeliveryPeopleSheet(opened: order, viewModel: viewModel)
+        case let .leaveOut(order): BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
+        case let .doorPhoto(order): BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
+        case let .seal(order): BusinessSealSheet(opened: order, viewModel: viewModel)
+        default: EmptyView()
+        }
+    }
+}
+
 /// Who on the team left with it, or has it now.
 @MainActor
 struct BusinessDeliveryPeopleSheet: View {
@@ -197,7 +214,7 @@ struct BusinessLeaveOutSheet: View {
         return OrderCountRow(
             line: line,
             detail: "\(left) to deliver",
-            count: gone[line.id] ?? 0,
+            chosen: gone[line.id] ?? 0,
             most: left,
             word: "left out",
             changes: !isSending && unsure == nil
@@ -261,9 +278,10 @@ extension View {
         _ opened: BusinessOrderDTO,
         in viewModel: BusinessOrdersViewModel,
         isSending: Bool,
-        byStep: Bool = false
+        byStep: Bool = false,
+        byMoney: Bool = true
     ) -> some View {
-        modifier(ClosesOnceMoved(opened: opened, viewModel: viewModel, isSending: isSending, byStep: byStep))
+        modifier(ClosesOnceMoved(opened: opened, viewModel: viewModel, isSending: isSending, byStep: byStep, byMoney: byMoney))
     }
 }
 
@@ -272,19 +290,21 @@ private struct ClosesOnceMoved: ViewModifier {
     let viewModel: BusinessOrdersViewModel
     let isSending: Bool
     let byStep: Bool
+    /// What was left out or refunded changes what the sheet says.
+    let byMoney: Bool
     @Environment(\.dismiss) private var dismiss
 
     private func footing(_ order: BusinessOrderDTO) -> [Int] {
         let stage = order.status == .placed ? 0 : order.status.isOpen ? 1 : 2
         // A live message's copy may not say what was refunded: then only what it says counts.
-        return [stage, order.delivery?.leftOut.count ?? 0, byStep ? order.delivery?.rev ?? 0 : 0]
+        return [stage, byMoney ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
     }
 
     private var hasMoved: Bool {
         guard opened.delivery != nil, !isSending else { return false }
         if viewModel.hasGone(opened) { return true }
         let now = viewModel.shown(opened)
-        if let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
+        if byMoney, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
         return footing(now) != footing(opened)
     }
 
@@ -294,5 +314,28 @@ private struct ClosesOnceMoved: ViewModifier {
             viewModel.sayMoved(opened)
             dismiss()
         }
+    }
+}
+
+// MARK: - With the queue
+
+extension View {
+    /// The queue's: what the server said of a photo at a door, and where customers live, which doesn't wait on a phone that was put away or
+    /// behind another part of Business Mode.
+    func looksAfterDeliveries(_ viewModel: BusinessOrdersViewModel) -> some View {
+        modifier(LooksAfterDeliveries(viewModel: viewModel))
+    }
+}
+
+private struct LooksAfterDeliveries: ViewModifier {
+    let viewModel: BusinessOrdersViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var isHidden
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: DeliveryPhotos.shared.heard) { _, heard in viewModel.hear(heard) }
+            .onChange(of: scenePhase) { _, phase in if phase == .background { viewModel.brought.forgetAddresses() } }
+            .onChange(of: isHidden) { _, hidden in if hidden { viewModel.brought.forgetAddresses() } }
     }
 }

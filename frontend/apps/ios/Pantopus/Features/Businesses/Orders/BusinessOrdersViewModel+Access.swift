@@ -53,6 +53,14 @@ extension BusinessOrdersViewModel {
         settings?.pausedUntil()
     }
 
+    /// Not an answer that was asked for before the step this screen shows. What is news was heard now.
+    func isNews(_ order: BusinessOrderDTO) -> Bool {
+        guard order.delivery?.rev ?? 0 >= shown(order).delivery?.rev ?? 0 else { return false }
+        heardCount += 1
+        heardAt[order.id] = heardCount
+        return true
+    }
+
     /// What the server said of an order after this list was asked for stands: also that it is over.
     func withNewer(_ list: [BusinessOrderDTO], than asked: Int) -> [BusinessOrderDTO] {
         let newer = Set(heardAt.filter { $0.value > asked }.keys)

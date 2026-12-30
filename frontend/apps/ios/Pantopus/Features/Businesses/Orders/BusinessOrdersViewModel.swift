@@ -71,8 +71,8 @@ final class BusinessOrdersViewModel {
 
     private var finishedCursor: String?
     /// Counts what the server said of single orders, and when each was last heard of: a list that was asked for before that is behind.
-    @ObservationIgnored private var heardCount = 0
-    @ObservationIgnored private(set) var heardAt: [String: Int] = [:]
+    @ObservationIgnored var heardCount = 0
+    @ObservationIgnored var heardAt: [String: Int] = [:]
     let api: APIClient
     /// Pages of open orders one read asks for, a hundred each.
     private static let mostPages = 10
@@ -322,8 +322,7 @@ final class BusinessOrdersViewModel {
     }
 
     func put(_ order: BusinessOrderDTO) {
-        heardCount += 1
-        heardAt[order.id] = heardCount
+        guard isNews(order) else { return }
         brought.moved(order)
         if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }

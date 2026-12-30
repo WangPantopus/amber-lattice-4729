@@ -552,6 +552,9 @@ class BusinessOrdersViewModel
 
         /** Puts the server's newest [order] where it now stands; the tab's badge, the menu and Today follow. */
         private fun put(order: BusinessOrderDto) {
+            // An answer that was asked for before the step this screen shows.
+            val shown = _ui.value.order(order.id)?.delivery?.rev ?: 0
+            if ((order.delivery?.rev ?: 0) < shown) return
             heardCount += 1
             heardAt[order.id] = heardCount
             _ui.update { ui ->

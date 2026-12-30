@@ -137,7 +137,7 @@ struct BusinessOrderDeliverySteps: View {
                 onShow: actions.onShowAddress,
                 onHide: actions.onHideAddress
             ) }
-            if let photo = DeliveryPhotos.shared.waiting(for: order.id) { BusinessDoorPhotoWaiting(photo: photo) }
+            if let photo = DeliveryPhotos.shared.waiting(for: order) { BusinessDoorPhotoWaiting(photo: photo) }
             // Its photo is on the way, and says that it is delivered: nothing else is, until the server answered.
             if !isAtDoor { steps }
         }
@@ -149,7 +149,7 @@ struct BusinessOrderDeliverySteps: View {
     }
 
     private var isAtDoor: Bool {
-        DeliveryPhotos.shared.waiting(for: order.id).map { $0.said == nil } ?? false
+        DeliveryPhotos.shared.waiting(for: order).map { $0.said == nil } ?? false
     }
 
     @ViewBuilder private var steps: some View {
@@ -476,26 +476,5 @@ private struct BusinessOrderAddress: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessOrders.delivery.\(id)")
-    }
-}
-
-extension View {
-    /// The queue's: what the server said of a photo at a door, and where customers live, which doesn't wait on a phone that was put away or
-    /// behind another part of Business Mode.
-    func looksAfterDeliveries(_ viewModel: BusinessOrdersViewModel) -> some View {
-        modifier(LooksAfterDeliveries(viewModel: viewModel))
-    }
-}
-
-private struct LooksAfterDeliveries: ViewModifier {
-    let viewModel: BusinessOrdersViewModel
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.isHiddenSubTab) private var isHidden
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: DeliveryPhotos.shared.heard) { _, heard in viewModel.hear(heard) }
-            .onChange(of: scenePhase) { _, phase in if phase == .background { viewModel.brought.forgetAddresses() } }
-            .onChange(of: isHidden) { _, hidden in if hidden { viewModel.brought.forgetAddresses() } }
     }
 }
