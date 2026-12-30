@@ -176,6 +176,8 @@ fun CrewDayVisitScreen(
         toast = toast,
     ) { read ->
         val page = if (unknown) read.withoutPaying() else read
+        // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
+        val doubt = unknown && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
         val onStep: (String) -> Unit = { key ->
@@ -205,8 +207,8 @@ fun CrewDayVisitScreen(
         val stage = page.stage()
         val foot = page.footSteps()
         Column(modifier = Modifier.fillMaxSize()) {
-            CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$unknown") {
-                if (unknown) {
+            CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$doubt") {
+                if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
                     PayUnknown(checked, checking, viewModel::checkAgain)
@@ -220,7 +222,7 @@ fun CrewDayVisitScreen(
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
-                        FinishedWork(page, said, busy, onStep, viewModel::pay, report, unknown)
+                        FinishedWork(page, said, busy, onStep, viewModel::pay, report, doubt)
                         Conversation(page, viewModel, thread)
                         crew()
                     }

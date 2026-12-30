@@ -445,6 +445,8 @@ data class CrewDayChargeOkDto(
 data class CrewDayPayBody(
     /** Left out: nothing is charged that the hold doesn't cover, and the payment waits. */
     @Json(name = "charge_ok") val chargeOk: CrewDayChargeOkDto? = null,
+    /** This very tap's number, the same one when the same request goes out again. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1110,6 +1112,8 @@ data class CrewDayCardBody(
     @Json(name = "may_arrange") val mayArrange: Boolean? = null,
     /** With another card: left out only where the visit has no terms, as from an older server. */
     val yes: CrewDayYesBody? = null,
+    /** This very tap's number, the same one when the same request goes out again. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 /** The yes itself, to exactly the terms that stood beside the button. */
@@ -1144,6 +1148,8 @@ data class CrewDayExtraAnswerBody(
     @Json(name = "total_cents") val totalCents: Int,
     /** Another card, for the extra alone. */
     @Json(name = "setup_intent_id") val setupIntentId: String? = null,
+    /** This very tap's number, the same one when the same request goes out again. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1161,6 +1167,8 @@ data class CrewDaySettleBody(
     @Json(name = "offer_id") val offerId: String? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     @Json(name = "charge_ok") val chargeOk: CrewDayChargeOkDto? = null,
+    /** This very tap's number, the same one when the same request goes out again. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 /** `photo` with the whole list, `share`, `yes` with the card as it was shown, or `no`. */

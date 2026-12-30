@@ -20,7 +20,7 @@ private val TAKES_MONEY = setOf("looks_good", "fix_card", "approve_extra", "decl
 
 /**
  * The visit while nobody knows whether a tap that takes money went through: everything on it but those taps. What isn't about money stays,
- * above all saying that something is wrong. The buttons come back with the next read, if the server still offers them.
+ * above all saying that something is wrong. The buttons come back once that is known, if the server still offers them.
  */
 internal fun CrewDayVisitDto.withoutPaying(): CrewDayVisitDto =
     copy(
@@ -29,6 +29,10 @@ internal fun CrewDayVisitDto.withoutPaying(): CrewDayVisitDto =
         actions = actions.filterNot { it.key in TAKES_MONEY },
         problem = problem?.let { it.copy(can = it.can.copy(answer = false)) },
     )
+
+/** The server offers a tap that takes money. While it isn't known what became of the last one, that is where the page has to say so. */
+internal val CrewDayVisitDto.offersPaying: Boolean
+    get() = pay != null || waitsForCard || problem?.can?.answer == true || actions.any { it.key == "looks_good" || it.key == "approve_extra" }
 
 /** Where the paying buttons were: that it isn't known, and the one thing to do. */
 @Composable

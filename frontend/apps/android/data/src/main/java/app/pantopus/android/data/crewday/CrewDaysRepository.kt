@@ -184,12 +184,14 @@ open class CrewDaysRepository
         open suspend fun looksGood(
             id: String,
             yes: CrewDayChargeOkDto? = null,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id, CrewDayPayBody(yes)) }
+            tryId: String? = null,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id, CrewDayPayBody(yes, tryId)) }
 
         open suspend fun pay(
             id: String,
             yes: CrewDayChargeOkDto,
-        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.pay(id, CrewDayPayBody(yes)) }
+            tryId: String? = null,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.pay(id, CrewDayPayBody(yes, tryId)) }
 
         open suspend fun reportProblem(
             id: String,
