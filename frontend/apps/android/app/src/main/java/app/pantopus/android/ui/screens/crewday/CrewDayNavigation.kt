@@ -283,7 +283,7 @@ fun NavGraphBuilder.crewDayRoutes(
     external: CrewDayExternalRoutes,
 ) {
     householdPages(nav, external)
-    crewPages(nav, external)
+    crewPages(nav)
     crewLists(nav, external)
     moneyPages(nav)
 }
@@ -345,10 +345,7 @@ private fun NavGraphBuilder.householdPages(
     }
 }
 
-private fun NavGraphBuilder.crewPages(
-    nav: NavHostController,
-    external: CrewDayExternalRoutes,
-) {
+private fun NavGraphBuilder.crewPages(nav: NavHostController) {
     val back: () -> Unit = { nav.popBackStack() }
     val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
     val day = CrewDayBoardViewModel.DAY_ID_KEY
