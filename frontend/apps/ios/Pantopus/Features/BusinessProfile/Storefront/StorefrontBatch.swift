@@ -44,4 +44,25 @@ extension StorefrontItem {
         guard let batch, let whyNot, whyNot != .off else { return nil }
         return "It was for \(batch.pickupWords.replacingOccurrences(of: "Pickup", with: "pickup", options: .anchored))."
     }
+
+    /// Beside it: the link is worth keeping.
+    func laterWords(shop: String) -> String {
+        "Keep the link: when \(shop) \(batch == nil ? "has" : "offers") it again, it opens here."
+    }
+}
+
+extension StorefrontShop {
+    /// Something else of theirs can be ordered.
+    func sellsOther(than itemId: String) -> Bool {
+        storefront.items.contains { $0.id != itemId && $0.canOrder && $0.whyNot == nil }
+    }
+}
+
+extension ItemBatchDTO {
+    /// Waits for the last moment to order: true once it has passed, false when nobody waits any more or it was over before.
+    func closes() async -> Bool {
+        guard state() == .open, let end = StorefrontTime.date(orderUntil) else { return false }
+        try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow) + 0.5))
+        return !Task.isCancelled
+    }
 }

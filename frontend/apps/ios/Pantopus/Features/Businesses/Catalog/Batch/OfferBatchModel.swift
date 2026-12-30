@@ -47,7 +47,9 @@ final class OfferBatchModel {
     // How many, when and where.
     var count = ""
     var times: BatchTimes
-    var placeId: String?
+    var placeId: String? {
+        didSet { times.read(by: calendar) }
+    }
 
     /// When the preview opened: a tap meant for the button before it never publishes.
     @ObservationIgnored private var lookedAt = Date.distantPast
@@ -61,7 +63,8 @@ final class OfferBatchModel {
         self.api = api
         startsWithItem = item != nil
         step = item == nil ? .what : item?.batch == nil ? .when : .live
-        times = BatchTimes(first: .current)
+        times = BatchTimes(first: Calendar(identifier: .gregorian))
+        times = BatchTimes(first: calendar)
     }
 
     // MARK: - What it is about
@@ -72,8 +75,9 @@ final class OfferBatchModel {
         return item?.batch
     }
 
+    /// As it was last read, not by this phone's clock: one that closed while its form is open is refused, never offered anew by mistake.
     var goesOn: Bool {
-        batch?.state() == .open
+        batch?.state == .open
     }
 
     /// People can order it any day now.
@@ -95,16 +99,20 @@ final class OfferBatchModel {
             ?? places.first { item?.soldAt.contains($0.id) == true } ?? places.first
     }
 
-    /// The clock its times are typed by: the shop's, once the server has said which.
+    /// Whose clock its times are typed by: the place's where it is picked up.
+    private var zone: String? {
+        place?.timezone ?? batch?.timezone
+    }
+
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        if let zone = batch?.timezone.flatMap(TimeZone.init(identifier:)) { calendar.timeZone = zone }
+        if let zone = zone.flatMap(TimeZone.init(identifier:)) { calendar.timeZone = zone }
         return calendar
     }
 
     /// "Pacific Time", when the phone reads another clock.
     var otherZone: String? {
-        StorefrontTime.otherZoneName(batch?.timezone)
+        StorefrontTime.otherZoneName(zone, now: times.from)
     }
 
     // MARK: - Steps
@@ -159,6 +167,8 @@ final class OfferBatchModel {
             let answer: ItemBatchResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.batch(businessId: catalog.businessId, itemId: id), api: api
             )
+            // Back in the list meanwhile, or on another item.
+            guard item?.id == id else { return }
             take(answer)
             // It has none any more: a first one can be offered.
             if answer.batch == nil { step = .when }
@@ -269,6 +279,7 @@ final class OfferBatchModel {
             )
             take(answer)
             await catalog.refresh()
+            if ordinary { catalog.toast = ToastMessage(text: "\(item.name) is sold without a batch again.", kind: .success) }
             if !ordinary, answer.isPartial { await read() }
             return ordinary
         } catch {

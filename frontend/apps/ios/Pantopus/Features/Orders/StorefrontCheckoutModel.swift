@@ -332,7 +332,10 @@ final class StorefrontCheckoutModel {
             notice = said
         }
         takeGiftCard(answer)
-        problem = answer.warnings.first.map {
+        // What is wrong with the bag itself comes before the shop's being closed, which a later time gets around.
+        let codes: [StorefrontRefusalCode] = [.noSharedPickupTime, .outOfStock]
+        let first = codes.lazy.compactMap { code in answer.warnings.first { $0.code == code.rawValue } }.first ?? answer.warnings.first
+        problem = first.map {
             StorefrontProblem.reading(
                 code: $0.code,
                 message: $0.message,

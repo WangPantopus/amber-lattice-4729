@@ -52,8 +52,10 @@ final class StorefrontPresenter {
     func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         let bags = StorefrontBags.shared
         let isFirst = bags.bag(page.businessId) == nil
-        // A batch has a window and one place of its own: a time chosen before it went in may have been another place's.
-        if !isFirst, (menu ?? page.storefront)?.item(line.itemId)?.batch != nil, bags.count(line.itemId, at: page.businessId) == 0 {
+        // A batch has one place of its own: a time chosen before it went in was another place's, where that isn't the bag's. At the same
+        // place the time stays, and the server says when it doesn't fit.
+        if !isFirst, let menu = menu ?? page.storefront, let item = menu.item(line.itemId), item.batch != nil, let soldAt = item.soldAt,
+           let place = bags.bag(page.businessId)?.locationId ?? menu.places.first?.id, !soldAt.contains(place) {
             bags.setPickup(nil, businessId: page.businessId)
         }
         bags.add(

@@ -433,7 +433,7 @@ extension StorefrontCheckoutSheet {
     var placeTitle: String {
         if model.asksForNewTotal { return "Review the new total to go on" }
         if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
-        if model.isApart { return "Take one out to go on" }
+        if model.isApart || model.noneFits { return "Take one out to go on" }
         if model.timeGone { return "Look at your pickup time to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }

@@ -45,7 +45,7 @@ extension OfferBatchSheet {
             DatePicker(
                 "Last moment",
                 selection: $model.times.orderUntil,
-                in: Date()...max(Date(), model.times.days().upperBound),
+                in: model.times.lastDays(),
                 displayedComponents: [.date, .hourAndMinute]
             )
             .accessibilityIdentifier("offerBatch.orderUntil")

@@ -57,7 +57,29 @@ struct BatchTimes: Equatable {
         guard days != 0 else { return }
         until = calendar.date(byAdding: .day, value: days, to: until) ?? until
         let moved = calendar.date(byAdding: .day, value: days, to: orderUntil) ?? orderUntil
-        orderUntil = moved > now ? moved : max(orderUntil, now)
+        let today = calendar.startOfDay(for: now)
+        guard moved < today else { orderUntil = moved
+            return
+        }
+        let clock = calendar.dateComponents([.hour, .minute], from: moved)
+        orderUntil = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: today) ?? moved
+    }
+
+    /// The same days and times on the wall, by another place's clock.
+    mutating func read(by new: Calendar) {
+        guard new.timeZone != calendar.timeZone else { return }
+        let old = calendar
+        func moved(_ date: Date) -> Date {
+            new.date(from: old.dateComponents([.year, .month, .day, .hour, .minute], from: date)) ?? date
+        }
+        (from, until, orderUntil, calendar) = (moved(from), moved(until), moved(orderUntil), new)
+    }
+
+    /// The days its last moment to order can be on: from today, and not after the pickup day.
+    func lastDays(now: Date = Date()) -> ClosedRange<Date> {
+        let today = calendar.startOfDay(for: now)
+        let after = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: max(from, now))) ?? from
+        return today...after.addingTimeInterval(-60)
     }
 
     /// The days a pickup can be on.

@@ -33,7 +33,7 @@ extension OfferBatchSheet {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(batch.pickupWords)
-                Text(batch.orderWords)
+                if batch.state != .off { Text(batch.closedOrOpenLine) }
                 if let place = placeWords { Text(place) }
             }
             .scaledFont(14)
@@ -75,7 +75,7 @@ extension OfferBatchSheet {
 
     private func stands(_ now: ItemBatchResponse) -> (words: String, color: Color) {
         guard model.goesOn else { return (
-            model.batch?.state() == .off ? "You stopped orders" : "Orders are closed",
+            model.batch?.state == .off ? "You stopped orders" : "Orders are closed",
             Theme.Color.appTextMuted
         ) }
         if now.isBlocked { return ("Nobody can order this yet", Theme.Color.warning) }

@@ -330,10 +330,12 @@ struct StorefrontItemControl: View {
             Text(why.words)
                 .scaledFont(12, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s3)
                 .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 34 : 30)
                 .background(Theme.Color.appSurfaceSunken, in: Capsule())
-                .fixedSize(horizontal: !fillsWidth, vertical: true)
+                // "Not offered right now" takes two lines before it takes the name's room.
+                .fixedSize(horizontal: !fillsWidth && why == .soldOut, vertical: true)
                 .accessibilityIdentifier("storefront.item.soldOut")
         } else if !actions.canBuy {
             EmptyView()

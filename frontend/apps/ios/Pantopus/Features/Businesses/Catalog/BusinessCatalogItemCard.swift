@@ -247,7 +247,7 @@ struct BusinessCatalogItemCard: View {
 
     private var batchWords: String? {
         guard let batch = row.batch else { return nil }
-        return "Batch: \(batch.pickupLine)\n\(batch.state() == .off ? "Orders stopped" : batch.closedOrOpenLine)"
+        return "Batch: \(batch.pickupLine)\n\(batch.state == .off ? "Orders stopped" : batch.closedOrOpenLine)"
     }
 
     /// Its only locations were removed since.

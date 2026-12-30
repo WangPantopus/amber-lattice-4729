@@ -16,6 +16,11 @@ public struct ItemBatchDTO: Decodable, Sendable, Hashable {
         case closed
         /// The shop stopped it.
         case off
+
+        /// A state this build doesn't know can't be ordered from here.
+        public init(from decoder: any Decoder) throws {
+            self = try Self(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .off
+        }
     }
 
     public let state: State
@@ -23,8 +28,8 @@ public struct ItemBatchDTO: Decodable, Sendable, Hashable {
     public let pickupFrom: String
     public let pickupUntil: String
     public let timezone: String?
-    /// "Order until Fri, Jan 1, 12:00 PM", or "Orders closed Fri, Jan 1, 12:00 PM".
-    public let orderLine: String
+    /// "Order until Fri, Jan 1, 12:00 PM", or "Orders closed Fri, Jan 1, 12:00 PM"; nil once its shop stopped it.
+    public let orderLine: String?
     /// "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM".
     public let pickupLine: String
     /// Where it is picked up, to the shop's own team only.
@@ -57,7 +62,7 @@ public struct ItemBatchDTO: Decodable, Sendable, Hashable {
     }
 
     public var orderWords: String {
-        words(orderLine, at: orderUntil)
+        orderLine.map { words($0, at: orderUntil) } ?? ""
     }
 
     /// Whichever of the two is so by now.
@@ -76,24 +81,44 @@ public struct PickupWindowDTO: Decodable, Sendable, Hashable {
     public struct Item: Decodable, Sendable, Hashable {
         public let catalogItemId: String
         public let name: String
+        /// "Sat, Jan 2, 9:00 AM – 12:00 PM", as it is by now.
+        public let pickupText: String?
 
         private enum CodingKeys: String, CodingKey {
             case name
             case catalogItemId = "catalog_item_id"
+            case pickupText = "pickup_text"
         }
     }
 
     /// When it begins; nil where the things in the bag share no time.
     public let from: String?
+    /// The first last moment to order among them.
+    public let orderUntil: String?
+    public let timezone: String?
     public let items: [Item]
 
     private enum CodingKeys: String, CodingKey {
-        case from, items
+        case from, items, timezone
+        case orderUntil = "order_until"
+    }
+
+    /// "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM (Pacific Time)" for this item; nil when it isn't one of them.
+    public func pickupWords(for itemId: String) -> String? {
+        guard let text = items.first(where: { $0.catalogItemId == itemId })?.pickupText else { return nil }
+        return "Pickup \(text)\(otherZone.map { " (\($0))" } ?? "")"
+    }
+
+    /// The shop's time zone, for somebody whose phone reads another clock then.
+    public var otherZone: String? {
+        StorefrontTime.otherZoneName(timezone, now: StorefrontTime.date(from ?? orderUntil) ?? Date())
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         from = c.lenient(String.self, forKey: .from)
+        orderUntil = c.lenient(String.self, forKey: .orderUntil)
+        timezone = c.lenient(String.self, forKey: .timezone)
         items = c.lossyList(Item.self, forKey: .items)
     }
 }

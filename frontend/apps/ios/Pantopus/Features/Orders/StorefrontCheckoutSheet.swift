@@ -107,6 +107,12 @@ struct StorefrontCheckoutSheet: View {
         .dismissesKeyboardOnTapOutside()
         // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
         .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+        // The last moment to order passes while the bag is open: it says so by itself.
+        .task(id: model.lastMoment) {
+            guard let end = model.lastMoment, end > Date() else { return }
+            try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 0.5))
+            if !Task.isCancelled, !model.isPlacing, model.placed == nil { await model.price() }
+        }
     }
 
     private var isTyping: Bool {
@@ -335,7 +341,9 @@ extension StorefrontCheckoutSheet {
                 Button { picksTime = true } label: {
                     HStack(spacing: Spacing.s2) {
                         Icon(.calendarClock, size: 16, color: Theme.Color.business)
-                        Text(bag.pickup?.words ?? "Choose a day and time")
+                        Text(bag.pickup.map { pick in
+                            "\(pick.words)\(model.pickupZone.map { " (\($0))" } ?? "")"
+                        } ?? "Choose a day and time")
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(bag.pickup == nil ? Theme.Color.business : Theme.Color.appText)
                             .multilineTextAlignment(.leading)
@@ -431,15 +439,14 @@ extension StorefrontCheckoutSheet {
                             .accessibilityIdentifier("checkout.line.cantChoose")
                     }
                 } else if let left {
-                    Text(left > 0 ? "Only \(left) left" : model.problem?.over
-                        .contains(line.itemId) == true ? "Not offered any more" : "Sold out")
+                    Text(left > 0 ? "Only \(left) left" : model.overWords(line))
                         .scaledFont(12.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                 } else {
-                    if let batch = model.batches[line.itemId], batch.state() == .open {
-                        Text(batch.pickupWords)
-                            .scaledFont(12.5)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    if let words = model.batchWords(line) {
+                        Text(words)
+                            .scaledFont(12.5, weight: model.isApart ? .semibold : .regular)
+                            .foregroundStyle(model.isApart ? Theme.Color.error : Theme.Color.appTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("checkout.line.batch")
                     }
@@ -452,19 +459,10 @@ extension StorefrontCheckoutSheet {
                 }
             }
             Spacer(minLength: Spacing.s2)
-            StorefrontQuantity(quantity: line.quantity, name: line.name) { model.setQuantity($0, of: line) }
-                .disabled(model.isPlacing)
+            howMany(line)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("checkout.line")
-    }
-
-    /// The server's price for this line; nothing while it hasn't priced it.
-    func priced(_ line: StorefrontBagLine) -> String? {
-        let made = Set(line.options.map(\.id))
-        return model.preview?.items.first {
-            $0.catalogItemId == line.itemId && $0.quantity == line.quantity && Set($0.modifiers.map(\.optionId)) == made
-        }?.lineTotalText
     }
 }
 

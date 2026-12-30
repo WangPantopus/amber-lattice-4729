@@ -24,7 +24,7 @@ struct OfferBatchSheet: View {
 
     private var title: String {
         switch model.step {
-        case .look: "What customers see"
+        case .look: "This is what customers see"
         case .live: "Batch"
         case .what: "Offer a batch"
         case .when: model.goesOn ? "Change the batch" : model.batch == nil ? "Offer a batch" : "Offer it again"
@@ -208,6 +208,9 @@ struct OfferBatchSheet: View {
                         Text(seen.pickupLine ?? "").scaledFont(14, weight: .semibold)
                         Text(seen.orderLine ?? "").scaledFont(14)
                         if let place = placeWords { Text(place).scaledFont(14) }
+                        if let words = model.item?.description, !words.isEmpty {
+                            Text(words).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                        }
                         if seen.lowStock == true {
                             Text("Only a few left").scaledFont(13, weight: .semibold).foregroundStyle(Theme.Color.warningStrong)
                         }

@@ -31,6 +31,7 @@ struct StorefrontItemSheet: View {
     @State private var barHeight: CGFloat = 0
     /// How tall "Watch this item" is, as it opens and closes.
     @State private var watchHeight: CGFloat = 0
+    @State private var hasPassed = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.savedProducts) private var savedProducts
@@ -108,11 +109,13 @@ struct StorefrontItemSheet: View {
         .keepsTypedWords(isTyping)
         .accessibilityIdentifier("storefront.itemSheet")
         .closesOnEscape("Cancel", enabled: !isTyping) { dismiss() }
+        // Its last moment to order passes while the sheet is open.
+        .task { hasPassed = await item.batch?.closes() == true }
     }
 
     /// On a shop's own page; over the bag and over a Moment it is said there.
     private var isSoldOut: Bool {
-        shop != nil && before == nil && item.whyNot != nil
+        shop != nil && before == nil && (item.whyNot != nil || hasPassed)
     }
 
     private var isTyping: Bool {
@@ -296,7 +299,16 @@ struct StorefrontItemSheet: View {
                         .foregroundStyle(Theme.Color.appText)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("storefront.item.soldOutNow")
-                    button("See what else \(shop?.name ?? "") has", enabled: true, filled: true) { dismiss() }
+                    Text(item.laterWords(shop: shop?.name ?? ""))
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    button(
+                        shop?.sellsOther(than: item.id) == true ? "See what else \(shop?.name ?? "") has" : "Close",
+                        enabled: true,
+                        filled: true
+                    ) { dismiss() }
                         .accessibilityIdentifier("storefront.item.seeRest")
                 } else {
                     intoBag

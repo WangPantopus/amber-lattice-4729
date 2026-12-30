@@ -54,11 +54,13 @@ final class PickupTimes {
             let answer: PickupSlotsResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.pickupSlots(businessId: businessId, locationId: locationId, items: items), api: api
             )
+            // Another place or another bag was asked for meanwhile: that answer counts.
+            guard locationId == place, items == self.items else { return }
             otherTimeZone = StorefrontTime.otherZoneName(answer.timezone)
             days = answer.days
             state = .loaded(withoutLost(answer.days))
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, locationId == place, items == self.items else { return }
             state = .failed(message: failure.message(or: "Couldn't load the pickup times."))
         } catch {}
     }
