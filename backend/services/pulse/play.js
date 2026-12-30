@@ -459,34 +459,49 @@ async function playFor(posts, viewerId, { answers: given = null } = {}) {
   return out;
 }
 
+const PLAY_ID_BATCH = 100;
+
+function playBatches(ids) {
+  const out = [];
+  for (let at = 0; at < ids.length; at += PLAY_ID_BATCH) out.push(ids.slice(at, at + PLAY_ID_BATCH));
+  return out;
+}
+
 /** This reader's own answers on these posts, by `${post_id}:${item}` (one for each item). */
 async function ownAnswersOn(postIds, viewerId) {
-  const { data, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
-    .eq('user_id', viewerId).in('post_id', postIds);
-  if (error) throw new Error(`Failed to load the answers: ${error.message}`);
-  return new Map((data || []).map((row) => [`${row.post_id}:${row.item}`, row]));
+  if (!postIds.length) return new Map();
+  const pages = await Promise.all(playBatches(postIds).map(async (batch) => {
+    const { data, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
+      .eq('user_id', viewerId).in('post_id', batch);
+    if (error) throw new Error(`Failed to load the answers: ${error.message}`);
+    return data || [];
+  }));
+  return new Map(pages.flat().map((row) => [`${row.post_id}:${row.item}`, row]));
 }
 
 /** Every answer on these posts, by `${post_id}:${item}`, newest first. */
 async function answersOn(postIds) {
-  // A page of 1,000 at a time, up to MAX_ANSWERS_READ: one read stops at the database's row cap (1,000) whatever it
-  // asks for, so the counts and "my answer" were of the newest 1,000 only. An answer changed between two pages moves to
-  // the top and pushes the rest down one, so a row may come back twice: it is taken once.
-  const data = [];
-  const seen = new Set();
-  for (let from = 0; from < MAX_ANSWERS_READ; from += ANSWERS_PER_READ) {
-    const { data: page, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
-      .in('post_id', postIds).order('updated_at', { ascending: false }).order('id', { ascending: false })
-      .range(from, Math.min(from + ANSWERS_PER_READ, MAX_ANSWERS_READ) - 1);
-    if (error) throw new Error(`Failed to load the answers: ${error.message}`);
-    for (const row of page || []) {
-      if (!seen.has(row.id)) data.push(row);
-      seen.add(row.id);
+  if (!postIds.length) return new Map();
+  // Batch postIds by 100 so large Studio boxes never exceed URL length limits (HTTP 414), and paginate each batch
+  // in pages of 1,000 up to MAX_ANSWERS_READ so high-volume posts never truncate silently at 1,000.
+  const batches = playBatches(postIds);
+  const perBatch = await Promise.all(batches.map(async (batch) => {
+    const rows = [];
+    for (let from = 0; from < MAX_ANSWERS_READ; from += ANSWERS_PER_READ) {
+      const { data: page, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
+        .in('post_id', batch).order('updated_at', { ascending: false }).order('id', { ascending: false })
+        .range(from, Math.min(from + ANSWERS_PER_READ, MAX_ANSWERS_READ) - 1);
+      if (error) throw new Error(`Failed to load the answers: ${error.message}`);
+      rows.push(...(page || []));
+      if ((page || []).length < ANSWERS_PER_READ) break;
     }
-    if ((page || []).length < ANSWERS_PER_READ) break;
-  }
+    return rows;
+  }));
+  const seen = new Set();
   const byItem = new Map();
-  for (const row of data) {
+  for (const row of perBatch.flat()) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
     const key = `${row.post_id}:${row.item}`;
     if (!byItem.has(key)) byItem.set(key, []);
     byItem.get(key).push(row);

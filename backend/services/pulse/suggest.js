@@ -17,6 +17,7 @@ const { fold } = require('../businessCatalog/format');
 const { findPersonCandidates, checkedSearchPeople } = require('../personSearch');
 const pulseMap = require('./map');
 const pulseSearch = require('./search');
+const filtersOf = require('./filters');
 
 // Places come from another service, so they get less time. A group that isn't read in time is left out without a word, so
 // our own have long enough for a slow moment; they are usually there in a fifth of it.
@@ -185,15 +186,26 @@ function filterVisibleMapByWords(mapData, topicWords, outsideTime, limit) {
   return collectVisiblePostsFromMap(filtered, outsideTime, limit);
 }
 
-/** Source 3: Posts & Moments in view (with live `mapFor` fallback so brand-new posts match immediately). */
+/** Narrow a `time: 'all'` lite map result in memory to what fits `rule`, avoiding a second DB round-trip. */
+function visibleInTimeRule(mapData, rule) {
+  const marks = (mapData?.marks || []).filter((m) => m.post && filtersOf.postInTime(m.post, rule));
+  const rings = [];
+  for (const ring of mapData?.rings || []) {
+    const kept = (ring.moments || []).filter((m) => filtersOf.momentInTime(m.created_at, true, rule));
+    if (kept.length) rings.push({ ...ring, moments: kept });
+  }
+  return { marks, rings };
+}
+
+/** Source 3: Posts & Moments in view (with lite `mapFor` fallback so brand-new posts match immediately). */
 async function suggestPosts(user, q, box, time, intent, limit = 4) {
   if (!box) return [];
   try {
     if (intent === 'overview') {
-      const mapData = await pulseMap.mapFor(user, box, { time });
+      const mapData = await pulseMap.mapFor(user, box, { time, lite: true });
       const items = collectVisiblePostsFromMap(mapData, false, limit);
       if (items.length || time === 'all') return items;
-      const allData = await pulseMap.mapFor(user, box, { time: 'all' });
+      const allData = await pulseMap.mapFor(user, box, { time: 'all', lite: true });
       return collectVisiblePostsFromMap(allData, true, limit);
     }
     const topicWords = extractTopicWords(q);
@@ -207,11 +219,13 @@ async function suggestPosts(user, q, box, time, intent, limit = 4) {
     }
     const indexed = formatPostPreviews(res.posts, res.moments, outsideTime, limit);
     if (indexed.length) return indexed;
-    // Fallback to live map read so newly created or unindexed posts in view still match immediately.
-    const liveMap = await pulseMap.mapFor(user, box, { time: effectiveTime });
-    const liveHits = filterVisibleMapByWords(liveMap, topicWords, false, limit);
-    if (liveHits.length || effectiveTime === 'all') return liveHits;
-    const allMap = await pulseMap.mapFor(user, box, { time: 'all' });
+    // Fallback to one lite `time: 'all'` read (skipping tickets/guess_spots/stamps/kept) and classify in-time vs
+    // outside-time in memory, so newly created or unindexed posts match immediately without 16+ extra queries.
+    const allMap = await pulseMap.mapFor(user, box, { time: 'all', lite: true });
+    if (effectiveTime === 'all') return filterVisibleMapByWords(allMap, topicWords, false, limit);
+    const rule = pulseMap.ruleFor(effectiveTime, box);
+    const liveHits = filterVisibleMapByWords(visibleInTimeRule(allMap, rule), topicWords, false, limit);
+    if (liveHits.length) return liveHits;
     return filterVisibleMapByWords(allMap, topicWords, true, limit);
   } catch (err) {
     logger.warn('pulse.suggest_posts_failed', { error: err.message });

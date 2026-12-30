@@ -39,16 +39,62 @@ function distanceLabel(distanceM) {
 const GUESS_PAGE = 1000;
 const GUESS_PAGES = 20;
 
+/** Which of these guess-the-spot Moments `viewerId` has already guessed (Set of post ids). */
+async function hasGuessedIds(rows, viewerId) {
+  const ids = (rows || []).filter(isGuess).map((row) => row.id);
+  const guessed = new Set();
+  if (!ids.length || !viewerId) return guessed;
+  const batches = [];
+  for (let at = 0; at < ids.length; at += IDS_PER_READ) batches.push(ids.slice(at, at + IDS_PER_READ));
+  const pages = await Promise.all(batches.map(async (batch) => {
+    const { data, error } = await supabaseAdmin.from('MomentGuess').select('post_id')
+      .eq('user_id', viewerId).in('post_id', batch);
+    if (error) throw new Error(`Failed to load guesses: ${error.message}`);
+    return data || [];
+  }));
+  for (const row of pages.flat()) guessed.add(row.post_id);
+  return guessed;
+}
+
 async function guessesFor(rows, viewerId) {
   const ids = (rows || []).filter(isGuess).map((row) => row.id);
   const out = new Map(ids.map((id) => [id, { count: 0, mine: null }]));
-  for (let at = 0; at < ids.length; at += IDS_PER_READ) {
+  if (!ids.length) return out;
+  const batches = [];
+  for (let at = 0; at < ids.length; at += IDS_PER_READ) batches.push(ids.slice(at, at + IDS_PER_READ));
+  // Prefer SQL aggregation (moment_guess_counts) + a viewer-filtered read; fall back to paginated scan if the RPC
+  // hasn't been deployed yet (zero-downtime rollout).
+  const [rpcResult, minePages] = await Promise.all([
+    typeof supabaseAdmin.rpc === 'function'
+      ? Promise.resolve(supabaseAdmin.rpc('moment_guess_counts', { p_post_ids: ids }))
+      : Promise.resolve({ error: { message: 'rpc unavailable' } }),
+    viewerId
+      ? Promise.all(batches.map((batch) => supabaseAdmin.from('MomentGuess').select('post_id, distance_m')
+        .eq('user_id', viewerId).in('post_id', batch)))
+      : Promise.resolve([]),
+  ]);
+  if (!rpcResult?.error && Array.isArray(rpcResult?.data)) {
+    const mineError = minePages.find((p) => p?.error)?.error;
+    if (mineError) throw new Error(`Failed to load guesses: ${mineError.message}`);
+    for (const row of rpcResult.data) {
+      const entry = out.get(row.post_id);
+      if (entry) entry.count = Number(row.guess_count) || 0;
+    }
+    for (const page of minePages) {
+      for (const guess of page.data || []) {
+        const entry = out.get(guess.post_id);
+        if (entry) entry.mine = { distance_m: guess.distance_m, label: distanceLabel(guess.distance_m) };
+      }
+    }
+    return out;
+  }
+  for (const batch of batches) {
     // A page at a time until all are read: one read answers at most 1,000 rows, so on a busy page guesses went
     // uncounted and a reader's own guess could be missing (their spot then stayed locked after they had guessed).
     const data = [];
     for (let from = 0; from < GUESS_PAGES * GUESS_PAGE; from += GUESS_PAGE) {
       const read = await supabaseAdmin.from('MomentGuess').select('post_id, user_id, distance_m')
-        .in('post_id', ids.slice(at, at + IDS_PER_READ))
+        .in('post_id', batch)
         .order('post_id', { ascending: true }).order('user_id', { ascending: true }).range(from, from + GUESS_PAGE - 1);
       if (read.error) throw new Error(`Failed to load guesses: ${read.error.message}`);
       data.push(...(read.data || []));
@@ -213,13 +259,13 @@ async function dailySpotFor(viewerId, latitude, longitude) {
     store.reportedIds(viewerId),
   ]);
   if (!store.canSee(row, ctx) || reported.has(row.id)) return { daily_spot: null };
-  const guesses = await guessesFor([row], viewerId);
+  const guessed = await hasGuessedIds([row], viewerId);
   return {
     daily_spot: {
       moment_id: row.id,
       town: townKey.startsWith('t:') ? townKey.slice(2) : null,
       day,
-      guessed: Boolean(guesses.get(row.id)?.mine),
+      guessed: guessed.has(row.id),
     },
   };
 }
@@ -266,9 +312,9 @@ async function guessSpotsIn(viewerId, box) {
     const key = townKeyOf(row, point);
     if (key && !towns.has(key)) towns.set(key, dayAt(point.latitude, point.longitude));
   }
-  const [authors, guesses, thumbs, picks] = await Promise.all([
+  const [authors, guessed, thumbs, picks] = await Promise.all([
     store.authorsFor(shown),
-    guessesFor(shown, viewerId),
+    hasGuessedIds(shown, viewerId),
     media.signedLinks(undefined, shown.map((row) => meta(row).media?.thumb_key).filter(Boolean)).catch(() => new Map()),
     Promise.all([...towns].map(async ([key, day]) => (await dailyPick(key, day))?.id || null)),
   ]);
@@ -280,12 +326,12 @@ async function guessSpotsIn(viewerId, box) {
     thumb_url: (meta(row).media?.thumb_key && thumbs.get(meta(row).media.thumb_key)) || null,
     created_at: store.shownAt(row),
     expires_at: store.answeredEnd(row),
-    guessed: Boolean(guesses.get(row.id)?.mine),
+    guessed: guessed.has(row.id),
     daily: daily.has(row.id),
   }));
 }
 
 module.exports = {
-  isGuess, distanceLabel, guessesFor, recordGuess, withoutSpot, SPOT_STAMPS,
+  isGuess, distanceLabel, hasGuessedIds, guessesFor, recordGuess, withoutSpot, SPOT_STAMPS,
   townKeyOf, townKeyAt, dayAt, dailyPick, dailySpotFor, guessSpotsIn, gridKey,
 };

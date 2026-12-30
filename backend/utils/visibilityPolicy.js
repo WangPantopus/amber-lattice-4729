@@ -599,16 +599,28 @@ async function isScopedBlocked(viewerId, targetUserId, scope = 'full') {
  * @param {string[]} userIds
  * @returns {Promise<Set<string>>}
  */
+const BUSINESS_BATCH_SIZE = 100;
+
 async function unpublishedBusinessIds(userIds) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (!ids.length) return new Set();
-  const [accounts, profiles] = await Promise.all([
-    supabaseAdmin.from('User').select('id, account_type').in('id', ids),
-    supabaseAdmin.from('BusinessProfile').select('business_user_id, is_published').in('business_user_id', ids),
-  ]);
-  if (accounts.error) throw accounts.error;
-  if (profiles.error) throw profiles.error;
-  return unpublishedAmong(accounts.data, profiles.data);
+  const batches = [];
+  for (let at = 0; at < ids.length; at += BUSINESS_BATCH_SIZE) {
+    batches.push(ids.slice(at, at + BUSINESS_BATCH_SIZE));
+  }
+  const results = await Promise.all(batches.map((batch) => Promise.all([
+    supabaseAdmin.from('User').select('id, account_type').in('id', batch),
+    supabaseAdmin.from('BusinessProfile').select('business_user_id, is_published').in('business_user_id', batch),
+  ])));
+  const accounts = [];
+  const profiles = [];
+  for (const [acc, prof] of results) {
+    if (acc.error) throw acc.error;
+    if (prof.error) throw prof.error;
+    if (acc.data) accounts.push(...acc.data);
+    if (prof.data) profiles.push(...prof.data);
+  }
+  return unpublishedAmong(accounts, profiles);
 }
 
 /** The same from rows already read: accounts (id, account_type) and business profiles (business_user_id, is_published). */

@@ -132,8 +132,7 @@ const {
   getMuteAndHideFilters,
   applyMuteHideFilters,
   enrichFeedPosts,
-  loadReactionSummaries,
-  loadSignalSummaries,
+  loadReactionAndSignalSummaries,
   reinventedFor,
   attachIdentityAuthors,
   loadIdentityAuthorRows,
@@ -3376,7 +3375,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     // Now that the reader may see the post: the replies, their reaction, save and repost, each reaction emoji's count,
     // the matched businesses' state and the author's names don't depend on each other, so they're read together.
     const blockedIds = await blocked;
-    const [commentRows, viewerRows, authorRows, reactionSummaries, , signalSummaries] = await Promise.all([
+    const [commentRows, viewerRows, authorRows, reactionRead, , isReinvented] = await Promise.all([
       readWholeThread(post, userId, blockedIds),
       Promise.all([
         supabaseAdmin.from('PostLike').select('id, reaction').eq('post_id', id).eq('user_id', userId).single(),
@@ -3384,11 +3383,13 @@ router.get('/:id', optionalAuth, async (req, res) => {
         supabaseAdmin.from('PostShare').select('id').eq('post_id', id).eq('user_id', userId).eq('share_type', 'repost').maybeSingle(),
       ]),
       loadIdentityAuthorRows([post]),
-      loadReactionSummaries([post]),
+      loadReactionAndSignalSummaries([post], Boolean(userId)),
       dropUnpublishedMatches([post]),
       // The five signals (Pulse, reinvented), only for a reader with the switch on.
-      reinventedFor(userId).then((on) => (on ? loadSignalSummaries([post]) : null)),
+      reinventedFor(userId),
     ]);
+    const reactionSummaries = reactionRead.reactions;
+    const signalSummaries = isReinvented ? reactionRead.signals : null;
     const [{ data: userLike }, { data: userSave }, { data: userRepost }] = viewerRows;
 
     // Record unique authenticated views without letting repeated refreshes inflate counts.
@@ -4030,15 +4031,15 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     if (!setsReaction) {
       return res.json({ message: data.liked ? 'Post liked' : 'Post unliked', liked: data.liked, likeCount: data.likeCount });
     }
-    // Each emoji's count after this change, so the apps show it at once. A failed read leaves `reactions` out and the
-    // apps keep what they showed; the next read of the post has it.
-    const summaries = await loadReactionSummaries([{ id, like_count: data.likeCount }]);
-    // With the new Pulse on for this person the answer says the signal and the signals' counts too, whichever way the
-    // reaction was sent (as a Moment's reaction answers): sent as an emoji, it left them out, and the app's signal
-    // counts stayed as they were until the post was read again.
-    if (bySignal || await reinventedFor(userId)) {
+    // Each emoji's count (and signals when `pulse_reinvented` is on) from one RPC read, so the apps show it at once.
+    // A failed read leaves `reactions`/`signals` out and the apps keep what they showed; the next read of the post has it.
+    const includeSignals = bySignal || await reinventedFor(userId);
+    const { reactions: summaries, signals: signalCounts } = await loadReactionAndSignalSummaries(
+      [{ id, like_count: data.likeCount }],
+      includeSignals,
+    );
+    if (includeSignals) {
       // `reaction` and `reactions` stay emoji, as every other answer says them; `signal` and `signals` beside them.
-      const signalCounts = await loadSignalSummaries([{ id, like_count: data.likeCount }]);
       return res.json({
         message: reaction ? 'Reaction saved' : 'Reaction removed',
         liked: Boolean(reaction),

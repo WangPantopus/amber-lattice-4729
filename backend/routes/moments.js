@@ -966,19 +966,17 @@ router.get('/map', async (req, res) => {
         return [];
       })
       : undefined);
-    const [rings, unplaced, heights, float, sky, spots] = await Promise.all([
+    const scheduledRead = store.skyOn(req.user)
+      .then((sky) => (sky ? store.ownScheduledMoments(req.user.id) : null));
+    const [rings, unplaced, heights, float, scheduled, spots] = await Promise.all([
       store.mapRings(req.user.id, box), store.unplacedRings(req.user.id), store.heightsOn(req.user), store.floatOn(req.user),
-      store.skyOn(req.user), guessSpots(),
+      scheduledRead, guessSpots(),
     ]);
     const answer = { rings, unplaced, heights_on: heights, float_on: float };
     if (spots) answer.guess_spots = spots;
     // The Sky (share later): the caller's own Moments waiting for their time, for their own row ("Shares at 6:40 pm"),
     // soonest first. Never anyone else's, never on the map; only while the Sky is on for the caller.
-    if (sky) {
-      answer.scheduled = (await store.ownMoments(req.user.id))
-        .filter((moment) => moment.state === 'scheduled')
-        .sort((a, b) => String(a.share_at).localeCompare(String(b.share_at)));
-    }
+    if (scheduled) answer.scheduled = scheduled;
     if (float) answer.sun = sunPosition((box.south + box.north) / 2, (box.west + box.east) / 2);
     res.json(answer);
   } catch (error) {

@@ -86,22 +86,29 @@ async function openAsks({ box = null, ids = null, pad = PAD }) {
   return data || [];
 }
 
+const EYES_ID_BATCH = 100;
+
 async function answerCounts(askIds) {
   const counts = new Map(askIds.map((id) => [id, 0]));
   if (!askIds.length) return counts;
-  // A page of 1,000 at a time (oldest first), up to MAX_COUNTED: one read stops at the database's row cap (1,000)
-  // whatever it asks for, so the counts came out low.
-  const data = [];
-  for (let from = 0; from < MAX_COUNTED; from += ROWS_PER_READ) {
-    const { data: page, error } = await supabaseAdmin.from('Post')
-      .select('eyes_on_for:post_metadata->moment->>eyes_on_for, seal:post_metadata->moment->seal, guess:post_metadata->moment->guess, state:post_metadata->moment->>state, share_at:post_metadata->moment->>share_at, story_expires_at, audience, moderation_state, archived_at')
-      .eq('is_story', true).in('post_metadata->moment->>eyes_on_for', askIds).is('archived_at', null).eq('moderation_state', 'live')
-      .order('created_at', { ascending: true }).order('id', { ascending: true })
-      .range(from, Math.min(from + ROWS_PER_READ, MAX_COUNTED) - 1);
-    if (error) throw new Error(`Failed to count answers: ${error.message}`);
-    data.push(...(page || []));
-    if ((page || []).length < ROWS_PER_READ) break;
-  }
+  const batches = [];
+  for (let at = 0; at < askIds.length; at += EYES_ID_BATCH) batches.push(askIds.slice(at, at + EYES_ID_BATCH));
+  // Batch askIds by 100 to avoid HTTP 414 on dense Studio boxes, paginating each batch up to MAX_COUNTED.
+  const perBatch = await Promise.all(batches.map(async (batch) => {
+    const rows = [];
+    for (let from = 0; from < MAX_COUNTED; from += ROWS_PER_READ) {
+      const { data: page, error } = await supabaseAdmin.from('Post')
+        .select('eyes_on_for:post_metadata->moment->>eyes_on_for, seal:post_metadata->moment->seal, guess:post_metadata->moment->guess, state:post_metadata->moment->>state, share_at:post_metadata->moment->>share_at, story_expires_at, audience, moderation_state, archived_at')
+        .eq('is_story', true).in('post_metadata->moment->>eyes_on_for', batch).is('archived_at', null).eq('moderation_state', 'live')
+        .order('created_at', { ascending: true }).order('id', { ascending: true })
+        .range(from, Math.min(from + ROWS_PER_READ, MAX_COUNTED) - 1);
+      if (error) throw new Error(`Failed to count answers: ${error.message}`);
+      rows.push(...(page || []));
+      if ((page || []).length < ROWS_PER_READ) break;
+    }
+    return rows;
+  }));
+  const data = perBatch.flat();
   // eslint-disable-next-line global-require
   const { isSealed } = require('./seal');
   // eslint-disable-next-line global-require

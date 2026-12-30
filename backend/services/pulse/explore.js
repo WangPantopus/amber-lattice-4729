@@ -115,19 +115,30 @@ async function postCandidates(viewerId) {
 
 /** How many different people (not the author) gave each one a reaction or a signal in the last 24 hours. */
 async function peopleWhoMarked(items) {
-  const counts = new Map();
+  const ids = [...new Set(items.map((item) => item.id))];
+  if (!ids.length) return new Map();
   const since = new Date(Date.now() - DAY_MS).toISOString();
-  const ids = items.map((item) => item.id);
-  const authors = new Map(items.map((item) => [item.id, item.authorId]));
-  for (let i = 0; i < ids.length; i += IDS_PER_READ) {
-    const { data, error } = await supabaseAdmin.from('PostLike').select('post_id, user_id')
-      .in('post_id', ids.slice(i, i + IDS_PER_READ)).gte('created_at', since).limit(10000);
-    if (error) throw new Error(`Failed to count Explore's marks: ${error.message}`);
-    for (const like of data || []) {
-      if (String(like.user_id) === authors.get(like.post_id)) continue;
-      if (!counts.has(like.post_id)) counts.set(like.post_id, new Set());
-      counts.get(like.post_id).add(String(like.user_id));
+  // Prefer SQL aggregation (explore_recent_mark_counts); fall back to parallel batched reads during rollout.
+  if (typeof supabaseAdmin.rpc === 'function') {
+    const { data, error } = await supabaseAdmin.rpc('explore_recent_mark_counts', { p_post_ids: ids, p_since: since });
+    if (!error && Array.isArray(data)) {
+      return new Map(data.map((row) => [row.post_id, Number(row.marker_count) || 0]));
     }
+  }
+  const counts = new Map();
+  const authors = new Map(items.map((item) => [item.id, item.authorId]));
+  const batches = [];
+  for (let i = 0; i < ids.length; i += IDS_PER_READ) batches.push(ids.slice(i, i + IDS_PER_READ));
+  const pages = await Promise.all(batches.map(async (batch) => {
+    const { data, error } = await supabaseAdmin.from('PostLike').select('post_id, user_id')
+      .in('post_id', batch).gte('created_at', since).limit(10000);
+    if (error) throw new Error(`Failed to count Explore's marks: ${error.message}`);
+    return data || [];
+  }));
+  for (const like of pages.flat()) {
+    if (String(like.user_id) === authors.get(like.post_id)) continue;
+    if (!counts.has(like.post_id)) counts.set(like.post_id, new Set());
+    counts.get(like.post_id).add(String(like.user_id));
   }
   return new Map([...counts].map(([id, people]) => [id, people.size]));
 }
@@ -219,18 +230,18 @@ function pickedWhy(count) {
 /** GET /api/reinvented/explore for `userId` (CONTRACT 6f). */
 async function exploreFor(userId, { latitude = null, longitude = null, cursor: cursorText = null } = {}) {
   const cursor = decodeCursor(cursorText);
-  const [moments_, posts, place, followed] = await Promise.all([
+  const [moments_, posts, readerTown, followed] = await Promise.all([
     candidates(userId),
     postCandidates(userId).catch((error) => {
       logger.warn('reinvented.explore_posts_failed', { error: error.message });
       return [];
     }),
-    list.readerPlace(userId, latitude, longitude),
+    list.readerPlace(userId, latitude, longitude)
+      .then((place) => (place ? momentGuess.townKeyAt(place.latitude, place.longitude) : null)),
     // Places the reader follows (CONTRACT 9c); a read that fails only leaves them out.
     places.placesOf(userId),
   ]);
   const all = [...moments_, ...posts];
-  const readerTown = place ? await momentGuess.townKeyAt(place.latitude, place.longitude) : null;
   const elsewhere = all.filter((item) => item.townKey !== readerTown);
   // A later page leaves out what the first page held above the newest ones, as the cursor carries it; worked out again
   // here, the picks of now differ from the page the reader saw (one marked since was never sent, one unmarked came twice).

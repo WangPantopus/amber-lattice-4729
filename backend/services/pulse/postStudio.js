@@ -231,13 +231,13 @@ function shownOf(studio) {
   return momentStamps.shownStamps(studio, { atHome: Boolean(guard.at_home), penName: Boolean(guard.pen_name), placed: guard.placed !== false });
 }
 
-/** The shown stamps of each of these posts that the Studio made (6d), by post id; one read for the page. */
+/** The shown stamps of each of these posts that the Studio made (6d), by post id; batched for large pages. */
 async function stampsFor(posts) {
   const ids = [...new Set((posts || []).map((post) => post?.id).filter(Boolean))];
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('PostStudio').select('post_id, studio').in('post_id', ids);
-  if (error) throw new Error(`Failed to load the posts' stamps: ${error.message}`);
-  return new Map((data || []).map((row) => [row.post_id, shownOf(row.studio)]));
+  const data = await store.readInBatches(ids, (batch) => supabaseAdmin.from('PostStudio')
+    .select('post_id, studio').in('post_id', batch), "the posts' stamps");
+  return new Map(data.map((row) => [row.post_id, shownOf(row.studio)]));
 }
 
 /**
@@ -255,6 +255,7 @@ const BOX_ROWS = 1000;
 async function partsInBox({ south, west, north, east }) {
   const pad = 0.03;
   const { data, error } = await supabaseAdmin.from('PostStudio').select('post_id, studio, post:Post!inner(latitude, longitude)')
+    .is('post.archived_at', null).eq('post.moderation_state', 'live')
     .gte('post.latitude', south - pad).lte('post.latitude', north + pad)
     .gte('post.longitude', west - pad).lte('post.longitude', east + pad)
     .limit(BOX_ROWS);
@@ -275,12 +276,12 @@ async function partsByPeople(userIds) {
   if (!people.length || people.length > 300) return null;
   // Asked from their posts, which are found by who wrote them: asked from the Studio's side, every Studio post there is was
   // looked up to see whose it was.
-  const { data, error } = await supabaseAdmin.from('Post').select('id, studio:PostStudio!inner(studio)')
-    .in('user_id', people).order('created_at', { ascending: false }).limit(BOX_ROWS);
-  if (error) throw new Error(`Failed to load the posts' Studio parts: ${error.message}`);
-  if ((data || []).length >= BOX_ROWS) return null;
+  const data = await store.readInBatches(people, (batch) => supabaseAdmin.from('Post').select('id, studio:PostStudio!inner(studio)')
+    .in('user_id', batch).is('archived_at', null).eq('moderation_state', 'live')
+    .order('created_at', { ascending: false }).limit(BOX_ROWS), "the posts' Studio parts");
+  if (data.length >= BOX_ROWS) return null;
   const set = new Set(people);
-  return finishParts((data || []).map((row) => ({ post_id: row.id, studio: row.studio?.studio })), (post) => set.has(String(post?.user_id)));
+  return finishParts(data.map((row) => ({ post_id: row.id, studio: row.studio?.studio })), (post) => set.has(String(post?.user_id)));
 }
 
 async function finishParts(data, covered) {
@@ -304,22 +305,22 @@ async function readerParts(posts, viewerId, { inBox = null, recentPasses = null 
   // A page post the early read could not cover (a repost of someone else's post, a post with no point) is read by id.
   const uncovered = boxed ? (posts || []).filter((post) => post?.id && !boxed.covered(post)).map((post) => post.id) : [];
   if (boxed && uncovered.length) {
-    const [extra, extraAnswers] = await Promise.all([
-      supabaseAdmin.from('PostStudio').select('post_id, studio').in('post_id', uncovered),
+    const [extraData, extraAnswers] = await Promise.all([
+      store.readInBatches(uncovered, (batch) => supabaseAdmin.from('PostStudio')
+        .select('post_id, studio').in('post_id', batch), "the posts' stamps").catch(() => null),
       play.answersOn(uncovered).catch(() => null),
     ]);
-    if (extra.error || !extraAnswers) boxed = null;
-    else boxed = { ...boxed, rows: [...boxed.rows, ...(extra.data || [])], answers: new Map([...boxed.answers, ...extraAnswers]) };
+    if (!extraData || !extraAnswers) boxed = null;
+    else boxed = { ...boxed, rows: [...boxed.rows, ...extraData], answers: new Map([...boxed.answers, ...extraAnswers]) };
   }
   const wanted = new Set(ids);
-  const [{ data, error }, answers] = boxed
-    ? [{ data: boxed.rows.filter((row) => wanted.has(row.post_id)), error: null }, boxed.answers]
+  const [rows, answers] = boxed
+    ? [boxed.rows.filter((row) => wanted.has(row.post_id)), boxed.answers]
     : await Promise.all([
-      supabaseAdmin.from('PostStudio').select('post_id, studio').in('post_id', ids),
+      store.readInBatches(ids, (batch) => supabaseAdmin.from('PostStudio')
+        .select('post_id, studio').in('post_id', batch), "the posts' stamps"),
       play.answersOn(ids).catch(() => null),
     ]);
-  if (error) throw new Error(`Failed to load the posts' stamps: ${error.message}`);
-  const rows = data || [];
   const stamps = new Map(rows.map((row) => [row.post_id, shownOf(row.studio)]));
   const dots = new Map(rows.map((row) => [row.post_id, play.dotsFor(row.studio?.dots, row.studio?.cards)]));
   const byId = new Map((posts || []).map((post) => [post.id, post]));
@@ -353,6 +354,7 @@ async function readerParts(posts, viewerId, { inBox = null, recentPasses = null 
 async function stampsInBox({ south, west, north, east }) {
   const pad = 0.02;
   const { data, error } = await supabaseAdmin.from('PostStudio').select('post_id, studio, post:Post!inner(latitude, longitude)')
+    .is('post.archived_at', null).eq('post.moderation_state', 'live')
     .gte('post.latitude', south - pad).lte('post.latitude', north + pad)
     .gte('post.longitude', west - pad).lte('post.longitude', east + pad)
     // The newest first: with no order, a box holding more than 1,000 Studio posts gave back any 1,000 of them, and a
