@@ -33,6 +33,7 @@ const extras = require('./extras');
 const stops = require('./stops');
 const paidRoutes = require('./paidRoutes');
 const pilot = require('./pilot');
+const late = require('./late');
 const cases = require('./cases');
 const links = require('./links');
 const asks = require('./asks');
@@ -252,7 +253,7 @@ async function householdPage(booking, given = null) {
       eta_text: booking.status === 'on_the_way' && booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : null },
     address: booking.address_line ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip,
       latitude: booking.latitude, longitude: booking.longitude } : null,
-    asks: [askDate.view(booking, day, 'household', { crewName }), ...asks.view(booking, day, 'household', { crewName })].filter(Boolean), can_ask_date: await paidRoutes.mayMove() ? askDate.canAsk(booking, day) : null, address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
+    asks: [late.view(booking, day, 'household', { crewName }), askDate.view(booking, day, 'household', { crewName }), ...asks.view(booking, day, 'household', { crewName })].filter(Boolean), can_ask_date: await paidRoutes.mayMove() ? askDate.canAsk(booking, day) : null, address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     steps: rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName), walk_up: walking,
@@ -260,7 +261,7 @@ async function householdPage(booking, given = null) {
       consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.held(booking) ? `${rules.formatMoney(rules.dueCents(booking))} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
-    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} again before the new date.` } : null,
+    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.` } : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
     work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.status === 'done' && booking.charge_due_at && !again.chargesItself(booking) ? null : booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
     stop: stops.householdView(booking, day), existing_damage: await stops.damageView(booking),
@@ -410,7 +411,8 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
   return {
     id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit }),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
-    asks: works ? [askDate.view(booking, day, 'crew'), ...asks.view(booking, day, 'crew', { canEdit: reader.canEdit })].filter(Boolean) : [],
+    agreed_until: rules.hhmm(booking.window_end), agreed_until_text: `until ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_end, day.timezone).toUTC().toISO(), day.timezone)}`,
+    asks: works ? [late.view(booking, day, 'crew'), askDate.view(booking, day, 'crew'), ...asks.view(booking, day, 'crew', { canEdit: reader.canEdit })].filter(Boolean) : [],
     details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
     on_day: reader.onRoute ? stops.onDay(booking, day) : null, stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
@@ -421,6 +423,10 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
   };
 }
 
+/** Home A, Home B … as the crew's day calls them: Map of booking id → label. */
+const labelsOf = async (day) => new Map((await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !rules.asking(b)).map((b, index) => [String(b.id), `Home ${letter(index)}`]));
+/** For the form of a crew that takes part, or null; a page never waits in vain for it. */
+const weeksTaken = async (businessUserId, dayId = null) => (pilot.takesPart(businessUserId) ? require('./pilotWeek').takenWeeks(dayId).catch(() => null) : null);
 const byRoute = (a, b) => (a.route_position ?? 1e6) - (b.route_position ?? 1e6) || String(a.created_at).localeCompare(String(b.created_at));
 
 async function accessFor(day, userId) {
@@ -474,12 +480,12 @@ async function crewDay(dayId, userId) {
     routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
-    can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && paid.open && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
-      // Rain moves a day only to the rain date it has (./pilot.js); one home by itself can always be offered another day.
-      move: reader.canEdit && Boolean(day.confirmed_at) && Boolean(day.pilot?.rain_date) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
+    can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && pilot.mayOpen(routes, day) && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
+      // In the pilot rain moves a day only to the rain date it has (./pilot.js); one home by itself can always be offered another day.
+      move: reader.canEdit && Boolean(day.confirmed_at) && (!pilot.binds(day) || Boolean(day.pilot?.rain_date)) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
-    cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: pilot.view(day.business_user_id), rain_check: reader.canEdit ? await rainCheck(day) : null,
-    past_customers: reader.canEdit ? await hearAgain.count(day) : 0,
+    cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: { ...pilot.view(day.business_user_id, day), ...(reader.canEdit && !['done', 'cancelled'].includes(day.status) ? { weeks_taken: await weeksTaken(day.business_user_id, day.id) } : {}) }, running_late: reader.canEdit || reader.onRoute ? late.preview(day, rows) : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
+    past_customers: reader.canEdit && paid.open ? await hearAgain.count(day) : 0,
     invitations_opened: count || 0,
   };
 }
@@ -508,7 +514,7 @@ async function crewList(businessUserId, userId) {
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
   const [requests, prices, templates] = canEdit ? await Promise.all([asks.waitingFor(businessUserId), days.usualPrices(businessUserId), days.templatesOf(businessUserId, userId)]) : [[], [], []];
   return {
-    can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: pilot.view(businessUserId), readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
+    can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
     requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
@@ -529,4 +535,4 @@ async function crewHomePage(bookingId, userId) {
     thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: reader.canEdit ? share?.net_cents ?? null : null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
 
-module.exports = { offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome };
+module.exports = { labelsOf, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome };

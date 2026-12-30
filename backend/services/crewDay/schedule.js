@@ -88,8 +88,9 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('quotes_expired', await read(homes().eq('status', 'price_offered').lte('quote_expires_at', at), 'expired_quotes'), endFor('quote_expired', (q) => q.eq('status', 'price_offered').lte('quote_expires_at', at)));
   // Another day that a home asked for: nobody answered in time, and the visit stands.
   await step('date_asks_ended', (await read(homes().eq('status', 'booked').in('proposal->date_ask->>state', ['open', 'offered']), 'date_asks')).filter((b) => Date.parse(b.proposal.date_ask.due_at) <= now.getTime()), (b, day) => require('./askDate').endUnanswered(b, day));
+  await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
-    (b, day) => endFor('no_new_date', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
+    (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
   await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b)),
     async (b, day) => {
       const after = await money.checkCard(b.id); // the bank may have said yes with nobody told
@@ -182,6 +183,9 @@ async function runDeadlines({ now = new Date() } = {}) {
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;
     return endFor('missed')(b, day);
   });
+
+  // Saturdays of the pilot nobody accepted by Friday noon.
+  result.saturdays_off = await require('./duty').run(now).catch((err) => { logger.warn('crewDay.saturdays_later', { error: err.message }); return 0; });
 
   // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
   result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });

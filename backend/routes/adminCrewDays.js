@@ -21,6 +21,7 @@ const payouts = require('../services/crewDay/payouts');
 const alarms = require('../services/crewDay/alarms');
 const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
+const duty = require('../services/crewDay/duty');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -58,6 +59,8 @@ router.post('/:id/review', answer('admin_review', async (req) => {
   await days.review(req.params.id, req.user.id, { approve: req.body?.approve === true, note: req.body?.note });
   return admin.detail(req.params.id, req.user.id);
 }));
+// Who at Pantopus is on duty for a Saturday of the pilot.
+router.post('/:id/duty', answer('admin_duty', async (req) => { const day = await duty.act(req.params.id, req.user.id, req.body || {}); return { duty: await duty.forDay(day) }; }));
 router.post('/:id/cancel', answer('admin_cancel', async (req) => {
   await changes.cancelDay(req.params.id, req.user.id, { reason: req.body?.reason, byOperator: true });
   return admin.detail(req.params.id, req.user.id);

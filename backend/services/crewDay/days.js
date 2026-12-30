@@ -388,11 +388,13 @@ async function update(day, fields, statuses = [day.status]) {
   return data;
 }
 
+const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
 async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
+  if (pilot.takesPart(day.business_user_id)) await require('./duty').must(day, day.service_date, 'crew', 'open');
   pilot.mustTake('crew', day);
   await require('./alarms').mustBeTested();
   parseForm({}, day); // still ahead, with booking open long enough
@@ -404,9 +406,15 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
     await notices.reviewNeeded(waiting, { businessName: ready.facts?.name }).catch(() => {});
     return waiting;
   }
+  const first = await week().whyNotFirst(day.service_date, day.id);
+  if (first) throw new CrewDayError(409, 'PILOT_FIRST', first, { field: 'service_date' });
   const guaranteed = day.commitment === 'guaranteed';
-  const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(day), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
-    price_options: await withUsualPrices(day.business_user_id, day.price_options) });
+  const giveBack = await week().take(day);
+  // Read again: somebody may have accepted a Saturday, or given it up, since.
+  const newest = await store.getDay(day.id);
+  if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.DUTY_TEXT.open); }
+  const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(newest), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
+    price_options: await withUsualPrices(day.business_user_id, day.price_options) }).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
   return opened;
@@ -612,10 +620,13 @@ async function removeTemplate(businessUserId, userId, service) {
  * GET /business/:id/jobs?date=: what the crew already has on a date, as hours, to work out the time left. Its own
  * calendar only: no customer's name or address is in the answer, and none of it is ever shown on an invitation.
  */
-async function jobsOn(businessUserId, userId, date) {
+async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null } = {}) {
   if (!(await crewAccess(businessUserId, userId, 'profile.edit')).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that business.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !DateTime.fromISO(date).isValid) throw invalid('Pick the date.', 'date');
-  return jobsFor(businessUserId, date);
+  if (rainFor && (!/^\d{4}-\d{2}-\d{2}$/.test(String(rainFor)) || !DateTime.fromISO(rainFor).isValid)) throw invalid('Pick the date.', 'rain_for');
+  const day = dayId ? await store.getDay(String(dayId), { kind: 'offer' }).catch(() => null) : null;
+  const own = day && String(day.business_user_id) === String(businessUserId) ? day : null;
+  return { ...await jobsFor(businessUserId, date), pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
 }
 
 /** Visits away from their day's own date, as jobs: homes of one day that share a time are one job. */
