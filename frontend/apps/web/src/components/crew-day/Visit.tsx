@@ -106,7 +106,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     // After the bank's own page the word to us never arrived, and the visit still asks: the word goes once more, under a number of its own.
     const { booking } = heard;
     if (tap.way !== 'card-check' || heard.try?.outcome !== 'void' || !heard.try.again || (booking.pay?.with !== 'pay' && !booking.actions.some((action) => ['fix_card', 'approve_extra'].includes(action.key)))) return { tap, heard };
-    const next = doubt.current?.tap.id === tap.id ? noteTap(booking, who, 'card-check', tap.about) : null;
+    const next = doubt.current?.tap.id === tap.id && lostTap(id, who)?.id === tap.id ? noteTap(booking, who, 'card-check', tap.about) : null;
     if (!next) return { tap, heard };
     setDoubt({ tap: next, text: null });
     try { return { tap: next, heard: await crewDays.checkCard(id, who, next.id) }; } catch (error) {
