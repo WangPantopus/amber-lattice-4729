@@ -98,6 +98,27 @@ async function feeBasisFor({ businessUserId, customerUserId, gigId = null, disco
   return !taskError && task ? 'pantopus' : 'own';
 }
 
+// A deposit and its balance are one sale. Only scheduling can identify that
+// deposit. A missing piece of its price must never turn into a fresh sale.
+function paymentCheckFailed() {
+  return Object.assign(new Error("We couldn't check this payment. Please try again in a moment."), {
+    statusCode: 503, code: 'PAYMENT_CHECK_FAILED',
+  });
+}
+
+function bookingBasis(soldType, basis) {
+  if (soldType == null && basis == null) return null;
+  if (soldType !== 'booking' || !['own', 'pantopus'].includes(basis)) throw paymentCheckFailed();
+  return basis;
+}
+
+// Scheduling checks the first line against the remaining price. A caller on
+// the old contract cannot confirm that price or the source of the deposit.
+function bookingBillBasis(bill) {
+  if (!Number.isSafeInteger(bill?.balanceCents) || bill.balanceCents <= 0) throw paymentCheckFailed();
+  return bookingBasis(bill.soldType, bill.basis);
+}
+
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
 async function payoutAccountReady(businessUserId) {
   const { data, error } = await supabaseAdmin.from('StripeAccount')
@@ -207,5 +228,5 @@ async function readByIds(ids, read, size = 100) {
 
 module.exports = {
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, paymentCheckFailed, bookingBasis, bookingBillBasis,
 };

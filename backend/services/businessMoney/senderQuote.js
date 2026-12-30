@@ -32,20 +32,21 @@ function line(key, label, cents, { negative = false } = {}) {
 /**
  * The quote for a sale of `amountCents` (before tax) with `taxCents` of pass-through tax, received by `payeeUserId`
  * (the business, or the person asking). `person` for a person's request; `payLink` for a link anyone can pay, which is
- * priced as the link's payment is (payLinks). Throws on a pricing error.
+ * priced as the link's payment is unless it collects a booking deposit's balance. Throws on a pricing error.
  */
-async function senderQuote({ payeeUserId, amountCents, taxCents = 0, basis = 'own', person = false, payLink = false }) {
-  const priced = await stripeService().priceSale({ businessUserId: payeeUserId, soldType: payLink ? 'pay_link' : 'invoice', amountCents, basis, taxCents });
+async function senderQuote({ payeeUserId, amountCents, taxCents = 0, basis = 'own', person = false, payLink = false, soldType }) {
+  const sale = soldType ?? (payLink ? 'pay_link' : 'invoice');
+  const priced = await stripeService().priceSale({ businessUserId: payeeUserId, soldType: sale, amountCents, basis, taxCents });
   const pct = Number(priced.feePct);
   const pctText = `${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`;
   const cardFee = priced.cardFeeBorneBy === 'business' ? priced.businessCardFeeCents : 0;
   let reason;
   if (person) reason = `Pantopus keeps ${pctText}`;
-  else if (payLink && pct > 0) reason = `Payment link: ${pctText}`;
+  else if (sale === 'pay_link' && pct > 0) reason = `Payment link: ${pctText}`;
   else if (priced.feeBasis === 'own') reason = pct === 0 ? 'Founding business, first year: 0%' : `Your own customer: ${pctText}`;
   else reason = `A customer Pantopus brought: ${pctText}`;
   const keepsLabel = person ? `Pantopus keeps (${pctText})`
-    : payLink && pct > 0 ? `Pantopus keeps (payment link, ${pctText})`
+    : sale === 'pay_link' && pct > 0 ? `Pantopus keeps (payment link, ${pctText})`
     : priced.feeBasis === 'own' ? (pct === 0 ? 'Pantopus keeps (founding year, 0%)' : `Pantopus keeps (your own customer, ${pctText})`)
       : `Pantopus keeps (a customer Pantopus brought, ${pctText})`;
   const lines = [

@@ -122,13 +122,14 @@ async function checkedTipsAndTax(businessId, { tipsOn = false, taxCents: tax = 0
 
 /**
  * Pantopus's fee the business would pay on a sale of `subtotal` (before a tip; the payment fixes it), for the send
- * screen and the invoice row. Never fails the send: a fee that can't be priced shows as 0 until the payment.
+ * screen and the invoice row. A deposit balance needs its actual booking estimate before sending.
  */
 async function feeEstimate(businessId, soldType, basis, subtotal, taxCents) {
   try {
     const priced = await stripeService.priceSale({ businessUserId: businessId, soldType, amountCents: subtotal, basis, taxCents });
     return priced.platformFeeCents;
   } catch (err) {
+    if (soldType === 'booking') throw shared.paymentCheckFailed();
     logger.warn('Invoice fee estimate skipped', { businessId, error: err.message });
     return 0;
   }
@@ -280,6 +281,7 @@ function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
  *
  * @param {object} opts
  * @param {'pantopus'|'own'|null} [opts.basis]  who brought the customer, when the caller already knows
+ * @param {'booking'} [opts.soldType]  only for a bill with a verified booking deposit
  * @param {object} [opts.columns]  more of the row, e.g. what it is the bill of
  * @param {boolean} [opts.agreed]  the customer accepted the job this bills (see mayBeSentTo)
  * @param {(invoice: object) => Promise<void>} [opts.onMade]  runs once the row is saved, before anyone hears of it; when
@@ -289,7 +291,7 @@ function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
 async function sendInvoice({
   businessId, actorId: userId, recipientId: recipient_user_id, gigId: gig_id = null, lineItems: line_items, dueDate: due_date = null,
   memo = null, clientRequestId: client_request_id = null, tipsOn: wantsTips = false, taxCents: wantsTax = 0,
-  basis: knownBasis = null, columns = {}, agreed = false, onMade = null, bookedAt = null,
+  basis: knownBasis = null, soldType = null, columns = {}, agreed = false, onMade = null, bookedAt = null,
 }) {
   const recipient = await readRecipient(recipient_user_id);
   if (!recipient) throw fail(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
@@ -350,8 +352,9 @@ async function sendInvoice({
   }
 
   // The fee comes out of the business's share; the customer pays the subtotal and its tax (and a tip, if they add one).
-  const basis = knownBasis || await shared.feeBasisFor({ businessUserId: businessId, customerUserId: recipient_user_id, gigId: gig_id });
-  const fee_cents = await feeEstimate(businessId, 'invoice', basis, subtotal_cents, taxCents);
+  const basis = soldType != null ? shared.bookingBasis(soldType, knownBasis)
+    : knownBasis || await shared.feeBasisFor({ businessUserId: businessId, customerUserId: recipient_user_id, gigId: gig_id });
+  const fee_cents = await feeEstimate(businessId, soldType ?? 'invoice', basis, subtotal_cents, taxCents);
   const invoiceRow = {
     business_user_id: businessId,
     recipient_user_id,
