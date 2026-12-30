@@ -20,10 +20,11 @@ type Before = { quantity: number; optionIds: string[]; note: string };
 /** An item on its way into the bag: its options, how many, and a note for the counter. `body` scrolls; `button` stays in view. */
 function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { choices: ReactNode; note: ReactNode; button: ReactNode; chosen: string[]; ready: boolean; showMissing: () => void } {
   const groups = item.modifiers ?? [];
-  // A group that has to be chosen from, with only one way to choose it, is chosen. So is what was chosen before and is still there.
+  // A group that has to be chosen from, with only one way left to choose it, is chosen. So is what was chosen before and is still there.
   const [chosen, setChosen] = useState<string[]>(() => groups.flatMap((group) => {
-    const kept = group.options.filter((option) => before?.optionIds.includes(option.id)).slice(0, Math.max(1, group.max_select)).map((option) => option.id);
-    return kept.length || !group.required || group.options.length !== 1 ? kept : [group.options[0].id];
+    const left = group.options.filter((option) => !option.sold_out);
+    const kept = left.filter((option) => before?.optionIds.includes(option.id)).slice(0, Math.max(1, group.max_select)).map((option) => option.id);
+    return kept.length || !group.required || left.length !== 1 ? kept : [left[0].id];
   }));
   const [quantity, setQuantity] = useState(before?.quantity ?? 1);
   const [note, setNote] = useState(before?.note ?? '');
@@ -59,7 +60,7 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { cho
               {group.options.map((option) => {
                 const on = chosen.includes(option.id);
                 return (
-                  <button key={option.id} type="button" role={many ? 'checkbox' : 'radio'} aria-checked={on} disabled={!on && full} onClick={() => pick(group, option.id)}
+                  <button key={option.id} type="button" role={many ? 'checkbox' : 'radio'} aria-checked={on} disabled={option.sold_out || (!on && full)} onClick={() => pick(group, option.id)}
                     className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm disabled:opacity-50 ${
                       on ? 'border-violet-600 bg-violet-50 text-app-text' : 'border-app-border text-app-text hover:bg-app-hover'}`}>
                     <span className="flex items-center gap-2.5">
@@ -68,7 +69,7 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { cho
                       </span>
                       {option.name}
                     </span>
-                    <span className="shrink-0 text-app-text-secondary">{option.price_delta_cents ? `+${formatCents(option.price_delta_cents)}` : 'Included'}</span>
+                    <span className="shrink-0 text-app-text-secondary">{option.sold_out ? 'Sold out' : option.price_delta_cents ? `+${formatCents(option.price_delta_cents)}` : 'Included'}</span>
                   </button>
                 );
               })}
