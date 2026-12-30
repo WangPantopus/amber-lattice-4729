@@ -182,16 +182,23 @@ function orderKeys(bring) {
 /**
  * Each way of getting this bag, with its whole price, whichever one is asked for: [{ mode, available, total_cents, total_text, tax_known, reason }].
  * Null while the shop doesn't bring orders: then there is nothing to choose, and nothing says that there could be. A total whose tax isn't
- * known is without it (tax_known false). An address or a time that is still missing is no reason.
+ * known is without it (tax_known false). An address or a time that is still missing is no reason. For delivery also what hangs on the bag alone:
+ * what is missing to the smallest order, and what in it can't be brought.
+ * A coupon comes off a pickup and not off a delivery (pricing.couponFor), whichever of the two is asked for. `pickupCouponCents`: what it takes
+ * off the pickup, where the delivery is asked for.
  */
-function options({ ctx, priced }) {
+function options({ ctx, priced, pickupCouponCents = 0 }) {
   if (!isOpen(ctx)) return null;
   const { lines, saleCents, tipCents, bring = null } = priced;
+  const pickupSale = saleCents - (bring ? pickupCouponCents : 0);
+  const broughtSale = saleCents + (!bring && priced.coupon?.applied ? priced.coupon.discountCents : 0);
+  const way = wayOf(ctx);
   const one = (mode, reason, total, taxKnown) => ({ mode, available: reason === null, total_cents: total, total_text: shared.money(total), tax_known: taxKnown, reason });
-  const price = bring?.price || fulfillment.priceWay({ mode: MODE, way: wayOf(ctx), lines, saleCents, taxCents: 0, tipCents });
+  const price = bring?.price || fulfillment.priceWay({ mode: MODE, way, lines, saleCents: broughtSale, taxCents: 0, tipCents });
   return [
-    one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', saleCents + Math.round((saleCents * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
-    one(MODE, bring ? bring.refusal?.details.reason || null : price.reason, price.total_cents + (bring?.taxCents || 0), Boolean(bring?.taxKnown)),
+    one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', pickupSale + Math.round((pickupSale * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
+    { ...one(MODE, bring ? bring.refusal?.details.reason || null : price.reason, price.total_cents + (bring?.taxCents || 0), Boolean(bring?.taxKnown)),
+      min_order_cents: way.minOrderCents, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids },
   ];
 }
 

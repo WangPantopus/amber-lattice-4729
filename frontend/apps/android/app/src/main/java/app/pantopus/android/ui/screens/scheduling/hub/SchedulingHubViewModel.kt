@@ -650,7 +650,7 @@ class SchedulingHubViewModel
             }
             (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
-                rows += oneOffLinkRow(owner)
+                rows += bookingLinkRows(owner, eventTypes)
                 rows +=
                     HubManageItem(
                         id = "settings",
@@ -823,3 +823,22 @@ private data class HubFetchData(
     /** Member user-id → display name for cross-owner host attribution (empty on personal hubs). */
     val memberNames: Map<String, String>,
 )
+
+private fun bookingLinkRows(
+    owner: SchedulingOwner,
+    eventTypes: List<EventTypeDto>,
+): List<HubManageItem> =
+    buildList {
+        if (owner is SchedulingOwner.Personal && eventTypes.any { it.isActive == true && (it.defaultDuration ?: 0) > 0 }) {
+            add(
+                HubManageItem(
+                    id = "recurringSetup",
+                    icon = PantopusIcon.ArrowsRepeat,
+                    label = "Plan repeat visits",
+                    value = null,
+                    route = SchedulingRoutes.RECURRING_SETUP,
+                ),
+            )
+        }
+        add(oneOffLinkRow(owner))
+    }

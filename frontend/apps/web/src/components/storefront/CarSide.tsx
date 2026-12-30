@@ -50,6 +50,12 @@ export default function CarSide({ order, guest, onOrder, onStale }: {
     pressed.current = false;
     (changing ? field.current : title.current)?.focus();
   }, [here, changing]);
+  // Only the answer got lost: the next read says that the shop has it, so what went wrong isn't said any more.
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    setProblem(null);
+    if (side?.word && side.word === sent.current) setChanging(false);
+  }, [side?.here_at, side?.word]);
   if (!side) return null;
   const shop = order.business.name;
 
@@ -72,6 +78,7 @@ export default function CarSide({ order, guest, onOrder, onStale }: {
   };
   const say = () => {
     if (word.trim().length < 2) { setProblem('Say what they should look for, like “Blue Subaru, by the door”.'); field.current?.focus(); return; }
+    sent.current = word.trim().replace(/\s+/g, ' ');
     void run(() => storefrontOrders.sayHere(order.id, word.trim(), guest?.token, guest?.proof));
   };
 

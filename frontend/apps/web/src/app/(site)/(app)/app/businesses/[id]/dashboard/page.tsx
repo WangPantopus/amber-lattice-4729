@@ -147,7 +147,7 @@ export default function BusinessDashboardPage() {
     toast.info(`New order ${order.order_number}${order.customer?.first_name ? ` from ${order.customer.first_name}` : ''}.`, 10_000,
       { label: 'Open', onClick: () => router.push(businessTabHref(businessId, 'orders')) });
   }, [onOrders, router, businessId]);
-  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived);
+  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived, refresh);
   // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
   const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
   const asked = useBusinessWaiting(businessId, {
