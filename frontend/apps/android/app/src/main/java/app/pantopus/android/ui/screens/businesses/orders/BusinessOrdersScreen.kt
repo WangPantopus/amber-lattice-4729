@@ -73,8 +73,11 @@ fun BusinessOrdersScreen(
     /** Opens the business's payouts; null for anyone but its owner. */
     onOpenPayments: (() -> Unit)? = null,
     viewModel: BusinessOrdersViewModel = hiltViewModel(),
+    /** Orders the shop brings itself. */
+    deliveries: BusinessOrderDeliveryViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val brought by deliveries.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val context = LocalContext.current
     LifecycleResumeEffect(Unit) {
@@ -87,6 +90,10 @@ fun BusinessOrdersScreen(
             if (notice.bad) toast.error(notice.text) else toast.success(notice.text)
         }
     }
+    LaunchedEffect(Unit) { deliveries.changed.collect(viewModel::took) }
+    LaunchedEffect(Unit) { deliveries.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
+    // Not before the first read: nothing has moved, it isn't there yet.
+    LaunchedEffect(ui.active, ui.loading) { if (!ui.loading) deliveries.follow(ui.active) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -129,7 +136,7 @@ fun BusinessOrdersScreen(
                         onRefresh = viewModel::refresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        Queue(ui, now + ui.clockAheadMs, viewModel, onOpenPayments)
+                        Queue(ui, now + ui.clockAheadMs, viewModel, onOpenPayments, brought, deliveries)
                     }
                 }
             }
@@ -137,6 +144,7 @@ fun BusinessOrdersScreen(
         ToastHost(controller = toast)
     }
     BusinessOrdersSheets(ui, viewModel)
+    BusinessOrderDeliverySheets(ui, brought, deliveries)
 }
 
 /** The phone's own notification sound, once, for an order that came in while the queue is open. */
@@ -190,6 +198,8 @@ private fun Queue(
     now: Long,
     viewModel: BusinessOrdersViewModel,
     onOpenPayments: (() -> Unit)?,
+    brought: OrderDeliveryUi,
+    deliveries: BusinessOrderDeliveryViewModel,
 ) {
     val rows = ui.orders(ui.tab)
     val list = rememberLazyListState()
@@ -219,7 +229,7 @@ private fun Queue(
                 order = order,
                 now = now,
                 prepMinutes = ui.prepFor(order),
-                working = order.id in ui.working,
+                working = order.id in ui.working || order.id in brought.working,
                 focused = order.id == ui.focusId,
                 actions =
                     OrderTicketActions(
@@ -232,6 +242,7 @@ private fun Queue(
                         paid = { viewModel.recordPayment(order, it) },
                         code = { viewModel.handOver(order, it) },
                         codeProblem = ui.codeProblems[order.id],
+                        delivery = deliveries.ticketActions(order, brought),
                     ),
             )
         }
@@ -372,6 +383,7 @@ private fun QueueEmpty(ui: BusinessOrdersUi) {
             OrdersQueueTab.New -> "No new orders" to "They show up here the moment a customer orders. Keep this screen open at the counter."
             OrdersQueueTab.InProgress -> "Nothing in progress" to "Orders you accept move here until they're ready."
             OrdersQueueTab.Ready -> "Nothing waiting for pickup" to "Orders you mark ready wait here for the customer."
+            OrdersQueueTab.OnTheWay -> "Nothing is on its way" to "Orders you deliver show here from when they leave until they arrive."
             OrdersQueueTab.Scheduled -> "Nothing scheduled" to "Orders for a later time wait here, the soonest first."
             OrdersQueueTab.Refunds -> "Nobody is waiting for a refund" to "When a customer asks for their money back, it shows here."
             OrdersQueueTab.Completed -> "No finished orders yet" to "Picked up, declined and cancelled orders are kept here."

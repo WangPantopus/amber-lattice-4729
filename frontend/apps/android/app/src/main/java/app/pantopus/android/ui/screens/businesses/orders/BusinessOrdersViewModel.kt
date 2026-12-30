@@ -68,6 +68,9 @@ enum class OrdersQueueTab(
     Scheduled("Scheduled", "scheduled"),
     InProgress("In progress", "in_progress"),
     Ready("Ready", "ready"),
+
+    /** Left the shop to be brought, or came back from it; there while one is. */
+    OnTheWay("On its way", "on_the_way"),
     Completed("Completed", "completed"),
     ;
 
@@ -79,6 +82,8 @@ enum class OrdersQueueTab(
                 OrderStatus.READY -> Ready
                 else -> Completed
             }
+
+        fun of(order: BusinessOrderDto): OrdersQueueTab = if (order.hasLeft) OnTheWay else of(order.status)
     }
 }
 
@@ -194,6 +199,7 @@ data class BusinessOrdersUi(
                     OrdersQueueTab.Scheduled -> counts.scheduled != null
                     // It stays while it is looked at, also when the last one was just answered.
                     OrdersQueueTab.Refunds -> (counts.refundAsks ?: 0) > 0 || tab == it
+                    OrdersQueueTab.OnTheWay -> tab == it || active.any(BusinessOrderDto::hasLeft)
                     else -> true
                 }
             }
@@ -205,7 +211,8 @@ data class BusinessOrdersUi(
             OrdersQueueTab.Scheduled -> active.filter(::isToCome).sortedBy { commerceInstant(it.scheduledForAt) }
             // Accepted for later with nothing to do yet: it waits under Scheduled, not among what is being made.
             OrdersQueueTab.InProgress -> active.filter { OrdersQueueTab.of(it.status) == tab && it.scheduledHold != true }
-            OrdersQueueTab.Ready -> carsFirst(active.filter { OrdersQueueTab.of(it.status) == tab })
+            OrdersQueueTab.Ready -> carsFirst(active.filter { OrdersQueueTab.of(it) == tab })
+            OrdersQueueTab.OnTheWay -> decisionsFirst(active.filter(BusinessOrderDto::hasLeft))
             else -> active.filter { OrdersQueueTab.of(it.status) == tab }
         }
 
@@ -220,7 +227,9 @@ data class BusinessOrdersUi(
         when (tab) {
             OrdersQueueTab.New -> counts.placed
             OrdersQueueTab.InProgress -> (counts.inProgress - active.count { it.scheduledHold == true }).coerceAtLeast(0)
-            OrdersQueueTab.Ready -> counts.ready
+            // The server counts one that is on its way among the ready ones.
+            OrdersQueueTab.Ready -> (counts.ready - active.count(BusinessOrderDto::hasLeft)).coerceAtLeast(0)
+            OrdersQueueTab.OnTheWay -> active.count(BusinessOrderDto::hasLeft)
             OrdersQueueTab.Scheduled -> counts.scheduled ?: 0
             OrdersQueueTab.Completed -> 0
             OrdersQueueTab.Refunds -> counts.refundAsks ?: 0
@@ -465,7 +474,7 @@ class BusinessOrdersViewModel
                 _notices.emit(OrdersNotice("That order isn't here any more.", bad = true))
                 return
             }
-            select(if (order.scheduledHold == true) OrdersQueueTab.Scheduled else OrdersQueueTab.of(order.status))
+            select(if (order.scheduledHold == true) OrdersQueueTab.Scheduled else OrdersQueueTab.of(order))
         }
 
         /** An order arrived, or moved on, in the room. The room's copy is everyone's: this person's own buttons are read. */
@@ -563,12 +572,31 @@ class BusinessOrdersViewModel
         ) {
             val done =
                 when (status) {
-                    OrderStatus.READY -> "${order.orderNumber} is ready. We told the customer."
+                    OrderStatus.READY ->
+                        "${order.orderNumber} is " + if (order.delivery == null) "ready. We told the customer." else "packed"
                     OrderStatus.COMPLETED -> "${order.orderNumber} picked up"
                     OrderStatus.NO_SHOW -> "${order.orderNumber} marked not collected"
                     else -> null
                 }
             act(order.id, done) { orders.setStatus(businessId, order.id, status) }
+        }
+
+        /**
+         * An order that is brought, as the server answered its step. It left from here, or never did after all: the screen goes with it to the
+         * list it is in now.
+         */
+        fun took(order: BusinessOrderDto) {
+            put(order)
+            val tab = _ui.value.tab
+            val next = OrdersQueueTab.of(order)
+            val follows = next == OrdersQueueTab.OnTheWay || next == OrdersQueueTab.Ready && tab == OrdersQueueTab.OnTheWay
+            if (follows && tab != OrdersQueueTab.Refunds && tab != OrdersQueueTab.Completed) select(next)
+        }
+
+        /** What an open sheet about [order] says isn't true any more. */
+        fun movedMeanwhile(order: BusinessOrderDto) {
+            open(null)
+            _notices.tryEmit(OrdersNotice(movedWords(order.orderNumber)))
         }
 
         /** Money taken at the counter for an order with a pickup code, or taken off it again. */

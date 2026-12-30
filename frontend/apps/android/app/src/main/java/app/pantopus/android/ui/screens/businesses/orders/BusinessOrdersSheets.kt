@@ -93,8 +93,17 @@ internal fun BusinessOrdersSheets(
                     onDismiss = { viewModel.open(null) },
                 )
             }
-        is OrdersSheet.Decline -> ui.order(sheet.orderId)?.let { DeclineSheet(it, ui, viewModel) }
-        is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, sheet.askId, ui, viewModel) }
+        is OrdersSheet.Decline ->
+            ui.order(sheet.orderId)?.let {
+                ClosesOnceMoved(it, busy = it.id in ui.working, counted = it.refundedCents) { viewModel.movedMeanwhile(it) }
+                DeclineSheet(it, ui, viewModel)
+            }
+        is OrdersSheet.Refund ->
+            ui.order(sheet.orderId)?.let {
+                // One that was sent, or is told apart already, looks after itself.
+                ClosesOnceMoved(it, busy = it.id in ui.working || ui.refund != null) { viewModel.movedMeanwhile(it) }
+                OrderRefundSheet(it, sheet.askId, ui, viewModel)
+            }
         is OrdersSheet.SayNo -> ui.order(sheet.orderId)?.let { SayNoSheet(it, ui, viewModel) }
     }
 }
@@ -308,6 +317,12 @@ private fun declineWords(
             "The customer's card hold is let go, and what their gift card paid goes back to it. They see the reason you pick."
         isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
         isNew -> "Nothing has been paid. The customer sees the reason you pick."
+        // One the shop brings: what was left out is back already, and whoever is on the way with it hears of it.
+        order.isPrepaid && order.delivery != null -> {
+            val rest = MoneyText.money(order.totalCents - (order.refundedCents ?: 0))
+            val money = if ((order.refundedCents ?: 0) > 0) "the rest of their money back, $rest" else "all of their money back"
+            "The customer gets $money. They see the reason you pick.${order.toldToBringItBack}"
+        }
         order.isPrepaid -> "The customer gets all of their money back. They see the reason you pick."
         else -> "Nothing has been paid yet. The customer sees the reason you pick."
     }
@@ -389,6 +404,20 @@ private fun refundWords(order: BusinessOrderDto): String {
     }
 }
 
+/** All that is left of one still to be brought, also typed as a part, ends it. What a gift card's part comes to only the server knows. */
+private fun endsDelivery(
+    order: BusinessOrderDto,
+    cents: Int?,
+    left: Int,
+): String? {
+    if (order.delivery == null || order.status in OrderStatus.CLOSED || cents == null) return null
+    return when {
+        cents == left -> "This cancels the order."
+        order.giftCard != null -> "If nothing more can go back after this, it cancels the order."
+        else -> return null
+    } + order.toldToBringItBack
+}
+
 /** A refund of a paid order, all of it or a part, for whoever may move the business's money. */
 @Composable
 private fun OrderRefundSheet(
@@ -440,6 +469,9 @@ private fun OrderRefundSheet(
         reward?.let { RewardLine(it, on = givesReward, enabled = !working) { on -> givesReward = on } }
         // "A full refund cancels this order."
         order.refundAsk?.refundNote?.takeIf { cents == left }?.let { CommerceBanner(it, CommerceTone.Wait) }
+        endsDelivery(order, cents, left)?.let {
+            CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.refund.endsDelivery"))
+        }
         CommerceButton(
             title = if (cents != null) "Refund ${MoneyText.money(cents)}" else "Refund",
             onClick = { viewModel.refund(order.id, cents.takeIf { part }, askId, givesReward.takeIf { reward?.canGive == true }) },
