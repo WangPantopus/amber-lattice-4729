@@ -163,10 +163,13 @@ async function sweep({ steps = 20, size = 200 } = {}) {
   return sum;
 }
 
-/** Somebody deletes their account: theirs go now, but for an order on its way or one held; those go by the rule above. */
+/**
+ * Somebody deletes their account: theirs go now, but for an order that is being paid or on its way, or one held; those go by the rule above
+ * (one never paid goes when its checkout runs out).
+ */
 async function forget(userId) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: null }).eq('customer_user_id', userId)
-    .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', '(placed,accepted,preparing,ready)').select('id');
+    .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', '(pending_payment,placed,accepted,preparing,ready)').select('id');
   if (error) throw new Error(error.message);
   return (data || []).length;
 }
