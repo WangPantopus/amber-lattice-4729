@@ -1011,7 +1011,8 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
     const featured = shop && item === lead;
     const photo = shop ? `${featured ? 'h-[210px]' : 'h-32'} sm:h-[150px]` : 'h-36';
     const Art = item.kind === 'menu_item' ? Utensils : item.kind === 'service' ? BriefcaseBusiness : Package;
-    const openItem = store && item.is_orderable && item.in_stock !== false;
+    // Sold out opens too: its sheet says so and is where watching it starts. Nothing sold out can go into the bag from there.
+    const openItem = store && item.is_orderable;
     const picture = item.image_url ? (
       <Image src={item.image_url} alt="" className={`w-full object-cover ${photo}`} width={480} height={240}
         sizes={featured ? '(max-width: 639px) 100vw, 280px' : '(max-width: 639px) 50vw, 300px'} quality={80} />

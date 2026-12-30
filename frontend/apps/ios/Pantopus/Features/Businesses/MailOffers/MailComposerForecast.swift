@@ -24,6 +24,7 @@ extension MailCampaignComposerViewModel {
             return
         }
         goal = chosen.key
+        clearSellItem()
         if !isEditingDraft { selectFormat(chosen.format) }
         if !isNote { segment = chosen.segment }
     }
@@ -103,11 +104,16 @@ struct MailComposerGoals: View {
         if let goals = viewModel.help?.goals, !goals.isEmpty {
             MailOffersCard(title: "What do you want from this?", identifier: "mailOffers.composer.goals") {
                 ChipPicker(
-                    options: goals.map { .init(id: $0.key, label: $0.label) },
+                    options: goals.map { .init(id: $0.key, label: $0.label) }
+                        + (viewModel.remaining.map { [.init(id: MailCampaignComposerViewModel.sellRemaining, label: $0.label)] } ?? []),
                     selection: Binding(
-                        get: { viewModel.goal },
+                        get: { viewModel.isSellingRemaining ? MailCampaignComposerViewModel.sellRemaining : viewModel.goal },
                         // The chosen one again: none.
                         set: { key in
+                            if key == MailCampaignComposerViewModel.sellRemaining || (key == nil && viewModel.isSellingRemaining) {
+                                viewModel.toggleSellRemaining()
+                                return
+                            }
                             if let goal = goals.first(where: { $0.key == (key ?? viewModel.goal) }) { viewModel.selectGoal(goal) }
                         }
                     ),
@@ -115,6 +121,7 @@ struct MailComposerGoals: View {
                     identifier: "mailOffers.composer.goal"
                 )
             }
+            MailComposerRemainingItems(viewModel: viewModel)
         }
     }
 }

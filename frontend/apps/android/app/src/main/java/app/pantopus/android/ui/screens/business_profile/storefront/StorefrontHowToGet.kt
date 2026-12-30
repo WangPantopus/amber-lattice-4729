@@ -52,7 +52,7 @@ data class StorefrontShop(
 
 /** The shop whose page this is, from the page's own state; null until it is there. */
 @Composable
-private fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
+internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
     val state by page.state.collectAsStateWithLifecycle()
     val content = (state as? BusinessProfileUiState.Loaded)?.content ?: return null
     return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }

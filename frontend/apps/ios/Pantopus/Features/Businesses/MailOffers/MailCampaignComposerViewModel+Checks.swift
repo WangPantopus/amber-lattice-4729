@@ -101,9 +101,10 @@ extension MailCampaignComposerViewModel {
             writesOwnFinePrint ? finePrintText : "",
             usesCustomExpiry ? MailOffersFormat.dayKey(expiresOnDate) : "\(expiresInDays)"
         ]
+        let selling = [sellItemId ?? "", sellItemId != nil && pausesWhenSoldOut ? "pauses" : ""]
         let audience = [audienceMode, locationId ?? "", "\(radiusMiles)", zipText, segment ?? ""]
         let sending = [budgetChoice, customBudgetText, deliversNextRound ? "" : MailOffersFormat.dayKey(deliverDate)]
-        return words + terms + audience + sending
+        return words + terms + selling + audience + sending
     }
 
     /// Closing now would lose something typed or picked since the composer opened or last saved.
