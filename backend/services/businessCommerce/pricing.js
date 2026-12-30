@@ -34,7 +34,7 @@ const TIP_FLOOR_MAX = 2000;
 const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
 // 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
-const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct', 'assistant']);
+const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,8 +44,9 @@ const invalid = (field, error, extra = {}) => fail(400, 'VALIDATION', error, { f
 const loyalty = () => require('./loyalty');
 const tender = () => require('./orderTender');
 
+/** The shop's own page when the app says nothing, or `direct`: the iPhone's word for the same. The two carry the same fee. */
 function wayInOf(value) {
-  return WAYS_IN.has(value) ? value : 'direct';
+  return WAYS_IN.has(value) ? value : 'business_page';
 }
 
 /** The bag as sent, checked for shape only: [{ catalog_item_id, quantity, modifier_option_ids, item_note }]. */

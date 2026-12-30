@@ -34,7 +34,7 @@ struct CrewDayNearbyRow: View {
 
     var body: some View {
         CrewDayRowButton(icon: .truck, identifier: "crewDay.nearbyRow", onOpen: onOpen) {
-            FittingTitle(title: day.title, chip: nil)
+            FittingTitle(title: day.title, chip: day.standing.flatMap { $0.label.isEmpty ? nil : $0.label })
             Text([day.crew?.name ?? (day.city.isEmpty ? nil : day.city), day.dateText].compactMap { $0 }.joined(separator: ", "))
                 .scaledFont(13.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -69,6 +69,8 @@ private struct FittingTitle: View {
 /// A card that opens something.
 struct CrewDayRowButton<Content: View>: View {
     var icon: PantopusIcon?
+    /// Shown beside its list now.
+    var isChosen = false
     let identifier: String
     let onOpen: @MainActor () -> Void
     @ViewBuilder let content: () -> Content
@@ -92,8 +94,14 @@ struct CrewDayRowButton<Content: View>: View {
                 Icon(.chevronRight, size: 18, color: Theme.Color.appTextMuted).accessibilityHidden(true)
             }
             .padding(Spacing.s4)
-            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .background(
+                isChosen ? Theme.Color.businessBg : Theme.Color.appSurface,
+                in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+            )
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(
+                isChosen ? Theme.Color.business : Theme.Color.appBorder,
+                lineWidth: 1
+            ))
             .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: Radii.lg)
         }

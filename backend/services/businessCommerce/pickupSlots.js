@@ -128,6 +128,16 @@ function deadlineIn({ open, settings, zone, scheduledMs, prepMinutes, nowMs }) {
   return Math.min(from + minutes * MINUTE, cap);
 }
 
+/**
+ * Until when an order for `scheduledMs` can be placed, in ms: before then check() says yes, from then on no. The shop's notice, and its time to
+ * answer and to prepare: one that is closed by then has to be asked before it closed. `open`: stretches() from now. Null when it never could.
+ */
+function lastMoment({ open, settings, scheduledMs, prepMinutes }) {
+  const takes = (settings.accept_timeout_minutes + prepMinutes) * MINUTE;
+  const answers = open.filter((w) => w.start + takes <= scheduledMs).pop();
+  return answers ? Math.min(answers.end, scheduledMs - takes, scheduledMs - settings.min_schedule_lead_minutes * MINUTE) : null;
+}
+
 /** The hours a location is scheduled by: { hours, zone }, or null when it keeps none (or nobody knows where it is). */
 async function hoursOf(businessUserId, location) {
   if (!location?.id) return null;
@@ -152,10 +162,10 @@ async function slotCounts(businessUserId, locationId, fromMs, toMs) {
  * The pickup times a buyer can choose (wire contract 4.2). `settings`: the business's, resolved; `location`: its
  * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own);
  * `prepMinutes`: what the bag takes to prepare, where the caller knows it is longer than the business's usual (the
- * rule `check` holds a time to), so no time is listed that this bag could not have. `window`: the one the batches in the bag share
- * (batch.sharedWindow), or null.
+ * rule `check` holds a time to), so no time is listed that this bag could not have. `last`: with each time `order_by`, until when it can be ordered.
+ * `window`: the one the batches in the bag share (batch.sharedWindow), or null.
  */
-async function list({ businessUserId, settings, location, days = null, prepMinutes = null, nowMs = Date.now(), window = null }) {
+async function list({ businessUserId, settings, location, days = null, prepMinutes = null, last = false, nowMs = Date.now(), window = null }) {
   const on = (window ? settings.ordering_enabled : settingsOf.scheduleView(settings).scheduled_pickup_enabled) && !settingsOf.pausedUntil(settings, nowMs);
   const read = on ? await hoursOf(businessUserId, location) : null;
   const zone = read?.zone || location?.timezone || null;
@@ -192,6 +202,11 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
   const limit = settings.max_orders_per_slot;
   const taken = limit ? await slotCounts(businessUserId, location.id, starts[0], starts[starts.length - 1]) : new Map();
 
+  // A batch has its own last moment; a shop that is closed until then can answer all the same (check).
+  const orderBy = (t) => {
+    const own = byShop ? lastMoment({ open, settings, scheduledMs: t, prepMinutes: prep }) ?? nowMs : t - (settings.accept_timeout_minutes + prep) * MINUTE;
+    return window ? Math.min(own, Date.parse(window.order_until)) : own;
+  };
   const today = at(nowMs, zone).toISODate();
   const byDay = new Map();
   for (const t of starts) {
@@ -199,6 +214,7 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
     if (!byDay.has(date)) byDay.set(date, { date, label: dayLabel(date, today, zone), slots: [] });
     byDay.get(date).slots.push({
       start_at: iso(t), end_at: iso(t + step), label: rangeText(t, t + step, zone), available: !limit || (taken.get(t) || 0) < limit,
+      ...(last ? { order_by: iso(orderBy(t)) } : {}),
     });
   }
   return { ...head, days: [...byDay.values()] };
@@ -347,5 +363,5 @@ module.exports = {
   list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
   LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
   // For the checks of this module alone.
-  _internals: { stretches, answerFrom, deadlineIn, dayLabel, rangeText },
+  _internals: { stretches, answerFrom, deadlineIn, lastMoment, dayLabel, rangeText },
 };
