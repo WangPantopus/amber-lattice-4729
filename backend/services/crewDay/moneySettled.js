@@ -89,7 +89,11 @@ async function confirm(userId, body = {}) {
   if (body.cents !== cause.data.cents) throw invalid('Type the difference as it stands in the report.', 'cents');
   if (body.lost_cents !== cause.data.lost_cents) throw invalid('Type how much is gone for good, as it was written.', 'lost_cents');
   if ((await settled()).has(cause.data.mark)) return { settled: true };
-  if (!(await openOne(cause.data.mark))) throw GONE();
+  if (!(await openOne(cause.data.mark))) {
+    // Tapped twice, and the first of the two settled it while this one looked.
+    if ((await settled()).has(cause.data.mark)) return { settled: true };
+    throw GONE();
+  }
   const h = crypto.createHash('sha256').update(`${KINDS.settled}|${cause.id}`).digest('hex');
   const { error } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`, crew_day_id: cause.crew_day_id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.settled, visible_to: 'operator',
     data: { ...cause.data, cause_id: cause.id, written_at: cause.created_at, confirmed_by: userId } }], { onConflict: 'id', ignoreDuplicates: true });

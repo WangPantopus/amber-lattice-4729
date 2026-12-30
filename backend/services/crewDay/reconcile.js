@@ -12,9 +12,10 @@
  *  - `uncompared`: one side of the comparison isn't there or can't be read, most of all our own. It counts like one that nobody can explain, whole.
  *
  * Two rules for what a crew gets, by who collects the sales tax. `pantopus`: the tax is on what the home pays in the end, the commission on
- * that price before tax, and the card's fee stays the first charge's. `crew`, and every payment that says nothing: as it was agreed until
+ * that price before tax, and the card's fee stays the first charge's. `crew`, and every payment of before that says nothing: as it was agreed until
  * now (businessMoney/refunds.repricedShare and the database's settle_payment_refund_wallet). They are written here a second time on
- * purpose: a check that asks the code it checks finds nothing.
+ * purpose: a check that asks the code it checks finds nothing. From the day on that the founder saw the tax proven (`tax_from`), whoever says yes to a price is charged by a payment that says who
+ * collects: one that says nothing can't be compared.
  */
 
 const HOUR = 60 * 60 * 1000;
@@ -113,8 +114,22 @@ function refundsOf(one, find) {
   for (const r of requests.filter((x) => OPEN.includes(x.status) && x.operation !== 'release')) find.waits('refund_open', r.amount_cents, r.created_at, r.status === 'requires_action' ? 0 : USUAL.refund, `A refund of ${m(r.amount_cents)} is on its way to the card.`, { ref: r.id });
   if (returned?.owed) find.waits('refund_returned', returned.owed, since, 0, `The home's bank sent ${m(returned.owed)} back. Somebody has to send it again.`);
   const outside = done.filter((r) => !r.request_id);
-  if (outside.length) find.known('refund_outside', sum(outside, (r) => r.amount_cents), newest(outside.map((r) => r.provider_created_at)), 'A refund was made at Stripe itself, not in Pantopus.');
+  if (outside.length) find.known('refund_outside', sum(outside, (r) => r.amount_cents), newest(outside.map((r) => r.provider_created_at)), 'A refund was made at Stripe itself, not in Pantopus, and nobody wrote down here why.');
   return taken;
+}
+
+/**
+ * What is asked of a crew was right without one or more refunds that are hardly here: since when, or null. `fits`: whether what is asked fits what had gone back
+ * then. The bank keeps whole seconds, so two refunds may have no order: any of the new ones may be the one that is missing.
+ */
+function settling({ payment, receipts = [] }, back, fits, find) {
+  const done = receipts.filter((r) => r.status === 'succeeded').map((r) => ({ cents: r.amount_cents, at: r.provider_created_at }));
+  const byBank = payment.dispute_status === 'lost' ? back - sum(done, (r) => r.cents) : 0;
+  const fresh = [...done, ...(byBank > 0 ? [{ cents: byBank, at: payment.updated_at }] : [])].filter((step) => !find.old(step.at, USUAL.job)).sort((a, b) => at(b.at) - at(a.at));
+  // What may have gone back before → the oldest of those left out.
+  const before = new Map([[back, null]]);
+  for (const step of fresh) for (const gone of [...before.keys()]) if (!before.has(gone - step.cents)) before.set(gone - step.cents, step.at);
+  return [...before].find(([gone, since]) => since && fits(gone))?.[1] || null;
 }
 
 /** The credit to the crew, and what was taken back of it. `shareCents`: what it should have been credited. Answers what the crew has of this charge now. */
@@ -142,10 +157,13 @@ function crewsPart(one, terms, shareCents, find) {
   if (!sent && !disputed && !full) find.waits('transfer_mark', Number(credit.amount), credit.created_at, USUAL.job, 'The crew has its credit, and the payment doesn\'t say so yet.');
   if (Number(credit.amount) !== shareCents) find.unexplained('credit', Number(credit.amount) - shareCents, credit.created_at, `The crew was credited ${m(Number(credit.amount))} and its share is ${m(shareCents)}.`);
   const before = Number(credit.metadata?.refunded_cents) || 0;
-  const target = Math.max(owedBack(terms, Number(credit.amount), back, before), 0);
+  const due = (gone) => Math.max(owedBack(terms, Number(credit.amount), gone, before), 0);
+  const target = due(back);
   const backAt = newest((one.receipts || []).map((r) => r.provider_created_at), payment.dispute_status === 'lost' ? payment.updated_at : null, credit.created_at);
   const [asked, got, owes] = [recovery?.target_amount || 0, recovery?.recovered_amount || 0, recovery?.debt_amount || 0];
+  const underWay = recovery && asked < target ? settling(one, back, (gone) => asked === due(gone), find) : null;
   if (target && !recovery) find.missing('recovery_missing', target, backAt, `${m(target)} has to come back from the crew, and nothing asks for it.`);
+  else if (underWay) find.waits('recovery', target - asked, underWay, USUAL.job, `${m(target - asked)} more has to come back from the crew, and it isn't asked for yet.`);
   else if (asked !== target) find.unexplained('recovery', asked - target, recovery.updated_at, `${m(target)} has to come back from the crew, and ${m(asked)} is asked for.`);
   if (got + owes !== asked) find.unexplained('recovery_parts', got + owes - asked, recovery.updated_at, 'What came back from the crew and what it owes don\'t add up.');
   const debited = sum(debits, (tx) => tx.amount);
@@ -193,7 +211,7 @@ function withBank(one, taken, find) {
 
 /**
  * One charge. `one`: { payment, invoice, booking, business_user_id, requests, receipts, returned, recovery, credits, debits, in_wallet, refused_at, bank,
- * now }. `bank` is left out when nothing was compared with the bank. Answers { ids, agreed, now, found }.
+ * tax_from, now }. `bank` is left out when nothing was compared with the bank. `tax_from`: milliseconds, or null while there is no such day. Answers { ids, agreed, now, found }.
  */
 function transaction(one) {
   const { payment, invoice = null, booking = null } = one;
@@ -213,8 +231,10 @@ function transaction(one) {
   if (stray && !full) find.missing('no_visit', payment.amount_total - back, payment.captured_at, 'Money was taken that no visit stands for.');
   if (invoice && terms.total !== payment.amount_total) find.unexplained('total', payment.amount_total - terms.total, payment.captured_at, `${m(terms.total)} was agreed, and ${m(payment.amount_total)} was taken.`);
   if (invoice && terms.tax !== (Number(meta.tax_cents) || 0) && !meta.repriced_refunded_amount) find.unexplained('tax', terms.tax - (Number(meta.tax_cents) || 0), payment.captured_at, `${m(terms.tax)} of tax was agreed, and the payment has ${m(Number(meta.tax_cents) || 0)}.`);
-  const unclear = !['crew', 'pantopus'].includes(terms.collector);
-  if (unclear) find.uncompared('collector', whole, payment.captured_at, 'It isn\'t clear who collects the tax.');
+  // Whoever said yes before that day keeps its terms, and there saying nothing means the crew. Without a yes on record the day of the payment decides.
+  const silent = (meta.tax_collected_by ?? null) === null && Boolean(meta.crew_day_booking_id) && Number.isFinite(one.tax_from) && !((at(booking?.quote_accepted_at) ?? at(payment.captured_at)) < one.tax_from);
+  const unclear = silent || !['crew', 'pantopus'].includes(terms.collector);
+  if (unclear) find.uncompared('collector', whole, payment.captured_at, silent ? 'The payment doesn\'t say who collects the tax, and since the tax is Pantopus\'s to collect it has to.' : 'It isn\'t clear who collects the tax.');
   if (invoice && payment.fee_basis && invoice.fee_basis && payment.fee_basis !== invoice.fee_basis) find.unexplained('basis', payment.amount_platform_fee || 1, payment.captured_at, 'The payment has other terms than the ones agreed.');
 
   // The share as it stands on the payment, for what had gone back when it was worked out.
@@ -280,7 +300,7 @@ function visit({ booking, payments, requests = [], receipts = [], now }) {
   const last = newest(payments.map((p) => p.captured_at), booking.paid_at);
   if (paid && !payments.length) find.uncompared('payment_missing', booking.price_cents, booking.paid_at, 'A visit says it was paid, and there is no payment for it.');
   if (paid && payments.length && charged !== booking.price_cents + sum(payments, (p) => p.tip_cents)) find.unexplained('visit_total', charged - booking.price_cents, last, `The visit costs ${m(booking.price_cents)}, and ${m(charged)} was taken for it.`);
-  if (paid && payments.length && back !== (booking.refunded_cents || 0)) find.missing('visit_refund', back - (booking.refunded_cents || 0), newest(receipts.map((r) => r.provider_created_at), last), `The visit says ${m(booking.refunded_cents || 0)} went back, and its payments say ${m(back)}.`);
+  if (paid && payments.length && back !== (booking.refunded_cents || 0)) find.missing('visit_refund', back - (booking.refunded_cents || 0), newest(receipts.map((r) => r.provider_created_at), payments.filter((p) => p.dispute_status === 'lost').map((p) => p.updated_at), last), `The visit says ${m(booking.refunded_cents || 0)} went back, and its payments say ${m(back)}.`);
   const refund = booking.proposal?.case?.refund;
   if (refund) {
     const lost = payments.some((p) => p.dispute_status === 'lost');
@@ -324,7 +344,9 @@ function crew(one) {
     const ref = { ref: tx.id };
     if (returned && (tx.stripe_transfer_id || atBank)) find.unexplained('sent_and_kept', cents, returned.created_at, `${m(cents)} was sent to the crew's account and given back to its wallet as well.`, ref);
     else if (!returned && tx.status === 'reversed') find.unexplained('reversal_missing', cents, tx.created_at, `A transfer of ${m(cents)} is marked as given back, and the wallet never got it.`, ref);
-    else if (!returned && !tx.stripe_transfer_id) find.waits('withdrawal', cents, tx.created_at, USUAL.withdrawal, `${m(cents)} left the wallet, and nobody knows yet whether it was sent.`, ref);
+    // The bank was asked and has none, long after it should: not late, but not there. By its own name, since only a look with the bank can tell.
+    else if (!returned && !tx.stripe_transfer_id && byTx && !atBank && find.old(tx.created_at, USUAL.withdrawal)) find.unexplained('bank_transfer_missing', cents, tx.created_at, `${m(cents)} left the wallet, and the bank has no transfer of it.`, ref);
+    else if (!returned && !tx.stripe_transfer_id) find.waits('withdrawal', cents, tx.created_at, USUAL.withdrawal, atBank ? `The bank has sent ${m(cents)}, and our record doesn't say so yet.` : `${m(cents)} left the wallet, and nobody knows yet whether it was sent.`, ref);
     else if (byTx && !returned && !atBank) find.missing('bank_transfer_missing', cents, tx.created_at, `We have a transfer of ${m(cents)} that the bank doesn't know.`, ref);
     if (atBank && !returned && atBank.amount !== cents) find.unexplained('bank_transfer_amount', atBank.amount - cents, tx.created_at, `${m(atBank.amount)} was sent at the bank, and ${m(cents)} left the wallet.`, ref);
     if (atBank?.reversed) find.unexplained('bank_transfer_reversed', atBank.reversed, atBank.changed_at || atBank.created_at, `${m(atBank.reversed)} was taken back from the crew's account at the bank, and nothing here says so.`, ref);

@@ -8,8 +8,8 @@
  *    visit, support and every other home's money go on.
  *  - The bank's side comes from a reader that is handed in. This opens no connection to Stripe. Without a reader the answer says so, and
  *    never that the bank agrees.
- *  - Records are read one after the other while money moves. What nobody can explain is therefore read a second time, and counts only
- *    when it is still there, the same to the cent.
+ *  - Records are read one after the other while money moves. What nobody can explain is therefore read a second time, and counts when
+ *    it is still there, with the sum of the second time: one whose sum moved meanwhile is no less open.
  *  - The gate also hears when there is no whole check: none yet, one older than 36 hours, or one without the bank's side. That is a reason of
  *    its own and says nothing about anybody's money.
  *  - Two people can settle a difference in writing (./moneySettled.js). It stays in the report, as settled, and only as long as nothing of it moves.
@@ -17,6 +17,7 @@
  */
 
 const crypto = require('crypto');
+const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const returnedRefunds = require('../returnedRefunds');
@@ -31,7 +32,7 @@ const OVERDUE_MS = 36 * 60 * 60 * 1000;
 const FRESH_MS = 10 * 1000;
 const SHOWN = 200;
 // Never an address, a note or a name: they aren't needed here, so they aren't read.
-const HOME = 'id, crew_day_id, status, price_cents, refunded_cents, paid_at, invoice_id, extra, case:proposal->case, day:crew_day_id(business_user_id)';
+const HOME = 'id, crew_day_id, status, quote_accepted_at, price_cents, refunded_cents, paid_at, invoice_id, extra, case:proposal->case, day:crew_day_id(business_user_id)';
 // A payment whose money was taken, whether or not it says when.
 const TAKEN = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'disputed'];
 const INVOICE = 'id, business_user_id, total_cents, tax_cents, fee_basis, payment_id, crew_day_booking_id, status, paid_at';
@@ -98,8 +99,15 @@ async function ours() {
   return { payments, uncaptured, unpaid: visitInvoices.filter((i) => i.status === 'paid' && !i.payment_id && paidFor.has(i.crew_day_booking_id)), homes: [...paidHomes, ...others].map((b) => ({ ...b, proposal: { case: b.case }, business_user_id: b.day?.business_user_id || null })), invoices, requests, receipts, refunds, recoveries, wallets, accounts, transactions: walletRows.flat(), payouts: payouts.flat() };
 }
 
-/** Pure: everything compared. `bank`: what the reader answered, or null. */
-function compare(mine, bank, now) {
+/** When the tax became Pantopus's to collect, in milliseconds: the day the founder saw it proven, CREW_DAY_PRODUCT=tax:2027-01-05,… Null without one, or before it. */
+function taxFrom(env = process.env, now = Date.now()) {
+  const date = String(env.CREW_DAY_PRODUCT || '').split(',').map((one) => /^\s*tax\s*:\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(one)?.[1]).find(Boolean);
+  const from = date ? DateTime.fromISO(date, { zone: commitment.RULES.zone }).startOf('day') : null;
+  return from?.isValid && from.toMillis() <= now ? from.toMillis() : null;
+}
+
+/** Pure: everything compared. `bank`: what the reader answered, or null. `from`: see `taxFrom`. */
+function compare(mine, bank, now, from = taxFrom(process.env, now)) {
   const [requests, receipts, refunds, transactions, payouts] = [mine.requests, mine.receipts, mine.refunds].map((rows) => groupBy(rows, (r) => r.payment_id)).concat([mine.transactions, mine.payouts].map((rows) => groupBy(rows, (r) => r.user_id)));
   const invoiceOf = new Map(mine.invoices.map((i) => [String(i.id), i]));
   const homeOf = new Map(mine.homes.map((b) => [String(b.id), b]));
@@ -121,7 +129,7 @@ function compare(mine, bank, now) {
     const rows = txOfPayment.get(id) || [];
     return reconcile.charge({ payment, invoice, booking: homeOf.get(String(payment.metadata.crew_day_booking_id)) || null, business_user_id: invoice?.business_user_id || payment.payee_id, requests: requests.get(id) || [], receipts: receipts.get(id) || [],
       returned: returnedRefunds.standOfAll(refunds.get(id) || []), recovery: recoveryOf.get(id) || null, credits: rows.filter((tx) => tx.direction === 'credit' && INCOME.includes(tx.type)), debits: rows.filter((tx) => tx.direction === 'debit' && tx.type === 'adjustment'),
-      in_wallet: wallet.held.has(id), refused_at: wallet.refused_at, now, ...(bank ? { bank: byIntent.get(payment.stripe_payment_intent_id) || null } : {}) });
+      in_wallet: wallet.held.has(id), refused_at: wallet.refused_at, tax_from: from, now, ...(bank ? { bank: byIntent.get(payment.stripe_payment_intent_id) || null } : {}) });
   });
   const paidBy = groupBy(mine.payments, (p) => p.metadata.crew_day_booking_id);
   const visits = mine.homes.flatMap((booking) => {
@@ -146,7 +154,8 @@ async function askBank(bank, mine) {
   if (typeof bank !== 'function') return { state: 'not_connected', data: null };
   try {
     const data = await bank({ payments: [...mine.payments, ...mine.uncaptured].map((p) => ({ payment_id: p.id, intent_id: p.stripe_payment_intent_id, charge_id: p.stripe_charge_id })), withdrawals: mine.transactions.filter((tx) => tx.type === 'withdrawal').map((tx) => ({ wallet_tx_id: tx.id, transfer_id: tx.stripe_transfer_id })), accounts: mine.accounts.map((a) => a.stripe_account_id),
-      since: mine.payments.map((p) => p.captured_at).filter(Boolean).sort()[0] || null });
+      // Far enough back for what left a wallet without a transfer's number, too: that can only be found by looking.
+      since: [...mine.payments.map((p) => p.captured_at), ...mine.transactions.filter((tx) => tx.type === 'withdrawal' && !tx.stripe_transfer_id).map((tx) => tx.created_at)].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null });
     if (![data?.charges, data?.transfers, data?.payouts].every(Array.isArray)) throw new Error('its answer is incomplete');
     return { state: 'compared', data };
   } catch (err) {
@@ -184,8 +193,8 @@ async function look({ bank = null, now = Date.now() } = {}) {
   if (OPEN.some((state) => first[state].length)) {
     seen = await once(bank, now);
     seen.uncompared = onceEach(seen.uncompared);
-    const before = new Set(OPEN.flatMap((state) => first[state]).map((one) => `${one.key}|${one.cents}`));
-    for (const state of OPEN) seen[state] = seen[state].filter((one) => before.has(`${one.key}|${one.cents}`));
+    const before = new Set(OPEN.flatMap((state) => first[state]).map((one) => one.key));
+    for (const state of OPEN) seen[state] = seen[state].filter((one) => before.has(one.key));
   }
   const chargeOf = new Map(seen.charges.map((one) => [one.payment_id, one]));
   const words = OPEN.some((state) => seen[state].length) ? await require('./moneySettled').settled() : new Map();
@@ -195,12 +204,13 @@ async function look({ bank = null, now = Date.now() } = {}) {
   }
   const { charges, sums, waits, known, unexplained, uncompared, bank: state } = seen;
   const late = waits.filter((one) => one.late).length;
+  const outside = known.filter((one) => one.what === 'refund_outside').length;
   const without = new Set(uncompared.map((one) => one.payment_id).filter(Boolean));
   // Those that we have, and those that somebody else says there are.
   const all = charges.length + new Set(uncompared.filter((one) => !chargeOf.has(one.payment_id) && one.what !== 'invoice_without_payment').map((one) => one.key)).size;
   const compared = charges.filter((one) => !without.has(one.payment_id)).length;
   return { checked_at: new Date(now).toISOString(), bank: state, bank_text: BANK_TEXT[state], charges: charges.map(({ found: _found, ...one }) => one), charges_compared: compared, charges_known_of: all, sums, waits, known, unexplained, uncompared, settled,
-    text: `${compared === all ? count(all, 'charge') : `${compared} of ${count(all, 'charge')} compared`}, ${m(sums.charged)}. ${unexplained.length ? `${count(unexplained.length, 'difference')} nobody can explain.` : 'Nothing unexplained.'} ${uncompared.length ? `${uncompared.length} couldn't be compared at all.` : ''} ${settled.length ? `${settled.length} settled by two people.` : ''} ${waits.length ? `${waits.length} still on the way${late ? `, ${late} later than usual` : ''}.` : ''}`.replace(/ +/g, ' ').trim() };
+    text: `${compared === all ? count(all, 'charge') : `${compared} of ${count(all, 'charge')} compared`}, ${m(sums.charged)}. ${unexplained.length ? `${count(unexplained.length, 'difference')} nobody can explain.` : 'Nothing unexplained.'} ${uncompared.length ? `${uncompared.length} couldn't be compared at all.` : ''} ${settled.length ? `${settled.length} settled by two people.` : ''} ${waits.length ? `${waits.length} still on the way${late ? `, ${late} later than usual` : ''}.` : ''} ${outside ? `${count(outside, 'charge')} with a refund made at Stripe itself, and no reason written down.` : ''}`.replace(/ +/g, ' ').trim() };
 }
 
 // ── Once a day ─────────────────────────────────────────────────
@@ -295,4 +305,4 @@ async function page({ bank = null } = {}) {
 /** Something was settled: the next to ask is told the new state. */
 const forget = () => { fresh = null; };
 
-module.exports = { ours, compare, look, daily, openNow, asksForPause, forget, page };
+module.exports = { ours, taxFrom, compare, look, daily, openNow, asksForPause, forget, page };
