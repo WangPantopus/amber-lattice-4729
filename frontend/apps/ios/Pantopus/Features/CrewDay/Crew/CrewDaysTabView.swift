@@ -259,6 +259,7 @@ struct CrewDaysTabView: View {
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
             CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
+            if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.can?.confirm == true {
                 PrimaryButton(title: "Check your calendar") {
                     open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
@@ -369,5 +370,23 @@ private struct CrewDayDeclineStreetSheet: View {
             }
             .accessibilityIdentifier("crewDay.street.send")
         }
+    }
+}
+
+/// "3 of 5 homes committed", drawn. Only for the crew: homes and neighbors read a status, never a number that moves.
+struct CrewDayProgress: View {
+    let committed: Int
+    let needed: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<max(needed, 0), id: \.self) { index in
+                Capsule()
+                    .fill(index < committed ? Theme.Color.success : Theme.Color.appBorderStrong)
+                    .frame(height: 8)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(min(committed, needed)) of \(needed) homes committed")
     }
 }

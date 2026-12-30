@@ -59,7 +59,6 @@ final class CrewDayFormModel {
         var isConditional = false
         var minHomes = 3
         var decideBy: Date?
-        var showsCount = true
         var isDiscoverable = false
         var replyHours = 24
         var tax = ""
@@ -224,7 +223,6 @@ final class CrewDayFormModel {
         draft.isConditional = form.commitment == "conditional"
         draft.minHomes = day.offer.minHomes ?? 3
         draft.decideBy = repeats ? nil : StorefrontTime.date(form.decideBy)
-        draft.showsCount = form.showCount || !draft.isConditional
         draft.isDiscoverable = day.discoverable
         draft.replyHours = form.replyHours
         draft.tax = form.taxRateBp > 0 ? (Double(form.taxRateBp) / 100).formatted(.number.grouping(.never)) : ""

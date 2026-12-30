@@ -285,6 +285,9 @@ struct CrewDayPageView: View {
         var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
         // A day that was called off goes nowhere.
         if day.status != "cancelled" { rows.append(.init(label: "Goes ahead", value: goesAhead(day.offer))) }
+        if let standing = day.publicStanding, !standing.label.isEmpty {
+            rows.append(.init(label: "Homes read", value: standing.label, under: standing.text))
+        }
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
         if let rain = day.offer.rainDate {
             rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))

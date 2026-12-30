@@ -318,8 +318,8 @@ struct CrewDayVisitView: View {
 
     private func state(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
-            if let progress = visit.day.card?.progress {
-                CrewDayProgress(committed: progress.committed, needed: progress.needed)
+            if let standing = visit.day.standing, !standing.label.isEmpty {
+                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
             }
             if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
         }

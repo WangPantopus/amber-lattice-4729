@@ -135,6 +135,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var rainDate: Rain?
     @KeptPart var expiresText: String?
     @KeptPart var confirmByText: String?
+    /// "5+ homes fit this offer", for the crew that made it.
+    @KeptPart var fitsText: String?
     @Kept var fitsMyHome: Bool
     @KeptPart var recommendedText: String?
     @Kept var recommendedByMe: Bool
@@ -161,6 +163,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case rainDate = "rain_date"
         case expiresText = "expires_text"
         case confirmByText = "confirm_by_text"
+        case fitsText = "fits_text"
         case fitsMyHome = "fits_my_home"
         case recommendedText = "recommended_text"
         case recommendedByMe = "recommended_by_me"

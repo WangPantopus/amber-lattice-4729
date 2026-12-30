@@ -112,6 +112,13 @@ struct CrewDayRainDTO: Decodable, Hashable {
     }
 }
 
+/// Where a day stands, as homes and neighbors read it: "Gathering interest", "Goes ahead with 3 homes." It moves at two fixed
+/// times a day, so nobody sees that somebody just joined or left. The words are the server's.
+struct CrewDayStandingDTO: Decodable, Hashable {
+    @Kept var label: String
+    @Kept var text: String
+}
+
 /// The day as every household reads it.
 struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var id: String
@@ -139,12 +146,14 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @KeptList var addOns: [CrewDayOptionDTO]
     @KeptPart var crew: CrewDayCrewDTO?
     @KeptPart var card: CrewDayGoingDTO?
+    /// None from a server that has no such status, and on a visit once its day is confirmed.
+    @KeptPart var standing: CrewDayStandingDTO?
     @KeptPart var rainDate: CrewDayRainDTO?
     @Kept var shareUrl: String
     @Kept var canShare: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, title, service, city, region, confirmed, included, excluded, crew, card
+        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case serviceDate = "service_date"
@@ -165,17 +174,11 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     }
 }
 
-/// Whether the day goes ahead, in the server's words; the count only where the crew shows it.
+/// Whether the day goes ahead, in the server's words. How many homes have joined is nobody's to read here.
 struct CrewDayGoingDTO: Decodable, Hashable {
-    struct Progress: Decodable, Hashable {
-        @Kept var committed: Int
-        @Kept var needed: Int
-    }
-
     @Kept var tone: String
     @Kept var title: String
     @Kept var body: String
-    @KeptPart var progress: Progress?
 }
 
 /// `GET /public/:code`: the offer, whether it takes homes, and who is reading it.
