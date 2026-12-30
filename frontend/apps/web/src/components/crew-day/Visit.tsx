@@ -91,7 +91,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** What the server says of a tap. True once a new one may be offered. */
   const endTap = useCallback((tap: SentTap, heard: Heard) => {
     const end = endOf(tap, heard.booking, tryOf(heard), Boolean(heard.byPage));
-    if (end === 'over') { dropTap(id, tap); if (doubt.current?.tap.id === tap.id) setDoubt(null); return true; }
+    if (end === 'over') {
+      dropTap(id, tap);
+      if (doubt.current?.tap.id === tap.id) setDoubt(null);
+      // What was said while it waited is over with it.
+      if (heard.booking.status === 'paid') setProblem('');
+      return true;
+    }
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? null });
     return false;
   }, [id, who, setDoubt]);
