@@ -172,14 +172,9 @@ class CrewDayVisitViewModel
             val over = note.isOver(answer)
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
-            when {
-                free -> {
-                    notes.forget(id)
-                    _payNote.value = null
-                }
-                over -> _payNote.value = if (note.known) note else notes.known(id, note)
-                else -> _payNote.value = note
-            }
+            if (free) notes.forget(id, note) else if (over && !note.known) notes.known(id, note)
+            // Another page of this visit may have noted a newer tap meanwhile: then that one stands here.
+            _payNote.value = notes.of(id)
             return over
         }
 
@@ -191,9 +186,9 @@ class CrewDayVisitViewModel
             now: CrewDayVisitDto,
             note: CrewDayPayNote?,
         ) {
-            if (note == null || !now.isPaid || note.tryId != notes.of(id)?.tryId) return
-            notes.forget(id)
-            _payNote.value = null
+            if (note == null || !now.isPaid || !note.isSame(notes.of(id))) return
+            notes.forget(id, note)
+            _payNote.value = notes.of(id)
             clearProblem()
         }
 
@@ -218,8 +213,11 @@ class CrewDayVisitViewModel
             note: CrewDayPayNote,
             answer: NetworkResult<CrewDayVisitResponse>,
         ): Boolean {
-            // Signed out, or a read said meanwhile that the visit is paid.
-            if (notes.of(id) != note) return true
+            // Signed out, paid by what a read said meanwhile, or another tap from another page: this answer says nothing here any more.
+            if (!note.isSame(notes.of(id))) {
+                _payNote.value = notes.of(id)
+                return false
+            }
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val over = judged(note, answer)
             now?.let(::show)
@@ -234,9 +232,11 @@ class CrewDayVisitViewModel
         /** The [tap]'s note, on the disk before its request goes out. Where that can't be, nothing goes out, and the page says so. */
         private suspend fun noted(tap: CrewDayPayTap): CrewDayPayNote? {
             val note = notes.keep(id, tap.name, numbered = visit?.numbers(tap) == true)
-            if (note != null && notes.of(id) == note) return note
+            if (note != null && note == notes.of(id)) return note
             working(null)
-            say(NOT_STARTED)
+            // Another page of this visit sent one, and it isn't over: that one stands here too.
+            _payNote.value = notes.of(id)
+            if (_payNote.value == null) say(NOT_STARTED) else refresh()
             return null
         }
 
