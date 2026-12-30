@@ -195,7 +195,10 @@ private fun Chosen(
 
 /** "For Ada Moss, 360 555 0100. Blue door, ring twice". */
 private val BagDeliveryUi.forWhom: String
-    get() = "For " + listOfNotNull(recipient, words(AddressField.Phone)).joinToString(", ") + words(AddressField.WayIn)?.let { ". $it" }.orEmpty()
+    get() {
+        val who = listOfNotNull(recipient, words(AddressField.Phone)).joinToString(", ")
+        return "For $who" + words(AddressField.WayIn)?.let { ". $it" }.orEmpty()
+    }
 
 // ---- who it is for ----
 
@@ -227,7 +230,7 @@ private fun Details(
                 value = state.draft[field].orEmpty(),
                 onValueChange = { delivery.type(field, it) },
                 placeholder = if (field == AddressField.WayIn) "Blue door, ring twice" else "",
-                state = state.refused?.takeIf { it.field == field }?.let { PantopusFieldState.Error(it.text) } ?: PantopusFieldState.Default,
+                state = state.refused?.takeIf { it.field == field }?.text?.let(PantopusFieldState::Error) ?: PantopusFieldState.Default,
                 keyboardType = if (field == AddressField.Phone) KeyboardType.Phone else KeyboardType.Text,
                 fieldTestTag = "checkout.delivery.${field.key}",
                 enabled = enabled,

@@ -322,7 +322,8 @@ class BagDelivery internal constructor(
         reading =
             scope.launch {
                 val kept = homes.myHomesStored().data?.homes
-                val list = kept?.takeIf { all -> all.any { it.asBagHome() != null } } ?: homes.myHomesStored(force = true).data?.homes ?: kept
+                val enough = kept.orEmpty().any { it.asBagHome() != null }
+                val list = if (enough) kept else homes.myHomesStored(force = true).data?.homes ?: kept
                 // Another person signed in meanwhile: these are nothing to them.
                 if (mine != name()) return@launch
                 if (list == null) return@launch set { it.copy(homesFailed = true) }
@@ -374,7 +375,8 @@ class BagDelivery internal constructor(
         said: BagFulfillmentDto,
         preview: OrderPreviewDto,
     ): Boolean {
-        val refused = preview.warnings.orEmpty().firstOrNull { it.code == CommerceCode.SLOT_FULL || it.code == CommerceCode.SLOT_UNAVAILABLE }
+        val gone = setOf(CommerceCode.SLOT_FULL, CommerceCode.SLOT_UNAVAILABLE)
+        val refused = preview.warnings.orEmpty().firstOrNull { it.code in gone }
         set {
             val left = if (refused == null) it else it.losingTime(timeWords(refused.code))
             left.offering(said.times.orEmpty())
