@@ -1700,6 +1700,7 @@ class StripeService {
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
+    const taskOnly = Object.hasOwn(options, 'expectedTaskAttempt');
     const unpaidOnly = Object.hasOwn(options, 'expectedUnpaidBooking');
     try {
       const { data: payment } = await supabaseAdmin
@@ -1721,6 +1722,9 @@ class StripeService {
       if (unpaidOnly) {
         if (askStripe !== true) throw conflict('Provider confirmation required');
         await checkUnpaidBooking(payment, expectedUnpaidBooking);
+      }
+      if (taskOnly && (!options.expectedTaskAttempt || !payment.stripe_payment_intent_id || unpaidOnly || !askStripe)) {
+        throw conflict('Original Task hold required');
       }
       const cancelledHere = payment.payment_status === PAYMENT_STATES.CANCELED;
       if (cancelledHere && !askStripe) return { success: true, reused: true };
@@ -1744,6 +1748,10 @@ class StripeService {
           assertIntentBinding(current, intent);
           checkUnpaidIntent(current, intent);
         }
+        if (taskOnly) {
+          // Recheck the booking and any transfer to a manual renewal after the provider read.
+          await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
+        }
         if (intent.status !== 'canceled') {
           try {
             intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
@@ -1755,6 +1763,7 @@ class StripeService {
         assertIntentBinding(payment, intent);
         if (unpaidOnly) checkUnpaidIntent(payment, intent);
         if (intent.status !== 'canceled') throw conflict('Provider cancellation has not been confirmed');
+        if (taskOnly) await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
       } else if (payment.stripe_setup_intent_id) {
         let intent = await stripe.setupIntents.retrieve(payment.stripe_setup_intent_id);
         if (providerId(intent.customer) !== payment.stripe_customer_id) throw conflict();
@@ -1765,7 +1774,7 @@ class StripeService {
       }
 
       if (cancelledHere) return { success: true, reused: true };
-      if (unpaidOnly) {
+      if (unpaidOnly || taskOnly) {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED, {}, payment);
       } else {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED);
