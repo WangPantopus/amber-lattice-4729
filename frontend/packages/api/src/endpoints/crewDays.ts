@@ -206,7 +206,7 @@ export interface CrewDayWorks { yes: boolean; first: boolean; price_state: 'list
 export interface CrewDayPooled { pooled?: boolean; works_text?: string | null; /** Enough said yes for this trip. */ enough?: boolean; booking_open?: boolean; can_open?: boolean; open_text?: string; /** "2+ homes have reserved"; one home alone is never told. */ reserved_text?: string | null; /** The homes that are ready for this trip, without a name or an address. */ group?: CrewDayGroup | null }
 export interface CrewDayGroup {
   state: string; /** Stands for these homes, their work and the sums. Goes back with the yes. */ version?: string; title: string; text: string; changed_text?: string | null; stops: number; minutes?: number; minutes_text?: string | null; work?: { label: string; homes: number }[]; total_cents?: number; net_cents?: number; net_text?: string | null;
-  answer_by_text?: string | null; short?: { needs: number; until_text: string } | null; can: { accept: boolean; /** Come for fewer homes than the trip needed. */ guarantee: boolean; decline: boolean };
+  answer_by_text?: string | null; short?: { needs: number; until_text: string | null } | null; /** Nobody at Pantopus is on duty for it right now: the crew's time doesn't run, and there is no yes to give. */ waits_for_pantopus?: boolean; can: { accept: boolean; /** Come for fewer homes than the trip needed. */ guarantee: boolean; decline: boolean };
 }
 export interface CrewDayOffered extends CrewDayOfferTerms {
   // In a pool only: every home says for itself what works, and nobody chooses for the others.

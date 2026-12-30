@@ -91,7 +91,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const filling = [...list.active, ...list.needs_you].some((day) => day.service_date > now && day.status === 'open');
   const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{rows(days)}</section>;
   // Homes that chose this crew wait for its answer, so they come before everything else.
-  const needsAnswer = ({ my_offer: mine }: crewDays.CrewDayStreet) => Boolean(mine?.group) || mine?.status === 'chosen' || Boolean(mine?.status === 'pending' && mine.pooled && mine.enough && mine.can_open);
+  const needsAnswer = ({ my_offer: mine }: crewDays.CrewDayStreet) => (mine?.group ? !mine.group.waits_for_pantopus : mine?.status === 'chosen') || Boolean(mine?.status === 'pending' && mine.pooled && mine.enough && mine.can_open);
   const chosen = list.requests.filter(needsAnswer);
   const looking = list.requests.filter((request) => !needsAnswer(request));
   const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} noPayouts={onlyPayouts(list.readiness)} checked={list.readiness.can_offer ?? list.readiness.documents_verified !== false} why={list.readiness.offer_text ?? null} onPass={() => { setNote(''); setDeclining(request); }} />;
