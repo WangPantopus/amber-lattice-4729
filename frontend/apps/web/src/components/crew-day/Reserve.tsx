@@ -162,7 +162,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       if (became) { dropReserveTap(requestId); setLost(null); }
       if (became === 'went') onDone(reservation);
       else if (became === 'over') { show(null); load(); toast.info('Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.', 10_000); }
-      else setLookedFor('Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment.');
+      else setLookedFor('Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.');
     } catch { setLookedFor("We couldn't look just now. Check your connection, then check again."); }
     setBusy(false);
   };
