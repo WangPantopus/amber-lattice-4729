@@ -206,7 +206,7 @@ const isLate = ({ campaign, status, now }) => status === 'settling' && Boolean(c
 
 function statusOf(c) {
   const { campaign, status, note } = c;
-  if (takenBack(c)) return { text: 'Over · your bank returned the payment', tone: 'neutral' };
+  if (takenBack(c)) return { text: 'Over · payment returned', tone: 'neutral' };
   if (note && !['draft', 'cancelled'].includes(status)) return c.arrived ? { text: 'Sent · free', tone: 'info' } : { text: `Goes out ${day(campaign, campaign.starts_at)}`, tone: 'info' };
   if (status === 'disputed') return { text: 'On hold · payment disputed', tone: 'error' };
   if (c.budget?.refund_note) return { text: 'Refund came back', tone: 'error' };
