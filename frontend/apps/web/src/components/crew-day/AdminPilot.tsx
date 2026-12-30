@@ -8,6 +8,7 @@ import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
 import { dayOf, useKept } from './adminWords';
+import { useShown } from './newest';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Steps = crewDays.AdminCrewDayPilotSteps;
@@ -100,9 +101,9 @@ function Switches() {
 
 /** The pilot's order of routes for staff. Nothing on this page opens a route: the founder's setting does, and the three gates. */
 export function PilotPage() {
-  const [steps, setSteps] = useState<Steps | null>(null);
+  const [steps, setSteps, begin] = useShown<Steps | null>(null);
   const [problem, setProblem] = useState('');
-  const load = useCallback(() => { crewDays.adminPilotSteps().then((r) => { setSteps(r); setProblem(''); }).catch((error) => setProblem(said(error))); }, []);
+  const load = useCallback(() => { const turn = begin(); crewDays.adminPilotSteps().then((r) => { if (turn.show(r)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(said(error)); }); }, [begin]);
   useEffect(() => {
     load();
     const again = () => { if (document.visibilityState === 'visible') load(); };
