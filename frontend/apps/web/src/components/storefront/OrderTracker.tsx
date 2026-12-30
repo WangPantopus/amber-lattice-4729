@@ -299,7 +299,7 @@ export default function OrderTracker({ id }: { id: string }) {
               <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
             </div>
           </div>
-          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
+          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
           {order.receipt_line && <p className="mt-3 text-sm text-app-text" data-testid="order-receipt-line">{order.receipt_line}</p>}
           {order.scheduled_pickup_text && !over && order.status !== 'completed' && (
             <p className="mt-3 flex items-start gap-2 text-sm text-app-text" data-testid="order-scheduled">
