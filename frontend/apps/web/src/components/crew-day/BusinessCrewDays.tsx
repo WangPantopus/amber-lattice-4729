@@ -10,13 +10,24 @@ import { dollars } from './parts';
 export default function BusinessCrewDays({ businessId, canAsk }: { businessId: string; canAsk: boolean }) {
   const [days, setDays] = useState<Awaited<ReturnType<typeof crewDays.forBusiness>>['days']>([]);
   useEffect(() => {
+    let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // What the server says holds until a time it names: by then it is read again, and until that answers nothing old stands here.
-    const load = () => { clearTimeout(timer); crewDays.forBusiness(businessId).then((r) => { setDays(r.days); const ends = r.days.flatMap((day) => (day.until ? [Date.parse(day.until)] : [])); if (ends.length) timer = setTimeout(() => { setDays([]); load(); }, Math.max(60_000, Math.min(...ends) - Date.now())); }).catch(() => setDays([])); };
+    // Until when what stands here holds, as the server said.
+    let holds = Infinity;
+    const again = (at: number) => { clearTimeout(timer); timer = setTimeout(load, Math.min(2 ** 31 - 1, Math.max(5_000, at - Date.now()))); };
+    // The new list takes the old one's place in one step. A reading that fails leaves what stands, unless its time is over: then nothing old does.
+    function load() {
+      crewDays.forBusiness(businessId).then((r) => {
+        if (!live) return;
+        setDays(r.days);
+        holds = Math.min(...r.days.map((day) => (day.until ? Date.parse(day.until) : Infinity)));
+        if (Number.isFinite(holds)) again(holds); else clearTimeout(timer);
+      }).catch(() => { if (!live) return; if (Date.now() >= holds) setDays([]); if (Number.isFinite(holds)) again(Math.max(holds, Date.now() + 60_000)); });
+    }
     const back = () => { if (document.visibilityState === 'visible') load(); };
     load();
     document.addEventListener('visibilitychange', back);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
+    return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
   }, [businessId]);
   if (!days.length && !canAsk) return null;
   return (
