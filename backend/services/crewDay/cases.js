@@ -398,6 +398,7 @@ function returnDays(day) {
   const bound = pilot.binds(day);
   const all = Array.from({ length: RETURN_WITHIN_DAYS + 1 }, (_, i) => DateTime.fromISO(today).plus({ days: i }).toISODate());
   return { first: today, until: all[all.length - 1], ...(bound ? pilot.returnHours(today) : { window_start: null, window_end: null }),
+    hours: bound ? pilot.hours() : null,
     // The hours each day begins with, and whether the home is asked at once.
     dates: bound ? all.map((date) => ({ date, ...pilot.returnHours(date), hours_text: pilot.hoursText(date), at_once: !pilot.needsCover(day, { date, ...pilot.returnHours(date) }) })) : null,
     text: bound ? 'Any day you both agree on. Wednesday to Friday, in the pilot\'s hours, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' : null };

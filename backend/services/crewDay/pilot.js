@@ -127,8 +127,10 @@ function mustAllowExtras(day, reader = 'crew') {
   if (!setting.extras() || !binds(day)) throw new CrewDayError(409, 'PILOT_EXTRAS', reader === 'crew' ? 'Extra work isn\'t part of the pilot. Finish what was agreed, or offer another visit.' : 'Extra work can\'t be added right now. Nothing was added, and your original agreement stands.');
 }
 
+/** The hours for every date there is, for forms: [{ first, last, from, to, text }], `first` null for "until now", `last` null for "from then on". They hold for rain dates too. */
+const hours = () => RULES.until.map((one, i) => ({ first: i ? one.since : null, last: RULES.until[i + 1] ? DateTime.fromISO(RULES.until[i + 1].since).minus({ days: 1 }).toISODate() : null, from: RULES.from, to: one.to, text: `${clock(RULES.from)} to ${clock(one.to)}` }));
 /** For the crew's form and its day, so that it can say the limits before anybody taps. `binds_day`: whether they hold for this day's dates; null without one. */
-const view = (businessUserId, day = null) => ({ on: true, binds_day: day ? !OPENED.includes(day.status) || binds(day) : null, takes_part: takesPart(businessUserId), services: [...setting.services()], days: RULES.days, days_text: DAYS_TEXT, from: RULES.from, to: lastHour(rules.todayIn()), hours_text: hoursText(rules.todayIn()),
+const view = (businessUserId, day = null) => ({ on: true, binds_day: day ? !OPENED.includes(day.status) || binds(day) : null, takes_part: takesPart(businessUserId), services: [...setting.services()], days: RULES.days, days_text: DAYS_TEXT, from: RULES.from, to: lastHour(rules.todayIn()), hours_text: hoursText(rules.todayIn()), hours: hours(),
   rain_days: RULES.days, rain_text: RAIN_TEXT, max_radius_m: RULES.radius_m, extras: setting.extras() });
 /** Homes of this day that are still being worked on after the pilot's hours, for whoever is on duty until the last one is done. */
 function stillWorking(day, rows, now = DateTime.now()) {
@@ -146,4 +148,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, returnHours, lastHour, hoursText, whenText, isDay, needsDuty, dutyStands, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };

@@ -22,6 +22,8 @@ const { CrewDayError } = rules;
 const KIND = 'pilot_week';
 // A day that took its place and isn't open yet belongs to an opening under way, or to one that died.
 const OPENING_MS = 2 * 60 * 1000;
+// A day opens within 30 days, and its rain date comes soon after.
+const WEEKS_SHOWN = 8;
 
 const limit = () => pilot.setting.daysAWeek();
 const weekOf = (date) => DateTime.fromISO(date).startOf('week').toISODate();
@@ -46,28 +48,36 @@ function needs(day, week, rows, now = Date.now()) {
   return day.status !== 'done' && day.service_date >= rules.todayIn(day.timezone, new Date(now));
 }
 
-/** Who has each place of a week and still needs it: [{ id, crew_day_id, live }], for places that were ever taken. */
-async function placesOf(week) {
-  const ids = Array.from({ length: limit() }, (_, i) => idOf(week, i + 1));
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, created_at').in('id', ids);
+/** Who has each place of these weeks and still needs it: Map of week → { ids, taken: [{ id, crew_day_id, live }] }, for places that were ever taken. */
+async function placesIn(weeks) {
+  const out = new Map(weeks.map((week) => [week, { ids: Array.from({ length: limit() }, (_, i) => idOf(week, i + 1)), taken: [] }]));
+  const weekById = new Map([...out].flatMap(([week, { ids }]) => ids.map((id) => [id, week])));
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, created_at').in('id', [...weekById.keys()]);
   if (error) throw store.unavailable(KIND, error);
-  if (!data.length) return { ids, taken: [] };
+  if (!data.length) return out;
   const dayIds = [...new Set(data.map((e) => e.crew_day_id))];
   const [days, rows] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds)]);
-  return { ids, taken: data.map((e) => {
+  for (const e of data) {
+    const week = weekById.get(e.id);
     const day = days.get(String(e.crew_day_id));
     const opening = day && !['open', 'in_progress', 'done', 'cancelled'].includes(day.status) && Date.now() - Date.parse(e.created_at) < OPENING_MS;
-    return { ...e, live: Boolean(day) && (opening || needs(day, week, rows.get(String(day.id)) || [])) };
-  }) };
+    out.get(week).taken.push({ ...e, live: Boolean(day) && (opening || needs(day, week, rows.get(String(day.id)) || [])) });
+  }
+  return out;
 }
+const placesOf = async (week) => (await placesIn([week])).get(week);
 
+const free = ({ ids, taken }, except) => taken.some((e) => String(e.crew_day_id) === String(except)) || taken.filter((e) => e.live).length < ids.length;
+/** The weeks a form can't take any more, by their Monday and Sunday: [{ first, last, text }]. Never whose day it is. */
+async function takenWeeks(except = null, today = rules.todayIn()) {
+  const weeks = Array.from({ length: WEEKS_SHOWN }, (_, i) => DateTime.fromISO(today).startOf('week').plus({ weeks: i }).toISODate());
+  const places = await placesIn(weeks);
+  return weeks.filter((week) => !free(places.get(week), except)).map((week) => ({ first: week, last: DateTime.fromISO(week).plus({ days: 6 }).toISODate(), text: whyFull(week, false) }));
+}
 /** Whether another day could still run in this week. `except`: a day that wouldn't stand in its own way. */
 async function isFree(week, except = null) {
-  const { ids, taken } = await placesOf(week);
-  if (taken.some((e) => String(e.crew_day_id) === String(except))) return true;
-  return taken.filter((e) => e.live).length < ids.length;
+  return free(await placesOf(week), except);
 }
-
 const full = (week, rain) => new CrewDayError(409, 'PILOT_WEEK', whyFull(week, rain), { field: rain ? 'rain_date' : 'service_date' });
 const count = () => (limit() === 1 ? 'one Crew Day' : `${limit()} Crew Days`);
 const whyFull = (week, rain) => (rain ? `The pilot has ${count()} a week, and ${weekText(week)}, where your rain date is, is taken. Pick a rain date in the same week as the day, or none.`
@@ -83,11 +93,11 @@ async function takeOne(day, week) {
       const { error } = await supabaseAdmin.from('CrewDayEvent').delete().eq('id', over.id).eq('crew_day_id', over.crew_day_id).eq('created_at', over.created_at);
       if (error) throw store.unavailable(KIND, error);
     }
-    const free = over?.id || ids.find((id) => !taken.some((e) => e.id === id));
-    if (!free) return false;
-    const { data, error } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: free, crew_day_id: day.id, actor_role: 'system', kind: KIND, visible_to: 'operator', data: { week } }], { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    const place = over?.id || ids.find((id) => !taken.some((e) => e.id === id));
+    if (!place) return false;
+    const { data, error } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: place, crew_day_id: day.id, actor_role: 'system', kind: KIND, visible_to: 'operator', data: { week } }], { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (error) throw store.unavailable(KIND, error);
-    if (data.length) return free;
+    if (data.length) return place;
     /* eslint-enable no-await-in-loop */
   }
   return false;
@@ -134,4 +144,4 @@ async function forDate(date, { day = null, rainFor = null } = {}) {
   return { ok: !why, ...hours, why };
 }
 
-module.exports = { weekOf, isFree, take, whyNotFirst, forDate };
+module.exports = { weekOf, isFree, takenWeeks, take, whyNotFirst, forDate };
