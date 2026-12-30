@@ -103,6 +103,10 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
+        case let .deliveryPeople(order):
+            BusinessDeliveryPeopleSheet(opened: order, viewModel: viewModel)
+        case let .leaveOut(order):
+            BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:
@@ -353,6 +357,7 @@ private extension BusinessOrdersView {
         case .scheduled: "Scheduled"
         case .inProgress: "In progress"
         case .ready: "Ready"
+        case .onTheWay: "On its way"
         case .completed: "Completed"
         case .refundAsks: "Refunds asked for"
         }
@@ -474,6 +479,7 @@ private extension BusinessOrdersView {
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
             handOver: viewModel.handOverActions(for: order),
+            delivery: viewModel.deliveryActions(for: order) { sheet = $0 },
             missedQuestion: missedQuestion
         )
     }

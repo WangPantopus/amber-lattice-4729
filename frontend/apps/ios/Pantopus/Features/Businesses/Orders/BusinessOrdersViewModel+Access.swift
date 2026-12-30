@@ -24,6 +24,8 @@ extension BusinessOrdersViewModel {
             named: "business:orders:ended", as: BusinessOrdersEndedSignal.self, keyDecodingStrategy: .useDefaultKeys
         )
         for await signal in signals where signal.businessId == businessId {
+            // Where a customer lives goes at the word itself.
+            brought.forgetAll()
             await load()
         }
     }

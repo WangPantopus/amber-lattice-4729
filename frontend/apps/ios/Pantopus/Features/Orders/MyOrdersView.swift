@@ -297,7 +297,7 @@ struct MyOrdersView: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .lineLimit(2)
                         HStack(spacing: Spacing.s2) {
-                            StatusChip(Self.words(order), variant: order.isUnconfirmed ? .neutral : Self.variant(order.status))
+                            StatusChip(Self.words(order), variant: Self.variant(order))
                             Text("\(order.orderNumber) \u{00B7} \(order.amountText)")
                                 .scaledFont(12.5)
                                 .monospacedDigit()
@@ -355,12 +355,13 @@ struct MyOrdersView: View {
 
     /// When it was asked for, while the business hasn't answered; from then on `words` says it.
     private static func pickup(_ order: StorefrontOrderDTO) -> String? {
-        order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
+        order.status == .placed ? order.scheduledPickupText.map { "\(order.delivery == nil ? "Pickup" : "Delivery") \($0)" } : nil
     }
 
     /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).
     static func words(_ order: StorefrontOrderDTO) -> String {
         if order.isUnconfirmed { return "Closed" }
+        if let delivery = order.delivery, let words = OrderDeliveryWords.headline(order, delivery) { return words }
         return switch order.status {
         case .pendingPayment: "Checking your card"
         case .placed: "Sent"
@@ -375,6 +376,15 @@ struct MyOrdersView: View {
         case .noShow: "Not picked up"
         case .other: "In progress"
         }
+    }
+
+    static func variant(_ order: StorefrontOrderDTO) -> StatusChipVariant {
+        if order.isUnconfirmed { return .neutral }
+        // One the shop brings isn't waiting for them once it is packed.
+        if let delivery = order.delivery, order.status == .ready || delivery.isCalledOff {
+            return delivery.state == .back || delivery.isCalledOff ? .warning : .business
+        }
+        return variant(order.status)
     }
 
     static func variant(_ status: StorefrontOrderStatus) -> StatusChipVariant {
