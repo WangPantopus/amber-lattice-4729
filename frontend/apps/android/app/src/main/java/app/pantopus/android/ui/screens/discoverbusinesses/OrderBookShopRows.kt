@@ -66,9 +66,11 @@ internal fun LazyListScope.shopResults(
     viewModel: OrderBookShopViewModel,
     routes: OrderBookShopRoutes,
     useMyLocation: () -> Unit,
+    changeArea: () -> Unit,
 ) {
     val askLocalPros = routes.onAskLocalPros.takeIf { state.intent == ShopIntent.Quote }
     if (askLocalPros != null) item(key = "dispatch") { AskLocalProsCard(askLocalPros) }
+    areaRow(state, changeArea)
     val items = state.shownItems
     val businesses = state.shownBusinesses
     val nothing = state.showsNothing
@@ -76,7 +78,7 @@ internal fun LazyListScope.shopResults(
         state.loading || (nothing && state.readingPlaces && !state.failed && !state.needsPlace) ->
             items(SKELETON_ROWS, key = { "skeleton$it" }) { RowSkeleton() }
         state.needsPlace -> {
-            item(key = "needsPlace") { WhereToLook(state, useMyLocation, routes.onAddHome) }
+            item(key = "needsPlace") { WhereToLook(state, useMyLocation, changeArea, routes.onAddHome) }
             marketplace(routes)
             item(key = "globalSearch") { SearchEverything(state, routes) }
         }
@@ -102,6 +104,15 @@ internal fun LazyListScope.shopResults(
             item(key = "globalSearch") { SearchEverything(state, routes) }
         }
     }
+}
+
+/** Where it looks, for a person with no home. */
+private fun LazyListScope.areaRow(
+    state: OrderBookShopState,
+    changeArea: () -> Unit,
+) {
+    val area = state.area?.takeIf { !state.needsPlace } ?: return
+    item(key = "area") { ShopAreaLine(area.name, changeArea, Modifier.padding(horizontal = Spacing.s4)) }
 }
 
 private fun LazyListScope.itemRows(
@@ -182,7 +193,10 @@ private fun LazyListScope.placeRows(
 private fun ItemSearchHitDto.facts(): List<String> {
     val shop = listOfNotNull(business.name, business.location?.name)
     val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
-    val lines = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    // The shop's own page says it of an old count too.
+    val unsure = listOfNotNull("May have run out".takeIf { stockUnsure == true })
+    val known = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    val lines = known + listOf(listOfNotNull(readyText), unsure)
     return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
 }
 
@@ -419,6 +433,7 @@ private fun NoneFit(
 private fun WhereToLook(
     state: OrderBookShopState,
     useMyLocation: () -> Unit,
+    chooseArea: () -> Unit,
     onAddHome: () -> Unit,
 ) {
     Column(
@@ -429,9 +444,14 @@ private fun WhereToLook(
         EmptyState(
             icon = PantopusIcon.MapPin,
             headline = "Where should we look?",
-            subcopy = "Use your location, or add your home, to see shops and services near you.",
+            subcopy = "Use your location, choose an area, or add your home, to see shops and services near you.",
             ctaTitle = if (state.locating) "Finding you…" else "Use my location",
             onCta = useMyLocation,
+        )
+        GhostButton(
+            title = "Choose an area",
+            onClick = chooseArea,
+            modifier = Modifier.padding(horizontal = Spacing.s6).testTag("orderBookShop.changeArea"),
         )
         GhostButton(
             title = "Add your home",

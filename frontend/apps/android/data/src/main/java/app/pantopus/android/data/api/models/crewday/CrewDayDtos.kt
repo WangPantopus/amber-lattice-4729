@@ -407,6 +407,13 @@ data class CrewDayCaseLineDto(
     val text: String = "",
 )
 
+/** Whose turn a case is: [text] "Your answer", [byText] "by Sun, Jan 17 at 5 PM". */
+@JsonClass(generateAdapter = true)
+data class CrewDayCaseNextDto(
+    val text: String = "",
+    @Json(name = "by_text") val byText: String? = null,
+)
+
 /** What this reader may do about a problem now. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCaseCanDto(
@@ -435,6 +442,12 @@ data class CrewDayProblemDto(
     val offer: CrewDayOfferToSettleDto? = null,
     /** The agreed return visit. */
     @Json(name = "return") val comingBack: CrewDayReturnDto? = null,
+    /** The case's number, as support finds it. */
+    @Json(name = "case_no") val caseNo: String? = null,
+    /** Whose turn it is; null once the case is closed. */
+    val next: CrewDayCaseNextDto? = null,
+    /** "Pantopus support" once it has the case; null while both sides settle it. */
+    @Json(name = "owner_text") val ownerText: String? = null,
     val history: List<CrewDayCaseLineDto> = emptyList(),
     val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
     /** One line on where the money stands. */
@@ -764,12 +777,30 @@ data class CrewDayRequestDto(
     @Json(name = "last_no") val lastNo: CrewDayLastNoDto? = null,
     /** Null from an older server, whose requests have no page of their own. */
     val can: CrewDayRequestCanDto? = null,
+    /** What else this home can do while no offer fits it, best first. */
+    val alternatives: List<CrewDayOtherWayDto> = emptyList(),
+    /** When it hears again, in the server's words; null: nothing is said about a time. */
+    @Json(name = "next_word") val nextWord: CrewDayNextWordDto? = null,
     /** To a crew: it asked for any local crew, not this one by name. */
     @Json(name = "any_crew") val anyCrew: Boolean = false,
     /** To a crew: how far it is, and how many homes close by want the same. */
     val detail: String? = null,
     /** To a crew setting up a day for it: who hears, and what they said. */
     @Json(name = "setup_note") val setupNote: String? = null,
+)
+
+/** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOtherWayDto(
+    val key: String = "",
+    val title: String = "",
+    val text: String = "",
+    val code: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayNextWordDto(
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)

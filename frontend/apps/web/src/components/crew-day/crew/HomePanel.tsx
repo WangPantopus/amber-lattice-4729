@@ -17,6 +17,7 @@ import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, St
 import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
 import DatesForm from './DatesForm';
+import { boundBy } from './pilot';
 import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
 
 type Home = crewDays.CrewDayHomePage;
@@ -144,6 +145,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   );
   if (!home) return <><div key="home" className="py-10 text-center text-sm text-app-text-secondary" role="status">{(step !== 'stop' && problem) || 'Opening this home…'}{step !== 'stop' && problem && <button type="button" className={`${secondaryButton} mx-auto mt-3 !w-auto`} onClick={() => { setProblem(''); load(); }}>Try again</button>}</div>{stopSheet}</>;
 
+  const usual = boundBy(pilot);
   const close = () => { if (step) drafts.current.set(step, { text, cents, minutes, photos, when }); setProblem(''); setStep(null); };
   const open = (next: Step) => {
     setProblem('');
@@ -258,14 +260,14 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
       {!['ended', 'waitlist'].includes(home.state.group) && (home.included.length > 0 || home.scope) && <Card title={visiting ? 'Do here' : 'What it includes'}><DoHere home={home} included={home.included} /></Card>}
       {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) },
         ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
-        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.net_cents !== null && (home.pays_now_cents ?? home.price_cents) > home.net_cents ? [{ label: home.fee ? <>Pantopus fee and card fees<span className="block text-[0.8125rem]">{home.fee.text}{home.fee.card_fee_cents > 0 && `. The card's fee is ${dollars(home.fee.card_fee_cents)}`}</span></> : 'Pantopus fee, card processing included', value: `−${dollars((home.pays_now_cents ?? home.price_cents) - home.net_cents)}`, wide: true }] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><Photos photos={home.photos} label="Photo of the finished work" /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { setHome((await crewDays.messageHome(home.id, words2)).home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
       <button type="button" className={`${quietButton} w-full lg:hidden`} onClick={onClose}>Close</button>
 
       <BottomSheet open={step !== null && step !== 'stop'} onClose={close} title={step ? titles[step] : undefined} tall={['stop_report', 'damage', 'done', 'new_time', 'extra', 'extra_note', 'finish', 'lower_price'].includes(step ?? '')} overTable>
-        {step === 'new_time' ? <DatesForm min={1} hint={pilot?.on ? `For now, visits are ${pilot.days_text}, ${pilot.hours_text}.` : null} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
+        {step === 'new_time' ? <DatesForm min={1} hint={usual ? `For now, visits are ${usual.days_text}, ${usual.hours_text}.` : null} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
           <div className="space-y-4 pb-4">
             {step === 'quote' && <><Field label="Total, tax included">{(p) => <DollarInput {...p} autoFocus cents={cents} parse={parseDollars} onCents={setCents} />}</Field>{words('What it includes', 'They approve exactly this price and scope. It stands even if you change it later in a message.')}{submit(cents ? `Send quote for ${dollars(cents)}` : 'Send quote', 'quote', () => crewDays.quoteHome(home.id, cents ?? 0, text.trim()), !cents ? 'Enter the total.' : !text.trim() && 'Say what the price includes.', 'Private quote sent.')}</>}
             {step === 'agree_date' && dateAsk && <AgreeToDay ask={dateAsk} typed={agreeing.current} onEdit={() => setProblem('')} busy={busy === 'agree_date'} problem={problem} onAgree={(to) => void run('agree_date', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, ...to }))} />}

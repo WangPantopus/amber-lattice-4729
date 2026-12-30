@@ -48,6 +48,8 @@ struct PlanBringHostCard: View {
                     }
                     .padding(.vertical, 10)
                     .accessibilityElement(children: .combine)
+                    // What nobody else is bringing can be looked for.
+                    if item.claim?.mine ?? true { FindNearbyLink(words: item.label) }
                 }
                 Button(action: onOpen) {
                     HStack(spacing: Spacing.s2) {
@@ -100,6 +102,8 @@ struct PlanBringGuestCard: View {
                 ForEach(bring.items) { item in
                     Divider().overlay(Theme.Color.appBorder)
                     row(item)
+                    // What nobody else is bringing can be looked for.
+                    if item.claim?.mine ?? true { FindNearbyLink(words: item.label) }
                 }
                 if let line {
                     Text(line)

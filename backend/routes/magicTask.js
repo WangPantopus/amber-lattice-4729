@@ -827,30 +827,26 @@ router.post('/:gigId/undo', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'This task does not have an undo window' });
     }
 
-    const expiresAt = new Date(gig.undo_expires_at);
-    if (Date.now() > expiresAt.getTime()) {
-      return res.status(400).json({ error: 'Undo window has expired' });
-    }
-
     // Must still be in open status
     if (gig.status !== 'open') {
       return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
     }
 
-    // Delete the gig, only while it is still open: a task accepted since the read above stays.
-    const { data: deleted, error: deleteError } = await supabaseAdmin
-      .from('Gig')
-      .delete()
-      .eq('id', gigId)
-      .eq('status', 'open')
-      .select('id');
+    // The time to undo can end between the read and the delete. Use the same database
+    // clock as publication, with the original cutoff and creator still in place.
+    const removal = supabaseAdmin.from('Gig').delete()
+      .eq('id', gigId).eq('status', 'open').is('accepted_by', null)
+      .eq('undo_expires_at', gig.undo_expires_at).gt('undo_expires_at', 'now');
+    const { data: deleted, error: deleteError } = await (gig.created_by
+      ? removal.eq('created_by', userId)
+      : removal.is('created_by', null).eq('user_id', userId)).select('id');
 
     if (deleteError) {
       logger.error('Undo delete error', { error: deleteError.message, gigId, userId });
       return res.status(500).json({ error: 'Failed to undo task' });
     }
-    if (!Array.isArray(deleted) || deleted.length === 0) {
-      return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
+    if (!Array.isArray(deleted) || deleted.length !== 1 || deleted[0].id !== gig.id) {
+      return res.status(400).json({ error: 'The undo window ended or the task changed. Check the task before trying again.' });
     }
 
     logger.info('Magic task undone', { gigId, userId });

@@ -30,6 +30,7 @@ export function headline(order: BuyerOrder): string {
   // An order for later: the day and time are the business's own.
   if ((order.status === 'accepted' || order.status === 'preparing') && order.scheduled_pickup_text) return `${shortStatus(order.status)} · Pick up ${order.scheduled_pickup_text}`;
   if ((order.status === 'accepted' || order.status === 'preparing') && at) return `${shortStatus(order.status)} · Ready around ${at}`;
+  if (order.pickup_proof === 'unconfirmed') return 'Closed';
   if (order.status === 'ready') return 'Ready for pickup!';
   return order.status_text || shortStatus(order.status);
 }
@@ -55,6 +56,7 @@ export const holdText = (order: Held, when = '') =>
 
 /** What became of the money when an order is over without being picked up. */
 export function closedNote(order: BuyerOrder): string | null {
+  if (order.pickup_proof === 'unconfirmed') return 'Nobody typed your pickup code, so this order was closed after a day. If you didn’t get it, ask the business.';
   if (!['declined', 'expired', 'cancelled', 'no_show'].includes(order.status)) return null;
   const why = order.status === 'declined' ? `${order.business.name} couldn’t take this order${order.decline_reason ? `: ${order.decline_reason}` : ''}.`
     : order.status === 'expired' ? `${order.business.name} didn’t answer in time.`

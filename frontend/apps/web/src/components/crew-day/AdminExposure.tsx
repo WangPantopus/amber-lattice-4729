@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import { day, dayOf, isKept, nextReview, today, tomorrow, useKept } from './adminWords';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, TextInput, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Now = crewDays.AdminCrewDayExposure;
@@ -17,25 +18,21 @@ const isFull = (now: Now): now is Full => Boolean(now.funding && now.counted && 
 const set = (cents: number | null | undefined) => (cents === null || cents === undefined ? 'Not set' : formatCents(cents));
 const outOf = (limit: number | null | undefined) => (limit === null || limit === undefined ? ', no limit set' : ` of ${formatCents(limit)}`);
 const against = (cents: number, limit: number | null | undefined) => `${formatCents(cents)}${outOf(limit)}`;
-/** A date without a time, as it is written. */
-const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const moment = (at: string) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-// The pilot's days are the ones of the street, wherever staff read this.
-const ZONE = 'America/Los_Angeles';
-const dayOf = (at: string) => new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: ZONE });
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
-const nextReview = (iso: string | null) => (!iso ? 'No date set' : iso < today() ? `Was due ${day(iso)}` : day(iso));
 
 /** The largest charge that still fits, or null when none does. The server refuses whatever is larger. */
 const largest = (now: Now) => { const left = (now.room_cents ?? 0) - (now.extra_cents ?? 0); return now.state === 'open' && left > 0 ? left : null; };
 const isFullUp = (now: Now) => Boolean(now.limits?.max_outstanding_cents) && now.outstanding_cents >= (now.limits?.max_outstanding_cents ?? 0);
 
-type Next = 'none' | 'write' | 'founder';
-/** Whose move it is after a stop. A dispute or a loss after the review needs another one: the server says whether the newest covers it. */
-const nextOf = ({ stops = [], review_covers_stops: covered }: Now): Next => (!stops.length ? 'none' : covered ? 'founder' : 'write');
-const NEXT: Record<Exclude<Next, 'none'>, string> = {
-  write: 'Ask the founder what they decide, then write the review.', founder: 'The review is written. It waits for the founder, who opens it again on the server.',
-};
+type Stop = NonNullable<Now['stops']>[number];
+type Need = NonNullable<Stop['needs']>;
+/** What a stop needs next. A server from before this doesn't say: a loss then counts as one that only money clears. */
+const needOf = (stop: Stop, now: Now): Need => stop.needs ?? (stop.key === 'loss' ? 'recovery' : now.review_covers_stops ? 'founder' : 'review');
+type Next = 'none' | 'write' | 'founder' | 'recovery';
+/** What staff can do now: a review that is asked for comes first. */
+const nextOf = (now: Now): Next => { const needs = (now.stops ?? []).map((stop) => needOf(stop, now)); return !needs.length ? 'none' : needs.includes('review') ? 'write' : needs.includes('founder') ? 'founder' : 'recovery'; };
+const STOP: Record<Stop['key'], string> = { dispute: "A bank's dispute", loss: 'The loss limit' };
+const NEED: Record<Need, string> = { recovery: 'Money has to come back first', review: 'Needs a review', founder: 'Waits for the founder' };
 
 /** What the last check of the money set aside is worth today, in a sentence. */
 function fundingText({ good, said_cents: said, verified_on: on, good_until: until }: Full['funding']): string {
@@ -48,11 +45,15 @@ const setText = (now: Full) => (!now.set ? 'Not set' : now.named_set && now.name
 function Standing({ now, toReview = false }: { now: Now; /** The review stands on this page. */ toReview?: boolean }) {
   const [tone, title] = now.state === 'open' && isFull(now) && largest(now) === null ? ['warn' as const, 'No room for another charge'] : STATE[now.state] ?? STATE.closed;
   const next = nextOf(now);
-  const body = [now.reasons.join(' ') || (tone === 'good' ? 'Within every limit.' : 'What is left is less than a charge needs.'), now.state === 'open' ? '' : 'Homes that already reserved carry on.',
+  const stops = now.stops ?? [];
+  // Each stop stands by itself below.
+  const others = now.reasons.filter((reason) => !stops.some((stop) => stop.text === reason)).join(' ');
+  const body = [others || (stops.length ? '' : tone === 'good' ? 'Within every limit.' : 'What is left is less than a charge needs.'), now.state === 'open' ? '' : 'Homes that already reserved carry on.',
     next === 'none' ? '' : "Until this is cleared, their visits can't move to a new date."].filter(Boolean).join(' ');
   return (
     <StateCard tone={tone} title={title} body={body}>
-      {next !== 'none' && <><p className="text-sm font-semibold leading-5 text-app-text">{NEXT[next]}</p>{toReview && <a href="#crew-day-review" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">Go to the review</a>}</>}
+      {stops.length > 0 && <ul className="mt-1 space-y-2.5">{stops.map((stop) => <li key={stop.key} className="text-sm leading-5 text-app-text"><span className="font-semibold">{STOP[stop.key] ?? 'Stopped'}: {NEED[needOf(stop, now)].replace(/^./, (first) => first.toLowerCase())}.</span> {stop.text}</li>)}</ul>}
+      {toReview && next !== 'recovery' && <a href="#crew-day-review" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">Go to the review</a>}
     </StateCard>
   );
 }
@@ -86,7 +87,7 @@ export default function Exposure() {
       {old}
       <Standing now={now} />
       {waits > 0 && <p className="text-sm font-semibold leading-5 text-app-text">{waits} {waits === 1 ? 'card waits' : 'cards wait'} for a bank&apos;s answer.</p>}
-      <Card><Rows rows={[{ label: 'At risk', value: against(now.outstanding_cents, limits?.max_outstanding_cents), strong: true }, { label: 'Lost so far', value: against(now.loss_cents, limits?.max_loss_cents), strong: true },
+      <Card><Rows rows={[{ label: 'At risk', value: against(now.outstanding_cents, limits?.max_outstanding_cents), strong: true }, { label: 'Lost so far', value: against(now.loss_cents, limits?.max_loss_cents), strong: true }, ...(now.loss && now.loss.left_cents !== null ? [{ label: 'Left of the loss limit', value: formatCents(now.loss.left_cents) }] : []), ...(now.usable_cents !== undefined ? [{ label: 'Usable money', value: formatCents(now.usable_cents) }] : []),
         { label: isFull(now) ? 'Money set aside' : 'Reserve set aside', value: isFull(now) ? formatCents(now.funding.cents) : set(limits?.reserve_cents) }, { label: 'Next review', value: nextReview(now.next_review) }]} />
         {isFull(now) ? <Link href={HREF} className={`${secondaryButton} mt-3`}>See what counts</Link> : <p className="mt-2 text-xs leading-5 text-app-text-secondary">The limits are set on the server. Nothing here opens paid routes.</p>}</Card>
     </section>
@@ -106,22 +107,20 @@ function Counted({ one, lost = false }: { one: crewDays.AdminCrewDayCounted; /**
 const DRAFT = 'crew-day-exposure-review';
 /** After a stop: what happened, what changes, what was decided and when to look again. It is written down with today's sums, and opens nothing. */
 function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap: the first question is next. */ focus: boolean; onWritten: (now: Now) => void }) {
-  // Kept in this tab until it is written down: looking up the charge leaves this page.
-  const [said, setSaid] = useState<Record<string, string>>(() => { try { return JSON.parse(window.sessionStorage.getItem(DRAFT) || '{}'); } catch { return {}; } });
-  useEffect(() => { try { if (Object.values(said).some(Boolean)) window.sessionStorage.setItem(DRAFT, JSON.stringify(said)); else window.sessionStorage.removeItem(DRAFT); } catch { /* It still works on this page. */ } }, [said]);
+  // Looking up the charge leaves this page.
+  const [said, setSaid, forget] = useKept(DRAFT);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (focus) form.current?.querySelector('textarea')?.focus(); }, [focus]);
   const send = async () => {
     if (busy) return;
-    if (said.next_review && said.next_review < today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
+    if (said.next_review && said.next_review <= today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
     setBusy(true);
     setProblem(null);
     try {
       const next = await crewDays.adminExposureReview(said);
-      setSaid({});
-      try { window.sessionStorage.removeItem(DRAFT); } catch { /* Nothing was kept. */ }
+      forget();
       toast.success('The review is written down.');
       onWritten(next);
     } catch (error) {
@@ -135,8 +134,8 @@ function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap:
   return (
     <form ref={form} noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {Object.entries(now.review_fields).map(([key, question]) => (
-        <Field key={key} label={question} hint={key === 'next_review' ? undefined : 'Up to 2,000 characters.'} error={key === 'next_review' && problem?.field === key ? 'Pick today or a later date.' : wrong(key)}>{(p) => (key === 'next_review'
-          ? <TextInput {...p} type="date" min={today()} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />
+        <Field key={key} label={question} hint={key === 'next_review' ? undefined : 'Up to 2,000 characters.'} error={key === 'next_review' && problem?.field === key ? 'Pick a day after today.' : wrong(key)}>{(p) => (key === 'next_review'
+          ? <TextInput {...p} type="date" min={tomorrow()} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />
           : <TextArea {...p} rows={3} maxLength={2000} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />)}</Field>
       ))}
       <p className="text-sm leading-5 text-app-text-secondary">Written down with it: {formatCents(now.outstanding_cents)} at risk, {formatCents(now.loss_cents)} lost, {formatCents(now.funding.cents)} set aside. Leave out names and addresses.</p>
@@ -155,7 +154,7 @@ export function ExposurePage() {
   const [all, setAll] = useState(false);
   // A review begun before is there again.
   const [writing, setWriting] = useState<false | 'again' | 'tapped'>(false);
-  useEffect(() => { try { if (window.sessionStorage.getItem(DRAFT)) setWriting('again'); } catch { /* Nothing was kept. */ } }, []);
+  useEffect(() => { if (isKept(DRAFT)) setWriting('again'); }, []);
   const back = <Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Street days</Link>;
   if (!now) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}{problem ? <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => void load()}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Reading what is at risk…</p>}</div>;
   if (!isFull(now)) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}<Exposure /></div>;
@@ -165,8 +164,9 @@ export function ExposurePage() {
   const more = now.extra_cents ?? 0;
   const next = nextOf(now);
   const room = largest(now);
-  // A review counts from where it stood: after it, the loss may pass the limit once more.
-  const past = now.state !== 'closed' && next === 'none' && Boolean(review) && Boolean(limits?.max_loss_cents) && now.loss_cents >= (limits?.max_loss_cents ?? 0);
+  /** A loss at its limit stands beside whatever a review can clear. */
+  const onlyMoney = (now.stops ?? []).some((stop) => needOf(stop, now) === 'recovery');
+  const { loss } = now;
   // The order somebody reads and tabs through is the order on a phone: after a stop, what to do comes before the long list.
   const list = (
     <div className="space-y-5 lg:col-start-1 lg:row-start-2"><Card title="At risk now">
@@ -179,25 +179,28 @@ export function ExposurePage() {
           </Card>
           <Card title="Lost so far">
             <p className="text-2xl font-bold tabular-nums tracking-tight text-app-text">{formatCents(now.loss_cents)}<span className="text-base font-medium text-app-text-secondary">{outOf(limits?.max_loss_cents)}</span></p>
-            <p className="mt-1 text-sm leading-5 text-app-text-strong">What Pantopus is out of pocket on, added up over the whole pilot. {past ? `Reviewed. Everything new stops again after ${formatCents(Math.max(0, (review?.loss_cents ?? 0) + (limits?.max_loss_cents ?? 0) - now.loss_cents))} more.` : 'At the limit everything new stops.'}</p>
-            {now.losses.length > 0 && <ul className="mt-3 divide-y divide-app-border-subtle">{now.losses.map((one) => <Counted key={one.payment_id} lost one={{ key: one.payment_id, kind: one.booking_id ? 'visit' : 'link', booking_id: one.booking_id, day_id: one.day_id, cents: one.cents, risk_cents: one.cents, why: one.dispute ? 'After a bank\'s dispute' : 'After money went back' }} />)}</ul>}
+            <p className="mt-1 text-sm leading-5 text-app-text-strong">What Pantopus is out of pocket on, added up from the pilot&apos;s first day. At the limit everything new stops. No review, new month or money put aside makes it smaller: only money that comes back does.</p>
+            {loss && <div className="mt-3"><Rows rows={[{ label: 'Lost in all', value: formatCents(loss.lost_cents) }, { label: 'Came back', value: loss.recovered_cents ? `−${formatCents(loss.recovered_cents)}` : formatCents(0) }, { label: 'Left before everything new stops', value: loss.left_cents === null ? 'No limit set' : formatCents(loss.left_cents), strong: true }]} /></div>}
+            {now.losses.length > 0 && <ul className="mt-3 divide-y divide-app-border-subtle">{now.losses.map((one) => <Counted key={one.payment_id} lost one={{ key: one.payment_id, kind: one.kind ?? (one.booking_id ? 'visit' : 'link'), booking_id: one.booking_id, day_id: one.day_id, cents: one.cents, risk_cents: one.cents, why: `${one.dispute ? 'After a bank\'s dispute' : 'After money went back'}${one.recovered_cents ? `. ${formatCents(one.lost_cents ?? 0)} was lost, ${formatCents(one.recovered_cents)} came back` : ''}` }} />)}</ul>}
+            {loss?.history && loss.history.length > 0 && <><h3 className="mt-4 text-sm font-bold leading-5 text-app-text">When the limit was reached</h3><ul className="mt-1 space-y-1">{loss.history.map((one) => <li key={`${one.at}${one.state}`} className="text-sm leading-5 text-app-text-strong">{moment(one.at)}: {one.state === 'reached' ? `reached, with ${formatCents(one.loss_cents)} lost of ${formatCents(one.limit_cents)}` : `below it again, at ${formatCents(one.loss_cents)}, after ${formatCents(one.recovered_cents)} came back`}</li>)}</ul></>}
           </Card></div>
   );
   const reviewing = (
     <div id="crew-day-review" tabIndex={-1} className="scroll-mt-20 outline-none"><Card title="Review">
             <div className="space-y-4">
-              {next === 'founder' && <StateCard tone="info" title="Waits for the founder" body="A review is written. New reservations stay paused until the founder sets the date they open again, on the server." />}
-              {next === 'write' && <p className="text-sm font-medium leading-5 text-app-text">{review ? 'Something new happened after this review. Ask the founder, then write another.' : NEXT.write} Everything new opens again only after that and the founder&apos;s own date on the server.</p>}
+              {next === 'founder' && <StateCard tone="info" title="Waits for the founder" body={onlyMoney ? 'The review of the dispute is written. The loss limit is still reached, so nothing new opens until money comes back.' : 'A review is written. New reservations stay paused until the founder sets the date they open again, on the server.'} />}
+              {next === 'write' && <p className="text-sm font-medium leading-5 text-app-text">{review ? 'Something new happened after this review. Ask the founder, then write another.' : 'Ask the founder what they decide, then write the review.'} {onlyMoney ? 'It clears the dispute alone. The loss limit stays reached until money comes back.' : <>Everything new opens again only after that and the founder&apos;s own date on the server.</>}</p>}
+              {next === 'recovery' && <p className="text-sm font-medium leading-5 text-app-text">You can write down what happened, but no review opens anything now. Money has to come back first, until the losses are below their limit.</p>}
               {review ? (
                 <div className="space-y-3 text-sm leading-5"><dl className="space-y-3">{Object.entries(now.review_fields).map(([key, question]) => <div key={key}><dt className="font-semibold text-app-text">{question}</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{key === 'next_review' ? nextReview(review.next_review) : String((review as unknown as Record<string, unknown>)[key] ?? '')}</dd></div>)}</dl>
                   <p className="text-app-text-secondary">Written {moment(review.at)}.</p></div>
-              ) : next === 'none' && <p className="text-sm leading-5 text-app-text-secondary">No review yet. After a bank&apos;s dispute, or at the loss limit, everything new stops until one is written and the founder opens it again.</p>}
+              ) : next === 'none' && <p className="text-sm leading-5 text-app-text-secondary">No review yet. After a bank&apos;s dispute everything new stops until one is written and the founder opens it again. At the loss limit money has to come back first.</p>}
               {writing ? <ReviewForm now={now} focus={writing === 'tapped'} onWritten={(next) => { setNow(next); setWriting(false); setTimeout(() => document.getElementById('crew-day-review')?.focus(), 0); }} /> : <button type="button" className={next === 'write' ? primaryButton : secondaryButton} onClick={() => setWriting('tapped')}>{review ? 'Write a new review' : 'Write the review'}</button>}
             </div>
           </Card></div>
   );
   const behind = <Card title="The money behind it">
-            <Rows rows={[{ label: <>Set aside<span className="mt-0.5 block text-[0.8125rem] leading-5 text-app-text-secondary">{fundingText(funding)}</span></>, value: formatCents(funding.cents), wide: true }, { label: 'Protected, never counted on', value: set(limits?.contingency_cents) }, { label: 'Most that may be at risk', value: set(limits?.max_outstanding_cents) }, { label: 'Limits', value: setText(now) }]} />
+            <Rows rows={[{ label: <>Set aside<span className="mt-0.5 block text-[0.8125rem] leading-5 text-app-text-secondary">{fundingText(funding)}</span></>, value: formatCents(funding.cents), wide: true }, { label: 'Protected, never counted on', value: set(limits?.contingency_cents) }, ...(now.usable_cents !== undefined ? [{ label: 'Usable, the most that may be at risk', value: formatCents(now.usable_cents) }, { label: 'Of it free now', value: formatCents(now.room_cents ?? 0) }] : [{ label: 'Most that may be at risk', value: set(limits?.max_outstanding_cents) }]), { label: 'Limits', value: setText(now) }]} />
             <p className="mt-3 text-sm leading-5 text-app-text-secondary">Only the founder changes these, on the server.</p>
           </Card>;
   const beside = <div className="space-y-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">{next === 'none' ? <>{behind}{reviewing}</> : <>{reviewing}{behind}</>}</div>;

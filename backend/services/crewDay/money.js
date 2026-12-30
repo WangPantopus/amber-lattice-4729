@@ -148,8 +148,8 @@ async function summary(day, rows, known = null) {
     out.commission_cents += share.fee_cents - share.card_fee_cents;
     out.projected_net_cents += share.net_cents;
     const line = out.rates.find((one) => one.basis === share.basis && one.fee_pct === share.fee_pct);
-    if (line) for (const [key, cents] of [['homes', 1], ['customer_total_cents', share.pays_cents], ['fee_cents', share.fee_cents], ['net_cents', share.net_cents]]) line[key] += cents;
-    else out.rates.push({ basis: share.basis, fee_pct: share.fee_pct, text: share.text, homes: 1, customer_total_cents: share.pays_cents, fee_cents: share.fee_cents, net_cents: share.net_cents });
+    if (line) for (const [key, cents] of [['homes', 1], ['customer_total_cents', share.pays_cents], ['fee_cents', share.fee_cents], ['commission_cents', share.fee_cents - share.card_fee_cents], ['card_fee_cents', share.card_fee_cents], ['net_cents', share.net_cents]]) line[key] += cents;
+    else out.rates.push({ basis: share.basis, fee_pct: share.fee_pct, text: share.text, homes: 1, customer_total_cents: share.pays_cents, fee_cents: share.fee_cents, commission_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents });
     if (taken) {
       out.collected_cents += sum((payment) => payment.amount_total - (payment.refunded_amount || 0));
       const gone = sum((payment) => (payment.payment_status === 'transferred' || payment.transfer_completed_at ? keptOf(payment, recoveries.get(payment.id)).net : 0));
@@ -216,6 +216,8 @@ async function makeInvoice(day, booking) {
     logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
     throw store.unavailable('invoice', error);
   }
+  // Beside it, for staff: who brought this home. No price waits for it or goes by it.
+  require('./brought').record(day, booking, basis);
   return data;
 }
 
@@ -303,11 +305,11 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
 
 // ── Holds ──────────────────────────────────────────────────────
 
-/** Whether a hold still stands through the visit and its 24 hours of review. */
+/** Whether a hold still stands through the visit, a report that comes late and the 24 hours to look at it. */
 function covers(booking, day) {
   if (booking.hold_state !== 'placed' || !booking.hold_expires_at) return false;
   const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
-  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.CHARGE_DELAY_HOURS }).toMillis();
+  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.LATE_REPORT_HOURS + rules.CHARGE_DELAY_HOURS }).toMillis();
 }
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */

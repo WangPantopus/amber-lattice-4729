@@ -45,6 +45,8 @@ const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6'
 /** An order's page: in the app for someone signed in, on its own for someone without an account. */
 const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
 
+const GUEST_ENDED = 'Your last order here ended. Open it and confirm your email to see how your card stands. Then you can order again.';
+
 // The mark of a request that went out with more than one bag and was never answered: no bag is known to be its own.
 const UNSURE = '?';
 
@@ -54,7 +56,7 @@ const wentThrough = (guest: boolean) => `Your last order here went through. ${gu
 const cameToNothing = (order: Known) => !['open', 'in'].includes(became(order));
 
 /** Where a card is being authorized, for an order the server holds. */
-interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string }
+interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string; items: number; pickup: string; words: string }
 
 function useSettled<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
@@ -103,7 +105,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('');
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string; orderId?: string } | null>(null);
   const [paying, setPaying] = useState<Paying | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   // Its options aren't what they were: they are chosen again over the bag.
@@ -185,6 +187,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     retry: false,
   });
   const priced: OrderPreview | undefined = ready.length ? preview.data : undefined;
+  // Of a suggestion the server says it; of an earlier order the page knows what it cost then.
+  const changed = (seen !== null && priced?.changed) || store?.bag.changed;
   const settled = asked === wanted && !preview.isFetching && !preview.isPlaceholderData;
   useEffect(() => {
     if (!priced || preview.isPlaceholderData) return;
@@ -282,6 +286,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     const charged = became(order) === 'charged';
     if (became(order) === 'over' || (charged && toldOf.current === order.id)) { letGoOf(businessId, order.id); return null; }
     if (charged) toldOf.current = order.id;
+    // Only its own page may say how a guest's card stands, once they confirmed their email there (a link to it goes along).
+    if (order.payment_state === undefined) return GUEST_ENDED;
     return charged ? 'Your last order here ended, and your payment isn’t back yet: Orders, bookings & rewards says how it stands. To order again all the same, tap once more.'
       : 'Your last order here ended, and its card hold is still being let go. Try again in a minute.';
   };
@@ -309,8 +315,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // Nobody authorized a card for it: it is given up for the new one.
     if (order && became(order) === 'open') order = await callOff(made, token);
     if (!order || became(order) === 'open') return MAYBE_ORDERED;
+    if (token && !keptPurchase(`order:${made}`)) keepPurchase(`order:${made}`, { requestId: purchase.requestId, what: made, email: '', name: '', receiptToken: token });
     if (became(order) === 'in') {
-      if (token) keepPurchase(`order:${made}`, { requestId: purchase.requestId, what: made, email: '', name: '', receiptToken: token });
       letGoOf(businessId, made, false);
       return wentThrough(guest);
     }
@@ -366,8 +372,13 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own, unless
       // that one still has their card.
       if (cameToNothing(made.order)) {
-        const why = whyNotAfter(made.order);
-        if (why) { setMessage({ tone: 'error', text: why }); return; }
+        const before = made.order.id;
+        if (guest && !keptPurchase(`order:${before}`) && purchase.receiptToken) keepPurchase(`order:${before}`, { requestId: purchase.requestId, what: before, email: '', name: '', receiptToken: purchase.receiptToken });
+        // Its own page may have been opened with their digits since: then all of it is known.
+        const stands = guest ? await asItIs(before, purchase.receiptToken ?? null) ?? made.order : made.order;
+        if (!cameToNothing(stands)) { setMessage({ tone: 'error', text: MAYBE_ORDERED }); return; }
+        const why = whyNotAfter(stands);
+        if (why) { setMessage({ tone: 'error', text: why, ...(why === GUEST_ENDED ? { orderId: before } : {}) }); return; }
         purchase = { requestId: requestId(), what, email, name, contents };
         firstTry = true;
         made = await send();
@@ -383,7 +394,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, ...(token ? { receiptToken: token } : {}), orderId: made.order.id, contents });
       if (made.payment) {
         rememberCheckout(businessId, made.order.id);
-        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text });
+        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text,
+          items: made.order.items.reduce((n, item) => n + item.quantity, 0), pickup: made.order.scheduled_pickup_text ? `Pickup ${made.order.scheduled_pickup_text}` : `Pickup, ready in about ${priced.estimated_prep_minutes} min`,
+          words: priced.before_you_pay?.card ?? `Your card is held now and charged only when ${businessName} accepts.` });
       } else if (became(made.order) === 'open') {
         // Nothing to hold on a card, and not sent yet: it stays on file with its bag, and the same tap goes on with it.
         setMessage({ tone: 'error', text: MAYBE_ORDERED });
@@ -398,7 +411,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         return;
       }
       const problem = orderProblem(error);
-      if (problem.code === 'ORDER_REQUEST_REUSED') { setMessage({ tone: 'error', text: await reused(purchase, problem.details) }); return; }
+      if (problem.code === 'ORDER_REQUEST_REUSED') { const text = await reused(purchase, problem.details); setMessage({ tone: 'error', text, ...(text === GUEST_ENDED ? { orderId: problem.details?.order_id ?? purchase.orderId } : {}) }); return; }
       if (problem.code === 'COUPON_INVALID') { setTypedCode(null); loseCoupon(businessId); }
       if (problem.code.startsWith('SLOT_')) loseSlot(problem.text, problem.code);
       if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
@@ -449,25 +462,26 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   };
 
   // Before the button it is about, in the bag and again beside the card.
-  const cancelLine = wayIn === 'assistant' && priced?.cancel_line
+  const cancelLine = wayIn === 'assistant' && priced?.cancel_line && !priced.before_you_pay
     ? <p className="mb-2 text-center text-sm font-semibold text-app-text" data-testid="bag-cancel-line">{priced.cancel_line}</p> : null;
 
   if (paying) {
     const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     return (
-      <Drawer title="Pay by card" onBack={() => void backToBag()} onClose={leave} locked={cardBusy}>
+      <Drawer title="Payment" onBack={() => void backToBag()} onClose={leave} locked={cardBusy}>
         <div className="space-y-4" data-testid="bag-card-step">
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-app-text-secondary">{businessName} · Pickup</span>
-            <span className="text-lg font-bold tabular-nums text-app-text">{paying.totalText}</span>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-app-border p-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-app-text">{paying.items} {paying.items === 1 ? 'item' : 'items'} from {businessName}</p>
+              <p className="text-sm text-app-text-secondary">{paying.pickup}</p>
+            </div>
+            <span className="shrink-0 text-lg font-bold tabular-nums text-app-text">{paying.totalText}</span>
           </div>
-          <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
-            Your card is authorized now and charged only when {businessName} accepts. If it can’t take the order, the hold is released.
-          </p>
+          <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="before-you-pay">{paying.words}</p>
           {cancelLine}
           <PayWithStripe
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
-            payLabel={`Authorize ${paying.totalText} and place order`}
+            payLabel={`Place order · ${paying.totalText}`}
             afterDecline="You weren’t charged."
             appearance={dark ? NIGHT : undefined}
             returnUrl={`${window.location.origin}${orderPage(paying.orderId, guest)}`}
@@ -516,11 +530,11 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
     : couponOut ? 'Review the new total to go on'
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
-      : mode === 'prepaid' && priced.payment_required === false ? 'Place order · Nothing left to pay'
-      : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
+      : mode === 'prepaid' && priced.payment_required === false ? `Place order · ${priced.amount_due_text ?? '$0.00'} due`
+      : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place order · Pay ${priced.total_text} at pickup`;
 
   // Beside the button that was tapped: at the end of a long bag it would be out of sight.
-  const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}</p>;
+  const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}{message.orderId && <> <Link href={orderPage(message.orderId, true)} className="font-semibold underline">See that order</Link></>}</p>;
 
   return (
     <Drawer title="Your bag · Pickup" onClose={onClose} locked={busy} footer={lines.length > 0 && (
@@ -546,8 +560,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
             {busy ? 'One moment…' : button}
           </button>
-          {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
-            {mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
+          {/* Until a pickup time is chosen it isn't known until when the shop would answer. */}
+          {ready.length > 0 && !(scheduling && !slot) && <p className="mt-2 text-center text-xs text-app-text-secondary">
+            {priced?.before_you_pay ? priced.before_you_pay.bag
+              : mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
               // A reward that covers the whole order leaves no card to charge.
               : priced?.payment_required === false && !priced.gift_card?.applied ? `There’s nothing to pay. ${businessName} confirms your order before making it.`
                 : `Your ${priced?.payment_required === false ? 'gift card' : 'card'} is charged only when ${businessName} accepts.`}
@@ -562,10 +578,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="space-y-5">
-          {seen !== null && priced?.changed ? (
+          {changed ? (
             <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="bag-price-changed">
-              <p className="font-semibold">{priced.changed.title}</p>
-              {priced.changed.line ? <p className="mt-0.5">{priced.changed.line}</p> : null}
+              <p className="font-semibold">{changed.title}</p>
+              {changed.line ? <p className="mt-0.5">{changed.line}</p> : null}
             </div>
           ) : null}
           <div className="space-y-1.5 text-sm">

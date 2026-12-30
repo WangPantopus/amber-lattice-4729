@@ -57,8 +57,7 @@ async function tell(day, bookingId) {
     if (count === ALERT_AFTER) await notices.reviewStuck(day, mine);
     // Free again at once: the next run of the clock tries.
     const now = await money.readBooking(bookingId);
-    if (waits(now)) await money.patch(bookingId, { proposal: { ...now.proposal, telling_at: null } }, (q) => q.eq('updated_at', now.updated_at));
-    return now;
+    return (waits(now) && await money.patch(bookingId, { proposal: { ...now.proposal, telling_at: null } }, (q) => q.eq('updated_at', now.updated_at))) || now;
   } catch (err) {
     logger.warn('crewDay.review_not_told', { bookingId, error: err.message });
     return null;
