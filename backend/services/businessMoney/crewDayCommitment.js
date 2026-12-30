@@ -12,6 +12,26 @@ const closed = () => new CrewDayError(409, 'PAID_ROUTES_PAUSED', 'Paid visits ar
 const unsure = () => new CrewDayError(503, 'HOLD_UNSURE', 'We could not check this visit. Check its status before trying again.');
 const whole = value => Number.isSafeInteger(value) && value >= 0;
 
+// Every charge counts across reviews. Only an actual recovery reduces its
+// loss. Older readers without the gross amount, recoveries and stop history
+// cannot support a new commitment.
+function checkLosses(state) {
+  const { config, losses, history } = state;
+  if (!Array.isArray(losses) || !Array.isArray(history) || !whole(config.max_loss_cents)
+    || !whole(state.lost_cents) || !whole(state.recovered_cents) || !whole(state.loss_cents)) throw unsure();
+  let lost = 0;
+  let recovered = 0;
+  for (const row of losses) {
+    if (!whole(row.lost_cents) || !whole(row.recovered_cents) || !whole(row.loss_cents)
+      || row.lost_cents - row.recovered_cents !== row.loss_cents) throw unsure();
+    lost += row.lost_cents;
+    recovered += row.recovered_cents;
+  }
+  if (lost !== state.lost_cents || recovered !== state.recovered_cents || lost - recovered !== state.loss_cents) throw unsure();
+  if (state.loss_cents >= Math.min(config.max_loss_cents, commitment.RULES.max_loss_cents)
+    || (history.length && history[0]?.state !== 'under')) throw closed();
+}
+
 async function rpc(name, args) {
   const { data, error } = await db.rpc(name, args);
   if (error || data == null) throw unsure();
@@ -48,6 +68,7 @@ async function checkCommitment({ key, target, attemptId, expectedVersion, charge
     const { config, counted, outstanding_cents: outstanding, ceiling_cents: ceiling } = state;
     // The alarm check is part of the same snapshot. Older exports stay closed.
     if (state.state !== 'open' || state.woken !== true || !config.on || !config.funding.good || config.missing.length || state.stopped.length) throw closed();
+    checkLosses(state);
     if (!whole(outstanding) || !whole(ceiling) || !whole(config.extra_cents)
       || ceiling !== commitment.ceiling(config) || !config.funding.good_until
       || counted.some(row => !whole(row.cents) || row.risk_cents !== commitment.atRisk(row, config))

@@ -18,7 +18,7 @@ SET search_path = pg_catalog, pg_temp AS $$
     SELECT 'home' AS source, id, xmin AS version FROM public."CrewDayBooking"
     UNION ALL SELECT 'day', id, xmin FROM public."CrewDay"
     UNION ALL SELECT 'dispatch', id, xmin FROM public."Dispatch" WHERE route_mode = 'crew_day'
-    UNION ALL SELECT 'review', id, xmin FROM public."CrewDayEvent" WHERE kind IN ('exposure_review','alarm')
+    UNION ALL SELECT 'review', id, xmin FROM public."CrewDayEvent" WHERE kind IN ('exposure_review','alarm','loss_limit')
     UNION ALL SELECT 'payment', id, version FROM charges
     UNION ALL SELECT 'bill', id, version FROM bills
     UNION ALL SELECT 'recovery', r.payment_id, r.xmin FROM public."PaymentRefundRecovery" r JOIN charges c ON c.id = r.payment_id
