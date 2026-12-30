@@ -10,6 +10,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { placeName } from '@/components/business/shared/placeNames';
 import { toast } from '@/components/ui/toast-store';
 import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
+import { keepShown } from './originMark';
 import { batchOf } from './batch';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
@@ -191,6 +192,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   const suggested = useRef<{ itemId: string | null; at?: string | null } | null>(null);
   const elsewhere = useRef(false);
   const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : elsewhere.current ? 'elsewhere' : wayInOf(getSource())), [getSource]);
+  // From here on, also if this page is loaded anew (somebody signs in first): the server's word that it showed them this shop.
+  useEffect(() => keepShown(businessId, wayInOf(getSource())), [businessId, getSource]);
   const put = useCallback((item: PublicCatalogItem, quantity: number, optionIds: string[], note: string) => {
     const before = bagOf(businessId);
     const at = before.lines.length ? null : suggested.current?.at;
