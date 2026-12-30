@@ -25,8 +25,6 @@ const MINUTE_MS = 60 * 1000;
 const LATE_MS = 15 * MINUTE_MS;
 const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
-// The bank has decided: what it took is in `refunded_amount`.
-const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
 const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
@@ -52,10 +50,6 @@ function fateOf(order) {
   return 'called_off';
 }
 
-/** Whether nobody can say yet what stays of a payment: a dispute that is open (its status may still say captured), or a refund on its way. */
-const unsettled = (payment) => ['disputed', 'refund_pending'].includes(payment.payment_status) || Boolean(payment.dispute_id && !DECIDED.has(payment.dispute_status))
-  || lineOf(payment).bucket === 'disputed_held';
-
 /**
  * An order's money over its lines: line id → { card, back, fees, gift, counter, due, waiting, settling } in cents. Each amount of the order is
  * shared out once over all of its lines, by their price, in the order of their ids.
@@ -64,7 +58,7 @@ function moneyByLine(order, payment, giftBack) {
   const fate = fateOf(order);
   const lines = [...order.lines].sort((a, b) => (a.id < b.id ? -1 : 1));
   const goods = tender.shareOut(order.subtotal_cents - (order.discount_cents || 0), lines.map((line) => line.line_total_cents));
-  const open = payment ? unsettled(payment) : false;
+  const open = tender.isUnsettled(payment);
   const settled = payment && !open && KEPT.has(payment.payment_status) ? payment : null;
   const { card, gift } = tender.goodsOf(order, settled, giftBack);
   const sale = tender.shareOut(tender.cardShare(order).saleCents, goods);
