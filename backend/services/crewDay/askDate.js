@@ -61,7 +61,7 @@ function canAsk(b, day) {
   if (!mayAsk(b, day)) return null;
   const today = DateTime.fromISO(rules.todayIn(day.timezone));
   return { until_text: rules.formatDeadline(lastMoment(b, day).toUTC().toISO(), day.timezone), first_date: today.plus({ days: 1 }).toISODate(), last_date: today.plus({ days: AHEAD_DAYS }).toISODate(),
-    card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
+    ...(pilot.binds(day) ? { days: pilot.RULES.days, days_text: pilot.view(day.business_user_id).days_text, hours_text: pilot.hoursText(today.toISODate()) } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
 }
 
 /** What came with a tap, checked against what is true now: the terms it agreed to, or null when this app showed none. */
@@ -178,6 +178,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
   pilot.mustFit(day, to, { field: 'date' });
+  if (pilot.binds(day)) await require('./duty').must(day, to.date);
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
@@ -210,6 +211,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!termsFrom(booking, body.card_ok)) throw invalid('Check the amount and the card, then say yes.', 'card_ok');
   pilot.mustFit(day, asked.offer);
+  if (pilot.binds(day)) await require('./duty').must(day, asked.offer.date, 'household');
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   const { moved, failure } = await move(booking, day, asked.offer, 'household');
   if (moved) return moved;

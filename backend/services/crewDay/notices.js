@@ -693,6 +693,21 @@ async function team(subject, day, { type, body }) {
     for (const address of to) await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, `Crew Day ${day.id}`], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' }); // eslint-disable-line no-await-in-loop
   });
 }
+/** Saturdays of the pilot (./duty.js). */
+const saturday = (date) => rules.formatDay(date, { long: true });
+async function dutyWanted(day, date) {
+  await team('A crew wants a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. It needs somebody on duty until Monday noon. Name who.` });
+}
+/** To the person who was named, alone. */
+async function dutyAsked(day, date, duty) {
+  await notify([String(duty.user_id)], { type: visit('duty'), title: `Can you be on duty on ${saturday(date)}?`, body: `${day.title}. From that day until ${by(duty.until, day)}. It counts only once you accept it.`, link: links.admin(day), metadata: { crew_day_id: day.id } });
+}
+async function dutyStands(day, date) {
+  await crew(day, { type: visit('duty_ready'), title: `${saturday(date)} works now`, body: `${day.title}: somebody at Pantopus is on duty. ${['open', 'in_progress'].includes(day.status) ? 'You can offer that day.' : 'You can open the day.'}` });
+}
+async function dutyGone(day, date, reserved) {
+  await team('Nobody is on duty on a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved: name somebody else, or decide with the crew.` : 'Name somebody else.'}` });
+}
 async function reviewNeeded(day, { businessName }) {
   await team('Crew Day to approve', day, { type: visit('review_needed'), body: `${businessName || 'A crew'} sent ${day.title}. Its documents aren't verified yet, so the link works once you approve it.` });
 }
@@ -706,5 +721,5 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
+module.exports = { dutyWanted, dutyAsked, dutyStands, dutyGone, settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
   homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

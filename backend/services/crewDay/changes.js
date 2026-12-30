@@ -124,7 +124,8 @@ async function proposeDates(dayId, userId, body = {}) {
   const asked = alone ? { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] } : body;
   const dates = parseDates(day, asked, 1);
   if (alone) {
-    pilot.mustFit(day, dates[0], { rain: true, field: 'dates.0.date' });
+    pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
+    if (bound) await require('./duty').must(day, dates[0].date, 'crew', 'rain');
     const [clash] = await days().rainClashes(day, dates[0]);
     if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. ${bound ? 'Free that time first, or offer each home another day.' : 'Pick another time.'}`);
   }
@@ -147,9 +148,8 @@ async function proposeForHome(bookingId, userId, body = {}) {
   if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) || booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', "This home's visit can't be moved now.");
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
-  // Other hours on the Friday it already said yes to are still that yes's day.
-  const rainDay = booking.service_date === day.pilot?.rain_date?.date ? booking.service_date : null;
-  dates.forEach((to, i) => pilot.mustFit(day, to, { rain: to.date === rainDay, field: `dates.${i}.date` }));
+  dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
+  if (pilot.binds(day)) for (const to of dates) await require('./duty').must(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
   const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
   if (!moved) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   return moved;
@@ -172,7 +172,8 @@ async function answerDate(bookingId, who, body = {}) {
   }
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
-  pilot.mustFit(day, pick, { rain: pick.date === day.pilot?.rain_date?.date, field: 'choice' });
+  pilot.mustFit(day, pick, { field: 'choice' });
+  if (pilot.binds(day)) await require('./duty').must(day, pick.date, 'household');
   await require('./paidRoutes').mustNotBeStopped('picking');
   const updated = await bookings().transition(booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
