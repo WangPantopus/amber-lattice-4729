@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -284,6 +285,14 @@ class BusinessOrdersViewModel
             viewModelScope.launch {
                 orders.queueEvents().collect { event -> event.order?.let { arrived(it, event.pendingOrdersCount) } }
             }
+            // Their place on the team ended, or no longer has the orders: the next read says so, and empties the screen.
+            viewModelScope.launch {
+                orders.queueEnded().filter { it == businessId }.collect {
+                    joined = false
+                    readJob?.cancel()
+                    read()
+                }
+            }
             // Heard live or read again: the refund sheet's amounts go as soon as they aren't so any more.
             viewModelScope.launch {
                 _ui.map { it.refundedMeanwhile }.distinctUntilChanged().collect { words ->
@@ -391,13 +400,21 @@ class BusinessOrdersViewModel
 
         private fun readFailed(error: NetworkError) {
             val problem = error.commerceProblem(READ_FAILED)
+            val words = if (error == NetworkError.NotFound) NOT_HERE else problem.message
+            if (error == NetworkError.NotFound || error is NetworkError.Forbidden) {
+                // Not theirs to see (any more): nothing of a customer stays, on the lists or on a sheet over them.
+                closedCursor = null
+                itemsRightAsked = false
+                orders.noteNewOrders(businessId, 0)
+                return _ui.update { BusinessOrdersUi(loading = false, failed = words, tab = it.tab, focusId = it.focusId) }
+            }
             _ui.update {
                 // What is on the screen stays: a counter with a queue in front of it doesn't lose it to one bad read.
                 val blank = it.active.isEmpty() && it.loading
                 it.copy(
                     loading = false,
                     refreshing = false,
-                    failed = if (blank) (if (error == NetworkError.NotFound) NOT_HERE else problem.message) else null,
+                    failed = if (blank) words else null,
                 )
             }
         }
