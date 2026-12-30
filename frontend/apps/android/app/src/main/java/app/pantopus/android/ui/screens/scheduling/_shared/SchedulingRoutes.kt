@@ -182,6 +182,8 @@ object SchedulingRoutes {
     const val ARG_SLOT = "slot"
     const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
+    const val ARG_PUBLIC_HOST = "publicHost"
+    const val ARG_PUBLIC_EVENT = "publicEvent"
 
     /**
      * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time
