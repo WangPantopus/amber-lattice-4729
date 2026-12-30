@@ -25,14 +25,14 @@ struct CrewDayFormHomes: View {
                 },
                 selection: Binding(get: { model.draft.capacity }, set: { count in
                     model.draft.capacity = count
+                    model.hasPickedPlaces = true
                     model.draft.minHomes = max(2, min(model.draft.minHomes, count))
                     if count < 2 { model.draft.isConditional = false }
                 }),
                 identifier: "crewDay.form.capacity"
             )
-            if model.isGap {
-                CrewDayQuietLine(icon: .checkCircle, text: CrewDayGap.promise)
-            } else if model.can("commitment") {
+            // Whoever fills a gap comes anyway.
+            if !model.isGap, model.can("commitment") {
                 CrewDayField(label: "Are you coming anyway?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         CrewDayChoice(
@@ -86,6 +86,16 @@ struct CrewDayFormHomes: View {
 enum CrewDayGap {
     static let title = "Fill a gap"
     static let line = "Offer guaranteed visits around the jobs you have. One home is enough."
-    static let formLine = "Offer nearby homes the time you have left that day. Your existing customer stays private."
-    static let promise = "You come whoever books. One home is enough."
+    static let formLine = "Offer homes nearby the time you have left that day. You come whoever books, and your other customers "
+        + "stay private."
+}
+
+extension CrewDayFormModel {
+    /// As many places as fit into the free time, never more than usual, until the crew picks a number itself.
+    func fillPlaces() {
+        guard isGap, !hasPickedPlaces, draft.date != nil, let fits else { return }
+        let most = max(list?.limits.capacity ?? draft.capacity, 1)
+        let places = min(usual?.capacity ?? Draft().capacity, most, max(fits, 1))
+        if places != draft.capacity { draft.capacity = places }
+    }
 }
