@@ -80,6 +80,8 @@ data class CrewDayBoardActions(
     /** The invitation as homes will see it, before the day opens. */
     val onPreview: () -> Unit,
     val onOpenInvitation: (code: String) -> Unit,
+    /** Every dollar of this day, by home. */
+    val onStatement: () -> Unit,
 )
 
 enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
@@ -171,7 +173,17 @@ fun CrewDayBoardScreen(
             }
             if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
             // A day called off before any work has nothing to project.
-            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let { Money(it, page.confirmed) }
+            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let {
+                Money(it, page.confirmed)
+                if (it.homes > 0) {
+                    CrewDayButton(
+                        "See every dollar",
+                        actions.onStatement,
+                        Modifier.testTag("crewDay.statement.open"),
+                        CrewDayButtonStyle.Secondary,
+                    )
+                }
+            }
             ThisDay(page)
             WalkUps(page, busy, problem, viewModel::setWalkUps)
             BoardMore(page, actions, ::open)

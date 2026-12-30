@@ -124,6 +124,8 @@ data class CrewDaysTabActions(
     val onCalendar: (businessId: String, offerId: String) -> Unit,
     /** A report that is only on this phone. */
     val onReport: (businessId: String, homeId: String) -> Unit,
+    /** How finished days went. */
+    val onResults: (businessId: String) -> Unit,
 )
 
 @Composable
@@ -207,7 +209,7 @@ fun CrewDaysTab(
             if (canCreate && empty) FirstDay(businessId, actions)
             Section("Open", list.active) { DayRow(it, open) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
-            Section("Past", list.past) { DayRow(it, open) }
+            PastDays(list, open) { actions.onResults(businessId) }
             Templates(list, busy, viewModel::deleteTemplate)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
@@ -240,6 +242,18 @@ fun CrewDaysTab(
             }
         }
     }
+}
+
+/** Finished days, and the way to how they went. */
+@Composable
+private fun PastDays(
+    list: CrewDayListDto,
+    onOpen: (CrewDayRowDto) -> Unit,
+    onResults: () -> Unit,
+) {
+    if (list.past.isEmpty()) return
+    Section("Past", list.past) { DayRow(it, onOpen) }
+    CrewDayButton("Results", onResults, Modifier.testTag("crewDays.results"), CrewDayButtonStyle.Secondary, PantopusIcon.BarChart3)
 }
 
 /** "15%", "2.5%". */

@@ -18,6 +18,8 @@ import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayPreviewScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayReportScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayResultsScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayStatementScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
@@ -89,6 +91,12 @@ object CrewDayRoutes {
     /** The homes chose this crew: it checks its calendar before anything opens. */
     const val CALENDAR = "businesses/{$BUSINESS}/crew-days/offers/{${CrewDayCalendarViewModel.OFFER_ID_KEY}}"
 
+    /** How finished days went; `day` opens it on one of them. */
+    const val RESULTS = "businesses/{$BUSINESS}/crew-days/results?$DAY={$DAY}"
+
+    /** Every dollar of one day, by home. */
+    const val STATEMENT = "businesses/{$BUSINESS}/crew-days/d/{$DAY}/statement"
+
     fun invitation(code: String): String = "crew-day/${Uri.encode(code)}"
 
     fun visit(
@@ -114,6 +122,16 @@ object CrewDayRoutes {
         businessId: String,
         dayId: String,
     ): String = board(businessId, dayId) + "/preview"
+
+    fun results(
+        businessId: String,
+        dayId: String? = null,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/results?$DAY=${Uri.encode(dayId.orEmpty())}"
+
+    fun statement(
+        businessId: String,
+        dayId: String,
+    ): String = board(businessId, dayId) + "/statement"
 
     fun crewHome(
         businessId: String,
@@ -233,6 +251,7 @@ fun crewDaysTabActions(
     onReport = nav::openCrewDayReport,
     onOffer = { businessId, request -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, offer = true)) },
     onCalendar = { businessId, offer -> nav.navigate(CrewDayRoutes.calendar(businessId, offer)) },
+    onResults = { businessId -> nav.navigate(CrewDayRoutes.results(businessId)) },
 )
 
 private fun NavHostController.openCrewDayReport(
@@ -247,6 +266,7 @@ fun NavGraphBuilder.crewDayRoutes(
 ) {
     householdPages(nav, external)
     crewPages(nav, external)
+    moneyPages(nav)
 }
 
 private fun NavGraphBuilder.householdPages(
@@ -323,6 +343,7 @@ private fun NavGraphBuilder.crewPages(
                 onRepeat = { nav.navigate(CrewDayRoutes.editor(businessId, repeat = dayId)) },
                 onPreview = { nav.navigate(CrewDayRoutes.preview(businessId, dayId)) },
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
+                onStatement = { nav.navigate(CrewDayRoutes.statement(businessId, dayId)) },
             ),
         )
     }
@@ -382,6 +403,28 @@ private fun NavGraphBuilder.crewPages(
                 if (preview) nav.navigate(CrewDayRoutes.preview(businessId, dayId)) else nav.openBoard(businessId, dayId)
             },
             onOffered = back,
+        )
+    }
+}
+
+/** For whoever may see the business's money; the server refuses anybody else. */
+private fun NavGraphBuilder.moneyPages(nav: NavHostController) {
+    val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
+    val day = CrewDayBoardViewModel.DAY_ID_KEY
+    composable(CrewDayRoutes.RESULTS, CrewDayRoutes.words(business, day)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewDayResultsScreen(
+            onBack = { nav.popBackStack() },
+            onStatement = { nav.navigate(CrewDayRoutes.statement(businessId, it)) },
+        )
+    }
+    composable(CrewDayRoutes.STATEMENT, CrewDayRoutes.words(business, day)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        val dayId = entry.arguments?.getString(day).orEmpty()
+        CrewDayStatementScreen(
+            onBack = { nav.popBackStack() },
+            onOpenHome = { nav.navigate(CrewDayRoutes.crewHome(businessId, it)) },
+            onResults = { nav.navigate(CrewDayRoutes.results(businessId, dayId)) },
         )
     }
 }

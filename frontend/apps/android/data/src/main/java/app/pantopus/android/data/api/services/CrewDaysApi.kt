@@ -35,6 +35,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
@@ -50,8 +51,11 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
+import app.pantopus.android.data.api.models.crewday.CrewDayStatementResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
@@ -69,6 +73,7 @@ import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -489,6 +494,36 @@ interface CrewDayCrewApi {
         @Path("id") dayId: String,
         @Body body: CrewDayTextBody,
     ): CrewDayStepResponse
+
+    /** Finished days, the newest first; [before]: `next_before` of the last answer, for earlier ones. */
+    @GET("api/crew-days/business/{businessId}/results")
+    suspend fun results(
+        @Path("businessId") businessId: String,
+        @Query("before") before: String?,
+    ): CrewDayResultsDto
+
+    @GET("api/crew-days/{id}/result")
+    suspend fun result(
+        @Path("id") dayId: String,
+    ): CrewDayResultResponse
+
+    @PUT("api/crew-days/{id}/own-costs")
+    suspend fun setOwnCosts(
+        @Path("id") dayId: String,
+        @Body body: CrewDayOwnCostsBody,
+    ): CrewDayResultResponse
+
+    @GET("api/crew-days/{id}/statement")
+    suspend fun statement(
+        @Path("id") dayId: String,
+    ): CrewDayStatementResponse
+
+    /** The same rows as a spreadsheet: a text/csv attachment. */
+    @Headers("Cache-Control: no-store")
+    @GET("api/crew-days/{id}/statement.csv")
+    suspend fun statementCsv(
+        @Path("id") dayId: String,
+    ): ResponseBody
 
     /** Whether homes may join on the day itself. */
     @PUT("api/crew-days/{id}/walk-ups")

@@ -84,6 +84,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         viewModelScope.launch { refresh(quiet = false) }
     }
 
+    /** Whether a page that was open goes away once the server says that it isn't for this person any more. */
+    protected open val leavesWhenClosed: Boolean get() = false
+
     /** Reads and steps in the order they were asked: an answer older than the page is dropped. */
     private var asked = 0
     private var shown = 0
@@ -101,7 +104,8 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
             }
             is NetworkResult.Failure -> {
                 _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
-                if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error)
+                val refused = CrewDayUiState.Error(result.error)
+                if (_state.value !is CrewDayUiState.Loaded || (leavesWhenClosed && refused.closed)) _state.value = refused
             }
         }
     }
