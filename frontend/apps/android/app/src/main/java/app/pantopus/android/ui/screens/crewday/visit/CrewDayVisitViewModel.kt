@@ -303,7 +303,7 @@ class CrewDayVisitViewModel
                 !over -> unknown()
                 answer is NetworkResult.Success -> went(key, answer.data)
                 answer is NetworkResult.Failure -> {
-                    say(note.ofMine(answer)?.text ?: answer.error.crewDayMessage)
+                    say(answer.error.crewDayMessage)
                     refresh()
                 }
             }
@@ -643,7 +643,7 @@ class CrewDayVisitViewModel
                         working(null)
                         went(CARD, answer.data)
                     }
-                    is NetworkResult.Failure -> yesRefused(answer.error, note?.ofMine(answer)?.text, waited)
+                    is NetworkResult.Failure -> yesRefused(answer.error, waited)
                 }
             }
         }
@@ -651,14 +651,13 @@ class CrewDayVisitViewModel
         /** From an older server a hold without an answer can be asked for again, card and terms as they are: it knows one it has done. */
         private suspend fun yesRefused(
             error: NetworkError,
-            text: String?,
             waited: Boolean,
         ) {
             val lost = error.gotNoAnswer
             if (error.crewDayCode in CARD_REFUSED) cardTerms.drop()
             if (!lost) cardTerms.refused(error.crewDayCode)
             working(null)
-            say(text ?: error.crewDayMessage)
+            say(error.crewDayMessage)
             refresh()
             // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
             val unknown = lost || error.crewDayCode == NOT_NEEDED
