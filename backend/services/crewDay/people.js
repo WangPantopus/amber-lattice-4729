@@ -7,7 +7,8 @@
  *  - Each time the server hands over a home's exact address or its access note to anybody but its own household: who, as what, for
  *    which business and home, when, which part, and why it was allowed. Never the address, a code or the note itself.
  *  - Nobody's page waits for it and none fails by it. It says what the server gave: a phone without signal may show it longer.
- *  - The crew reads that a note is kept (`NOTE`). Where anybody is isn't recorded.
+ *  - The crew reads that a note is kept (`NOTE`), on the day's page and in a notice and an email when a day opens, so that it doesn't
+ *    depend on the app. Where anybody is isn't recorded.
  *  - Reading it needs a name on the founder's list (CREW_DAY_INVESTIGATORS, user ids with commas; empty means nobody) and is
  *    recorded itself.
  *  - A second person who wants the same home is refused without learning of the first, and nobody learns of the second. An
@@ -46,6 +47,8 @@ async function write(rows) {
 // ── What was handed over ───────────────────────────────────────
 
 let waiting = [];
+// Who was told by this server that a note is kept. The notice itself goes to each person once.
+const told = new Set();
 /** After the answer: everything one page gave goes in one write, and once more when that failed. */
 function flush() {
   const rows = waiting;
@@ -62,6 +65,11 @@ function flush() {
 /** `given`: { address, access }, true for what this reader was given of this home just now. `reason`: a key of REASONS. */
 function handedOver(day, booking, { userId, role, reason }, given) {
   if (!userId) return;
+  // Everybody hears it when a day opens or when they are put on its route; whoever joined the team since then hears it now.
+  if (role !== 'staff' && (given.address || given.access) && !told.has(String(userId))) {
+    told.add(String(userId));
+    setImmediate(() => require('./notices').addressNote(day, [String(userId)]).catch(() => told.delete(String(userId))));
+  }
   const at = new Date().toISOString();
   for (const part of Object.keys(PARTS).filter((one) => given[one])) {
     if (!waiting.length) setImmediate(flush);
@@ -84,6 +92,7 @@ async function secondTry(refused) {
 async function teamChanged(day, before, after, userId) {
   const [was, now] = [(before || []).map(String), (after || []).map(String)];
   const [on, off] = [now.filter((id) => !was.includes(id)), was.filter((id) => !now.includes(id))];
+  if (on.length) await require('./notices').addressNote(day, on).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: day.id, error: err.message }));
   if (on.length || off.length) await write([{ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: null, actor_user_id: userId, actor_role: 'crew', kind: KINDS.team, visible_to: 'operator', data: { on, off } }]);
 }
 
