@@ -2168,6 +2168,18 @@ async function checkWaitlistOpening(req, res, next) {
   if (!opening || Date.parse(opening.start_at) <= Date.now()) {
     return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
   }
+  if (entry.invitee_user_id && et.owner_type === 'business') {
+    // A class can have spare seats after this customer books. Match bookOnce's
+    // account, service and start without recovering a payment or treating a
+    // shared email as proof of identity. Recheck on both review and send.
+    const { data: booked, error: bookingError } = await supabaseAdmin.from('Booking')
+      .select('id').eq('owner_type', 'business').eq('owner_id', et.owner_id)
+      .eq('event_type_id', et.id).eq('invitee_user_id', entry.invitee_user_id)
+      .eq('start_at', opening.start_at).in('status', ['pending', 'confirmed'])
+      .is('cohost_of_booking_id', null).limit(1).maybeSingle();
+    if (bookingError) throw bookingError;
+    if (booked) return unavailable();
+  }
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
   if (req.method !== 'POST') {
     if (reviewedOpening.validate(opening).error) return unavailable();
