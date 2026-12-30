@@ -154,7 +154,13 @@ async function forPicking(offers, { userId = (o) => o.user_id, counts } = {}) {
     const count = finished.get(id) ?? null;
     return {
       ...offer,
-      ...(offer.bidder ? { bidder: { ...offer.bidder, gigs_completed: count, paid_task_count: count } } : {}),
+      ...(offer.bidder ? { bidder: {
+        ...offer.bidder,
+        gigs_completed: count,
+        paid_task_count: count,
+        // Match ranked offers. The default account score is not a work record.
+        reliability_score: count > 0 ? offer.bidder.reliability_score ?? null : null,
+      } } : {}),
       is_suggested_price: isSuggested(offer),
       bidder_verified_home: atHome.has(id),
       bidder_is_new: count === null ? null : count === 0,

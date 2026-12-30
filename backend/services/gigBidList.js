@@ -16,6 +16,13 @@ const badges = require('./deals/badge');
 // What `load` reads of the task.
 const GIG_FIELDS = 'id, user_id, status, payment_status, owner_confirmed_at, category, exact_location, approx_location, requirements, scope_version';
 
+// A stored average alone is not evidence of a review. New helpers have no stars yet.
+function reviewAverage(user) {
+  const count = user?.review_count;
+  const rating = Number(user?.average_rating);
+  return Number.isSafeInteger(count) && count > 0 && rating >= 1 && rating <= 5 ? rating : null;
+}
+
 // The bidder is named by their Local Profile (hydrateTaskPeople, before this), with the track record the poster
 // weighs bids by.
 function serializeGigBidForViewer(bid) {
@@ -28,7 +35,7 @@ function serializeGigBidForViewer(bid) {
     ...(rule && !byHand ? { by_pantopus: true } : {}),
     bidder: bidderIdentity ? {
       ...bidderIdentity,
-      average_rating: bidder?.average_rating ?? null,
+      average_rating: reviewAverage(bidder),
       review_count: bidder?.review_count ?? null,
       reliability_score: bidder?.reliability_score ?? null,
       no_show_count: bidder?.no_show_count ?? null,
