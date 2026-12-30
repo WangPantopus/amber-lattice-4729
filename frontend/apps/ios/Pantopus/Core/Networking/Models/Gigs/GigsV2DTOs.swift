@@ -59,6 +59,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let status: String?
     public let createdAt: String?
     public let bidder: GigCreator?
+    public let bidderIsNew: Bool?
     /// 0–100 composite from `services/offerScoringService`.
     public let matchScore: Double?
     /// 1-based rank within the returned list.
@@ -76,6 +77,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         case matchRank = "match_rank"
         case isRecommended = "is_recommended"
         case trustCapsule = "trust_capsule"
+        case bidderIsNew = "bidder_is_new"
     }
 
     public init(
@@ -89,6 +91,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         status: String? = nil,
         createdAt: String? = nil,
         bidder: GigCreator? = nil,
+        bidderIsNew: Bool? = nil,
         matchScore: Double? = nil,
         matchRank: Int? = nil,
         isRecommended: Bool? = nil,
@@ -104,6 +107,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         self.status = status
         self.createdAt = createdAt
         self.bidder = bidder
+        self.bidderIsNew = bidderIsNew
         self.matchScore = matchScore
         self.matchRank = matchRank
         self.isRecommended = isRecommended
@@ -122,7 +126,8 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
             status: status,
             message: message,
             createdAt: createdAt,
-            bidder: bidder
+            bidder: bidder,
+            bidderIsNew: bidderIsNew
         )
     }
 }
@@ -183,29 +188,55 @@ public struct GigOfferRanking: Sendable, Hashable {
         isRecommended: Bool = false,
         averageRating: Double? = nil,
         reviewCount: Int? = nil,
-        gigsCompleted: Int? = nil
+        gigsCompleted: Int? = nil,
+        paidTaskCount: Int? = nil,
+        bidderIsNew: Bool? = nil
     ) {
         self.matchScore = matchScore
         self.matchRank = matchRank
         self.isRecommended = isRecommended
         self.averageRating = averageRating
         self.reviewCount = reviewCount
-        self.gigsCompleted = gigsCompleted
+        // Missing or inconsistent evidence must never turn into "New here" or a success count.
+        if let paidTaskCount, paidTaskCount >= 0, paidTaskCount == gigsCompleted, bidderIsNew == (paidTaskCount == 0) {
+            self.gigsCompleted = paidTaskCount
+        } else {
+            self.gigsCompleted = nil
+        }
     }
 
-    /// "4.9★ · 12 tasks" trust line; `nil` when nothing is known.
+    private var completedLine: String? {
+        guard let gigsCompleted else { return nil }
+        return gigsCompleted == 0 ? "New here" : "\(gigsCompleted) completed job\(gigsCompleted == 1 ? "" : "s")"
+    }
+
+    private func reviews(star: Bool) -> String? {
+        guard let reviewCount, reviewCount > 0, let averageRating, (1...5).contains(averageRating) else { return nil }
+        let rating = String(format: "%.1f", averageRating)
+        return "\(rating)\(star ? "★" : "") · \(reviewCount) review\(reviewCount == 1 ? "" : "s")"
+    }
+
+    /// The shared read-only row supplies its own star. Never use that row for a badge or count alone.
+    var ratingLine: String? {
+        guard let reviews = reviews(star: false) else { return nil }
+        return [reviews, completedLine].compactMap { $0 }.joined(separator: " · ")
+    }
+
     public var trustLine: String? {
-        var pieces: [String] = []
-        if let averageRating {
-            pieces.append(String(format: "%.1f★", averageRating))
-        }
-        if let reviewCount, reviewCount > 0 {
-            pieces.append("\(reviewCount) review\(reviewCount == 1 ? "" : "s")")
-        }
-        if let gigsCompleted, gigsCompleted > 0 {
-            pieces.append("\(gigsCompleted) task\(gigsCompleted == 1 ? "" : "s")")
-        }
-        return pieces.isEmpty ? nil : pieces.joined(separator: " · ")
+        let parts = [completedLine, reviews(star: true)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+extension GigBidDTO {
+    var helperHistory: GigOfferRanking {
+        GigOfferRanking(
+            averageRating: bidder?.averageRating,
+            reviewCount: bidder?.reviewCount,
+            gigsCompleted: bidder?.gigsCompleted,
+            paidTaskCount: bidder?.paidTaskCount,
+            bidderIsNew: bidderIsNew
+        )
     }
 }
 

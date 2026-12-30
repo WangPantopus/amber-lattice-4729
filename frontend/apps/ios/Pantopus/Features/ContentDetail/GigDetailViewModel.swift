@@ -571,7 +571,9 @@ public final class GigDetailViewModel {
                             isRecommended: offer.isRecommended ?? false,
                             averageRating: offer.trustCapsule?.averageRating,
                             reviewCount: offer.trustCapsule?.reviewCount,
-                            gigsCompleted: offer.trustCapsule?.gigsCompleted
+                            gigsCompleted: offer.bidder?.gigsCompleted,
+                            paidTaskCount: offer.bidder?.paidTaskCount,
+                            bidderIsNew: offer.bidderIsNew
                         )
                     )
                 }
@@ -3151,14 +3153,9 @@ extension GigDetailViewModel {
         )
     }
 
-    /// A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
-    /// else their rating ("4.8 · 12 jobs"), else no line.
+    /// The avatar carries home verification separately from the review score.
     static func bidderTrustLine(_ bid: GigBidDTO) -> String? {
-        if bid.hasVerifiedHome { return "Verified home" }
-        guard let bidder = bid.bidder, let rating = bidder.averageRating, rating > 0 else { return nil }
-        let base = String(format: "%.1f", rating)
-        guard let jobs = bidder.gigsCompleted, jobs > 0 else { return base }
-        return "\(base) · \(jobs) \(jobs == 1 ? "job" : "jobs")"
+        bid.helperHistory.ratingLine
     }
 
     private static func gigPriceLabel(_ price: Double, payType: String?) -> String {
