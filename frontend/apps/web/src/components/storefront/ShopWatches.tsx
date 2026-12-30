@@ -74,6 +74,7 @@ function stateWords(watch: ShopWatch): string {
   if (watch.state === 'told') return `We told you${watch.told_at ? ` on ${dayOf(watch.told_at)}` : ''}, so this watch is over.`;
   if (watch.state === 'ended') return `Ended ${lastDay(watch)}.`;
   if (watch.state === 'paused') return `Paused. It ends ${lastDay(watch)} either way.`;
+  if (watch.resting) return `Everything is paused, so this watch rests too. Resume in Taken care of. It ends ${lastDay(watch)} either way.`;
   const checked = !watch.checked_at ? (watch.check_late ? 'We haven’t been able to check yet.' : 'Not checked yet.')
     : watch.check_late ? `We couldn’t check since ${whenOf(watch.checked_at)}, so things may have changed.` : `Last checked ${whenOf(watch.checked_at)}.`;
   return `Watching until ${lastDay(watch)}. ${watch.so_already && watch.wish ? `${ALREADY[watch.wish]} ` : ''}${checked}`;

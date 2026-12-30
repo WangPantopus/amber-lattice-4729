@@ -613,6 +613,8 @@ export interface ShopWatch {
   title: string;
   /** `told`: it told what it was for, and is over. */
   state: 'running' | 'paused' | 'told' | 'ended';
+  /** It runs, but its owner has paused everything ("Taken care of"). */
+  resting?: boolean;
   days: number;
   started_at: string;
   ends_at: string;
