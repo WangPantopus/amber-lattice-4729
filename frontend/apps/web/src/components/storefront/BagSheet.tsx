@@ -387,7 +387,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const couponOut = mode === 'prepaid' && settled && askedFor !== null && expectsLess && priced?.coupon?.applied !== true && agreedTo !== askedFor;
   const notForThen = priced?.coupon?.reason === 'not_for_later';
   const canPlace = !(toCar && !carSide) && !couponOut && Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && !timeGone && guestReady && whoIsKnown && (!scheduling || slot !== null)
-    && (!bringing || (delivery.address !== null && !delivery.addressProblem && delivery.time !== null && priced?.fulfillment?.tax_known === true));
+    && (!bringing || (delivery.address !== null && !delivery.addressProblem && !delivery.typing && delivery.time !== null && priced?.fulfillment?.tax_known === true));
 
   /** Why no new order may follow this one that came to nothing; null when one may, and this tab has forgotten it. */
   const whyNotAfter = (order: Known): string | null => {
@@ -645,6 +645,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
   const noneFits = batches.length > 0 && ready.length > batchNames.length && scheduling && times?.days.length === 0;
   const button = apart || noneFits ? 'Take one out to go on' : wrong.length > 0 || stockWarning || (toCar && !carSide) ? 'Fix what’s marked above to go on'
+    : bringing && delivery.addressProblem ? 'Fix what’s marked above to go on' : bringing && delivery.address && delivery.typing ? 'Finish who it’s for to go on'
     : bringing && !delivery.address ? 'Choose where it goes' : bringing && !delivery.time ? 'Choose a delivery time'
     : scheduling && !slot ? 'Choose a pickup time' : timeGone ? 'Look at your pickup time to go on'
     : signedIn && me.isError ? 'We couldn’t check your account'
@@ -770,7 +771,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold text-app-text">{line.name}</p>
                     {line.optionsText && <p className="text-xs text-app-text-secondary">{line.optionsText}</p>}
-                    {batchState(line.item) === 'open' && !problem && <p className="text-xs text-app-text-secondary" data-testid="bag-line-batch">{pickupLine(batchOf(line.item)!)}</p>}
+                    {batchState(line.item) === 'open' && !problem && !bringing && <p className="text-xs text-app-text-secondary" data-testid="bag-line-batch">{pickupLine(batchOf(line.item)!)}</p>}
                     {line.note && <p className="text-xs italic text-app-text-secondary">“{line.note}”</p>}
                     {problem ? <p role="alert" className="mt-0.5 text-xs font-semibold text-amber-700">{problem}</p>
                       : line.cents != null && <p className="mt-0.5 text-sm tabular-nums text-app-text">{formatCents(line.cents)}</p>}
@@ -835,7 +836,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                 <p className="text-sm text-app-text-secondary">You have a reward: {priced?.loyalty?.reward_text}. It comes off when you pay by card. <button type="button" onClick={() => setPicked('prepaid')} className="font-semibold text-violet-700 hover:underline">Pay by card</button></p>
               )}
               {mode === 'prepaid' && prepaidOk && (
-                <CouponCard businessId={businessId} coupon={coupon} answer={bringing && notForThen && priced?.coupon ? { ...priced.coupon, error: 'A coupon can’t be used for a delivery yet. It stays saved.' } : priced?.coupon} checking={!settled} onChange={changeCoupon} />
+                <CouponCard businessId={businessId} coupon={coupon} answer={priced?.coupon} checking={!settled} onChange={changeCoupon} />
               )}
               {mode === 'pay_at_pickup' && coupon && prepaidOk && (
                 <p className="text-sm text-app-text-secondary">Your coupon comes off when you pay by card. <button type="button" onClick={() => setPicked('prepaid')} className="font-semibold text-violet-700 hover:underline">Pay by card</button></p>

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarClock, Clock, Truck } from 'lucide-react';
 import type { DeliveryAddress, DeliverySlot } from '@pantopus/api/endpoints/storefrontOrders';
 import { useKeptFocus } from './HowYouGetIt';
-import { TYPED, type BagDelivery, type Typed } from './useBagDelivery';
+import { isTyped, TYPED, type BagDelivery, type Typed } from './useBagDelivery';
 
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app px-3 text-base text-app-text sm:text-sm';
 const LINK = 'min-h-11 shrink-0 text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300';
@@ -102,7 +102,7 @@ export default function DeliverTo({ delivery, times, homes, waitingHome, name, d
   name: string;
   disabled: boolean;
 }) {
-  const { address, setAddress, typed, setTyped, typing, setTyping } = delivery;
+  const { address, setAddress, typed, setTyped, typing, setTyping, addressProblem } = delivery;
   const details = Boolean(address) && typing;
   const box = useKeptFocus<HTMLElement>(`${address ? 'there' : 'homes'}|${details}`);
   const to = (home: OwnHome, also: Typed): DeliveryAddress => {
@@ -121,6 +121,7 @@ export default function DeliverTo({ delivery, times, homes, waitingHome, name, d
               <p className="break-words font-bold text-app-text">Deliver to {mine?.title ?? 'your home'}</p>
               <p className="break-words text-sm text-app-text-secondary">{lineOf({ street: address.street, unit: address.unit ?? '', city: address.city })}</p>
               {!details && <p className="break-words text-sm text-app-text-secondary">For {[address.recipient, address.phone].filter(Boolean).join(', ')}{address.way_in ? `. ${address.way_in}` : ''}</p>}
+              {addressProblem && !isTyped(addressProblem.field) && <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400" data-testid="home-refused">{addressProblem.text}</p>}
             </div>
             {homes.length > 1 && !details && <button type="button" disabled={disabled} onClick={() => setAddress(null)} data-testid="change-home" className={LINK}>Change</button>}
           </div>

@@ -12,6 +12,8 @@ export const ABOUT_HOME = new Set(['too_far', 'distance_unknown', 'tax_undecided
 /** What is typed beside a home. The rest of it is the home's own. */
 export const TYPED = ['recipient', 'phone', 'way_in'] as const;
 export type Typed = Partial<Record<(typeof TYPED)[number], string>>;
+/** Something of the address that somebody types here, and not the home's own. */
+export const isTyped = (field: string): boolean => (TYPED as readonly string[]).includes(field);
 
 /** The field of the address a refusal is about, or null. */
 export const addressFieldOf = (error: unknown): string | null => {
@@ -49,8 +51,8 @@ export function useBagDelivery(businessId: string) {
     setVersion((before) => before + 1);
     setAddressProblem(null);
   }, []);
-  /** The server didn't take something of it: it is put right where it was typed. */
-  const refuseAddress = useCallback((field: string, text: string) => { setAddressProblem({ field, text }); setTyping(true); }, []);
+  /** The server didn't take something of it: it is put right where it was typed. What is the home's own is said beside the home. */
+  const refuseAddress = useCallback((field: string, text: string) => { setAddressProblem({ field, text }); if (isTyped(field)) setTyping(true); }, []);
   const pickTime = useCallback((next: DeliverySlot, own = true) => { setTime({ ...next, own }); setTimeProblem(null); }, []);
   /** That time can't be had any more. `text` null: nobody had chosen it, so there is nothing to say. */
   const loseTime = useCallback((text: string | null, start?: string) => {
