@@ -11,8 +11,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 
 /** A solid box over a photo, each number a part of its width or height, 0 to 1. */
 data class CrewDayCover(
@@ -41,18 +39,30 @@ data class CrewDayCover(
     companion object {
         const val LEAST = 0.02f
 
-        /** The box between two points; null for a tap, which is none. */
-        fun between(
-            x1: Float,
-            y1: Float,
-            x2: Float,
-            y2: Float,
-        ): CrewDayCover? {
-            val left = min(x1, x2).coerceIn(0f, 1f)
-            val top = min(y1, y2).coerceIn(0f, 1f)
-            val wide = max(x1, x2).coerceIn(0f, 1f) - left
-            val high = max(y1, y2).coerceIn(0f, 1f) - top
-            return CrewDayCover(left, top, wide, high).takeIf { wide >= LEAST || high >= LEAST }?.changed()
+        /** The box around a finger's whole way. A quick swipe over a plate is thin, so it is never less than the two least ones. */
+        fun around(
+            left: Float,
+            top: Float,
+            right: Float,
+            bottom: Float,
+            leastWide: Float,
+            leastHigh: Float,
+        ): CrewDayCover {
+            val (x, wide) = span(left, right, leastWide)
+            val (y, high) = span(top, bottom, leastHigh)
+            return CrewDayCover(x, y, wide, high)
+        }
+
+        /** Where it starts and how long it is, grown to both sides up to [least] and never past the photo. */
+        private fun span(
+            from: Float,
+            to: Float,
+            least: Float,
+        ): Pair<Float, Float> {
+            val start = from.coerceIn(0f, 1f)
+            val end = to.coerceIn(start, 1f)
+            val long = (end - start).coerceAtLeast(least).coerceAtMost(1f)
+            return ((start + end - long) / 2).coerceIn(0f, 1f - long) to long
         }
     }
 }
