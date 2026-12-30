@@ -34,7 +34,7 @@ const SHOWN = 200;
 // Never an address, a note or a name: they aren't needed here, so they aren't read.
 const HOME = 'id, crew_day_id, status, quote_accepted_at, price_cents, refunded_cents, paid_at, invoice_id, extra, case:proposal->case, day:crew_day_id(business_user_id)';
 // What a visit says of its holds, before its money is taken.
-const HOLDING = 'id, crew_day_id, status, service_date, started_at, price_cents, invoice_id, hold_expires_at, hold_claimed_at, charge_claimed_at, extra, letting_go:proposal->letting_go, day:crew_day_id(business_user_id)';
+const HOLDING = 'id, crew_day_id, status, hold_state, service_date, started_at, price_cents, invoice_id, hold_expires_at, hold_claimed_at, charge_claimed_at, extra, letting_go:proposal->letting_go, day:crew_day_id(business_user_id)';
 // As long as money.js lets somebody ask or charge a card.
 const CLAIM_MS = 15 * 60 * 1000;
 const BEFORE_PAID = ['booked', 'new_dates', 'on_the_way', 'done'];
@@ -72,7 +72,9 @@ function stillInWallet(balance, transactions) {
 async function ours() {
   const ofCrewDays = () => supabaseAdmin.from('Payment').select('*').or('metadata->>crew_day_booking_id.not.is.null,metadata->>crew_day_link_id.not.is.null');
   // Before the payments: a hold is written down before its visit says that it is placed, so one that is placed meanwhile is never taken for a missing one.
-  const holding = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(HOLDING).eq('hold_state', 'placed').in('status', BEFORE_PAID), 'check_holds');
+  const holding = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(HOLDING)
+    // A lost one is asked about until its bank has answered, whatever became of its visit.
+    .or(`and(hold_state.eq.placed,status.in.(${BEFORE_PAID.join(',')})),proposal->letting_go->lost.not.is.null`), 'check_holds');
   const closed = new Set((await byIds(holding.flatMap((b) => [b.invoice_id, ...rules.extraHolds(b).map((h) => h.invoice_id)]), 'BusinessInvoice', 'id, status', 'id', 'check_hold_invoices')).filter((i) => i.status === 'void').map((i) => String(i.id)));
   const [dated, undated, paidHomes, visitInvoices] = await Promise.all([
     clock.everyRow(() => ofCrewDays().not('captured_at', 'is', null), 'check_payments'),
@@ -157,8 +159,8 @@ function compare(mine, bank, now, from = taxFrom(process.env, now), firstSeen = 
   });
   // Every hold a visit says is placed, its own and those of extra work, by the payment behind it: long before its day, so that somebody can still ask the card again.
   const byInvoice = groupBy([...mine.payments, ...mine.uncaptured], (p) => p.metadata.invoice_id);
-  const holds = (mine.holding || []).flatMap((booking) => [{ ref: null, invoice_id: booking.invoice_id, cents: rules.extraHolds(booking).reduce((left, h) => left - h.amount_cents, booking.price_cents), expires_at: booking.hold_expires_at },
-    ...rules.extraHolds(booking).filter((h) => !h.paid).map((h) => ({ ref: h.id, invoice_id: h.invoice_id, cents: h.amount_cents, expires_at: h.expires_at }))].flatMap((h) => {
+  const holds = (mine.holding || []).flatMap((booking) => (booking.hold_state !== 'placed' ? [{ ref: null, invoice_id: booking.letting_go?.invoice_id, cents: rules.extraHolds(booking).reduce((left, h) => left - h.amount_cents, booking.price_cents), expires_at: null }] : [{ ref: null, invoice_id: booking.invoice_id, cents: rules.extraHolds(booking).reduce((left, h) => left - h.amount_cents, booking.price_cents), expires_at: booking.hold_expires_at },
+    ...rules.extraHolds(booking).filter((h) => !h.paid).map((h) => ({ ref: h.id, invoice_id: h.invoice_id, cents: h.amount_cents, expires_at: h.expires_at }))]).flatMap((h) => {
     const payments = h.invoice_id ? byInvoice.get(String(h.invoice_id)) || [] : [];
     const claimed = [booking.hold_claimed_at, booking.charge_claimed_at].some((when) => Date.parse(when) > now - CLAIM_MS);
     return reconcile.hold({ booking, date_text: rules.formatDay(booking.service_date, { long: true }), hold: { ...h, closed: Boolean(booking.closed?.has(String(h.invoice_id))) }, payments, claimed, bank_status: payments.map((p) => byIntent.get(p.stripe_payment_intent_id)?.intent_status).find(Boolean) || null, now });

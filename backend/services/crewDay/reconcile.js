@@ -430,7 +430,8 @@ const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transf
 /**
  * One hold that a visit says is placed, long before its day: whether a payment stands behind it. `one`: { booking, date_text, hold: { ref, invoice_id, cents, expires_at, closed (its invoice is void) },
  * payments (each of ours for that invoice), claimed (its card is being asked or charged this moment), bank_status, now }. Nobody has to wait for anything here, so what isn't
- * there is a difference at once. Only a hold that is being let go, or that ran out, has the usual time to be written down.
+ * there is a difference at once. Only a hold that is being let go, or that ran out, has the usual time to be written down. One that was lost, whatever became of its
+ * visit, is a difference until its bank has said that nothing stands or was taken (`letting_go.lost`, ./money.js).
  */
 function hold({ booking, date_text: date, hold: h, payments, claimed = false, bank_status: atBank = null, now }) {
   if (claimed) return [];
@@ -442,7 +443,9 @@ function hold({ booking, date_text: date, hold: h, payments, claimed = false, ba
   const standing = payments.find((p) => HELD.includes(p.payment_status));
   // Work that began goes on without it, and its card is asked again after it (./again.js).
   const over = at(h.expires_at) !== null && at(h.expires_at) <= now;
-  if (over) {
+  if (letting?.lost) {
+    find.unexplained('hold_lost', h.cents, letting.since, `The visit on ${date} lost its hold of ${m(h.cents)}, and the bank hasn't said yet that nothing stands or was taken. No card is asked again before that.`, more);
+  } else if (over) {
     if (!booking.started_at && booking.status !== 'done') find.missing('hold_ended', h.cents, h.expires_at, `${says}, and that hold ran out.`, more);
   } else if (letting) find.missing('hold_letting_go', h.cents, letting.since, `${says}. It is being let go, and the bank hasn't said that it is gone.`, more);
   else if (!standing || h.closed) {
