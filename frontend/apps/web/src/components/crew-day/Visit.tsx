@@ -162,10 +162,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const useCard = async (setupId: string, yes?: crewDays.CrewDayYes) => {
     try { return await crewDays.changeCard(id, { setup_intent_id: setupId, ...(yes ? { yes } : {}) }, who); } catch (error) {
       // What the yes was given to changed, or the earlier hold is being let go: the visit as it stands now.
-      const stale = ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS'].includes(String(apiError(error).code));
+      const stale = ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE'].includes(String(apiError(error).code));
       if (!cardAsked && !stale) throw error;
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
       if (!cardAsked) {
+        // A tap before this one paid it, and its answer never came.
+        if (now?.status === 'paid') return { booking: now };
         if (now) setVisit(now);
         // Another card isn't offered any more: why stands on the page, where the button was.
         if (now && yes && !now.yes?.card && !['HOLD_CHANGING', 'HOLD_STAYS'].includes(String(apiError(error).code))) { setSheet(null); setProblem(apiError(error).message); showStanding(); }
