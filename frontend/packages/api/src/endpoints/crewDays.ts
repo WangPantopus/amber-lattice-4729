@@ -312,6 +312,9 @@ const upload = (url: string, file: File, fields: Record<string, string>, config:
 };
 export const uploadVisitPhoto = (bookingId: string, file: File, purpose: 'request' | 'problem', who: CrewDayHousehold = null) => upload(`${visit(bookingId)}/uploads`, file, { purpose }, as(who));
 
+/** A photo that isn't wanted: whoever sent it has it deleted within minutes, unless something of the visit names it by then. `deleting` false: this photo can't be, from here. */
+export const leaveOutVisitPhoto = (bookingId: string, path: string, who: CrewDayHousehold = null) => post<{ deleting: boolean }>(`${visit(bookingId)}/uploads/left-out`, { path }, as(who));
+
 /** Signed in with the same email address: the visit moves into the account, and its private link closes. */
 export const claim = (token: string) => post<{ booking_id: string }>(`${base}/claim`, {}, { headers: { 'X-Crew-Day-Token': token } });
 export const mine = () => get<{ upcoming: CrewDayVisitCard[]; past: CrewDayVisitCard[]; requests: CrewDayRequest[]; joined_requests?: CrewDayRequest[]; nearby_requests?: CrewDayNearbyRequest[]; nearby: CrewDayNearby[]; has_home: boolean }>(`${base}/mine`);
@@ -520,6 +523,8 @@ export const noteDamage = (homeId: string, data: { note: string; photo_paths?: s
 export const cantGetIn = (homeId: string, note: string) => post<Home>(`${home(homeId)}/cant-get-in`, { note });
 export const reportDone = (homeId: string, photoPaths: string[], summary: string) => post<Home>(`${home(homeId)}/done`, { photo_paths: photoPaths, summary });
 export const uploadWorkPhoto = (homeId: string, file: File, purpose: 'done' | 'extra' | 'answer' = 'done') => upload(`${home(homeId)}/uploads`, file, { purpose }, {});
+/** The same for a photo of the crew's. */
+export const leaveOutWorkPhoto = (homeId: string, path: string) => post<{ deleting: boolean }>(`${home(homeId)}/uploads/left-out`, { path });
 
 // ---- Pantopus ----
 

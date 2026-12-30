@@ -41,6 +41,7 @@ module.exports = {
   // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
   crewDayDeadlines: logged('crewDayDeadlines', async () => {
     const result = await schedule.runDeadlines();
-    return { ...result, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
+    const photos = await require('../services/crewDay/photoGone').run().catch((err) => { logger.error('crewDay.photos_not_run', { error: err.message }); return {}; });
+    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
   }),
 };

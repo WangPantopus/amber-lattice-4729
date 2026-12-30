@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Car, ChevronLeft, ChevronRight, House, MapPinOff, Trash2, UserX, X } from 'lucide-react';
+import { Camera, Car, ChevronLeft, ChevronRight, House, MapPinOff, SquareDashed, Trash2, UserX, X } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
+import CoverPhoto from './CoverPhoto';
 import { apiError } from '@/components/money/money';
-import { Busy, Fact, Problem, secondaryButton } from './parts';
+import { Busy, Fact, Problem, quietButton, secondaryButton } from './parts';
 
 export interface PickedPhoto { path: string; url: string }
 
 /** One photo as large as the window allows, before it goes along with anything: what to look for, and the way to leave it out. */
-function LookAtPhoto({ photos, at, adding, onAt, onLeaveOut, onClose }: { photos: PickedPhoto[]; at: number; /** More are on their way up: the list can't be changed yet. */ adding: boolean; onAt: (at: number) => void; onLeaveOut: () => void; onClose: () => void }) {
+function LookAtPhoto({ photos, at, adding, said, onAgain, onAt, onLeaveOut, onCover, onClose }: { /** What became of a photo that was covered. */ said: string; /** The first one couldn't be deleted: once more. */ onAgain: (() => Promise<void>) | null; /** A new picture in place of this photo. */ onCover: (path: string, photo: File) => Promise<void>; photos: PickedPhoto[]; at: number; /** More are on their way up: the list can't be changed yet. */ adding: boolean; onAt: (at: number) => void; onLeaveOut: () => void; onClose: () => void }) {
   const [unseen, setUnseen] = useState('');
+  const [covering, setCovering] = useState('');
   const photo = photos[at];
   const which = photos.length > 1 ? `Photo ${at + 1} of ${photos.length}` : 'Your photo';
   const turn = (by: number) => onAt((at + by + photos.length) % photos.length);
@@ -23,16 +25,19 @@ function LookAtPhoto({ photos, at, adding, onAt, onLeaveOut, onClose }: { photos
     turn(e.key === 'ArrowLeft' ? -1 : 1);
   };
   const open = Boolean(photo);
+  const covers = open && covering === photo?.path;
   useEffect(() => {
-    if (!open) return undefined;
+    // The arrows move a box while a part is covered.
+    if (!open || covers) return undefined;
     const press = (e: KeyboardEvent) => keys.current(e);
     document.addEventListener('keydown', press);
     return () => document.removeEventListener('keydown', press);
-  }, [open]);
+  }, [open, covers]);
   const arrow = 'grid h-12 w-12 flex-none place-items-center rounded-xl border border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover';
   return (
-    <BottomSheet open={open} onClose={onClose} title="Check this photo" overTable tall>
-      {photo && (
+    <BottomSheet open={open} onClose={() => { setCovering(''); onClose(); }} title={covers ? 'Cover a part' : 'Check this photo'} overTable tall>
+      {photo && covers && <CoverPhoto key={photo.path} url={photo.url} onBack={() => setCovering('')} onUse={async (file) => { await onCover(photo.path, file); setCovering(''); }} />}
+      {photo && !covers && (
         <div ref={box} className="space-y-4">
           {unseen === photo.path ? <p className="grid min-h-40 place-items-center rounded-2xl bg-app-surface-sunken p-4 text-center text-sm leading-5 text-app-text-strong">This browser can&apos;t show this kind of photo.</p>
             // eslint-disable-next-line @next/next/no-img-element
@@ -42,6 +47,8 @@ function LookAtPhoto({ photos, at, adding, onAt, onLeaveOut, onClose }: { photos
               <p role="status" className="text-sm font-semibold tabular-nums text-app-text">{which}</p>
               <button type="button" aria-label="Next photo" className={arrow} onClick={() => turn(1)}><ChevronRight className="h-5 w-5" aria-hidden /></button></div>
           )}
+          {said && <p role="status" className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text-strong">{said}{onAgain && <button type="button" className={`${quietButton} -my-2`} disabled={adding} onClick={() => void onAgain()}>Try again</button>}</p>}
+          <button type="button" className={secondaryButton} disabled={adding} onClick={() => setCovering(photo.path)}><SquareDashed className="h-4 w-4 flex-none" aria-hidden />Cover a part</button>
           <div className="space-y-2"><p className="text-sm font-semibold leading-5 text-app-text">Make sure it shows</p>
             <ul className="space-y-2"><Fact icon={UserX}>No faces</Fact><Fact icon={Car}>No license plates</Fact><Fact icon={House}>No house numbers or mail</Fact></ul>
             <p className="flex gap-2.5 text-[0.8125rem] leading-5 text-app-text-secondary"><MapPinOff className="mt-0.5 h-4 w-4 flex-none" aria-hidden />We remove the saved location.</p></div>
@@ -53,7 +60,7 @@ function LookAtPhoto({ photos, at, adding, onAt, onLeaveOut, onClose }: { photos
 }
 
 /** Photos sent one at a time as they are picked. */
-export default function PhotoPicker({ photos, onPhotos, max, send, label, disabled, onBusy }: {
+export default function PhotoPicker({ photos, onPhotos, max, send, forget, label, disabled, onBusy }: { /** Has a photo that isn't wanted any more deleted. */ forget: (path: string) => Promise<{ deleting: boolean }>;
   photos: PickedPhoto[]; onPhotos: (photos: PickedPhoto[]) => void; max: number; send: (file: File) => Promise<{ path: string }>; label: string; disabled?: boolean; /** While photos are on their way up. */ onBusy?: (busy: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -63,6 +70,31 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
   const at = photos.findIndex((photo) => photo.path === looking);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [said, setSaid] = useState('');
+  const [keptFirst, setKeptFirst] = useState('');
+  // As it is now: a photo may have come or gone while another was on its way.
+  const now = useRef(photos);
+  now.current = photos;
+  /** Out of the list first. It is deleted some minutes later, and stays if a record names it by then: so nothing has to wait for the other. */
+  const drop = (path: string) => { onPhotos(photos.filter((photo) => photo.path !== path)); void forget(path).catch(() => {}); };
+  /** The first one of a covered photo. Said as it is: without a clear yes nobody is told that it is gone. */
+  const deleteFirst = async (path: string) => {
+    const deleting = await forget(path).then((r) => r.deleting, () => null);
+    setKeptFirst(deleting === null ? path : '');
+    setSaid(deleting ? 'Covered. The first photo is deleted within minutes.' : deleting === null ? "The covered photo is in. The first one couldn't be deleted yet."
+      : "The covered photo is in. The first one can't be deleted from here: it was sent some time ago, or by somebody else.");
+  };
+  const cover = async (old: string, file: File) => {
+    setBusy(true);
+    onBusy?.(true);
+    setSaid('');
+    try {
+      const { path } = await send(file).catch((error) => { throw new Error(`${apiError(error).message} The photo is as it was.`); });
+      onPhotos(now.current.map((photo) => (photo.path === old ? { path, url: URL.createObjectURL(file) } : photo)));
+      setLooking(path);
+      await deleteFirst(old);
+    } finally { setBusy(false); onBusy?.(false); }
+  };
   const add = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
@@ -84,7 +116,8 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
   const backTo = (place: number) => setTimeout(() => (row.current?.querySelector<HTMLElement>(`[data-photo="${place}"]`) ?? row.current?.querySelector<HTMLElement>('[data-add]'))?.focus(), 0);
   const leaveOut = () => {
     const left = photos.filter((photo) => photo.path !== looking);
-    onPhotos(left);
+    if (looking) drop(looking);
+    setSaid('');
     setLooking(left[Math.min(at, left.length - 1)]?.path ?? null);
     if (!left.length) backTo(-1);
   };
@@ -93,10 +126,10 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
       <div ref={row} className="flex flex-wrap gap-4 pt-2">
         {photos.map((photo, i) => (
           <span key={photo.path} className="relative">
-            <button type="button" data-photo={i} aria-label={`Look at photo ${i + 1} of ${photos.length} in full`} disabled={disabled} onClick={() => setLooking(photo.path)} className="block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
+            <button type="button" data-photo={i} aria-label={`Look at photo ${i + 1} of ${photos.length} in full`} disabled={disabled} onClick={() => { setSaid(''); setLooking(photo.path); }} className="block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={photo.url} alt="" className="h-20 w-20 rounded-xl border border-app-border object-cover" /></button>
-            <button type="button" aria-label={`Remove photo ${i + 1}`} disabled={disabled || busy} onClick={() => onPhotos(photos.filter((p) => p.path !== photo.path))}
+            <button type="button" aria-label={`Remove photo ${i + 1}`} disabled={disabled || busy} onClick={() => drop(photo.path)}
               className="absolute -right-3.5 -top-3.5 grid h-11 w-11 place-items-center"><span className="grid h-7 w-7 place-items-center rounded-full border border-app-border bg-app-surface text-app-text shadow-sm"><X className="h-4 w-4" aria-hidden /></span></button>
           </span>
         ))}
@@ -107,7 +140,7 @@ export default function PhotoPicker({ photos, onPhotos, max, send, label, disabl
       </div>
       <input ref={input} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden onChange={(e) => void add(e.target.files)} />
       <Problem>{problem}</Problem>
-      <LookAtPhoto photos={photos} at={at} adding={busy} onAt={(next) => setLooking(photos[next].path)} onLeaveOut={leaveOut} onClose={() => { setLooking(null); backTo(at); }} />
+      <LookAtPhoto photos={photos} at={at} adding={busy} said={said} onAgain={keptFirst ? () => deleteFirst(keptFirst) : null} onAt={(next) => { setSaid(''); setLooking(photos[next].path); }} onLeaveOut={leaveOut} onCover={cover} onClose={() => { setLooking(null); backTo(at); }} />
     </div>
   );
 }

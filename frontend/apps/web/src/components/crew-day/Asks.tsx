@@ -17,7 +17,7 @@ export function AskEnded({ asks }: { asks: Ask[] | null | undefined }) {
 }
 
 /** What the crew asked for while it works out a price: one more photo, or the address. Every answer is the household's own tap. */
-export function AskedOfHome({ ask, had, busy, problem, onAnswer, onTakeOut, upload }: { ask: Ask; /** The photos the crew has already. */ had: PickedPhoto[]; busy: string; problem: string; onAnswer: (action: string, photos?: string[]) => void; /** A photo the crew had is gone at once, whatever is answered after: what it still has. */ onTakeOut: (left: string[]) => void; upload: (file: File) => Promise<{ path: string }> }) {
+export function AskedOfHome({ ask, had, busy, problem, onAnswer, onTakeOut, upload, forget }: { ask: Ask; /** The photos the crew has already. */ had: PickedPhoto[]; busy: string; problem: string; onAnswer: (action: string, photos?: string[]) => void; /** A photo the crew had is gone at once, whatever is answered after: what it still has. */ onTakeOut: (left: string[]) => void; forget: (path: string) => Promise<{ deleting: boolean }>; upload: (file: File) => Promise<{ path: string }> }) {
   const [photos, setPhotos] = useState<PickedPhoto[]>(had);
   const [missing, setMissing] = useState('');
   const [adding, setAdding] = useState(false);
@@ -34,7 +34,7 @@ export function AskedOfHome({ ask, had, busy, problem, onAnswer, onTakeOut, uplo
     <Card title={ask.title}><div className="space-y-4">
       {ask.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{ask.note}”</p>}
       {ask.text && <p className="text-sm leading-5 text-app-text-secondary">{ask.text}</p>}
-      {ask.kind === 'photo' && ask.actions.length > 0 && <PhotoPicker label="Add a photo" max={3} photos={photos} onBusy={setAdding} send={upload} onPhotos={(next) => {
+      {ask.kind === 'photo' && ask.actions.length > 0 && <PhotoPicker label="Add a photo" max={3} photos={photos} onBusy={setAdding} send={upload} forget={forget} onPhotos={(next) => {
         setMissing('');
         setPhotos(next);
         const left = had.filter((one) => next.some((photo) => photo.path === one.path));

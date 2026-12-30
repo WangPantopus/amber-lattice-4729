@@ -175,6 +175,7 @@ const onePhoto = (req, res, next) => photoUpload.single('photo')(req, res, (err)
 });
 router.post('/visits/:id/uploads', onePhoto, answer('visit_upload', (req) => dayOf.upload(req.params.id, { who: req.who,
   purpose: req.body?.purpose === 'problem' ? 'problem' : 'request', buffer: req.file?.buffer }), 201));
+router.post('/visits/:id/uploads/left-out', answer('visit_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { who: req.who, path: req.body?.path })));
 // A guest signs in with the same email address and keeps the visit in the account.
 router.post('/claim', verifyToken, answer('claim', async (req) => {
   const token = String(req.headers['x-crew-day-token'] || '');
@@ -290,6 +291,7 @@ router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => d
 router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
 router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
 router.post('/homes/:id/problem-appeal', verifyToken, home('problem_appeal', (id, userId, body) => cases.appealByCrew(id, userId, body)));
+router.post('/homes/:id/uploads/left-out', verifyToken, answer('home_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { crewUserId: req.user.id, path: req.body?.path })));
 router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: ['extra', 'answer'].includes(req.body?.purpose) ? req.body.purpose : 'done', buffer: req.file?.buffer }), 201));
 
 module.exports = router;
