@@ -33,6 +33,11 @@ class CrewDayPhotoCheck(
     val waiting: StateFlow<Int> =
         combine(reading, _photos) { read, photos -> read + photos.size }.stateIn(scope, SharingStarted.Eagerly, _photos.value.size)
 
+    private val _seen = MutableStateFlow(kept.get<ArrayList<String>>("$name.seen").orEmpty().toSet())
+
+    /** The paths of those that were in front once. The others can't be used. */
+    val seen: StateFlow<Set<String>> = _seen.asStateFlow()
+
     private val _open = MutableStateFlow(false)
 
     /** "Check this photo" is in front. Left without an answer, the photos wait behind a button. */
@@ -75,6 +80,8 @@ class CrewDayPhotoCheck(
         _open.value = false
     }
 
+    fun saw(photo: File) = putSeen(_seen.value + photo.path)
+
     fun leaveOut(photo: File) {
         photo.delete()
         put(_photos.value - photo)
@@ -88,15 +95,16 @@ class CrewDayPhotoCheck(
         color: Int,
     ): Boolean {
         val made = context.applicationContext.crewDayCovered(photo, boxes, color) ?: return false
+        putSeen(_seen.value + made.path)
         put(_photos.value.map { if (it == photo) made else it })
         photo.delete()
         return true
     }
 
-    /** They were looked at: from here on they are the caller's. They count as [waiting] until [into] has each one. */
+    /** Each one was looked at: from here on they are the caller's. They count as [waiting] until [into] has each one. */
     fun use(into: suspend (File) -> Unit) {
         val files = _photos.value
-        if (files.isEmpty()) return
+        if (files.isEmpty() || files.any { it.path !in _seen.value }) return
         reading.update { it + 1 }
         put(emptyList())
         scope.launch {
@@ -114,6 +122,12 @@ class CrewDayPhotoCheck(
     private fun put(photos: List<File>) {
         _photos.value = photos
         kept[name] = ArrayList(photos.map { it.path })
+        putSeen(_seen.value.filterTo(mutableSetOf()) { path -> photos.any { it.path == path } })
         if (photos.isEmpty()) _open.value = false
+    }
+
+    private fun putSeen(paths: Set<String>) {
+        _seen.value = paths
+        kept["$name.seen"] = ArrayList(paths)
     }
 }
