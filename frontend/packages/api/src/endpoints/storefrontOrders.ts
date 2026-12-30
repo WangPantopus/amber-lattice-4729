@@ -209,11 +209,67 @@ export type OrderWayIn =
   /** Another shop named beside something sold out: the shop's own page, unless `origin_mark` shows the server named it. */
   | 'elsewhere';
 
+/** Where a delivery goes. Typed, sent with the order and forgotten: never kept in the browser, an address bar or a log. */
+export interface DeliveryAddress {
+  recipient: string;
+  street: string;
+  unit?: string;
+  city: string;
+  state: string;
+  zip: string;
+  phone?: string;
+  /** How to find the door. */
+  way_in?: string;
+}
+
+/** Why a bag can't be delivered as it is. */
+export type DeliveryReason = 'closed' | 'below_minimum' | 'item_not_deliverable' | 'too_far' | 'distance_unknown' | 'tax_undecided' | 'time';
+
+/** A time the shop brings orders. `scheduled_for_at` and `pickup_window_end_at` go back unchanged with the order. */
+export interface DeliverySlot { scheduled_for_at: string; pickup_window_end_at: string; timezone: string; text: string; order_by: string; order_by_text: string }
+
+/** Delivery for this bag, in the preview of a bag that is brought. */
+export interface PreviewFulfillment {
+  mode: FulfillmentMode;
+  available: boolean;
+  reason: DeliveryReason | (string & {}) | null;
+  fee_cents: number;
+  fee_text: string;
+  is_free: boolean;
+  /** Null: the shop never brings for free. */
+  free_from_cents: number | null;
+  remaining_cents: number | null;
+  remaining_text: string | null;
+  to_minimum_cents: number;
+  min_order_cents?: number | null;
+  max_miles?: number | null;
+  blocked_item_ids: string[];
+  /** False: the tax is not in the total yet, and `tax_cents` is null. */
+  tax_known: boolean;
+  times: DeliverySlot[];
+}
+
+/** What this same bag costs each way the shop offers. */
+export interface FulfillmentOption {
+  mode: FulfillmentMode;
+  available: boolean;
+  total_cents: number;
+  total_text: string;
+  tax_known: boolean;
+  reason: DeliveryReason | (string & {}) | null;
+  /** Of a delivery, about the bag alone: what is missing up to the shop's smallest one, and what of it isn't brought. */
+  to_minimum_cents?: number;
+  min_order_cents?: number | null;
+  blocked_item_ids?: string[];
+}
+
 export interface OrderInput {
   location_id?: string | null;
   fulfillment_mode: FulfillmentMode;
   payment_mode: OrderPaymentMode;
   items: OrderLineInput[];
+  /** With `local_delivery` alone: needed for the order, left out of a preview until there is one. */
+  address?: DeliveryAddress;
   /** Prepaid only. */
   tip_cents?: number;
   /** One of the two: the code printed on a coupon this person saved, or the coupon's delivery. Prepaid and signed in only. */
@@ -353,8 +409,13 @@ export interface OrderPreview {
   subtotal_text: string;
   discount_cents: number;
   discount_text: string;
-  tax_cents: number;
-  tax_text: string;
+  /** Null while it isn't known (a delivery without an address): then it isn't in the total either. */
+  tax_cents: number | null;
+  tax_text: string | null;
+  /** Only for a bag that is brought. */
+  fulfillment?: PreviewFulfillment;
+  /** Pickup and delivery, each for this bag. Absent where the shop doesn't bring orders. */
+  fulfillment_options?: FulfillmentOption[];
   tip_cents: number;
   tip_text: string;
   platform_buyer_fee_cents: number;

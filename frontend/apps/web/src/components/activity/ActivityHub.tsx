@@ -91,7 +91,7 @@ function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Re
       ) : failed ? <SomeFailed onRetry={retry} /> : null}
       {active.length > 0 && (
         <section className="mb-6" data-testid="activity-pickup-orders">
-          <h2 className={HEADING}>Pickup orders</h2>
+          <h2 className={HEADING}>{active.some((order) => order.delivery) ? 'Orders' : 'Pickup orders'}</h2>
           <ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul>
         </section>
       )}
