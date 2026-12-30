@@ -78,7 +78,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -1015,7 +1014,6 @@ class GigDetailViewModel
                                     isRecommended = offer.isRecommended == true,
                                     averageRating = offer.trustCapsule?.averageRating,
                                     reviewCount = offer.trustCapsule?.reviewCount,
-                                    gigsCompleted = offer.trustCapsule?.gigsCompleted,
                                 )
                         }
                     _bidsReadError.value = null
@@ -3376,18 +3374,8 @@ class GigDetailViewModel
                 )
             }
 
-            /**
-             * A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
-             * else their rating ("4.8 · 12 jobs"), else no line.
-             */
-            internal fun bidderTrustLine(bid: GigBidDto): String? {
-                if (bid.hasVerifiedHome()) return "Verified home"
-                val bidder = bid.bidderIdentity()
-                val rating = bidder?.averageRating?.takeIf { it > 0 } ?: return null
-                val base = String.format(Locale.US, "%.1f", rating)
-                val jobs = bidder.gigsCompleted?.takeIf { it > 0 } ?: return base
-                return "$base · $jobs ${if (jobs == 1) "job" else "jobs"}"
-            }
+            /** The compact row already shows its verified badge and prefixes every rating line with a star. */
+            internal fun bidderTrustLine(bid: GigBidDto): String? = bid.offerHistory(rowDrawsStar = true)
 
             private fun priceLabel(
                 price: Double,

@@ -632,9 +632,7 @@ private fun GigOwnerBidRow(
                 relativeAgeLabel(bid.createdAt)?.let { age ->
                     Text(text = age, fontSize = 11.sp, color = PantopusColors.appTextMuted)
                 }
-                // v2 scored offers carry a trust capsule — "4.9★ · 12 tasks"
-                // (`backend/routes/offersV2.js:47`); the `/bids` fallback has none.
-                ranking?.trustLine?.let { trust ->
+                bid.offerHistory(ranking)?.let { trust ->
                     Text(
                         text = trust,
                         fontSize = 11.sp,
