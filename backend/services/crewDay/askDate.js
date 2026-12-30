@@ -48,7 +48,9 @@ const lastMoment = (b, day) => DateTime.fromISO(b.service_date, { zone: day.time
 const dueIn = (b, day, hours) => DateTime.min(DateTime.now().plus({ hours }), lastMoment(b, day)).toUTC().toISO();
 
 /** The sentence beside a tap that lets the card be held for another date. */
-const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}${b.hold_state === 'placed' ? ' again' : ''} before the new date.`;
+/** After a hold is asked again the bank may show the earlier one beside it. */
+const bothText = (earlier, next) => ` Your bank may show both for a few days: ${rules.formatReceipt(earlier + next)}.`;
+const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}${b.hold_state === 'placed' ? ' again' : ''} before the new date.${b.hold_state === 'placed' ? bothText(rules.dueCents(b), b.price_cents) : ''}`;
 const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]))).digest('hex').slice(0, 16);
 
 /** Whether this visit can ask to move now. */
@@ -274,4 +276,4 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   return { ...base, title: home ? 'You asked for another day' : 'This home asked for another day', answer_text: answers[state] };
 }
 
-module.exports = { waiting: live, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText };
+module.exports = { movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };
