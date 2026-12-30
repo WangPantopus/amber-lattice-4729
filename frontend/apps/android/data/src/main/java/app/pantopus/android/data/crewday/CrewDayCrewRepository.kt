@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
@@ -24,6 +25,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
@@ -167,7 +169,13 @@ open class CrewDayCrewRepository
             text: String,
         ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
 
-        open suspend fun invitePast(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.invitePast(dayId) }
+        /** Past customers with a yes who may still hear about this day. */
+        open suspend fun pastCustomers(dayId: String): NetworkResult<CrewDayPastCustomersDto> = crewDayCall { api.pastCustomers(dayId) }
+
+        open suspend fun inviteChosen(
+            dayId: String,
+            homeIds: List<String>,
+        ): NetworkResult<CrewDayStep> = stepOf { api.inviteChosen(dayId, CrewDayChosenBody(homeIds)) }
 
         open suspend fun setOrder(
             dayId: String,

@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
@@ -34,6 +35,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
@@ -488,9 +490,16 @@ interface CrewDayCrewApi {
     ): CrewDayStepResponse
 
     /** Route backend/routes/crewDays.js:148 */
-    @POST("api/crew-days/{id}/invite-past")
-    suspend fun invitePast(
+    @GET("api/crew-days/{id}/past-customers")
+    suspend fun pastCustomers(
         @Path("id") dayId: String,
+    ): CrewDayPastCustomersDto
+
+    /** Only the homes named. An address of its own: a server from before the choice would write to everybody at the old one. */
+    @POST("api/crew-days/{id}/invite-chosen")
+    suspend fun inviteChosen(
+        @Path("id") dayId: String,
+        @Body body: CrewDayChosenBody,
     ): CrewDayStepResponse
 
     /** Route backend/routes/crewDays.js:149 */

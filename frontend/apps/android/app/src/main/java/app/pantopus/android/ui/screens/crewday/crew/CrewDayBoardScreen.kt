@@ -82,7 +82,7 @@ data class CrewDayBoardActions(
     val onOpenInvitation: (code: String) -> Unit,
 )
 
-enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Cancel }
+enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
 
 private const val DAY_REFRESH_MS = 30_000L
 
@@ -110,6 +110,7 @@ fun CrewDayBoardScreen(
     fun open(next: CrewDayBoardSheet?) {
         viewModel.clearProblem()
         if (next == CrewDayBoardSheet.Team) viewModel.loadTeam()
+        if (next == CrewDayBoardSheet.Past) viewModel.loadPast()
         sheet = next
     }
     val route =
@@ -173,7 +174,7 @@ fun CrewDayBoardScreen(
             // A day called off before any work has nothing to project.
             page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let { Money(it, page.confirmed) }
             ThisDay(page)
-            BoardMore(page, busy, actions, viewModel, ::open)
+            BoardMore(page, actions, ::open)
         }
     }
     if (day != null && sheet != null) CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, actions, onClose = { open(null) }) }
@@ -494,9 +495,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
 @Composable
 private fun BoardMore(
     day: CrewDayDetailDto,
-    busy: String?,
     actions: CrewDayBoardActions,
-    viewModel: CrewDayBoardViewModel,
     onSheet: (CrewDayBoardSheet) -> Unit,
 ) {
     val can = day.can
@@ -524,11 +523,11 @@ private fun BoardMore(
         }
         if (day.pastCustomers > 0) {
             CrewDayButton(
-                "Invite ${day.pastCustomers} past ${if (day.pastCustomers == 1) "customer" else "customers"} nearby",
-                viewModel::invitePast,
-                style = second,
-                icon = PantopusIcon.UserPlus,
-                busy = busy == CrewDayBoardViewModel.PAST,
+                "Invite past customers nearby (${day.pastCustomers})",
+                { onSheet(CrewDayBoardSheet.Past) },
+                Modifier.testTag("crewDay.past.open"),
+                second,
+                PantopusIcon.UserPlus,
             )
         }
         if (can.repeat) {

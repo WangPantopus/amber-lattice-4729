@@ -502,6 +502,30 @@ data class CrewDayReachDto(
     val sent: Int = 0,
     val invited: Int = 0,
     val moved: Int = 0,
+    /** Of an invitation to past customers: what became of it, in one sentence. */
+    val text: String? = null,
+)
+
+/** A home this crew worked for that said it wants to hear when it is back: a street, the work and a date, never a name or an address. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPastCustomerDto(
+    val id: String = "",
+    @Json(name = "street_text") val streetText: String = "",
+    @Json(name = "service_text") val serviceText: String = "",
+    @Json(name = "last_text") val lastText: String = "",
+)
+
+/** `GET /api/crew-days/:id/past-customers`: who may still hear about this day, or in words why nobody. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPastCustomersDto(
+    val homes: List<CrewDayPastCustomerDto> = emptyList(),
+    @Json(name = "empty_title") val emptyTitle: String? = null,
+    @Json(name = "empty_text") val emptyText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayChosenBody(
+    val ids: List<String>,
 )
 
 /** Every step on a day answers the day as it is now. */
