@@ -13,6 +13,8 @@ struct CrewDayDetailAnswer: Decodable {
         @Kept var sent: Int
         @Kept var invited: Int
         @Kept var moved: Int
+        /// What came of it, in one sentence.
+        @KeptPart var text: String?
     }
 
     let crewDay: CrewDayDetailDTO
