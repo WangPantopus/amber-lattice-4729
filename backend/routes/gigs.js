@@ -5623,7 +5623,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, started_at, title, worker_ack_status')
+      .select('id, user_id, status, accepted_by, accepted_at, started_at, title, worker_ack_status, worker_ack_updated_at')
       .eq('id', gigId)
       .single();
 
@@ -5649,20 +5649,25 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     const nowIso = new Date().toISOString();
     const updatePayload = {
       worker_ack_status: status,
-      worker_ack_eta_minutes: status === 'running_late' ? (eta_minutes || null) : null,
+      worker_ack_eta_minutes: status === 'running_late' && eta_minutes != null ? Number(eta_minutes) : null,
       worker_ack_note: note && (await require('../services/blockedTasks').wordsPass(gig)) ? String(note).slice(0, 1000) : null,
       worker_ack_updated_at: nowIso,
     };
 
-    // When the status changes, the update is conditional on the status this request read: of two
-    // requests at once (such as a re-send), only the one that changes it notifies the owner.
-    let ackUpdate = supabaseAdmin.from('Gig').update(updatePayload).eq('id', gigId);
-    if (statusChanged) {
-      ackUpdate = gig.worker_ack_status == null
-        ? ackUpdate.is('worker_ack_status', null)
-        : ackUpdate.eq('worker_ack_status', gig.worker_ack_status);
+    // A release, new assignment (even to the same helper) or start wins while
+    // the note is being checked. Also guard edits that keep the same status.
+    const onAssignment = (query) => {
+      const assigned = query.eq('id', gigId).eq('user_id', gig.user_id)
+        .eq('accepted_by', workerId).eq('status', 'assigned').is('started_at', null);
+      return gig.accepted_at == null
+        ? assigned.is('accepted_at', null)
+        : assigned.eq('accepted_at', gig.accepted_at);
+    };
+    let ackUpdate = onAssignment(supabaseAdmin.from('Gig').update(updatePayload));
+    for (const field of ['worker_ack_status', 'worker_ack_updated_at']) {
+      ackUpdate = gig[field] == null ? ackUpdate.is(field, null) : ackUpdate.eq(field, gig[field]);
     }
-    const { data: ackRows, error: ackUpdateErr } = await ackUpdate.select('id');
+    const { data: saved, error: ackUpdateErr } = await ackUpdate.select('worker_ack_updated_at').maybeSingle();
 
     if (ackUpdateErr) {
       logger.error('Worker ack: failed to persist acknowledgement', {
@@ -5672,22 +5677,28 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to save acknowledgement' });
     }
 
-    const changedHere = statusChanged && (ackRows || []).length > 0;
-    if (statusChanged && !changedHere) {
-      // Another request changed the status first. With this same status it has told the owner already.
-      const { data: current } = await supabaseAdmin
-        .from('Gig')
-        .select('worker_ack_status')
-        .eq('id', gigId)
+    if (!saved) {
+      // Only a matching retry on the same assignment can use the other request’s receipt.
+      const { data: current, error } = await onAssignment(supabaseAdmin.from('Gig')
+        .select('worker_ack_status, worker_ack_eta_minutes, worker_ack_note, worker_ack_updated_at'))
         .maybeSingle();
-      if (current?.worker_ack_status !== status) {
-        return res.status(409).json({ error: 'Your update changed meanwhile. Refresh and try again.' });
+      if (error) return res.status(503).json({ error: 'Could not confirm your update. Check the task again.' });
+      if (!current?.worker_ack_updated_at || current.worker_ack_status !== status
+        || current.worker_ack_eta_minutes !== updatePayload.worker_ack_eta_minutes
+        || current.worker_ack_note !== updatePayload.worker_ack_note) {
+        return res.status(409).json({ error: 'The assignment or update changed. Check the task again.' });
       }
+      return res.json({
+        success: true,
+        worker_ack_status: status,
+        worker_ack_updated_at: current.worker_ack_updated_at,
+        message: 'Your update was already saved.',
+      });
     }
 
     // Notify the owner only if this request changed the status
     const isLate = status === 'running_late';
-    if (changedHere) {
+    if (statusChanged) {
       const ownerRecipients = await getGigOwnerNotificationRecipients(gig.user_id, workerId);
       if (ownerRecipients.length > 0) {
         const etaText = isLate && eta_minutes ? ` ETA: ~${eta_minutes} min.` : '';
@@ -5718,7 +5729,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     return res.json({
       success: true,
       worker_ack_status: status,
-      worker_ack_updated_at: nowIso,
+      worker_ack_updated_at: saved.worker_ack_updated_at,
       message: isLate
         ? 'Running late update sent to the task owner.'
         : 'Starting now update sent to the task owner.',
