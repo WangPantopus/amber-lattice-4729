@@ -53,6 +53,12 @@ public enum CrewDayVia: String, Hashable, Sendable {
     /// From inside Pantopus: days near the home, a street that asked, an invitation of a crew that was here before, or the
     /// crew's own page.
     case nearby, request, invite, search
+
+    /// The one mark of a link. Marks that contradict each other say nothing, and neither does a word we don't know.
+    static func inLink(_ query: [URLQueryItem]?) -> CrewDayVia? {
+        let marks = Set((query ?? []).filter { $0.name == "via" }.compactMap(\.value))
+        return marks.count == 1 ? marks.first.flatMap(CrewDayVia.init(rawValue:)) : nil
+    }
 }
 
 /// What a home's page is opened for, from the route: the page comes up with it.
@@ -106,7 +112,7 @@ extension CrewDayRoute {
     /// The screen of a person's own link; nil for a crew's, whose stack its business makes.
     init?(_ destination: DeepLinkRouter.Destination) {
         switch destination {
-        case let .crewDayInvitation(code, via): self = .invitation(code: code, via: via.flatMap(CrewDayVia.init(rawValue:)))
+        case let .crewDayInvitation(code, via): self = .invitation(code: code, via: via)
         case let .crewDayVisit(id): self = .visit(id: id)
         case .crewDays: self = .mine
         case let .crewDayAsk(businessId): self = .ask(businessId: businessId, crewName: nil)
