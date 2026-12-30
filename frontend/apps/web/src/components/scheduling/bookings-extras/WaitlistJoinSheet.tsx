@@ -5,12 +5,11 @@
 // reusable: the public event-type page mounts it with a real `onJoin`
 // (POST /api/public/book/:slug/:eventTypeSlug/waitlist, email required, name
 // optional); the host waitlist page mounts it in `preview` mode so the host
-// can see exactly what visitors get. The host promotes people by hand, and a
-// promotion emails the visitor, or notifies them in the app when they joined
-// signed in with their account's email. Shows join → joined states.
+// can see exactly what visitors get. The public join returns a receipt.
+// A host can send an invitation later and the customer can leave elsewhere.
 
-import { useEffect, useRef, useState } from "react";
-import { Check, Clock, UserPlus } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, UserPlus } from "lucide-react";
 import type { PublicEventType } from "@pantopus/types";
 import { dateFromToday, wallTime } from "@/components/quotes/zonedTime";
 import { formatCents, tzChipLabel } from "@/components/scheduling/public/confirm/confirmUtils";
@@ -35,7 +34,11 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Plain copy for the statuses the join endpoint returns. */
 function joinErrorMessage(err: unknown): string | null {
-  const status = (err as { statusCode?: number } | null)?.statusCode;
+  const { statusCode: status, data } = (err ?? {}) as { statusCode?: number; data?: { error?: string } };
+  // Only this explicit pre-insert refusal makes a 5xx safe to retry.
+  if (status === 503 && data?.error === "AUTH_UNAVAILABLE") {
+    return "We couldn’t check your sign-in. Your request wasn’t saved. Please try again in a moment.";
+  }
   if (status === 400) return "Check your email address and try again.";
   if (status === 404) return "This booking page isn’t available anymore.";
   if (status === 429) return "Too many tries. Wait a few minutes, then try again.";
@@ -114,8 +117,10 @@ export default function WaitlistJoinSheet({
   }) => Promise<WaitlistJoinResult>;
 }) {
   const tk = pillarTokens(pillar);
-  const [email, setEmail] = useState(defaultEmail ?? "");
-  const [name, setName] = useState(defaultName ?? "");
+  const [draftEmail, setEmail] = useState<string>();
+  const [draftName, setName] = useState<string>();
+  const email = draftEmail ?? defaultEmail ?? "";
+  const name = draftName ?? defaultName ?? "";
   const [date, setDate] = useState(day);
   const [from, setFrom] = useState("");
   const [by, setBy] = useState("");
@@ -124,17 +129,10 @@ export default function WaitlistJoinSheet({
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<(WaitlistJoinResult & { windowLabel: string }) | null>(null);
+  const [receipt, setReceipt] = useState<{ service: string; windowLabel: string } | null>(null);
   // State updates land after the click that set them, so a second click in the
   // same moment would still see `submitting === false`. The ref blocks it.
   const inFlight = useRef(false);
-
-  useEffect(() => {
-    if (defaultEmail) setEmail((v) => v || defaultEmail);
-  }, [defaultEmail]);
-  useEffect(() => {
-    if (defaultName) setName((v) => v || defaultName);
-  }, [defaultName]);
 
   if (!open) return null;
 
@@ -152,10 +150,13 @@ export default function WaitlistJoinSheet({
       return;
     }
     inFlight.current = true;
+    // Keep the submitted fields for a manual retry, even if the account loads late.
+    setEmail(email);
+    setName(name);
     setSubmitting(true);
     setError(null);
     try {
-      const r = await onJoin({
+      await onJoin({
         email: email.trim(),
         name: name.trim(),
         ...range,
@@ -168,7 +169,7 @@ export default function WaitlistJoinSheet({
             tzChipLabel(timezone, range.desired_to),
           ].filter(Boolean).join(" · ")
         : "Any date and time";
-      setResult({ ...r, windowLabel });
+      setReceipt({ service: `${eventTypeName || "Service"} · ${host}`, windowLabel });
     } catch (err) {
       const message = joinErrorMessage(err);
       setUncertain(!message);
@@ -179,18 +180,8 @@ export default function WaitlistJoinSheet({
     }
   };
 
-  // Joined / already-on-waitlist confirmation
-  if (result) {
-    const already = result.alreadyJoined;
-    const notifyLine =
-      result.notifyVia === "app"
-        ? `We’ll notify you in Pantopus if ${host} opens a spot.`
-        : result.notifyVia === "email"
-          ? `We’ll email you if ${host} opens a spot.`
-          : `${host} can notify you if a time opens.`;
-    const alreadySubtitle = result.joinedAt
-      ? `You joined this waitlist on ${fmtDate(result.joinedAt)}. ${notifyLine}`
-      : notifyLine;
+  // A reopened receipt cannot tell us whether the request is still active.
+  if (receipt) {
     return (
       <BottomSheet
         open={open}
@@ -208,40 +199,19 @@ export default function WaitlistJoinSheet({
       >
         <div className="flex flex-col items-center gap-4 px-2 py-4 text-center">
           <span
-            className={
-              already
-                ? `flex items-center justify-center rounded-full ${tk.bgSoft} ${tk.text}`
-                : "flex items-center justify-center rounded-full bg-app-success-bg ring-1 ring-app-success/30 text-app-success"
-            }
+            className="flex items-center justify-center rounded-full bg-app-success-bg ring-1 ring-app-success/30 text-app-success"
             style={{ width: 74, height: 74 }}
           >
-            {already ? (
-              <Clock className="h-8 w-8" strokeWidth={1.8} aria-hidden />
-            ) : (
-              <Check className="h-9 w-9" strokeWidth={2.6} aria-hidden />
-            )}
+            <Check className="h-9 w-9" strokeWidth={2.6} aria-hidden />
           </span>
           <div role="status">
-            <p className="text-lg font-bold text-app-text">
-              {already ? "You’re already waiting" : "You’re on the waitlist"}
-            </p>
-            <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-app-text-secondary">
-              <span className="mb-1 block">{result.windowLabel}</span>
-              {already ? alreadySubtitle : notifyLine} You don’t have an appointment yet.
+            <p className="text-lg font-bold text-app-text">Waitlist request received</p>
+            <p className="mx-auto mt-2 max-w-xs break-words text-sm leading-relaxed text-app-text-secondary">
+              <span className="block">{receipt.service}</span>
+              <span className="mb-1 block">{receipt.windowLabel}</span>
+              You asked for a notice if a time opens. This request didn’t book or hold a time.
             </p>
           </div>
-          {typeof result.position === "number" && result.position > 0 && (
-            <span
-              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 ${tk.bgSoft}`}
-            >
-              <span className={`text-sm font-extrabold ${tk.text}`}>
-                #{result.position}
-              </span>
-              <span className="text-xs font-semibold text-app-text-secondary">
-                in line
-              </span>
-            </span>
-          )}
         </div>
       </BottomSheet>
     );

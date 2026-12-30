@@ -163,7 +163,7 @@ export default function PublicSlotPicker({
     if (!result.waitlist?.id || result.waitlist.status !== "waiting" || authSessionMarker() !== session) {
       throw new Error("Waitlist not confirmed");
     }
-    // The receipt confirms membership only. The server decides the notification channel.
+    // The receipt records this request. Membership can change after the response.
     return {};
   };
 
