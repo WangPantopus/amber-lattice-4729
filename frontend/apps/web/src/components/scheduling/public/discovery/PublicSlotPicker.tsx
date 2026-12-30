@@ -187,6 +187,7 @@ export default function PublicSlotPicker({
       duration: String(eventType.default_duration),
     });
     if (hostId) params.set("host", hostId);
+    if (preferredDay && tz === placeTz) params.set("preferredDay", preferredDay);
     // Opened from a mail coupon (Wave E): the coupon goes on to the checkout.
     const here = new URLSearchParams(window.location.search);
     for (const key of ["coupon", "offer"]) {

@@ -4,6 +4,7 @@
 // W0 SlotPicker. Picking a slot hands off to W6 via the …/confirm route.
 
 import type { Metadata } from "next";
+import { dateFromToday } from "@/components/quotes/zonedTime";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
@@ -40,9 +41,9 @@ function preferredDayFor({ preferredDay: day, slot, opening }: DayParams, zone?:
   const at = Date.parse(day);
   if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== day) return null;
   try {
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(new Date());
+    // Never substitute the server clock if a provider's time zone is invalid.
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    const today = dateFromToday(0, zone);
     // Two years is the largest service horizon. The slots read enforces the actual, often shorter one.
     return day >= today && at - Date.parse(today) <= 730 * 86_400_000 ? day : null;
   } catch {
