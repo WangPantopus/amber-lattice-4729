@@ -561,6 +561,8 @@ data class CrewDayHomeSaveDto(
     @Json(name = "can_save") val canSave: Boolean = false,
     /** Why it can't be, in words; null: nothing to say. */
     val why: String? = null,
+    /** "age": the profile has no date of birth yet. */
+    @Json(name = "why_key") val whyKey: String? = null,
     val saved: Boolean = false,
     val entry: CrewDayHomeEntryDto? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
