@@ -66,7 +66,7 @@ export interface StorefrontCommerce {
 }
 
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; batch?: ItemBatch };
 
 // ---- The business's settings ----
 
@@ -221,6 +221,8 @@ export interface PickupSlots {
   max_schedule_days: number;
   slot_interval_minutes: number;
   days: PickupDay[];
+  /** Only for things of which one is a batch: when all of them can be picked up. `no_shared_time`: never together. */
+  pickup_window?: { no_shared_time?: boolean } | null;
 }
 
 /** Why the order can't be placed as it is: a registry code (STORE_PAUSED, OUT_OF_STOCK, PAY_AT_PICKUP_…) and its sentence. */
@@ -578,8 +580,9 @@ export const previewOrder = (businessId: string, data: OrderInput, options?: { s
  * The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked.
  * `prep_minutes`: what the bag takes to prepare (a preview's `estimated_prep_minutes`), so no time is listed that the
  * order would be refused as too soon; without it, the times an order of the business's usual preparing can have.
+ * `items`: what is in the bag, by comma, where one of them is a batch: only the times all of it can have.
  */
-export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number } = {}, options?: { signal?: AbortSignal }) =>
+export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number; items?: string } = {}, options?: { signal?: AbortSignal }) =>
   // Asked afresh: a list half a minute old would offer again the time that just filled up.
   get<PickupSlots>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-slots`, params, { ...PUBLIC_PAGE, ...options, headers: { 'Cache-Control': 'no-cache' } });
 
