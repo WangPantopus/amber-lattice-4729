@@ -164,6 +164,14 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   // A new day begins with the hours it may have.
   const [form, setForm] = useState(() => (pilot && !kept && !saved && !given.street_label && given.window_start === '08:00' && given.window_end === '14:00' ? { ...start, window_start: pilot.from, window_end: pilot.to } : start));
   const date0 = form.service_date;
+  // The pilot's next paid day has a shape of its own: it is set here once, and said above the form. Its server decides when it opens.
+  const route = saved || offering ? null : pilot?.next_route ?? null;
+  const shaped = useRef(false);
+  useEffect(() => {
+    if (!route || shaped.current) return;
+    shaped.current = true;
+    setForm((now) => ({ ...now, ...(route.commitment ? { commitment: route.commitment } : {}), ...(route.capacity ? { capacity: route.capacity } : {}), ...(route.min_homes ? { min_homes: route.min_homes } : {}) }));
+  }, [route]);
   const pilotDay = usePilotDate(businessId, date0, { on: Boolean(pilot), day: dayId });
   const rainDay = usePilotDate(businessId, form.rain_date?.date ?? '', { on: Boolean(pilot && form.service_date), day: dayId, rainFor: form.service_date });
   const wrong = outside(pilot, form, pilotDay, rainDay);
@@ -284,6 +292,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (busy) return;
     setProblem('');
     // Only what would be refused on opening: an offer or a draft can still be changed.
+    if (open && route && !route.open) { stop(route.text ?? 'This day can be saved as a draft for now.'); return; }
     if (open && !saved && !offering && !list.readiness?.missing.length && Object.keys(wrong).length > 0) {
       if (step !== 'work' && steps) goTo('work');
       setFolds((now) => ({ ...now, trip: true }));
@@ -329,6 +338,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             {(p) => <AddressAutocomplete id={p.id} value={typed} streetOnly quietUntilTyped hintText={null} inputClassName={inputClass} placeholder="1410 Maple Street" onChange={(v) => { setTyped(v); }}
               onSelectNormalized={(n) => { setTyped(n.address); set({ street_label: n.address.replace(/^\s*\d+\S*\s+/, '').split(',')[0], city: n.city, state: n.state, center: { latitude: n.latitude ?? 0, longitude: n.longitude ?? 0 } }); }} />}
           </Field></div>}
+          {route?.text && <p className={`rounded-xl p-3 text-sm font-medium leading-5 text-app-text ${route.open ? 'bg-app-business-bg' : 'bg-app-warning-bg'}`}>{route.text}</p>}
           {pilot && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text-strong">{limitsLine(pilot)}</p>}
           <Field label="How far you'll go" error={wrong.radius_m}>{(p) => <select {...p} className={inputClass} value={form.radius_m} onChange={(e) => set({ radius_m: Number(e.target.value) })}>{REACH.filter(([m]) => !pilot || m <= pilot.max_radius_m || m === form.radius_m).map(([m, label]) => <option key={m} value={m}>{label}</option>)}{!REACH.some(([m]) => m === form.radius_m) && <option value={form.radius_m}>{form.radius_m} meters</option>}</select>}</Field>
           <div className="grid gap-4 sm:grid-cols-3">

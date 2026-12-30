@@ -14,6 +14,7 @@ import DutyList, { needsSomebody } from './AdminDuty';
 import Gates from './AdminGates';
 import Exposure from './AdminExposure';
 import PayoutsLink from './AdminPayouts';
+import PilotLink from './AdminPilot';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -260,6 +261,7 @@ export default function AdminCrewDays() {
           <div className="space-y-4">
             <Exposure />
             <PayoutsLink />
+            <PilotLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>
