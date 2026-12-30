@@ -197,6 +197,8 @@ private fun ComeBackSheet(
     var start by rememberSaveable { mutableStateOf(days?.windowStart ?: home.day?.windowStart ?: "09:00") }
     var end by rememberSaveable { mutableStateOf(days?.windowEnd ?: home.day?.windowEnd ?: "11:00") }
     var note by rememberSaveable { mutableStateOf("") }
+    val first = days?.windowStart?.let { from -> days.windowEnd?.let { from to it } }
+    val day = days?.dates?.firstOrNull { it.date == date }
     CrewDaySheet(
         "Offer to come back",
         onClose,
@@ -216,7 +218,14 @@ private fun ComeBackSheet(
         CrewDayDateField(
             "When",
             date,
-            { date = it },
+            { next ->
+                // Hours that nobody changed become those of the day that is picked.
+                val untouched = start to end in listOfNotNull(first, day?.let { it.windowStart to it.windowEnd })
+                val hours = days?.dates?.firstOrNull { it.date == next }?.takeIf { untouched }
+                date = next
+                start = hours?.windowStart ?: start
+                end = hours?.windowEnd ?: end
+            },
             earliest = runCatching { LocalDate.parse(days?.first.orEmpty()) }.getOrNull() ?: LocalDate.now(),
             latest = last,
             hint = last?.let { "By ${dayWords(it.toString())}." } ?: "Within the next three weeks.",
@@ -226,6 +235,8 @@ private fun ComeBackSheet(
             start = from
             end = until
         }
+        day?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+        if (day?.atOnce == false) CrewDayQuiet("Pantopus first makes sure somebody is on duty that day. Then the household is asked.")
         CrewDayField("What you'll do", note, { note = it }, lines = 3, max = 500, testTag = "crewDay.case.note")
     }
 }
