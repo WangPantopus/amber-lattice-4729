@@ -83,7 +83,7 @@ class CrewDayCalendarViewModel
                 CrewDayConfirmOfferBody(
                     stops = group.stops,
                     totalCents = group.totalCents,
-                    groupVersion = group.version,
+                    version = group.version,
                     guarantee = true.takeIf { fewer },
                 ),
             )

@@ -162,7 +162,7 @@ data class CrewDayConfirmOfferBody(
     /** The group that was read, so that nobody says yes to another one. */
     val stops: Int? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
-    @Json(name = "version") val groupVersion: String? = null,
+    val version: String? = null,
     val guarantee: Boolean? = null,
 )
 
