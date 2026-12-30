@@ -47,12 +47,13 @@ public enum SchedulingPublicEndpoints {
         from: String,
         to: String,
         tz: String? = nil,
-        asked: String? = nil
+        asked: String? = nil,
+        durationMin: Int? = nil
     ) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))/slots",
-            query: filtered(["from": from, "to": to, "tz": tz, "asked": asked]),
+            query: filtered(["from": from, "to": to, "tz": tz, "asked": asked, "duration_min": durationMin.map(String.init)]),
             authenticated: asked != nil
         )
     }

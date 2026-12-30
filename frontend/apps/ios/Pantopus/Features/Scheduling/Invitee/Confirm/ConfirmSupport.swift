@@ -199,15 +199,25 @@ final class InviteeBookingDraftStore {
 
     private init() {}
 
-    /// Who the customer picked to do each service; none for anyone.
-    private var hosts: [String: BookingHostDTO] = [:]
+    /// A provider and an offered length belong to the same service and start.
+    struct SlotChoice {
+        let eventID: String
+        let host: BookingHostDTO?
+        let minutes: Int?
 
-    func pick(_ host: BookingHostDTO?, slug: String, eventTypeSlug: String) {
-        hosts["\(slug)|\(eventTypeSlug)"] = host
+        func matches(_ event: PublicEventTypeView) -> Bool {
+            eventID == event.id && (minutes.map { event.offers(minutes: $0) } ?? true)
+        }
     }
 
-    func host(slug: String, eventTypeSlug: String) -> BookingHostDTO? {
-        hosts["\(slug)|\(eventTypeSlug)"]
+    private var picks: [String: SlotChoice] = [:]
+
+    func pick(_ choice: SlotChoice, slug: String, eventTypeSlug: String, start: String) {
+        picks[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)] = choice
+    }
+
+    func pick(slug: String, eventTypeSlug: String, start: String) -> SlotChoice? {
+        picks[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)]
     }
 
     func keep(_ eventType: PublicEventTypeView, slug: String, eventTypeSlug: String) {
@@ -239,7 +249,9 @@ final class InviteeBookingDraftStore {
     }
 
     func clear(slug: String, eventTypeSlug: String, start: String) {
-        contexts[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)] = nil
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        contexts[key] = nil
+        picks[key] = nil
     }
 }
 
@@ -729,9 +741,14 @@ extension PublicEventTypeView {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// The booking duration in minutes (default → first listed → 30).
+    func offers(minutes: Int) -> Bool {
+        if let durations, !durations.isEmpty { return durations.contains(minutes) }
+        return defaultDuration == minutes
+    }
+
+    /// An opening's checked length takes precedence over the normal service duration.
     var bookingDuration: Int {
-        defaultDuration ?? durations?.first ?? 30
+        selectedDuration ?? defaultDuration ?? durations?.first ?? 30
     }
 
     /// "30 min · with Maria Kessler" style sub-line for the D1 header.

@@ -216,7 +216,7 @@ final class InviteeReviewConfirmViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
-        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
+        host = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)?.host
         defer {
             waitsForCredits = mayHaveCredits
             Task { await readCredits() }
@@ -402,6 +402,11 @@ extension InviteeReviewConfirmViewModel {
     /// would be a booking of its own.
     func selectAlternative(_ alternative: SchedulingSlotAlternative) async {
         guard showSlotTakenSheet, state != .confirming else { return }
+        if let minutes = eventType?.selectedDuration {
+            guard let start = SchedulingTime.parseUTC(alternative.start), start > Date(),
+                  let end = SchedulingTime.parseUTC(alternative.end), end.timeIntervalSince(start) == TimeInterval(minutes * 60)
+            else { return pickAnotherTime() }
+        }
         showSlotTakenSheet = false
         bookingStart = alternative.start
         unpaidToken = nil

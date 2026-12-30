@@ -49,6 +49,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let color: String?
     public let durations: [Int]?
     public let defaultDuration: Int?
+    /// In-memory choice only. An opening must still match the service and the offered interval.
+    var selectedDuration: Int?
     public let locationMode: String?
     public let locationDetail: String?
     public let priceCents: Int?

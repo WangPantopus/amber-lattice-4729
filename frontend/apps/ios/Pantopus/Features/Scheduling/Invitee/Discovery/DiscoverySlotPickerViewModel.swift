@@ -51,6 +51,7 @@ final class DiscoverySlotPickerViewModel {
     private var opened = false
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
+    private var openingMinutes: Int?
 
     /// Host name + pillar, fetched from the booking page (the slots route carries
     /// neither) — drives the "with {host}" summary line and the pillar accent.
@@ -139,7 +140,7 @@ final class DiscoverySlotPickerViewModel {
 
     var summaryDetail: String? {
         guard let eventType else { return nil }
-        let duration = (eventType.defaultDuration ?? eventType.durations?.first).map(EdgeFormat.duration)
+        let duration = (openingMinutes ?? eventType.defaultDuration ?? eventType.durations?.first).map(EdgeFormat.duration)
         let trailing = hostName.map { "with \($0)" }
             ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
         return [duration, trailing].compactMap { $0 }.joined(separator: " · ")
@@ -151,7 +152,8 @@ final class DiscoverySlotPickerViewModel {
         guard !didLoad else { return }
         didLoad = true
         await loadHostInfo()
-        if let asked = BookingSlotAsk.take(slug: slug, eventTypeSlug: eventTypeSlug), await open(at: asked) { return }
+        if oneOffToken == nil, let asked = BookingSlotAsk.take(slug: slug, eventTypeSlug: eventTypeSlug),
+           await open(at: asked.time, minutes: asked.minutes) { return }
         await fetchRange()
         // If the current month has nothing open, advance to the first month that
         // does — so an invitee (incl. the C8 "see open times" hand-off) lands on
@@ -161,17 +163,30 @@ final class DiscoverySlotPickerViewModel {
         }
     }
 
-    /// A link named the time: when it is still offered, the person goes on with it as if they had tapped it. False,
-    /// and the picker as it always opens, when it isn't.
-    private func open(at asked: Date) async -> Bool {
+    /// Legacy slot links open the intake form. A waitlist opening highlights the exact time for the
+    /// customer to choose, including when they want to filter it to one provider first.
+    private func open(at asked: Date, minutes: Int?) async -> Bool {
         let cal = DiscoveryCalendar.calendar(tz: timezoneId)
-        guard asked > Date(), let furthest = cal.date(byAdding: .year, value: 1, to: Date()), asked < furthest else { return false }
+        guard asked > Date(), let furthest = cal.date(byAdding: .year, value: 1, to: Date()), asked < furthest else {
+            guard let minutes else { return false }
+            openingMinutes = minutes
+            markSlotTaken(asked.formatted(.iso8601))
+            await fetchRange()
+            return true
+        }
         let usual = (month: monthAnchor, day: selectedDate)
         monthAnchor = cal.startOfDay(for: asked)
         selectedDate = monthAnchor
+        openingMinutes = minutes
+        let generation = fetchGeneration &+ 1
         await fetchRange()
-        if phase == .ready, let slot = rangeSlots.first(where: { StorefrontTime.date($0.start) == asked }) {
-            selectSlot(slot)
+        guard generation == fetchGeneration, !Task.isCancelled else { return true }
+        if phase == .ready, let slot = offeredSlots.first(where: { SchedulingTime.parseUTC($0.start) == asked }) {
+            if minutes == nil { selectSlot(slot) } else { selectedSlotStart = slot.start }
+            return true
+        }
+        if minutes != nil {
+            if phase == .ready { markSlotTaken(asked.formatted(.iso8601)) }
             return true
         }
         monthAnchor = usual.month
@@ -227,13 +242,30 @@ final class DiscoverySlotPickerViewModel {
                 opened = true
                 let response: PublicSlotsResponse = try await client.request(
                     SchedulingPublicEndpoints.slots(
-                        slug: slug, eventTypeSlug: eventTypeSlug, from: from, to: to, tz: timezoneId, asked: asked
+                        slug: slug,
+                        eventTypeSlug: eventTypeSlug,
+                        from: from,
+                        to: to,
+                        tz: timezoneId,
+                        asked: asked,
+                        durationMin: openingMinutes
                     )
                 )
                 guard generation == fetchGeneration else { return }
+                guard let slots = BookingSlotAsk.offered(
+                    response,
+                    minutes: openingMinutes,
+                    slug: eventTypeSlug,
+                    eventID: eventType?.id,
+                    host: host
+                )
+                else {
+                    phase = .error(message: "This opening changed. Go back to check the service again.")
+                    return
+                }
                 eventType = response.eventType
                 InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = response.slots
+                rangeSlots = slots
                 offer(response.hosts)
                 switch response.status {
                 case .paused:
@@ -253,7 +285,9 @@ final class DiscoverySlotPickerViewModel {
             phase = .error(message: "Something went wrong. Try again.")
         }
     }
+}
 
+extension DiscoverySlotPickerViewModel {
     // MARK: - Interaction
 
     /// Picks who does it; nil is anyone. A day they aren't free moves to their first one.
@@ -292,15 +326,26 @@ final class DiscoverySlotPickerViewModel {
             from: from.formatted(.iso8601),
             to: to.formatted(.iso8601),
             tz: timezoneId,
-            asked: String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+            asked: String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0),
+            durationMin: openingMinutes
         )
         Task { [client] in _ = try? await client.request(endpoint) as PublicSlotsResponse }
     }
 
     func selectSlot(_ slot: SlotDTO) {
+        guard phase == .ready, let eventType, daySlots.contains(slot) else { return }
+        if openingMinutes != nil, (SchedulingTime.parseUTC(slot.start) ?? .distantPast) <= Date() {
+            markSlotTaken(slot.start)
+            return
+        }
         selectedSlotStart = slot.start
         takenSlotStart = nil
-        InviteeBookingDraftStore.shared.pick(host, slug: slug, eventTypeSlug: eventTypeSlug)
+        InviteeBookingDraftStore.shared.pick(
+            .init(eventID: eventType.id, host: host, minutes: openingMinutes),
+            slug: slug,
+            eventTypeSlug: eventTypeSlug,
+            start: slot.start
+        )
         push(.inviteeIntakeForm(
             slug: slug,
             eventTypeSlug: eventTypeSlug,
@@ -385,7 +430,7 @@ final class DiscoverySlotPickerViewModel {
     // MARK: - Helpers
 
     private func selectFirstAvailableDayIfNeeded() {
-        guard daySlots.isEmpty else { return }
+        guard openingMinutes == nil, daySlots.isEmpty else { return }
         let cal = DiscoveryCalendar.calendar(tz: timezoneId)
         let todayStart = cal.startOfDay(for: Date())
         if let first = availableDays.filter({ $0 >= todayStart }).min() {

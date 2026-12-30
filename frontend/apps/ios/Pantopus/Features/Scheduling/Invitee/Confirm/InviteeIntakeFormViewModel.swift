@@ -41,6 +41,7 @@ final class InviteeIntakeFormViewModel {
     private let prefill: InviteePrefill?
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    private var choice: InviteeBookingDraftStore.SlotChoice?
 
     private(set) var state: State = .loading
     private(set) var eventType: PublicEventTypeView?
@@ -165,7 +166,8 @@ final class InviteeIntakeFormViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
-        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
+        choice = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        host = choice?.host
         await fetch()
     }
 
@@ -218,6 +220,11 @@ final class InviteeIntakeFormViewModel {
             state = .error(message: "This booking type isn't available")
             return
         }
+        if choice?.matches(event) == false {
+            state = .error(message: "This opening changed. Go back to check available times.")
+            return
+        }
+        event.selectedDuration = choice?.minutes
         if event.questions == nil {
             event.questions = InviteeBookingDraftStore.shared.questions(slug: slug, eventTypeSlug: eventTypeSlug)
         }
