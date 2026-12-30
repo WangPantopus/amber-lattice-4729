@@ -452,7 +452,9 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const leaves = (total: number) => (keep(total) ?? 0) - taxIn(total) - (cost ?? 0);
   const signed = (cents: number) => (cents < 0 ? `−${dollars(-cents)}` : dollars(cents));
   const priced = form.price_options.filter((o) => o.label.trim() && !o.needs_look && o.price_cents);
-  const blocked = list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
+  // In a pool a crew may offer before it can be paid: homes read that booking isn't open yet.
+  const onlyPayouts = Boolean(pool && list.readiness?.documents_verified && list.readiness.offer_missing?.length && list.readiness.offer_missing.every((one) => one === 'set_up_payouts'));
+  const blocked = !onlyPayouts && list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
   const paused = !offering && list.paid_routes && !list.paid_routes.open ? list.paid_routes.text : null;
   const columns = 'flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8';
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
