@@ -109,7 +109,10 @@ function activeFrom(months, timezone) {
 /** Whether crews see and hear of it now. One asked before this existed carries no `advance`, and is as it was. */
 function active(request, now = new Date()) {
   if (!request.pilot?.advance || request.pilot.still_right_at) return true;
-  return rules.todayIn(request.timezone, now) >= DateTime.fromISO(activeFrom(request.request_months, request.timezone)).plus({ days: CONFIRM_WAIT_DAYS }).toISODate();
+  const from = activeFrom(request.request_months, request.timezone);
+  // It was for a later month once and is for any month now.
+  if (!from) return true;
+  return rules.todayIn(request.timezone, now) >= DateTime.fromISO(from).plus({ days: CONFIRM_WAIT_DAYS }).toISODate();
 }
 const monthIsClose = (request, now = new Date()) => !active(request, now) && rules.todayIn(request.timezone, now) >= activeFrom(request.request_months, request.timezone);
 
@@ -132,6 +135,7 @@ async function own(requestId, userId) {
 async function change(requestId, userId, body = {}) {
   let request = await own(requestId, userId);
   if (body.ask_others === true) return askOthers(request, userId);
+  const was = active(request);
   const fields = {};
   if (typeof body.neighbors === 'boolean') fields.neighbors = body.neighbors;
   if (body.fit !== undefined) fields.fit = interest.fitFrom(body.fit, request.service, request.pilot?.fit);
@@ -147,9 +151,10 @@ async function change(requestId, userId, body = {}) {
     if (!data) throw new CrewDayError(409, 'CHANGED', 'This request just changed. Refresh and try again.');
     request = data;
     if (activeFrom(months, request.timezone) > rules.todayIn(request.timezone)) Object.assign(fields, { advance: true, still_right_at: null });
+    // Whoever picks a month that is near, or any, has just said that it is right.
+    else if (request.pilot?.advance) fields.still_right_at = nowIso();
   }
   if (!Object.keys(fields).length && body.months === undefined) throw invalid('Nothing to change.');
-  const was = active(request);
   if (Object.keys(fields).length) request = await patchPilot(request, fields);
   if (!was && active(request) && !request.business_user_id) await tell(request, (await storiesOf([request.id])).get(String(request.id))).catch((err) => logger.warn('crewDay.request_not_sent', { requestId: request.id, error: err.message }));
   return request;
