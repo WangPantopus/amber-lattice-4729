@@ -38,10 +38,14 @@ async function product(now = Date.now()) {
   const compared = await checks.money();
   return { missing, shown: proofs, reasons: [...missing.map((key) => `Not shown yet: ${PROOFS[key]}.`), ...compared.product], differences: compared.money };
 }
-/** All three, for staff: [{ key, open, reasons }]. `full`: the sentence that says there is no room, or null. */
+/**
+ * All three, for staff: [{ key, open, reasons, no_new_day }]. `full`: the sentence that says there is no room, or null. `no_new_day`: homes
+ * still reserve on days that are open, but no day opens and nobody joins at the truck, and why: nobody has heard a test alarm.
+ */
 function all({ config, stopped, alarm, product: shows, full }) {
   const reasons = { money: [...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text), ...shows.differences, ...(full ? [full] : [])], people: alarm.ok ? [] : [`Nobody can be woken. ${alarm.why || ''}`.trim()], product: shows.reasons };
-  return KEYS.map((key) => ({ key, open: !reasons[key].length, reasons: reasons[key] }));
+  const untested = alarm.ok && alarm.tested === false ? `No new day can be opened. ${alarm.why || ''}`.trim() : null;
+  return KEYS.map((key) => ({ key, open: !reasons[key].length, reasons: reasons[key], no_new_day: key === 'people' ? untested : null }));
 }
 
 module.exports = { RULES, PROOFS, shown, product, all };

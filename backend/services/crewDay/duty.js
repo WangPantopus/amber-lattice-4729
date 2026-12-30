@@ -280,7 +280,7 @@ function view(day, date, reserved) {
   const falls = reserved ? ` ${homes}. If nobody accepts by ${last}, the day doesn't take place.` : '';
   const each = (one, role) => (!one ? (role === 'backup' ? 'No backup is named.' : 'Nobody is named to be first.') : { accepted: `${one.name} is ${NAMES[role]} until ${one.until_text}.`, asked: `${one.name} hasn't accepted yet to be ${NAMES[role]}.`, withdrawn: `${one.name} can't be ${NAMES[role]}.` }[one.state] + (one.next ? ` ${one.next.name} was asked to take over.` : ''));
   const text = state === 'called_off' ? `This day doesn't take place.${duty.off_note ? ` ${duty.off_note}` : ''}` : state === 'wanted' ? 'A crew wants this day. Name who is on duty, and a backup.'
-    : [each(first, 'primary'), each(backup, 'backup'), ...(state === 'both' ? [] : [`Nothing new is taken for this day.${state === 'one' ? (reserved ? ` ${homes} and carry on.` : '') : falls}`])].join(' ');
+    : [each(first, 'primary'), each(backup, 'backup'), ...(state === 'both' ? [] : [`Nothing new is taken for this day.${state === 'one' ? (reserved ? ` ${homes} and ${reserved === 1 ? 'carries' : 'carry'} on.` : '') : falls}`])].join(' ');
   return { crew_day_id: day.id, title: day.title, date, date_text: rules.formatDay(date, { long: true }), state, primary: first, backup, stands: state === 'both', reserved, on_request: day.kind === 'request', note: duty.off_note || first?.note || backup?.note || null,
     decide_by: decideBy(date, day.timezone).toUTC().toISO(), decide_by_text: last, least_until_text: rules.formatDeadline(leastUntil(date, day.timezone).toUTC().toISO(), day.timezone), text };
 }

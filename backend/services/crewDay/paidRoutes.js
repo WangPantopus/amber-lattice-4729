@@ -169,7 +169,12 @@ const gateOf = (now, room = true) => {
 async function gatesFor(day) {
   const pilot = require('./pilot');
   const covered = pilot.dutyStands(day, day.service_date);
-  return (await standing()).gates.map((gate) => (gate.key !== 'people' || covered ? gate : { ...gate, open: false, reasons: [...gate.reasons, `Not both people have accepted for ${rules.formatDay(day.service_date)}.`] }));
+  // A day that still has to open is closed by what keeps any day from opening.
+  const opens = ['draft', 'pending_review'].includes(day.status);
+  return (await standing()).gates.map((gate) => {
+    const more = [opens ? gate.no_new_day : null, gate.key !== 'people' || covered ? null : `Not both people have accepted for ${rules.formatDay(day.service_date)}.`].filter(Boolean);
+    return more.length ? { ...gate, open: false, reasons: [...gate.reasons, ...more] } : gate;
+  });
 }
 
 // ── Letting one more in ────────────────────────────────────────
