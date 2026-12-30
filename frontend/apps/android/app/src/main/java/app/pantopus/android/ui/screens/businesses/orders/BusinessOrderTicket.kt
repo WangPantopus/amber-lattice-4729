@@ -121,7 +121,7 @@ internal fun BusinessOrderTicket(
         }
         Text(customerLine(order.customer), color = palette.textSecondary, fontSize = 13.5.sp)
         TicketCarSide(order)
-        TicketDelivery(order)
+        TicketDelivery(order, actions.delivery.openPhoto)
         TicketItems(order)
         order.customerNote?.takeIf { it.isNotBlank() }?.let {
             Text(

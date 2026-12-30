@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.orders
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -31,6 +32,8 @@ data class OrderAddressUi(
     val failed: String? = null,
     /** "Change the address" is open, with what was typed. */
     val draft: OrderAddressDto? = null,
+    /** It is read once more before it is changed. */
+    val opening: Boolean = false,
     val saving: Boolean = false,
     val problem: String? = null,
     /** Which field [problem] is about, in the server's name for it. */
@@ -60,19 +63,27 @@ class OrderAddressViewModel
 
         fun read() {
             readJob?.cancel()
-            readJob =
-                viewModelScope.launch {
-                    when (val result = deliveries.address(orderId)) {
-                        is NetworkResult.Success -> show(result.data)
-                        is NetworkResult.Failure ->
-                            _ui.update {
-                                val why = result.error.commerceProblem("Couldn't show the address. Try again.")
-                                // One already on the screen stays there, unless the server says that it isn't theirs to see.
-                                if (it.address != null && why.mayPassLater) it else it.copy(address = null, failed = why.message)
-                            }
-                    }
-                }
+            readJob = viewModelScope.launch { readNow() }
         }
+
+        private suspend fun readNow() =
+            when (val result = deliveries.address(orderId)) {
+                is NetworkResult.Success -> show(result.data)
+                is NetworkResult.Failure ->
+                    _ui.update {
+                        val why = result.error.commerceProblem("Couldn't show the address. Try again.")
+                        // One already on the screen stays there, unless the server says that it isn't theirs to see.
+                        if (it.address != null && why.mayPassLater) it else it.copy(address = null, failed = why.message)
+                    }
+            }
+
+        /** The page was put away: it doesn't wait on the phone. What they are typing stays. */
+        fun leave() {
+            if (_ui.value.draft == null) forget()
+        }
+
+        /** The photo it was left at the door with: a new link each time. */
+        suspend fun photo(): NetworkResult<DeliveryPhotoDto> = deliveries.ownPhoto(orderId)
 
         /** Where it was to go says nothing any more. */
         fun forget() {
@@ -85,7 +96,17 @@ class OrderAddressViewModel
                 it.copy(address = answer.address, removed = answer.address == null, removedAt = answer.removedAt, failed = null)
             }
 
-        fun change() = _ui.update { it.copy(draft = it.address, problem = null, problemField = null) }
+        /** With the address as it is now: it may have been put right on another device meanwhile. */
+        fun change() {
+            if (_ui.value.opening || _ui.value.draft != null) return
+            _ui.update { it.copy(opening = true) }
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    readNow()
+                    _ui.update { it.copy(opening = false, draft = it.address, problem = null, problemField = null) }
+                }
+        }
 
         fun draft(address: OrderAddressDto) = _ui.update { it.copy(draft = address, problem = null, problemField = null) }
 

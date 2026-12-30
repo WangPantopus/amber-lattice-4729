@@ -19,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,6 +37,7 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
 import app.pantopus.android.data.api.models.orders.OrderItemDto
+import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
@@ -61,12 +64,21 @@ internal fun BusinessOrderDeliverySheets(
     ui: OrderDeliveryUi,
     viewModel: BusinessOrderDeliveryViewModel,
 ) {
+    var noCamera by remember { mutableStateOf<NoCamera?>(null) }
+    val camera = rememberDoorCamera(onTaken = viewModel::taken, onNone = { noCamera = it })
+    noCamera?.let { why -> NoCameraSheet(why) { noCamera = null } }
+    ui.door?.let { door ->
+        DoorPhotoSheet(door, viewModel) {
+            viewModel.again()
+            camera()
+        }
+    }
     val asked = ui.asked ?: return
     val order = orders.order(asked.orderId) ?: return
     when (asked.question) {
-        DeliveryQuestion.Done -> DoneSheet(order, asked, ui, viewModel)
+        DeliveryQuestion.Done -> DoneSheet(order, asked, ui, viewModel, camera)
         DeliveryQuestion.Back -> BackSheet(order, asked, ui, viewModel)
-        DeliveryQuestion.Collected -> CollectedDialog(order, asked, viewModel)
+        DeliveryQuestion.Collected -> CollectedDialog(order, asked, ui, viewModel)
         DeliveryQuestion.People -> PeopleSheet(order, asked, ui, viewModel)
         DeliveryQuestion.Missing -> MissingSheet(order, ui, viewModel)
     }
@@ -78,17 +90,30 @@ private fun DoneSheet(
     asked: AskedDelivery,
     ui: OrderDeliveryUi,
     viewModel: BusinessOrderDeliveryViewModel,
+    camera: () -> Unit,
 ) {
     val working = order.id in ui.working
+    val proof = order.delivery?.proof
     OrdersSheetFrame(
         title = "How was ${order.orderNumber} delivered?",
-        text = "${nameOf(order)} is told.",
+        text = "${nameOf(order)} is told. If you left it at the door, take a photo of it there.",
         onDismiss = viewModel::close,
         tag = "businessOrders.delivery.doneSheet",
         busy = working,
     ) {
-        listOf("handed" to "I handed it to somebody", "at_door" to "I left it at the door").forEach { (how, words) ->
-            Answer(words, "how.$how", working) { viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = how) }
+        Answer("I handed it to somebody", "how.handed", working) {
+            viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = "handed")
+        }
+        // Taken on this trip, and only the step after it was lost.
+        if (proof != null) {
+            val at = clockWords(proof.takenAt ?: proof.at, order.pickupTimezone)?.let { " from $it" }.orEmpty()
+            Answer("I left it at the door, use the photo$at", "how.at_door.photo", working) {
+                viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = DeliveryStepRequest.AT_DOOR)
+            }
+        }
+        Answer(if (proof == null) "I left it at the door" else "Take another photo at the door", "how.at_door", working) {
+            viewModel.atDoor(asked)
+            camera()
         }
     }
 }
@@ -118,6 +143,7 @@ private fun BackSheet(
 private fun CollectedDialog(
     order: BusinessOrderDto,
     asked: AskedDelivery,
+    ui: OrderDeliveryUi,
     viewModel: BusinessOrderDeliveryViewModel,
 ) = AlertDialog(
     onDismissRequest = viewModel::close,
@@ -126,10 +152,11 @@ private fun CollectedDialog(
     confirmButton = {
         TextButton(
             onClick = { viewModel.step(order, DeliveryStepRequest.DONE, asked.rev, how = DeliveryStepRequest.COLLECTED) },
+            enabled = order.id !in ui.working,
             modifier = Modifier.testTag("businessOrders.delivery.collected.yes"),
-        ) { Text("Yes, collected") }
+        ) { Text(if (order.id in ui.working) "Sending…" else "Yes, collected") }
     },
-    dismissButton = { TextButton(onClick = viewModel::close) { Text("Not yet") } },
+    dismissButton = { TextButton(onClick = viewModel::close, enabled = order.id !in ui.working) { Text("Not yet") } },
 )
 
 /** Who on the team left with it, or has it now. */
@@ -307,7 +334,12 @@ internal fun ClosesOnceMoved(
     onMoved: () -> Unit,
 ) {
     if (order.delivery == null) return
-    val now = "${footingOf(order)} ${counted ?: ""}"
+    val now = footingOf(order)
     val opened by rememberSaveable(order.id) { mutableStateOf(now) }
-    LaunchedEffect(now, busy) { if (now != opened && !busy) onMoved() }
+    var before by rememberSaveable(order.id) { mutableStateOf(counted) }
+    LaunchedEffect(now, counted, busy) {
+        val refunded = counted != null && before != null && counted != before
+        if (before == null) before = counted
+        if ((now != opened || refunded) && !busy) onMoved()
+    }
 }

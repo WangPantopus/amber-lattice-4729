@@ -37,6 +37,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
@@ -92,6 +94,8 @@ fun BusinessOrdersScreen(
     }
     LaunchedEffect(Unit) { deliveries.changed.collect(viewModel::took) }
     LaunchedEffect(Unit) { deliveries.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
+    // Put away, or another page over it: a tap shows an address again, and is written down again.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { deliveries.leaveAddresses() }
     // Not before the first read: nothing has moved, it isn't there yet.
     LaunchedEffect(ui.active, ui.loading) { if (!ui.loading) deliveries.follow(ui.active) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

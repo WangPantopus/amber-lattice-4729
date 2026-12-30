@@ -2,6 +2,8 @@ package app.pantopus.android.data.orders
 
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryPersonDto
+import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
+import app.pantopus.android.data.api.models.orders.DeliveryProofDto
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutRefundDto
 import app.pantopus.android.data.api.models.orders.LeaveOutRequest
@@ -11,6 +13,10 @@ import app.pantopus.android.data.api.models.orders.OrderAddressResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.OrderDeliveryApi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,6 +39,31 @@ open class OrderDeliveryRepository
             orderId: String,
             step: DeliveryStepRequest,
         ): NetworkResult<BusinessOrderDto> = safeApiCall { api.move(businessId, orderId, step).order }
+
+        open suspend fun ownPhoto(orderId: String): NetworkResult<DeliveryPhotoDto> = safeApiCall { api.ownPhoto(orderId) }
+
+        open suspend fun photo(
+            businessId: String,
+            orderId: String,
+        ): NetworkResult<DeliveryPhotoDto> = safeApiCall { api.photo(businessId, orderId) }
+
+        open suspend fun sendPhoto(
+            photo: WaitingPhoto,
+            jpeg: ByteArray,
+        ): NetworkResult<BusinessOrderDto> {
+            val fields =
+                listOfNotNull(
+                    "client_request_id" to photo.id,
+                    "seen" to photo.seen.toString(),
+                    "source" to DeliveryProofDto.CAMERA,
+                    "taken_at" to Instant.ofEpochMilli(photo.takenAt).toString(),
+                    photo.latitude?.let { "latitude" to it.toString() },
+                    photo.longitude?.let { "longitude" to it.toString() },
+                    photo.accuracyM?.let { "accuracy_m" to it.toString() },
+                ).associate { (name, value) -> name to value.toRequestBody("text/plain".toMediaType()) }
+            val part = MultipartBody.Part.createFormData("photo", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+            return safeApiCall { api.sendPhoto(photo.businessId, photo.orderId, fields, part).order }
+        }
 
         open suspend fun people(businessId: String): NetworkResult<List<DeliveryPersonDto>> =
             safeApiCall { api.people(businessId).people.orEmpty() }

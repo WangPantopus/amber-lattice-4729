@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryPersonDto
+import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutLine
@@ -16,10 +17,15 @@ import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.homes.HomeLocationProof
+import app.pantopus.android.data.orders.DeliveryPhotos
 import app.pantopus.android.data.orders.OrderDeliveryRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.data.orders.WaitingPhoto
 import app.pantopus.android.data.orders.commerceProblem
+import app.pantopus.android.ui.screens.compose.listing.ListingPhotoProcessor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -33,8 +39,10 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.math.ceil
 
 /** An address somebody opened, for the very step of the order it was read at: the customer may change it at the next. */
 data class ShownAddress(
@@ -86,6 +94,11 @@ data class OrderDeliveryUi(
     val people: List<DeliveryPersonDto>? = null,
     val peopleFailed: String? = null,
     val leaving: LeavingOut = LeavingOut(),
+    /** Taken just now, and not marked as delivered yet. */
+    val door: DoorPhoto? = null,
+    /** Photos of the door that the server doesn't have yet, by order, and the one on its way. */
+    val photos: Map<String, WaitingPhoto> = emptyMap(),
+    val sendingPhoto: String? = null,
 ) {
     /** The address of [order], while the order is where it was when that was read. */
     fun address(order: BusinessOrderDto): ShownAddress? = addresses[order.id]?.takeIf { it.rev == order.delivery?.rev }
@@ -101,7 +114,45 @@ data class TicketDeliveryActions(
     val leave: () -> Unit = {},
     /** One that is being cancelled is back at the shop. */
     val broughtBack: () -> Unit = {},
+    /** The photo of the door that waits on this phone, and whether it is on its way now. */
+    val photo: WaitingPhoto? = null,
+    val sendingPhoto: Boolean = false,
+    val sendPhoto: () -> Unit = {},
+    val dropPhoto: () -> Unit = {},
+    /** The photo it was left at the door with. */
+    val openPhoto: suspend () -> NetworkResult<DeliveryPhotoDto> = { NetworkResult.Failure(NetworkError.NotFound) },
 )
+
+/** A photo of an order at the door, in memory until it is marked as delivered. */
+class DoorPhoto(
+    val order: BusinessOrderDto,
+    /** The order's step when the camera was opened. */
+    val rev: Int,
+    val jpeg: ByteArray,
+    val takenAt: Long,
+    val spot: DoorSpot = DoorSpot.NotAsked,
+    val saving: Boolean = false,
+    val problem: String? = null,
+) {
+    fun with(
+        spot: DoorSpot = this.spot,
+        saving: Boolean = this.saving,
+        problem: String? = this.problem,
+    ) = DoorPhoto(order, rev, jpeg, takenAt, spot, saving, problem)
+
+    override fun toString(): String = "DoorPhoto(hidden)"
+}
+
+/** Where it was taken: asked for by a tap, for this photo alone. */
+sealed interface DoorSpot {
+    data object NotAsked : DoorSpot
+
+    data object Reading : DoorSpot
+
+    class Shared(val latitude: Double, val longitude: Double, val accuracyM: Int) : DoorSpot
+
+    data class Failed(val why: String) : DoorSpot
+}
 
 /**
  * Orders the shop brings itself, on the counter's screen: their steps, where they go, and what isn't in them. Each step names what the ticket
@@ -113,7 +164,9 @@ class BusinessOrderDeliveryViewModel
     constructor(
         private val deliveries: OrderDeliveryRepository,
         private val orders: StorefrontOrdersRepository,
-        savedStateHandle: SavedStateHandle,
+        private val photos: DeliveryPhotos,
+        private val location: HomeLocationProof,
+        private val savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(BUSINESS_ORDERS_ID_KEY).orEmpty()
 
@@ -132,25 +185,46 @@ class BusinessOrderDeliveryViewModel
         private val unsettled = mutableMapOf<String, SentLeaveOut>()
         private var priceJob: Job? = null
 
+        /** The open orders as the queue had them last. */
+        private var queue: Map<String, BusinessOrderDto> = emptyMap()
+
         init {
             // Their place on the team ended, or no longer has the orders: it all goes at the word itself.
             viewModelScope.launch { orders.queueEnded().filter { it == businessId }.collect { forget() } }
+            viewModelScope.launch { photos.waiting.collect { now -> _ui.update { it.copy(photos = now) } } }
+            viewModelScope.launch { photos.sending.collect { now -> _ui.update { it.copy(sendingPhoto = now) } } }
+            viewModelScope.launch {
+                photos.heard.filter { it.businessId == businessId }.collect { heard ->
+                    heard.order?.let { _changed.emit(it) }
+                    say(heard.words, heard.bad)
+                }
+            }
+            photos.sendWaiting()
         }
 
         private fun forget() {
             priceJob?.cancel()
             unsettled.clear()
+            queue = emptyMap()
+            photos.ended(businessId)
             _ui.value = OrderDeliveryUi()
         }
+
+        /** The screen was put away, or another one is over it: where customers live doesn't wait on the phone. */
+        fun leaveAddresses() = _ui.update { it.copy(addresses = emptyMap()) }
 
         /** The queue as it is now: what moved without this person closes its address and the question about it. */
         fun follow(open: List<BusinessOrderDto>) {
             val byId = open.associateBy { it.id }
+            queue = byId
             val before = _ui.value.asked
+            val photoOf = _ui.value.door?.order
             _ui.update { ui ->
                 val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.delivery?.rev == shown.rev }
-                ui.copy(addresses = kept, asked = ui.asked.takeUnless { hasMoved(it, byId, ui) })
+                val door = ui.door?.takeIf { it.saving || byId[it.order.id]?.delivery?.rev == it.rev }
+                ui.copy(addresses = kept, asked = ui.asked.takeUnless { hasMoved(it, byId, ui) }, door = door)
             }
+            if (photoOf != null && _ui.value.door == null) say(movedWords(photoOf.orderNumber))
             if (before != null && _ui.value.asked == null) {
                 say(
                     movedWords(byId[before.orderId]?.orderNumber ?: "This order"),
@@ -276,21 +350,117 @@ class BusinessOrderDeliveryViewModel
                         _changed.emit(result.data)
                         say(saidOf(order, step, why, how, by?.firstName))
                     }
-                    is NetworkResult.Failure -> refused(order.id, result.error)
+                    is NetworkResult.Failure ->
+                        refused(
+                            order,
+                            DeliveryStepRequest(step, seen, by?.id, why, how),
+                            by?.firstName,
+                            result.error,
+                        )
                 }
             }
         }
 
         /** A colleague was faster, or it was cancelled: that is no error of theirs, and the ticket shows how it stands. */
         private suspend fun refused(
-            orderId: String,
+            order: BusinessOrderDto,
+            sent: DeliveryStepRequest,
+            person: String?,
             error: NetworkError,
         ) {
-            val now = readAgain(orderId)
-            _ui.update { it.copy(working = it.working - orderId, asked = null) }
+            val now = readAgain(order.id)
+            _ui.update { it.copy(working = it.working - order.id, asked = null) }
             now?.let { _changed.emit(it) }
+            // Only the answer was lost: the order stands where this very step leads.
+            if (error.code !in REFUSALS && now?.isAfter(sent) == true) {
+                if (sent.by != null || sent.step == DeliveryStepRequest.DONE) hideAddress(order.id)
+                return say(saidOf(order, sent.step, sent.why, sent.how, person))
+            }
             say(error.commerceProblem(FAILED).message, bad = error.code != CONFLICT)
         }
+
+        // ---- left at the door ----
+
+        /** The camera opens; the phone may close the app behind it, so which order it is for is kept. */
+        fun atDoor(asked: AskedDelivery) {
+            savedStateHandle[DOOR] = "${asked.orderId} ${asked.rev}"
+            _ui.update { it.copy(asked = null) }
+        }
+
+        /** Another photo of the same door. */
+        fun again() {
+            _ui.value.door?.let { savedStateHandle[DOOR] = "${it.order.id} ${it.rev}" }
+        }
+
+        /** Made small enough to send, without anything the camera wrote into it; the camera's own file goes. */
+        fun taken(file: File) {
+            val opened = savedStateHandle.get<String>(DOOR)?.split(' ')?.takeIf { it.size == 2 }
+            if (opened == null) {
+                file.delete()
+                return
+            }
+            val (orderId, rev) = opened
+            viewModelScope.launch {
+                val jpeg =
+                    withContext(Dispatchers.IO) {
+                        runCatching { ListingPhotoProcessor.uploadData(file.readBytes()) }.getOrNull().also { file.delete() }
+                    }
+                if (jpeg == null) return@launch say("That photo couldn't be read. Take it again.", bad = true)
+                // A doorstep often has no signal: the queue's own copy will do. Closed behind the camera, this screen has none yet.
+                val order = queue[orderId] ?: readAgain(orderId)
+                if (order == null) return@launch say("Couldn't find this order. Try again.", bad = true)
+                if (order.delivery?.rev != rev.toIntOrNull()) {
+                    _ui.update { it.copy(door = null) }
+                    _changed.emit(order)
+                    return@launch say(movedWords(order.orderNumber))
+                }
+                _ui.update { it.copy(door = DoorPhoto(order, rev.toInt(), jpeg, System.currentTimeMillis())) }
+            }
+        }
+
+        fun closeDoor() = _ui.update { if (it.door?.saving == true) it else it.copy(door = null) }
+
+        /** For this photo alone, and only while they still stand there. */
+        fun shareSpot(allowed: Boolean) {
+            val door = _ui.value.door ?: return
+            if (door.spot == DoorSpot.Reading) return
+            if (System.currentTimeMillis() - door.takenAt > STILL_THERE_MS) return spot(door, DoorSpot.Failed(TAKEN_AGO))
+            if (!allowed) return spot(door, DoorSpot.Failed(NOT_ALLOWED))
+            spot(door, DoorSpot.Reading)
+            viewModelScope.launch {
+                val here = location.read(SPOT_TIMEOUT_MS)
+                val shared = here?.let { DoorSpot.Shared(it.latitudeSent, it.longitudeSent, ceil(it.accuracyM).toInt()) }
+                spot(door, shared ?: DoorSpot.Failed(NOT_FOUND))
+            }
+        }
+
+        fun unshareSpot() {
+            _ui.value.door?.let { spot(it, DoorSpot.NotAsked) }
+        }
+
+        /** Taken again meanwhile: it was asked for the photo before. */
+        private fun spot(
+            of: DoorPhoto,
+            now: DoorSpot,
+        ) = _ui.update { if (it.door?.takenAt == of.takenAt) it.copy(door = it.door.with(spot = now)) else it }
+
+        /** Kept on this phone and on its way: the ticket shows how far it is. */
+        fun markAtDoor() {
+            val door = _ui.value.door ?: return
+            if (door.saving) return
+            _ui.update { it.copy(door = door.with(saving = true, problem = null)) }
+            viewModelScope.launch {
+                val place = (door.spot as? DoorSpot.Shared)?.let { Triple(it.latitude, it.longitude, it.accuracyM) }
+                val kept = photos.keep(businessId, door.order, door.rev, door.jpeg, door.takenAt, place)
+                _ui.update { it.copy(door = if (kept) null else door.with(problem = NO_ROOM)) }
+            }
+        }
+
+        fun sendPhoto() = photos.sendWaiting()
+
+        fun dropPhoto(orderId: String) = photos.remove(orderId)
+
+        suspend fun photo(orderId: String): NetworkResult<DeliveryPhotoDto> = deliveries.photo(businessId, orderId)
 
         private suspend fun readAgain(orderId: String): BusinessOrderDto? =
             (orders.businessOrder(businessId, orderId) as? NetworkResult.Success)?.data?.order
@@ -388,8 +558,29 @@ class BusinessOrderDeliveryViewModel
             const val TIMED_OUT = 408
             const val PRICE_AFTER_MS = 250L
             val REFUSALS = 400..499
+
+            /** Which order the camera was opened for, and at which step. */
+            const val DOOR = "door"
+            const val STILL_THERE_MS = 3 * 60_000L
+            const val SPOT_TIMEOUT_MS = 10_000L
+            const val TAKEN_AGO = "Place not shared: this photo was taken a while ago. Take it again at the door to share it."
+            const val NOT_ALLOWED = "Place not shared: Pantopus may not use your location. The photo counts without it."
+            const val NOT_FOUND = "Place not shared: your phone couldn't tell where it is. The photo counts without it."
+            const val NO_ROOM = "This phone couldn't keep the photo. Make some room on it and try again."
         }
     }
+
+/** It stands where [sent] leads. */
+private fun BusinessOrderDto.isAfter(sent: DeliveryStepRequest): Boolean {
+    val now = delivery?.takeIf { it.rev == sent.seen + 1 } ?: return false
+    return when (sent.step) {
+        DeliveryStepRequest.LEAVE, DeliveryStepRequest.HAND_ON ->
+            now.state == DeliveryState.OUT && (sent.by == null || sent.by == now.by?.id)
+        DeliveryStepRequest.BACK ->
+            if (sent.why == DeliveryStepRequest.NOT_LEFT) now.state == DeliveryState.HERE else now.state != DeliveryState.OUT
+        else -> status == OrderStatus.COMPLETED && now.isCollected == (sent.how == DeliveryStepRequest.COLLECTED)
+    }
+}
 
 /** An order moved while something about it was open. */
 internal fun movedWords(orderNumber: String): String = "$orderNumber just changed. Look at it again."

@@ -291,6 +291,10 @@ class BusinessOrdersViewModel
         private var closedCursor: String? = null
         private var focusDone = opensOrder == null
 
+        /** Counts what the server said of single orders, and when each was last heard of: a list asked for before that is behind. */
+        private var heardCount = 0
+        private val heardAt = mutableMapOf<String, Int>()
+
         init {
             viewModelScope.launch {
                 orders.queueEvents().collect { event -> event.order?.let { arrived(it, event.pendingOrdersCount) } }
@@ -367,6 +371,7 @@ class BusinessOrdersViewModel
             if (readJob?.isActive == true) return
             readJob =
                 viewModelScope.launch {
+                    val asked = heardCount
                     var found = emptyList<BusinessOrderDto>()
                     var cursor: String? = null
                     var page = 0
@@ -393,12 +398,47 @@ class BusinessOrdersViewModel
                         val later = orders.queue(businessId, OrdersQueueTab.Scheduled.key) as? NetworkResult.Success
                         found = found + later?.data?.orders.orEmpty()
                     }
+                    val before = _ui.value
+                    val list = withNewer(found.distinctBy(BusinessOrderDto::id), asked)
                     _ui.update {
-                        it.copy(active = found.distinctBy(BusinessOrderDto::id), loading = false, refreshing = false, failed = null)
+                        val counts = if (list.behind) it.counts.after(list.orders) else it.counts
+                        it.copy(active = list.orders, counts = counts, loading = false, refreshing = false, failed = null)
                     }
+                    closeGone(before)
                     readAsking()
                     openFocused()
                 }
+        }
+
+        private class Read(val orders: List<BusinessOrderDto>, val behind: Boolean)
+
+        /** What the server said of an order after this list was asked for stands: also that it is over. */
+        private fun withNewer(
+            list: List<BusinessOrderDto>,
+            asked: Int,
+        ): Read {
+            val newer = heardAt.filterValues { it > asked }.keys
+            if (newer.isEmpty()) return Read(list, behind = false)
+            val held = _ui.value.active.filter { it.id in newer }.associateBy { it.id }
+            val inPlace = list.mapNotNull { if (it.id in newer) held[it.id] else it }
+            val ids = inPlace.map { it.id }.toSet()
+            return Read(inPlace + held.values.filter { it.id !in ids }, behind = true)
+        }
+
+        private fun BusinessOrderCountsDto.after(active: List<BusinessOrderDto>) =
+            countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsks)
+
+        /** A colleague finished it while nothing was heard: a sheet about its money doesn't come back with it later. */
+        private fun closeGone(before: BusinessOrdersUi) {
+            val now = _ui.value
+            val id =
+                when (val sheet = now.sheet) {
+                    is OrdersSheet.Decline -> sheet.orderId
+                    is OrdersSheet.Refund -> sheet.orderId.takeIf { now.refund == null }
+                    else -> null
+                } ?: return
+            val gone = before.active.firstOrNull { it.id == id && it.delivery != null } ?: return
+            if (id !in now.working && now.order(id) == null) movedMeanwhile(gone)
         }
 
         /** They come all at once, and only while there are any. */
@@ -512,6 +552,8 @@ class BusinessOrdersViewModel
 
         /** Puts the server's newest [order] where it now stands; the tab's badge, the menu and Today follow. */
         private fun put(order: BusinessOrderDto) {
+            heardCount += 1
+            heardAt[order.id] = heardCount
             _ui.update { ui ->
                 val open = order.status !in OrderStatus.CLOSED
                 val active =

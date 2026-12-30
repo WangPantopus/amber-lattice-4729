@@ -2,16 +2,22 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.DeliveryPeopleResponse
+import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutPreviewResponse
 import app.pantopus.android.data.api.models.orders.LeaveOutRequest
 import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Part
+import retrofit2.http.PartMap
 import retrofit2.http.Path
 
 /**
@@ -31,6 +37,29 @@ interface OrderDeliveryApi {
         @Path("orderId") orderId: String,
         @Body body: OrderAddressDto,
     ): OrderAddressResponse
+
+    /** The photo it was left at the door with, for its buyer, once it is delivered: with where it was taken. */
+    @GET("api/orders/{orderId}/delivery-photo")
+    suspend fun ownPhoto(
+        @Path("orderId") orderId: String,
+    ): DeliveryPhotoDto
+
+    /** The same for the shop, without the place (`orders.manage`). */
+    @GET("api/businesses/{businessId}/orders/{orderId}/delivery-photo")
+    suspend fun photo(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+    ): DeliveryPhotoDto
+
+    /** `orders.manage`: the photo, while it is on its way. The same `client_request_id` again keeps the one it kept. */
+    @Multipart
+    @POST("api/businesses/{businessId}/orders/{orderId}/delivery-photo")
+    suspend fun sendPhoto(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part photo: MultipartBody.Part,
+    ): BusinessOrderResponse
 
     /** `orders.manage`: the next step. */
     @POST("api/businesses/{businessId}/orders/{orderId}/delivery")

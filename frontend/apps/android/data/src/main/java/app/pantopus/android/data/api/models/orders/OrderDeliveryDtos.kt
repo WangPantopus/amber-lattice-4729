@@ -19,6 +19,49 @@ object DeliveryState {
 /** They came for it at the shop after all. */
 private const val COLLECTED = "collected"
 
+/** What is said of the photo at the door without asking for it: never where it was taken. */
+@JsonClass(generateAdapter = true)
+data class DeliveryProofDto(
+    /** When the server got it. */
+    val at: String? = null,
+    /** The phone's own time, for one that waited for a connection. */
+    @Json(name = "taken_at") val takenAt: String? = null,
+    val source: String? = null,
+    /** "At the address", "Place not shared": the server's words; none for an upload. */
+    @Json(name = "near_text") val nearText: String? = null,
+) {
+    /** Chosen from a computer's files, so nobody knows when or where it was taken. */
+    val isUpload: Boolean get() = source != CAMERA
+
+    companion object {
+        const val CAMERA = "camera"
+    }
+}
+
+/** The photo itself, by a link that ends after ten minutes: asked for on a tap, each time anew, and never kept. */
+@JsonClass(generateAdapter = true)
+data class DeliveryPhotoDto(
+    val at: String? = null,
+    @Json(name = "taken_at") val takenAt: String? = null,
+    val source: String? = null,
+    @Json(name = "near_text") val nearText: String? = null,
+    @Json(name = "photo_url") val photoUrl: String,
+    /** Where it was taken, for the buyer alone. */
+    val place: DeliveryPlaceDto? = null,
+) {
+    val proof: DeliveryProofDto get() = DeliveryProofDto(at, takenAt, source, nearText)
+
+    override fun toString(): String = "DeliveryPhotoDto(hidden)"
+}
+
+@JsonClass(generateAdapter = true)
+data class DeliveryPlaceDto(
+    val latitude: Double,
+    val longitude: Double,
+) {
+    override fun toString(): String = "DeliveryPlaceDto(hidden)"
+}
+
 /** `delivery` on an order, for its buyer and for the shop; each side reads its own keys. Null for an order that is picked up. */
 @JsonClass(generateAdapter = true)
 data class OrderDeliveryDto(
@@ -35,6 +78,8 @@ data class OrderDeliveryDto(
     /** It is being cancelled at this moment: nobody brings it any more. */
     @Json(name = "is_called_off") val isCalledOff: Boolean = false,
     @Json(name = "left_out") val leftOut: List<LeftOutDto>? = null,
+    /** The photo it was left at the door with; the buyer hears of it once it is delivered. */
+    val proof: DeliveryProofDto? = null,
     /** For the buyer: what to know or do now, in the server's words. */
     val line: String? = null,
     @Json(name = "can_change_address") val canChangeAddress: Boolean = false,
@@ -152,6 +197,7 @@ data class DeliveryStepRequest(
         const val DONE = "done"
         const val NOT_LEFT = "not_left"
         const val COLLECTED = "collected"
+        const val AT_DOOR = "at_door"
     }
 }
 

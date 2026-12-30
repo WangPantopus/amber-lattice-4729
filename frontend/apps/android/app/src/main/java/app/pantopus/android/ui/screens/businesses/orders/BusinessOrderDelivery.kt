@@ -30,16 +30,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
+import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderDeliveryDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceTone
+import app.pantopus.android.ui.screens.orders.DeliveryPhotoRow
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.screens.orders.typedAfter
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -58,12 +61,20 @@ internal fun BusinessOrderDeliveryViewModel.ticketActions(
         ask = { ask(order, it) },
         leave = { step(order, DeliveryStepRequest.LEAVE, rev) },
         broughtBack = { step(order, DeliveryStepRequest.BACK, rev, why = "other") },
+        photo = ui.photos[order.id],
+        sendingPhoto = ui.sendingPhoto == order.id,
+        sendPhoto = ::sendPhoto,
+        dropPhoto = { dropPhoto(order.id) },
+        openPhoto = { photo(order.id) },
     )
 }
 
 /** That it goes to the customer, where it is now, and what isn't in it. */
 @Composable
-internal fun TicketDelivery(order: BusinessOrderDto) {
+internal fun TicketDelivery(
+    order: BusinessOrderDto,
+    openPhoto: suspend () -> NetworkResult<DeliveryPhotoDto>,
+) {
     val delivery = order.delivery ?: return
     val open = order.status !in OrderStatus.CLOSED
     val late = open && delivery.isLate && !delivery.isCalledOff
@@ -82,6 +93,9 @@ internal fun TicketDelivery(order: BusinessOrderDto) {
         // What a colleague did is read out as it comes.
         modifier = Modifier.testTag("businessOrders.delivery").semantics { liveRegion = LiveRegionMode.Polite },
     )
+    delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let {
+        DeliveryPhotoRow(it, "businessOrders.delivery.photo", timezone = order.pickupTimezone, load = openPhoto)
+    }
 }
 
 private fun deliveryStands(
@@ -115,8 +129,12 @@ internal fun TicketDeliverySteps(
     onPacked: () -> Unit,
 ) {
     val delivery = order.delivery ?: return
-    val toPack = "ready" in can && order.scheduledHold != true
     if (delivery.hasAddress) TicketAddress(actions)
+    WaitingDoorPhoto(actions)
+    // Its photo is on the way, and says that it is delivered: nothing else is, until the server answered.
+    if (actions.photo?.waits == true) return
+    val held = order.scheduledHold == true
+    val toPack = "ready" in can && !held
     if (toPack) Step("Packed", "packed", main = true, working = working, onClick = onPacked)
     if ("delivery_leave" in can) {
         val again = delivery.state == DeliveryState.BACK
@@ -129,14 +147,9 @@ internal fun TicketDeliverySteps(
         )
     }
     if ("delivery_done" in can) Step("Delivered", "done", main = true, working = working) { actions.ask(DeliveryQuestion.Done) }
-    if ("delivery_back" in can) {
-        if (delivery.isCalledOff) {
-            Step("It's back at the shop", "back", main = true, working = working, onClick = actions.broughtBack)
-        } else {
-            Step("Couldn't deliver", "back", main = false, working = working) { actions.ask(DeliveryQuestion.Back) }
-        }
-    }
+    if ("delivery_back" in can) Back(delivery.isCalledOff, working, actions)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (held) PackedEarly(can, working, onPacked)
         if ("delivery_leave" in can) Small("Somebody else left with it", "people", working) { actions.ask(DeliveryQuestion.People) }
         if ("delivery_hand_on" in can) Small("Somebody else has it now", "people", working) { actions.ask(DeliveryQuestion.People) }
         if ("delivery_collected" in can) {
@@ -146,6 +159,35 @@ internal fun TicketDeliverySteps(
             Small("Something is missing", "missing", working) { actions.ask(DeliveryQuestion.Missing) }
         }
     }
+}
+
+/** Its time is still to come, so saying it's packed is there, but not in the way. */
+@Composable
+private fun PackedEarly(
+    can: Set<String>,
+    working: Boolean,
+    onPacked: () -> Unit,
+) {
+    if ("ready" !in can) return
+    CommerceButton(
+        title = "Mark packed early",
+        onClick = onPacked,
+        style = CommerceButtonStyle.Outline,
+        enabled = !working,
+        minHeight = 44.dp,
+        modifier = Modifier.testTag("businessOrders.ready"),
+    )
+}
+
+@Composable
+private fun Back(
+    calledOff: Boolean,
+    working: Boolean,
+    actions: TicketDeliveryActions,
+) = if (calledOff) {
+    Step("It's back at the shop", "back", main = true, working = working, onClick = actions.broughtBack)
+} else {
+    Step("Couldn't deliver", "back", main = false, working = working) { actions.ask(DeliveryQuestion.Back) }
 }
 
 @Composable

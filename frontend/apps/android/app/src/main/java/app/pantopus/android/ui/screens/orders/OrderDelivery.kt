@@ -17,6 +17,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -27,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
@@ -50,6 +56,10 @@ import java.util.Locale
 /** It ended without being brought, or they came for it: where it was to go says nothing any more. */
 private fun BuyerOrderDto.goesNowhere(delivery: OrderDeliveryDto): Boolean =
     delivery.isCollected || status in setOf(OrderStatus.DECLINED, OrderStatus.EXPIRED, OrderStatus.CANCELLED)
+
+/** The shop brings it, or brought it. */
+internal val BuyerOrderDto.isStillBrought: Boolean
+    get() = delivery?.let { !goesNowhere(it) } == true
 
 /** What to know about a delivery now: since when it is on its way, how it was delivered, and what to do where something is wrong. */
 @Composable
@@ -96,24 +106,37 @@ private val BROUGHT_NOW = setOf(OrderStatus.ACCEPTED, OrderStatus.PREPARING, Ord
 internal fun OrderDeliveryCard(
     order: BuyerOrderDto,
     ui: OrderAddressUi,
-    onRead: () -> Unit,
-    onForget: () -> Unit,
-    onChange: () -> Unit,
+    address: OrderAddressViewModel,
 ) {
     val delivery = order.delivery ?: return
     val nowhere = order.goesNowhere(delivery)
     // Its state is part of the key: changed elsewhere, or erased, it is read again.
-    LaunchedEffect(order.status, delivery.state, nowhere) { if (nowhere) onForget() else onRead() }
+    LaunchedEffect(order.status, delivery.state, nowhere) { if (nowhere) address.forget() else address.read() }
+    // It doesn't wait on a phone that was put away: read again when they are back.
+    var away by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        away = true
+        address.leave()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (away && !nowhere) address.read()
+        away = false
+    }
     val leftOut = delivery.leftOut.orEmpty()
     if (nowhere && leftOut.isEmpty()) return
+    if (!nowhere) HiddenInRecents()
     CommerceCard(modifier = Modifier.testTag("orderTracker.delivery")) {
         if (!nowhere) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 PantopusIconImage(icon = PantopusIcon.Home, contentDescription = null, size = 20.dp, tint = commercePalette.accent)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Quiet(if (order.status == OrderStatus.COMPLETED) "Delivered to" else "Goes to")
-                    Place(order, delivery, ui, onRead, onChange)
+                    Place(order, delivery, ui, address::read, address::change)
                 }
+            }
+            delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let {
+                HorizontalDivider(color = commercePalette.borderSubtle)
+                DeliveryPhotoRow(it, "orderTracker.delivery.photo", load = address::photo)
             }
         }
         if (!nowhere && leftOut.isNotEmpty()) HorizontalDivider(color = commercePalette.borderSubtle)
@@ -160,6 +183,7 @@ private fun Place(
                     "Change the address or note",
                     onChange,
                     style = CommerceButtonStyle.Outline,
+                    loading = ui.opening,
                     minHeight = 44.dp,
                     modifier = Modifier.testTag("orderTracker.delivery.change"),
                 )

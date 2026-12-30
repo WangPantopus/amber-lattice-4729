@@ -121,14 +121,22 @@ fun OrderTrackerScreen(
             val failed = ui.failed
             when {
                 order != null ->
-                    PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+                    PullToRefreshBox(
+                        isRefreshing = ui.refreshing,
+                        onRefresh = {
+                            viewModel.refresh()
+                            // It, too, may have been put right on another device.
+                            if (order.isStillBrought) address.read()
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                         Tracker(
                             order = order,
                             cancelling = ui.cancelling,
                             renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
                             car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
-                            place = { OrderDeliveryCard(order, goesTo, address::read, address::forget, address::change) },
+                            place = { OrderDeliveryCard(order, goesTo, address) },
                             actions =
                                 OrderTrackerActions(
                                     message = {
