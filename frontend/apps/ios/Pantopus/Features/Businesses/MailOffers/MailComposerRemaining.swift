@@ -92,7 +92,8 @@ struct MailComposerRemainingItems: View {
                 Text(
                     viewModel.remaining == nil
                         ? "The item you chose may be sold out or off sale."
-                        : "The item you chose isn\u{2019}t in this list now. It may be sold out or off sale. Choose another one, or go on without it."
+                        : "The item you chose isn\u{2019}t in this list now. It may be sold out or off sale. "
+                        + "Choose another one, or go on without it."
                 )
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.warning)

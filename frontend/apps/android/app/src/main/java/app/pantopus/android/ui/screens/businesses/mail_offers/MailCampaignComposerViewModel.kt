@@ -143,17 +143,21 @@ data class ComposerForm(
             else -> this
         }
 
-    /** Without its item again: what choosing [id] brought goes with it ([ours]: the headlines items start with), their own words stay. */
-    fun withoutItem(
-        id: String,
-        ours: List<String>,
+    /** After a change of format or of its item ([before]): what an item brings comes and goes with it. [left] is what can be chosen. */
+    fun aboutItem(
+        before: ComposerForm,
+        left: List<ComposerRemainingItemDto>,
     ): ComposerForm {
-        val brought = ctaUrl.contains(id)
-        return copy(
-            headline = if (headline in ours) "" else headline,
-            orderTarget = orderTarget?.takeUnless { it.type == "catalog_item" && it.id == id },
-            ctaLabel = if (brought) "" else ctaLabel,
-            ctaUrl = if (brought) "" else ctaUrl,
+        val form = if (before.format != format) openingItem(left.firstOrNull { it.id == sellItemId }) else this
+        val id = before.sellItemId?.takeIf { form.sellItemId == null } ?: return form
+        // Taken out again: its words, its button and what the coupon opens go too; words of their own stay.
+        val brought = form.ctaUrl.contains(id)
+        val named = left.any { it.headline.take(MailCampaignComposerViewModel.HEADLINE_MAX) == form.headline }
+        return form.copy(
+            headline = if (named) "" else form.headline,
+            orderTarget = form.orderTarget?.takeUnless { it.type == "catalog_item" && it.id == id },
+            ctaLabel = if (brought) "" else form.ctaLabel,
+            ctaUrl = if (brought) "" else form.ctaUrl,
         )
     }
 
@@ -525,10 +529,7 @@ class MailCampaignComposerViewModel
                 changed.format == CampaignFormat.Coupon && before.format != CampaignFormat.Coupon &&
                     _state.value.help?.notices.orEmpty().any { it.headline == changed.headline && it.body == changed.body }
             val worded = if (fromNotice) changed.copy(headline = "", body = "", ctaLabel = "", ctaUrl = "") else changed
-            val left = _state.value.help?.remaining?.items.orEmpty()
-            val opening = if (before.format != worded.format) worded.openingItem(left.firstOrNull { it.id == worded.sellItemId }) else worded
-            val takenOut = before.sellItemId?.takeIf { opening.sellItemId == null }
-            val after = takenOut?.let { id -> opening.withoutItem(id, left.map { it.headline.take(HEADLINE_MAX) }) } ?: opening
+            val after = worded.aboutItem(before, _state.value.help?.remaining?.items.orEmpty())
             _state.update { it.copy(form = after, error = null) }
             val audienceMoved =
                 before.radiusMiles != after.radiusMiles || before.byZip != after.byZip || before.zipcodes != after.zipcodes ||
