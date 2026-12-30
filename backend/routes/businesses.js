@@ -1933,6 +1933,7 @@ router.delete('/:businessId', verifyToken, async (req, res) => {
       });
     }
 
+    void require('../services/businessCommerce/orderEvents').teamChanged(businessId);
     await require('../services/campaignMoney/settlement').endAllOf(businessId);
     await writeAuditLog(businessId, userId, 'delete_business', 'User', businessId, {});
 
