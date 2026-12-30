@@ -5,7 +5,8 @@
  * (shopWatches.js) and for one exact item (exactWatches.js), and share the same ten places (watchPlaces.js).
  *
  * A pause is the watch's own alerts being off (`notify_new_matches`). Its days go on and it keeps its place. When it goes on
- * again, what came in the meantime isn't told of.
+ * again, what came in the meantime isn't told of. "Pause all" (ai/pauses.js) rests all of them the same way without changing any: a
+ * running one then says that it rests (`resting`), and goes on with everything else.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -15,6 +16,7 @@ const { searchWords, wishWords, watchEnds, hasEnded, WATCH_DAYS } = require('./s
 const { MOST, isHeld, takesPlace, watchesOf, pause: wait, changeExactly, start } = require('./watchPlaces');
 const shopWatches = require('./shopWatches');
 const exactWatches = require('./exactWatches');
+const pauses = require('../ai/pauses');
 
 const TRIES = 6;
 // The job looks every ten minutes: one that wasn't looked at for this long couldn't be.
@@ -33,14 +35,15 @@ function stateOf(watch) {
 function checkedAt(watch, looked) {
   if (watch.filters.exact) return watch.filters.checked || null;
   // One job looks for all of them. One it couldn't look at keeps the time from before that (`filters.failed`).
-  const last = [looked, watch.filters.failed].filter(Boolean).sort()[0] || null;
+  // Nor was it looked at since everything was paused.
+  const last = [looked, watch.filters.failed, watch.filters.look?.paused].filter(Boolean).sort()[0] || null;
   const began = watch.filters.since || watch.created_at;
   if (last && Date.parse(last) > Date.parse(began)) return last;
   return typeof watch.filters.seen === 'string' && !watch.filters.look ? new Date(began).toISOString() : null;
 }
 
 /** A watch as its owner sees it. `shop`: the shop as it is named now; `placeName`: which of its places, where it has several. */
-function viewOf(watch, looked, shop, placeName) {
+function viewOf(watch, looked, shop, placeName, paused) {
   const { exact, days, told, wait: isSo } = watch.filters;
   const state = stateOf(watch);
   const checked = checkedAt(watch, looked);
@@ -49,11 +52,12 @@ function viewOf(watch, looked, shop, placeName) {
     kind: exact ? 'item' : 'words',
     title: searchWords(watch).name,
     state,
+    resting: state === 'running' && paused,
     days: Number(days) || WATCH_DAYS,
     started_at: watch.created_at,
     ends_at: watchEnds(watch).toISOString(),
     checked_at: checked,
-    check_late: state === 'running' && Date.now() - Date.parse(checked || watch.created_at) > LATE_MS,
+    check_late: state === 'running' && !paused && Date.now() - Date.parse(checked || watch.created_at) > LATE_MS,
     ...(exact ? {
       wish: exact.wish, wish_text: wishWords(exact), max_total_cents: exact.cents ?? null, pickup_day: exact.day || null,
       item_id: exact.item, option_ids: exact.options, options_text: exact.picked || null, location_id: exact.at, location_name: placeName || null,
@@ -68,7 +72,7 @@ function viewOf(watch, looked, shop, placeName) {
   };
 }
 
-async function viewsOf(watches) {
+async function viewsOf(watches, paused = false) {
   const [looked, shops] = await Promise.all([
     shopWatches.lastLooked(),
     readByIds(watches.map((watch) => watch.filters.exact?.shop), (ids) => supabaseAdmin.from('User').select('id, name, username').in('id', ids)),
@@ -77,16 +81,16 @@ async function viewsOf(watches) {
   const placesOf = new Map(await Promise.all(shops.map(async (shop) => [shop.id, await pickupNames(shop.id)])));
   return watches.map((watch) => {
     const { shop, at } = watch.filters.exact || {};
-    return viewOf(watch, looked, shopOf.get(shop), placesOf.get(shop)?.get(at));
+    return viewOf(watch, looked, shopOf.get(shop), placesOf.get(shop)?.get(at), paused);
   });
 }
-const viewNow = async (watch) => (await viewsOf([watch]))[0];
+const viewNow = async (watch) => (await viewsOf([watch], await pauses.isPaused(watch.user_id)))[0];
 
 /** { watches, places, places_taken }, newest first. One that never got its place isn't there. */
 async function list(userId) {
-  const all = await watchesOf(userId);
+  const [all, paused] = await Promise.all([watchesOf(userId), pauses.isPaused(userId)]);
   return {
-    watches: await viewsOf(all.filter((watch) => !isHeld(watch)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))),
+    watches: await viewsOf(all.filter((watch) => !isHeld(watch)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)), paused),
     places: MOST,
     places_taken: all.filter((watch) => takesPlace(watch)).length,
   };

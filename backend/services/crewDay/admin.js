@@ -74,7 +74,7 @@ const offers = (statuses) => read(supabaseAdmin.from('CrewDay').select('*').eq('
 
 async function dayCards(days) {
   const [rowsOf, facts] = await Promise.all([store.bookingsByDay(days.map((d) => d.id)), store.crewFacts(days.map((d) => d.business_user_id))]);
-  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null }));
+  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null, still_working: require('./pilot').stillWorking(day, rowsOf.get(String(day.id))) }));
 }
 
 async function caseWhole(b, day, userId, staff) {
@@ -86,6 +86,7 @@ async function caseWhole(b, day, userId, staff) {
 async function whole(b, day, person, { userId, staff }) {
   const stops = require('./stops');
   const late = (await stops.lateOpen(b.id)).get(String(b.id));
+  require('./people').handedOver(day, b, { userId, role: 'staff', reason: 'staff' }, { address: Boolean(b.address_line) });
   return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null };
 }
 
@@ -106,7 +107,7 @@ async function list(tab, { userId, find = null } = {}) {
   const reader = { userId, staff: ['problems', 'payments'].includes(chosen) ? await caseFile.staff() : [] };
   const found = find !== null && chosen === 'problems' ? await caseFile.find(find) : null;
   const items = {
-    waiting: () => dayCards(waiting), open: () => dayCards(open), done: () => dayCards(done.reverse().slice(0, 100)),
+    waiting: () => dayCards(waiting), open: async () => (await dayCards(open)).sort((a, b) => Number(Boolean(b.still_working)) - Number(Boolean(a.still_working))), done: () => dayCards(done.reverse().slice(0, 100)),
     problems: async () => {
       const cases = found || troubled;
       const [dayOf, people] = await Promise.all([store.daysById(cases.map((b) => b.crew_day_id)), households(cases)]);
@@ -130,7 +131,7 @@ async function list(tab, { userId, find = null } = {}) {
       return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
-  return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: risky.length + unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
+  return { duty: await require('./duty').list(), tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: risky.length + unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
 }
 
 /** What the pilot is judged by, over every day so far. */
@@ -165,7 +166,7 @@ async function detail(dayId, operatorId) {
   const [facts, people, totals, staff] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows), caseFile.staff()]);
   const broughtBy = await require('./brought').of(rows);
   const visits = await Promise.all(rows.map(async (b) => ({ brought_by: broughtBy.get(String(b.id)) || null, ...await whole(b, day, people.get(String(b.household_user_id)), { userId: operatorId, staff }), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
-  return { day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
+  return { duty: await require('./duty').forDay(day), day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */

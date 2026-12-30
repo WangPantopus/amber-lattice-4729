@@ -5,6 +5,7 @@
 // its Remove. Create and delete show at once.
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
@@ -32,11 +33,13 @@ function blockWhen(b: AvailabilityBlock): string {
     month: "short",
     day: "numeric",
   }).format(start);
+  const tomorrow = new Date(start);
+  tomorrow.setDate(tomorrow.getDate() + 1);
   const allDay =
     start.getHours() === 0 &&
     start.getMinutes() === 0 &&
-    end.getHours() === 23 &&
-    end.getMinutes() >= 58;
+    (end.getTime() === tomorrow.getTime() ||
+      (end.toDateString() === start.toDateString() && end.getHours() === 23 && end.getMinutes() >= 58));
   const when = allDay ? "All day" : `${timeLabel(start)} – ${timeLabel(end)}`;
   return `${dateLabel} · ${when}`;
 }
@@ -51,6 +54,7 @@ function repeatLabel(rule: string | null): string | null {
 
 export default function BlockOffPage() {
   const router = useOwnerRouter();
+  const day = useSearchParams().get("date");
   const owner = useSchedulingOwner();
   const [creating, setCreating] = useState(false);
   const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);
@@ -88,13 +92,11 @@ export default function BlockOffPage() {
   };
 
   const remove = async (block: AvailabilityBlock) => {
-    const prev = blocks;
-    setBlocks((cur) => cur.filter((b) => b.id !== block.id));
     try {
       await api.scheduling.deleteBlock(block.id, owner);
+      setBlocks((cur) => cur.filter((b) => b.id !== block.id));
       toast.success("Block removed.");
     } catch (err) {
-      setBlocks(prev);
       toast.error(decodeError(err).message);
     }
   };
@@ -119,7 +121,7 @@ export default function BlockOffPage() {
       </p>
 
       <div className="mt-5">
-        <BlockOffForm onCreate={create} creating={creating} />
+        <BlockOffForm key={day} initialDate={day} onCreate={create} creating={creating} />
       </div>
 
       {unread && (
