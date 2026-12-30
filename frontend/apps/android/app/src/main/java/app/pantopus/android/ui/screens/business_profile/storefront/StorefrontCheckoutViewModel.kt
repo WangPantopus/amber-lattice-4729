@@ -44,9 +44,6 @@ import app.pantopus.android.ui.screens.orders.Became
 import app.pantopus.android.ui.screens.orders.became
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.Instant
-import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -61,6 +58,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import javax.inject.Inject
+import kotlin.math.roundToInt
 
 /** What the person adds for the team; only with a card. */
 sealed interface TipChoice {

@@ -93,7 +93,12 @@ class OfferBatchViewModel
         private var lookedAt = 0L
 
         fun open(row: BusinessCatalogItemRow?) {
-            val step = if (row == null) BatchStep.What else if (row.batch == null) BatchStep.When else BatchStep.Live
+            val step =
+                when {
+                    row == null -> BatchStep.What
+                    row.batch == null -> BatchStep.When
+                    else -> BatchStep.Live
+                }
             _ui.value = OfferBatchUi(open = true, step = step, startsWithItem = row != null, item = row)
             if (step == BatchStep.Live) read()
         }
@@ -275,7 +280,10 @@ class OfferBatchViewModel
                     is NetworkResult.Failure -> failed(answer.error)
                     is NetworkResult.Success -> {
                         take(answer.data)
-                        if (ordinary) _ui.value = OfferBatchUi() else if (answer.data.partial) readNow()
+                        when {
+                            ordinary -> _ui.value = OfferBatchUi()
+                            answer.data.partial -> readNow()
+                        }
                     }
                 }
             }

@@ -235,7 +235,12 @@ private fun ItemWords(
             }
         }
         row.batch?.let {
-            val until = if (it.stateNow() == ItemBatchDto.OFF) "Orders stopped" else if (it.isOpen) it.orderWords else it.closedWords
+            val until =
+                when {
+                    it.stateNow() == ItemBatchDto.OFF -> "Orders stopped"
+                    it.isOpen -> it.orderWords
+                    else -> it.closedWords
+                }
             Text(
                 text = "Batch: ${it.pickupLine}\n$until",
                 color = if (it.isOpen) PantopusColors.appText else PantopusColors.appTextMuted,

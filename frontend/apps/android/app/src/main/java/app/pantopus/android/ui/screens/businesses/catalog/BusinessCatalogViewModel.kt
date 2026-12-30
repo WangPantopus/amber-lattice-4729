@@ -21,13 +21,13 @@ import app.pantopus.android.ui.screens.businesses.BusinessAccessCheck
 import app.pantopus.android.ui.screens.businesses.BusinessAccessState
 import app.pantopus.android.ui.screens.businesses.setsStock
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
+import javax.inject.Inject
 
 /**
  * Nav-arg key for the owned business UUID. The catalog manager is an

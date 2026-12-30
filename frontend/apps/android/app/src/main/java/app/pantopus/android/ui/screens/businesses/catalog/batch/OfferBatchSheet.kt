@@ -142,7 +142,12 @@ private fun Title(ui: OfferBatchUi) {
     val title =
         when (ui.step) {
             BatchStep.What -> "Offer a batch"
-            BatchStep.When -> if (ui.goesOn) "Change the batch" else if (ui.batch == null) "Offer a batch" else "Offer it again"
+            BatchStep.When ->
+                when {
+                    ui.goesOn -> "Change the batch"
+                    ui.batch == null -> "Offer a batch"
+                    else -> "Offer it again"
+                }
             BatchStep.Look -> "This is what customers see"
             BatchStep.Live -> "Batch"
         }
