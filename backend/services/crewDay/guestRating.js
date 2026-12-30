@@ -91,8 +91,12 @@ async function replace(booking, was, data) {
   if (error) throw store.unavailable(KIND, error);
   return rows.length === 1;
 }
-/** Who it is, for the groups below: by the address of the first rating. */
-const guestOf = (booking) => crypto.createHash('sha256').update(`${KIND}|${String(booking.contact_email || booking.household_user_id || booking.id).toLowerCase()}`).digest('hex').slice(0, 24);
+/** Who it is, for the groups below: by the address of the first rating. A mark this crew's ratings already have for the same guest stays, also from an older key. */
+async function guestOf(booking, day) {
+  const marks = require('./guests').guestMarks(day.business_user_id, booking.contact_email || booking.household_user_id || booking.id);
+  const before = marks.length > 1 ? (await ofBusiness(day.business_user_id)).map((row) => row.data.guest) : [];
+  return marks.find((mark) => before.includes(mark)) || marks[0];
+}
 /** The record after a change: with what the crew still reads instead of the new word, or of none. */
 async function changed(booking, day, rated, { at, word, last }) {
   const { opened, ids } = groupsOf(await ofBusiness(day.business_user_id), Date.parse(at));
@@ -115,7 +119,7 @@ async function change(booking, day, next) {
     const now = Date.now();
     if (!rated) {
       const at = new Date(now).toISOString();
-      const { error } = await supabaseAdmin.from('CrewDayEvent').insert(rowOf(booking, day, KIND, { first_at: at, guest: guestOf(booking), at, word }));
+      const { error } = await supabaseAdmin.from('CrewDayEvent').insert(rowOf(booking, day, KIND, { first_at: at, guest: await guestOf(booking, day), at, word }));
       if (!error) return booking;
       if (error.code !== '23505') throw store.unavailable(KIND, error);
     } else {
