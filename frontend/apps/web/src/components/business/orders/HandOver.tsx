@@ -30,7 +30,7 @@ export default function HandOver({ businessId, order, now, onChanged, onStale }:
   const name = order.customer.first_name || 'your customer';
   const locked = lockedUntil !== null && Date.parse(lockedUntil) > now;
 
-  const run = async (work: () => Promise<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>, done: string) => {
+  const run = async (work: () => Promise<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>, done: string, handsOver = false) => {
     if (busy) return;
     setBusy(true);
     setProblem('');
@@ -40,12 +40,15 @@ export default function HandOver({ businessId, order, now, onChanged, onStale }:
       toast.success(done);
     } catch (error) {
       const said = orderProblem(error);
+      const saidNo = said.status !== undefined && said.status >= 400 && said.status < 500 && said.status !== 408;
       const until = (said.details as { locked_until?: string } | null)?.locked_until;
       setCode('');
       if (said.code === 'CODE_LOCKED' && until) setLockedUntil(until);
-      else setProblem(said.text);
-      // Somebody else moved it: the ticket shows where it is now.
-      if (['ORDER_ALREADY_CLOSED', 'PAYMENT_NOT_RECORDED', 'NOT_READY'].includes(said.code)) onStale();
+      else if (!handsOver) setProblem(said.text);
+      // "Nothing was handed over" only where that is known: with no answer, or the server's own fault, it may have been.
+      else setProblem(saidNo ? `${said.text} Nothing was handed over.` : 'We couldn’t tell whether that went through. Check the order before you hand it over.');
+      // Somebody else moved it, or only the answer was lost: the ticket shows where it is now.
+      if (!saidNo || ['ORDER_ALREADY_CLOSED', 'PAYMENT_NOT_RECORDED', 'NOT_READY'].includes(said.code)) onStale();
       else if (said.code !== 'CODE_LOCKED') input.current?.focus();
     } finally {
       setBusy(false);
@@ -70,7 +73,7 @@ export default function HandOver({ businessId, order, now, onChanged, onStale }:
   if (!may('hand_over')) return null;
   return (
     <form className="rounded-xl border border-app-border p-3" data-testid="hand-over"
-      onSubmit={(e) => { e.preventDefault(); if (code.length === 4) void run(() => storefrontOrders.handOverOrder(businessId, order.id, code), `${order.order_number} is handed over.`); }}>
+      onSubmit={(e) => { e.preventDefault(); if (code.length === 4) void run(() => storefrontOrders.handOverOrder(businessId, order.id, code), `${order.order_number} is handed over.`, true); }}>
       {locked ? (
         <p role="status" className="text-sm text-app-text" data-testid="code-locked">
           <span className="font-semibold">Too many wrong codes.</span> You can try again at {clockTime(lockedUntil, new Date(now))}. Nothing was handed over.
@@ -85,7 +88,7 @@ export default function HandOver({ businessId, order, now, onChanged, onStale }:
               className="h-12 min-w-0 flex-1 basis-32 rounded-xl border border-app-border-strong bg-app-surface px-3 text-lg font-bold tracking-[0.3em] tabular-nums text-app-text placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-app-text-secondary focus:border-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-600/30" />
             <button type="submit" disabled={busy || code.length !== 4} data-testid="hand-over-go" className={`${main} basis-32 sm:w-auto sm:flex-1`}>{busy ? 'Checking…' : 'Hand over'}</button>
           </div>
-          {problem && <p id={`${field}-problem`} role="alert" className="mt-2 text-sm text-red-600">{problem} Nothing was handed over.</p>}
+          {problem && <p id={`${field}-problem`} role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
         </>
       )}
       <div className="mt-1 flex flex-wrap items-center gap-x-4">
