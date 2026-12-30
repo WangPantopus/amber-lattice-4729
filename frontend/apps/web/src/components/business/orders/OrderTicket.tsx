@@ -89,7 +89,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-2xl font-extrabold tracking-tight text-app-text">{order.order_number}</h3>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : WORDS[order.status] ?? order.status}</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface-sunken text-app-text-secondary'}`}>{order.pickup_proof === 'unconfirmed' ? 'Closed' : WORDS[order.status] ?? order.status}</span>
             {minutesLeft !== null && (
               <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${minutesLeft <= 5 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`} data-testid="accept-countdown">
                 <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 120 ? `Accept by ${clockTime(order.accept_deadline_at, new Date(now), order.pickup_timezone)}` : minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}

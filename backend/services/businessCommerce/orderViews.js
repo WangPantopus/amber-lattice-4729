@@ -78,7 +78,8 @@ const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0
 function unconfirmed(order) {
   if (order.pickup_proof === 'unconfirmed') return true;
   if (order.status !== 'completed' || order.pickup_proof === 'code' || order.handed_over_by_user_id || !order.completed_at) return false;
-  return !(ms(order.completed_at) < Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map(ms)) + DAY_MS);
+  // A minute less than the day: the clock that looks and the one that writes the time are two.
+  return !(ms(order.completed_at) < Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map(ms)) + DAY_MS - 60 * 1000);
 }
 
 /**
