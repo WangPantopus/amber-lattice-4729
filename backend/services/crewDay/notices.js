@@ -730,10 +730,10 @@ async function dutyStands(day, date) {
 /** What can't take place, to the crew, once. Why is for staff alone. */
 async function dutyOff(day, date, { homes, returns, offered }) {
   const them = homes === 1 ? '1 home' : `${homes} homes`;
-  await crew(day, { type: visit('day_off'), title: `${saturday(date)} can't take place`, mail: true, body: [`${day.title}. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null].filter(Boolean).join(' ') });
+  await crew(day, { type: visit('day_off'), title: `${saturday(date)} can't take place`, mail: true, body: [`${day.title}. Pantopus had nobody for that day. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null, date === day.service_date ? 'You can open another day, also in the same week if it\'s free.' : null].filter(Boolean).join(' ') });
 }
 async function dutyCalledOff(day, date, { homes, returns, note }) {
-  await team('A Saturday was called off', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. ${note ? `Decided by hand: ${note}` : 'Nobody had accepted by Friday noon.'} ${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` });
+  await team('A Saturday was called off', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. ${note ? `Decided by hand: ${note}` : 'Nobody had accepted by Friday noon.'} ${homes || returns ? `${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` : 'No home was on it.'}` });
 }
 async function dutyGone(day, date, reserved) {
   await team('Nobody is on duty on a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by Friday noon, or the day doesn't take place.` : 'Name somebody else.'}` });

@@ -25,6 +25,7 @@ const { DateTime } = require('luxon');
 const rules = require('./rules');
 
 const { CrewDayError } = rules;
+const OPENED = ['open', 'in_progress'];
 const RULES = { states: new Set(['WA', 'WASHINGTON']), timezones: new Set(['America/Los_Angeles']), radius_m: 400, days: [3, 4, 5, 6], from: '10:00',
   // The last hour, from each date on.
   until: [{ since: '2000-01-01', to: '15:00' }, { since: '2027-02-15', to: '16:00' }], duty_weekday: 6, first_weekday: 3 };
@@ -47,6 +48,7 @@ const isDay = (date) => RULES.days.includes(DateTime.fromISO(String(date)).weekd
 const needsDuty = (date) => Boolean(RULES.duty_weekday) && DateTime.fromISO(String(date)).weekday === RULES.duty_weekday;
 const DUTY_TEXT = {
   day: 'A Saturday needs somebody at Pantopus on duty. Save the day as a draft and open it: we hear of it and look for somebody. Or pick another day.',
+  looking: 'Pantopus is looking for somebody to be on duty that Saturday. We tell you once somebody is there. Until then the day stays a draft.',
   open: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. The day stays a draft.',
   opened: 'This Saturday isn\'t sure yet. You hear by Friday noon. Until then it takes no new homes.',
   off: 'This Saturday can\'t take place, so it takes no new homes.',
@@ -61,6 +63,10 @@ function dutyStands(day, date) {
   const duty = day?.pilot?.duty?.[date];
   return Boolean(duty?.accepted_at) && !duty.withdrawn_at;
 }
+/** Whether Pantopus called this date of the day off, since nobody was on duty. That is final: the day doesn't run then any more, and takes no week (./pilotWeek.js). */
+const calledOff = (day, date = day?.service_date) => Boolean(day?.pilot?.duty?.[date]?.off_at) && !dutyStands(day, date);
+/** Why a date without anybody on duty can't be taken, in its crew's words. */
+const dutyText = (day, date) => (calledOff(day, date) ? DUTY_TEXT.off : OPENED.includes(day?.status) ? DUTY_TEXT.opened : day?.pilot?.duty?.[date] ? DUTY_TEXT.looking : DUTY_TEXT.day);
 const NOT_THIS_CREW = 'This crew doesn\'t take paid reservations yet. You can check your price and ask questions. No card is needed.';
 const NOT_THERE = 'Paid Crew Days are only in Washington for now. You can check your price and ask questions. No card is needed.';
 
@@ -73,7 +79,6 @@ function fits({ date, window_start: start, window_end: end }) {
 }
 /** Whether a day was opened under these rules. One from before carries no mark. */
 const binds = (day) => day?.pilot?.payout_rules === 1;
-const OPENED = ['open', 'in_progress'];
 /** Whether a stretch, as the clock on that street says it, lies wholly within the pilot's hours. */
 const withinHours = (from, to) => from.toFormat('HH:mm') >= RULES.from && to.toFormat('HH:mm') <= lastHour(from.toISODate()) && from < to;
 const dayEnds = (date, timezone) => rules.localInstant(date, lastHour(date), timezone);
@@ -93,7 +98,7 @@ function whyNot(day) {
   const at = { date: day.service_date, window_start: day.window_start, window_end: day.window_end };
   if (!fits(at)) return no('PILOT_HOURS', whenText(day.service_date), isDay(day.service_date) ? 'window_start' : 'service_date');
   if (day.pilot?.rain_date && !fits(day.pilot.rain_date)) return no('PILOT_HOURS', `${whenText(day.pilot.rain_date.date)} A rain date too.`, 'rain_date');
-  if (!dutyStands(day, day.service_date)) return OPENED.includes(day.status) ? no('NEEDS_DUTY', day.pilot?.duty?.[day.service_date]?.off_at ? DUTY_TEXT.off : DUTY_TEXT.opened) : no('NEEDS_DUTY', DUTY_TEXT.day, 'service_date');
+  if (!dutyStands(day, day.service_date)) return no('NEEDS_DUTY', dutyText(day, day.service_date), OPENED.includes(day.status) ? null : 'service_date');
   return null;
 }
 const forHome = (why) => (why.code === 'NEEDS_DUTY' ? DUTY_TEXT.guest : NOT_THIS_CREW);
@@ -154,4 +159,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, unsure, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, calledOff, dutyText, unsure, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };

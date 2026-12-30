@@ -10,8 +10,9 @@
  *
  * When somebody withdraws, nothing new is taken for that Saturday and no card is held. If nobody has accepted by noon on the Friday
  * before, what was to be that day doesn't take place: holds are let go, each home may take another day or end free, and nobody pays.
- * After that noon nobody simply withdraws: somebody else accepts first, or staff decide by hand, with a reason. Work that has begun
- * is finished. A crew and a home read that the day can't take place; why is for staff.
+ * That is final: nobody can be named for that date any more, the day gives its week back, and once no home is left on it, it ends as
+ * called off by Pantopus, never by the crew. After that noon nobody simply withdraws: somebody else accepts first, or staff decide by hand, with a reason. Work that has begun
+ * is finished. A crew reads that Pantopus had nobody, a home that the day can't take place; why is for staff.
  */
 
 const crypto = require('crypto');
@@ -28,6 +29,7 @@ const nowIso = () => new Date().toISOString();
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, { field });
 const refuse = (code, message) => new CrewDayError(409, code, message);
 const LONGEST_DAYS = 9;
+const OPENED = ['open', 'in_progress'];
 // A home without a new day has this long for the crew to offer one.
 const ANSWER_HOURS = 72;
 const TELLING_MS = 3 * 60 * 1000;
@@ -37,6 +39,8 @@ const leastUntil = (date, timezone) => DateTime.fromISO(date, { zone: timezone }
 
 /** Until when somebody may still accept. */
 const decideBy = (date, timezone) => DateTime.fromISO(date, { zone: timezone }).minus({ days: 1 }).set({ hour: 12 });
+/** A date that was called off stays called off: its homes were told, and another day may have its week. */
+const notOver = (duty) => { if (duty?.off_at) throw refuse('CALLED_OFF', 'This Saturday was called off and its homes were told. The crew can open another day.'); };
 const standing = (duty) => Boolean(duty?.accepted_at) && !duty.withdrawn_at;
 
 /** Writes what stands for a date. `change(duty)` answers the new one, or null to leave it; asked again when the day changed meanwhile. */
@@ -86,6 +90,7 @@ async function act(dayId, userId, body = {}) {
     if (until > DateTime.fromISO(date, { zone: day.timezone }).plus({ days: LONGEST_DAYS })) throw invalid('Pick a time in the week after.', 'until');
     const next = { id: crypto.randomUUID(), user_id: to.id, name: to.name, until: until.toUTC().toISO(), named_at: nowIso(), named_by: userId };
     const { day: saved, changed } = await write(day.id, date, (duty) => {
+      notOver(duty);
       const asked = standing(duty) ? (duty.user_id === next.user_id ? duty : duty.next) : duty;
       if (asked?.user_id === next.user_id && asked.until === next.until && !asked.withdrawn_at) return null;
       // Whoever is on duty stays it until the next one has accepted.
@@ -109,7 +114,7 @@ async function act(dayId, userId, body = {}) {
   };
   if (body.action === 'accept') {
     let stood = false;
-    const { day: saved, changed } = await write(day.id, date, (duty) => { stood = standing(duty); if (isNext(duty)) return { ...duty.next, accepted_at: nowIso() }; mine(duty); return duty.accepted_at ? null : { ...duty, accepted_at: nowIso() }; });
+    const { day: saved, changed } = await write(day.id, date, (duty) => { notOver(duty); stood = standing(duty); if (isNext(duty)) return { ...duty.next, accepted_at: nowIso() }; mine(duty); return duty.accepted_at ? null : { ...duty, accepted_at: nowIso() }; });
     if (changed) {
       await event(saved, userId, 'operator', 'duty_accepted', { date, until: dutyOf(saved, date).until });
       if (!stood) await notices().dutyStands(saved, date).catch(() => {});
@@ -152,7 +157,8 @@ async function callOff(dayId, date, { userId = null, note = null } = {}) {
   const dates = usable ? [{ date: rain.date, window_start: rules.hhmm(rain.window_start), window_end: rules.hhmm(rain.window_end) }] : [];
   const proposal = { id: crypto.randomUUID(), reason: 'unsure', dates, note: null, sent_at: nowIso(), deadline_at: dates.length ? changes.deadlineFor(day, dates) : DateTime.now().plus({ hours: ANSWER_HOURS }).toUTC().toISO() };
   let saved = day;
-  if (date === day.service_date && theirs.length) {
+  // Nobody new asks for a day that doesn't run.
+  if (date === day.service_date && OPENED.includes(day.status)) {
     const { data, error } = await supabaseAdmin.from('CrewDay').update({ booking_closes_at: DateTime.min(DateTime.fromISO(day.booking_closes_at), DateTime.now()).toUTC().toISO(), ...(dates.length ? { proposed_dates: { ...proposal, homes: theirs.length } } : {}), updated_at: nowIso() }).eq('id', day.id).select('*').single();
     if (error) throw store.unavailable('duty_off', error);
     saved = data;
@@ -167,12 +173,28 @@ async function callOff(dayId, date, { userId = null, note = null } = {}) {
   for (const home of back) if (await returnOff(saved, home, date)) returns += 1; // eslint-disable-line no-await-in-loop -- few
   if (changed || homes || returns) {
     await event(saved, userId, note ? 'operator' : 'system', 'duty_called_off', { date, homes, returns, ...(note ? { note } : {}) });
-    if (homes || returns) {
+    if (homes || returns || (changed && date === day.service_date && OPENED.includes(day.status))) {
       await notices().dutyOff(saved, date, { homes, returns, offered: dates.length > 0 }).catch(() => {});
       await notices().dutyCalledOff(saved, date, { homes, returns, note }).catch(() => {});
     }
   }
-  return saved;
+  return endWhenEmpty(saved);
+}
+/** Once no home is left on a day whose own Saturday was called off, it ends, as called off by Pantopus. One that a home moved from, and that did work for it, finishes as any other. */
+async function endWhenEmpty(day) {
+  if (!OPENED.includes(day.status) || !pilot.calledOff(day)) return day;
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  if (rows.some((b) => rules.COMMITTED.includes(b.status) || b.done_at)) return day;
+  try {
+    const ended = await require('./days').update(day, { status: 'cancelled', cancelled_by: 'operator', cancel_reason: 'It can\'t take place.', cancelled_at: nowIso(), proposed_dates: null }, OPENED);
+    await store.addEvent({ day: ended, actorRole: 'system', kind: 'day_cancelled', data: { nobody_on_duty: true }, visibleTo: 'both' });
+    // Whoever had only asked, or waited for a spot.
+    await require('./changes').endAfterCallingOff(ended);
+    return ended;
+  } catch (err) {
+    logger.warn('crewDay.day_off_not_ended', { crewDayId: day.id, error: err.message });
+    return day;
+  }
 }
 /** A free return visit that can't be made that day: the case goes on, and the crew offers another one. */
 async function returnOff(day, home, date) {
@@ -194,11 +216,13 @@ async function run(now = new Date()) {
   if (error) throw store.unavailable('duty_due', error);
   let off = 0;
   for (const day of data || []) {
+    await endWhenEmpty(day); // eslint-disable-line no-await-in-loop -- few days were ever called off
     for (const [date, duty] of Object.entries(day.pilot.duty)) {
       if (date < rules.todayIn(day.timezone, now) || standing(duty) || DateTime.fromJSDate(now) < decideBy(date, day.timezone)) continue; // eslint-disable-line no-continue
       const rows = (await store.bookingsByDay([day.id])).get(String(day.id)) || []; // eslint-disable-line no-await-in-loop -- few days have one
       const open = rows.some((b) => (b.service_date === date && rules.ON_ROUTE.includes(b.status) && !b.started_at) || (b.status === 'new_dates' && b.proposal?.dates?.some((d) => d.date === date))) || returnsOn(rows, date).length;
-      if (!open) continue; // eslint-disable-line no-continue
+      // The day itself is off also when no home is on it: it would take its week for nothing.
+      if (!open && (date !== day.service_date || duty.off_at || !OPENED.includes(day.status))) continue; // eslint-disable-line no-continue
       await callOff(day.id, date); // eslint-disable-line no-await-in-loop
       off += 1;
     }
