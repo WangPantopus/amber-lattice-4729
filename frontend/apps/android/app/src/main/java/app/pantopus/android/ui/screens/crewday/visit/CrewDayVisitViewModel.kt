@@ -320,7 +320,7 @@ class CrewDayVisitViewModel
                 when (val moved = repository.moveVisit(id, yes)) {
                     is NetworkResult.Success -> {
                         moved.data.booking?.let(::show)
-                        onItsNewDay(day)
+                        onItsNewDay(day, moved.data.booking?.visit?.date)
                         // Said first: the visit is there already, whatever the bank still wants.
                         askBank(moved.data.approve)
                     }
@@ -329,10 +329,14 @@ class CrewDayVisitViewModel
             }
         }
 
-        private fun onItsNewDay(day: CrewDayInsteadDto) {
+        /** [on]: the visit's own date now. While the bank isn't done it still is the old one, and the page says so itself. */
+        private fun onItsNewDay(
+            day: CrewDayInsteadDto,
+            on: String?,
+        ) {
             _moving.value = null
             working(null)
-            finish(MOVE, "Your visit is on ${day.dateText} now.")
+            if (on == day.date) finish(MOVE, "Your visit is on ${day.dateText} now.") else finish(MOVE)
         }
 
         private suspend fun notMoved(
@@ -362,7 +366,8 @@ class CrewDayVisitViewModel
                 if (now is NetworkResult.Success) {
                     read = true
                     show(now.data)
-                    if (now.data.visit.date == day.date) return onItsNewDay(day)
+                    val at = now.data.visit.date
+                    if (at == day.date || now.data.asks.any { it.state == ON_ITS_WAY }) return onItsNewDay(day, at)
                 }
             }
             _moving.value =
@@ -641,6 +646,10 @@ class CrewDayVisitViewModel
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"
             private const val CARD_DECLINED = "CARD_DECLINED"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
+
+            /** Agreed, and not there yet: the server moves it by itself. */
+            private const val ON_ITS_WAY = "moving"
+
             private const val AT_BANK = "crewDay.card.atBank"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"
             private const val SERVER_FAULT = 500
