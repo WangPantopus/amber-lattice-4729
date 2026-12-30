@@ -78,6 +78,9 @@ extension MailCampaignComposerViewModel {
         heroImageURL = composer.creative.heroImageUrl
         photoError = nil
         goal = composer.goal
+        sellItemId = composer.sellItemId
+        hadSellItem = composer.sellItemId != nil
+        if hadSellItem { pausesWhenSoldOut = composer.pausesWhenSoldOut }
         ctaLabel = composer.creative.cta?.label ?? ""
         ctaURL = composer.creative.cta?.url ?? ""
         writesOwnFinePrint = composer.creative.finePrint != nil

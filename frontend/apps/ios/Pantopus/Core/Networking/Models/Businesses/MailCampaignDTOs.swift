@@ -168,6 +168,11 @@ public struct MailCampaignInput: Encodable, Sendable {
     public var goal: String?
     /// Sends the goal even when there is none, so one taken back is forgotten. Only to a server that has goals.
     public var sendsGoal = false
+    /// The item this mailer is there to sell, and whether it pauses once that is sold out.
+    public var sellItemId: String?
+    public var pausesWhenSoldOut = false
+    /// Sends both, null included. Only once the mailer has had an item: an older server doesn't know the words.
+    public var sendsSellItem = false
     /// `coupon`, `postcard` or `customer_note`.
     public var format: String
     /// `radius`, `zipcodes`, or `own_customers` (with `customer_note`, and only with it).
@@ -295,6 +300,8 @@ public struct MailCampaignInput: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case name, goal, format, zipcodes, creative, offer
+        case sellItemId = "sell_item_id"
+        case pausesWhenSoldOut = "pause_when_sold_out"
         case audienceMode = "audience_mode"
         case businessLocationId = "business_location_id"
         case radiusMiles = "radius_miles"
@@ -311,6 +318,10 @@ public struct MailCampaignInput: Encodable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(name, forKey: .name)
         if sendsGoal || goal != nil { try c.encode(goal, forKey: .goal) }
+        if sendsSellItem {
+            try c.encode(sellItemId, forKey: .sellItemId)
+            try c.encode(sellItemId != nil && pausesWhenSoldOut, forKey: .pausesWhenSoldOut)
+        }
         try c.encode(format, forKey: .format)
         try c.encode(audienceMode, forKey: .audienceMode)
         try c.encodeIfPresent(businessLocationId, forKey: .businessLocationId)

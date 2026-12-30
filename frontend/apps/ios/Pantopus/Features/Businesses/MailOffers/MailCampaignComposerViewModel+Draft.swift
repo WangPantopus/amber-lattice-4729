@@ -53,6 +53,9 @@ extension MailCampaignComposerViewModel {
             offer: isCoupon ? draftOffer : nil
         )
         input.sendsGoal = help != nil
+        input.sellItemId = sellItemId
+        input.pausesWhenSoldOut = pausesWhenSoldOut
+        input.sendsSellItem = hadSellItem && !isNote
         return input
     }
 

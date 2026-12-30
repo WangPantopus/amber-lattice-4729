@@ -13,6 +13,9 @@ import Foundation
 public struct MailCampaignComposerDTO: Decodable, Sendable, Hashable {
     /// What the business wanted from it (`MailComposerHelpDTO.Goal.key`).
     public let goal: String?
+    /// The item it is there to sell; nil for none, and from an older server.
+    public let sellItemId: String?
+    public let pausesWhenSoldOut: Bool
     public let format: String
     public let audienceMode: String
     public let audienceSegment: String?
@@ -73,6 +76,8 @@ public struct MailCampaignComposerDTO: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case goal, format, zipcodes, creative, offer
+        case sellItemId = "sell_item_id"
+        case pausesWhenSoldOut = "pause_when_sold_out"
         case audienceMode = "audience_mode"
         case audienceSegment = "audience_segment"
         case businessLocationId = "business_location_id"
@@ -86,6 +91,8 @@ public struct MailCampaignComposerDTO: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         goal = try c.decodeIfPresent(String.self, forKey: .goal)
+        sellItemId = try c.decodeIfPresent(String.self, forKey: .sellItemId)
+        pausesWhenSoldOut = try (c.decodeIfPresent(Bool.self, forKey: .pausesWhenSoldOut)) ?? false
         format = try c.decode(String.self, forKey: .format)
         audienceMode = try (c.decodeIfPresent(String.self, forKey: .audienceMode)) ?? "radius"
         audienceSegment = try c.decodeIfPresent(String.self, forKey: .audienceSegment)
