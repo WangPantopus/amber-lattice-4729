@@ -126,6 +126,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
       )}
 
       {delivery && <DeliverySteps.About order={order} now={now} />}
+      {delivery && <DeliverySteps.Photos businessId={businessId} order={order} />}
 
       {order.car_side && ['placed', 'accepted', 'preparing', 'ready'].includes(order.status) && (
         <p role={order.car_side.here_at ? 'status' : undefined} className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm text-app-text ${order.car_side.here_at ? 'border-2 border-green-600 bg-green-50' : 'border-app-border'}`} data-testid="ticket-car" data-here={Boolean(order.car_side.here_at)}>

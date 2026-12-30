@@ -145,6 +145,8 @@ export interface DeliverySettings {
   times: DeliveryTime[] | null;
   /** How long before its time an order has to be in: 60 to 10080. */
   notice_minutes: number | null;
+  /** Nothing leaves without a photo of what was packed and the number of its seal. Absent from an older server. */
+  seal?: boolean;
   /** Of the items people can order, how many the business brings. Absent when they couldn't be counted. */
   items?: { brought: number; orderable: number };
   /** catalog.edit: may choose them (`chooseBroughtItems`). */
@@ -159,7 +161,7 @@ export interface DeliverySettings {
   why_not: string | null;
 }
 
-export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes'>>;
+export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes' | 'seal'>>;
 
 /** One example order with delivery settings that aren't saved yet: every amount is the server's, in words. */
 export interface DeliveryExample {
@@ -444,12 +446,39 @@ interface DeliveryCore {
   /** What isn't in it, and its money: "$7.99 back", "$7.99 is on its way back". */
   left_out: { items: { line_id: string; name: string; quantity: number }[]; cents: number; money: string; text: string | null }[];
 }
+/** A photo of an order at the door, without the photo: when it came, and what is said of the place. */
+export interface DeliveryProof {
+  at: string;
+  /** The phone's own time, for one that waited for a connection. */
+  taken_at: string | null;
+  source: 'camera' | 'upload' | (string & {});
+  near: string | null;
+  /** "At the address", "Place not shared"; null for one from a browser. */
+  near_text: string | null;
+}
+/** What was packed, and the number it was sealed with. */
+export interface DeliverySeal {
+  number: string;
+  at: string;
+  has_photo: boolean;
+  said: 'unbroken' | 'broken' | null;
+  /** "The seal was unbroken" */
+  said_text: string | null;
+}
 export interface BuyerDelivery extends DeliveryCore {
+  /** Once it is delivered. */
+  proof?: DeliveryProof | null;
+  seal?: DeliverySeal | null;
   /** What to know or do now, in the server's words. */
   line: string | null;
   can_change_address: boolean;
 }
 export interface QueueDelivery extends DeliveryCore {
+  proof?: DeliveryProof | null;
+  /** `stands` false: something was left out since. `check`: at the door somebody has to say how it is. */
+  seal?: (DeliverySeal & { stands: boolean; check: boolean }) | null;
+  /** It can't leave yet: this shop seals what it brings. */
+  needs_seal?: boolean;
   /** Sent back as `seen` with the next step, so that an old screen changes nothing. */
   rev: number;
   trips: number;
@@ -553,7 +582,7 @@ export interface OrderHelp {
   line: string | null;
   facts: string[];
   /** None once nothing is left to send to the shop. `words` is null for their own. */
-  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"). The shop reads `words`, `answer_starts` and what was typed; only that last part is sent. */ question?: string | null; answer_starts?: string | null }[];
+  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"). The shop reads `words`, `answer_starts` and what was typed; only that last part is sent. */ question?: string | null; answer_starts?: string | null; /** For a day after a sealed order was delivered: what was missing is chosen from its items. */ choose_items?: boolean }[];
   /** With "can_ask". */
   ask: { title: string; line: string; seen_by: string; after: string } | null;
   /** "Mill Café has your note". */
@@ -807,7 +836,7 @@ export const changeOrderAddress = (orderId: string, address: OrderAddress, guest
   put<OrderAddressAnswer>(`${order(orderId)}/address`, address, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
-export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
+export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; /** What was missing, where the reason says `choose_items`. */ items?: { id: string; quantity: number }[]; ask: boolean }) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
 /** Until the shop has answered. */
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
@@ -876,8 +905,37 @@ export const recordCounterPayment = (businessId: string, orderId: string, paid: 
  * One step of an order the shop brings: it leaves (`by`: who brings it, else whoever taps), goes to somebody else on the team, comes back, or
  * was delivered. `seen`: the `rev` this screen shows. 409 DELIVERY_MOVED_ON | ORDER_ALREADY_CLOSED, with the `order` as it stands.
  */
-export const moveDelivery = (businessId: string, orderId: string, data: { step: 'leave' | 'hand_on' | 'back' | 'done'; seen: number; by?: string; why?: DeliveryWhy; how?: DeliveryHow }) =>
+export const moveDelivery = (businessId: string, orderId: string, data: { step: 'leave' | 'hand_on' | 'back' | 'done'; seen: number; by?: string; why?: DeliveryWhy; how?: DeliveryHow; /** How the seal is at the door, for one that has one. */ seal?: 'unbroken' | 'broken' }) =>
   post<{ order: QueueOrder }>(act(businessId, orderId, 'delivery'), data);
+
+const sendPhoto = (url: string, photo: File, fields: Record<string, string>) => {
+  const form = new FormData();
+  Object.entries(fields).forEach(([key, value]) => form.append(key, value));
+  form.append('photo', photo);
+  return apiRequest<{ order: QueueOrder }>('POST', url, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+/** The photo of an order at the door, while it is on its way: "left at the door" isn't said without one. From a browser nobody knows when or where it was taken, so it is an upload. The same `client_request_id` keeps the one it kept. */
+export const sendDeliveryPhoto = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number }) =>
+  sendPhoto(act(businessId, orderId, 'delivery-photo'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), source: 'upload' });
+/** Seals an order that is still at the shop. 409 DELIVERY_MOVED_ON where somebody was faster, 400 VALIDATION with the `field`. */
+export const sendDeliverySeal = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number; seen_left_out: number; number: string }) =>
+  sendPhoto(act(businessId, orderId, 'delivery-seal'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), seen_left_out: String(data.seen_left_out), number: data.number });
+/** The photos themselves: a link that ends after ten minutes, asked for anew each time and never kept. `place`: where it was taken, for the buyer alone. */
+export type DeliveryPhoto = DeliveryProof & { photo_url: string; place?: { latitude: number; longitude: number } | null };
+export type DeliverySealPhoto = DeliverySeal & {
+  photo_url: string | null;
+  sealed_by?: string | null;
+  /** What the customer reported missing. */
+  report?: { items: { line_id: string; name: string; quantity: number }[]; words: string | null; at: string; asks_money: boolean } | null;
+  /** How often, for whoever may manage the shop's money. Shown as it comes. */
+  counts?: { by: { text: string } | null; customer: { text: string } | null; note: string } | null;
+};
+export const getDeliveryPhoto = (businessId: string, orderId: string) => get<DeliveryPhoto>(act(businessId, orderId, 'delivery-photo'));
+export const getDeliverySeal = (businessId: string, orderId: string) => get<DeliverySealPhoto>(act(businessId, orderId, 'delivery-seal'));
+export const getOwnDeliveryPhoto = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  apiRequest<DeliveryPhoto>('GET', `${order(orderId)}/delivery-photo`, undefined, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
+export const getOwnDeliverySeal = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  apiRequest<DeliverySealPhoto>('GET', `${order(orderId)}/delivery-seal`, undefined, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
 /** Who on the team can bring an order. */
 export const listDeliveryPeople = (businessId: string) =>
   get<{ people: { id: string; first_name: string; is_you: boolean }[] }>(`/api/businesses/${encodeURIComponent(businessId)}/delivery-people`);

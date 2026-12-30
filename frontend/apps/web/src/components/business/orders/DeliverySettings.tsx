@@ -167,7 +167,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
   const [before, setBefore] = useState(delivery);
   const broken = (key: string) => before.wrong.includes(key);
   const draftOf = (from: Delivery) => ({
-    enabled: from.enabled, fee: dollars(from.fee_cents), miles: from.max_miles === null ? '' : String(from.max_miles), least: dollars(from.min_order_cents), times: from.times ?? [], notice: from.notice_minutes ?? 1440,
+    enabled: from.enabled, fee: dollars(from.fee_cents), miles: from.max_miles === null ? '' : String(from.max_miles), least: dollars(from.min_order_cents), times: from.times ?? [], notice: from.notice_minutes ?? 1440, seal: from.seal === true,
     // What is chosen: one of the lines, 'never', 'other', or nothing yet for a line that wasn't saved right.
     line: from.wrong.includes('free_from_cents') ? null : from.free_from_cents === null ? 'never' as const : LINES.includes(from.free_from_cents) ? from.free_from_cents : 'other' as const,
     other: from.free_from_cents !== null && !LINES.includes(from.free_from_cents) ? dollars(from.free_from_cents) : '',
@@ -206,11 +206,11 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
     if (money && (line === undefined || (line ?? 0) > 1000000)) found.push({ field: 'free_from_cents', text: draft.line === null ? 'Choose when delivery is free, or Never.' : 'Enter an amount up to $10,000.' });
     if (found.length) { show(found); return; }
     const byDay = (times: DeliveryTime[] | null) => JSON.stringify([...(times ?? [])].sort((a, b) => a.day - b.day).map(({ day, from, to }) => [day, from, to]));
-    const wanted: Required<DeliverySettingsPatch> = { enabled: draft.enabled, fee_cents: fee, free_from_cents: line as number | null, min_order_cents: least as number | null, max_miles: miles, times: draft.times, notice_minutes: draft.notice };
-    const mine = money ? ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times', 'notice_minutes'] as const : ['max_miles', 'times', 'notice_minutes'] as const;
+    const wanted: Required<DeliverySettingsPatch> = { enabled: draft.enabled, fee_cents: fee, free_from_cents: line as number | null, min_order_cents: least as number | null, max_miles: miles, times: draft.times, notice_minutes: draft.notice, seal: draft.seal };
+    const mine = money ? ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times', 'notice_minutes', 'seal'] as const : ['max_miles', 'times', 'notice_minutes', 'seal'] as const;
     // Only what changed: something a colleague just changed isn't put back. The first time all of it, as it stands on the screen.
     const change = Object.fromEntries(mine.filter((key) => before.unset.includes(key) || broken(key) || (key === 'times' ? byDay(wanted.times) !== byDay(before.times) : wanted[key] !== before[key]))
-      .map((key) => [key, wanted[key]])) as DeliverySettingsPatch;
+      .filter((key) => key !== 'seal' || before.seal !== undefined).map((key) => [key, wanted[key]])) as DeliverySettingsPatch;
     if (Object.keys(change).length === 0) { toast.success('Saved.'); return; }
     setBusy(true);
     try {
@@ -222,7 +222,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
       toast.success(now.delivery?.delivers ? 'Saved. You deliver now.' : 'Saved.');
     } catch (error) {
       const field = (error as { data?: { field?: string } } | null)?.data?.field?.replace(/^delivery\./, '');
-      show([{ field: field && ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times', 'notice_minutes'].includes(field) ? field : 'save', text: apiError(error).message }]);
+      show([{ field: field && ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times', 'notice_minutes', 'seal'].includes(field) ? field : 'save', text: apiError(error).message }]);
     } finally {
       setBusy(false);
     }
@@ -321,6 +321,16 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
             {wrong('free_from_cents')}
             <p className="mt-2 text-sm text-app-text-secondary">We count your prices after specials, before coupons and rewards.</p>
           </fieldset>
+          {before.seal !== undefined && (
+            <div className="mt-4 border-t border-app-border pt-4" data-testid="delivery-seal-setting">
+              <div className="flex items-center justify-between gap-4">
+                <h4 className="font-bold text-app-text">Seal every delivery</h4>
+                <Toggle label="Seal every delivery" checked={draft.seal} disabled={!edit || busy} field="seal" describedBy={`${id}-seal-about`} onChange={(seal) => set('seal', { seal })} />
+              </div>
+              <p id={`${id}-seal-about`} className="mt-1 text-sm text-app-text-secondary">An order leaves only with a photo of what’s in it and the number of its seal. At the door whoever brings it says whether the seal is unbroken. Your customer sees both. You need numbered seals or bags for it. This counts at once, also for orders that haven’t left yet.</p>
+              {wrong('seal')}
+            </div>
+          )}
         </section>
         <div className="space-y-4">
           <Example businessId={businessId} fee={fee !== null && fee <= 10000 ? fee : null} line={line} least={least} taxed={settings.tax_rate_bps > 0} mine={money} />

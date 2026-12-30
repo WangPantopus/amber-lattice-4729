@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
 import { authSessionMarker, storefrontOrders } from '@pantopus/api';
 import type { LeaveOut, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
+import CountLines from '@/components/storefront/CountLines';
 import { orderProblem } from '@/components/storefront/storeWords';
 import { toast } from '@/components/ui/toast-store';
 import { leftOf } from './DeliverySteps';
@@ -88,7 +88,6 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
       setBusy(false);
     }
   };
-  const round = 'flex h-11 w-11 items-center justify-center rounded-full border border-app-border text-app-text hover:bg-app-hover disabled:opacity-40';
   return (
     <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`What isn’t in ${order.order_number}?`} subhead={`${customer} gets the money for it back. The delivery fee stays, and the rest is still delivered.`}
       footer={(
@@ -97,22 +96,7 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
           <button type="button" disabled={busy || !items.length || (!unsure && !amount && !problem)} onClick={() => { if (unsure || amount) void send(); else { setProblem(''); setAgain(again + 1); } }} data-testid="leave-out-send" className="min-h-11 flex-1 basis-40 rounded-xl bg-red-600 px-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Sending…' : unsure ? `Send it again${unsure.text ? ` · refund ${unsure.text}` : ''}` : amount ? (amount.cents > 0 ? `Leave out and refund ${amount.text}` : 'Leave out') : problem ? 'Try again' : 'Leave out and refund'}</button>
         </div>
       )}>
-      <ul className="divide-y divide-app-border-subtle">
-        {lines.map((line) => {
-          const count = gone[line.id] ?? 0;
-          return (
-            <li key={line.id} className="flex items-center justify-between gap-3 py-2">
-              <span className="min-w-0 text-sm text-app-text"><span className="font-semibold">{line.name}</span>{line.modifiers_summary && <span className="block text-xs text-app-text-secondary">{line.modifiers_summary}</span>}
-                <span className="block text-xs text-app-text-secondary">{line.left} to deliver</span></span>
-              <span className="flex shrink-0 items-center gap-2" role="group" aria-label={`${line.name} left out`}>
-                <button type="button" className={round} disabled={busy || unsure !== null || count === 0} onClick={() => set(line.id, count - 1)} aria-label={`Leave out one ${line.name} less`}><Minus className="h-4 w-4" aria-hidden /></button>
-                <span className="w-6 text-center text-sm font-bold tabular-nums text-app-text" aria-live="polite" data-testid={`gone-${line.name}`}>{count}</span>
-                <button type="button" className={round} disabled={busy || unsure !== null || count >= line.left} onClick={() => set(line.id, count + 1)} aria-label={`Leave out one more ${line.name}`}><Plus className="h-4 w-4" aria-hidden /></button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <CountLines lines={lines.map((line) => ({ ...line, most: line.left, detail: `${line.left} to deliver` }))} counts={gone} word="left out" less="Leave out one % less" more="Leave out one more %" disabled={busy || unsure !== null} onCount={set} />
       {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
     </BottomSheet>
   );
