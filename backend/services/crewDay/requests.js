@@ -361,8 +361,11 @@ function byStreet(open) {
  */
 async function runningIn(businessUserId, open) {
   if (!pool().takesPart(businessUserId)) return [];
-  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('created_at, request:request_id!inner(*)').eq('business_user_id', businessUserId)
-    .or(`and(status.eq.pending,expires_at.gt.${new Date().toISOString()}),and(status.eq.chosen,pooled.is.true)`).limit(100);
+  const pending = `and(status.eq.pending,expires_at.gt.${new Date().toISOString()})`;
+  const running = (which) => supabaseAdmin.from('CrewDayProposal').select('created_at, request:request_id!inner(*)').eq('business_user_id', businessUserId).or(which).limit(100);
+  let { data, error } = await running(`${pending},and(status.eq.chosen,pooled.is.true)`);
+  // A database from before the trips that fill themselves (./tripGroups.js) has none of them.
+  if (error?.code === '42703') ({ data, error } = await running(pending));
   if (error) throw store.unavailable('crew_pool_offers', error);
   const [known, missing] = [new Set(open.map((one) => String(one.request.id))), new Map()];
   for (const offer of data.filter(({ request }) => pool().isPooled(request))) {

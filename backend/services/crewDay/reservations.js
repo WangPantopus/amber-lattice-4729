@@ -109,6 +109,8 @@ const current = (reservation) => (reservation.options || []).filter((o) => Date.
 async function ofHomes(keys, service) {
   if (!keys.length) return new Map();
   const { data, error } = await supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').in('address_key', keys).eq('service', service).order('created_at');
+  // A database from before the table has no reservation of anybody.
+  if (error && NO_TABLE.includes(error.code) && !switches.on('reserve_first')) return new Map();
   if (error) throw store.unavailable('reservation_read', error);
   const map = new Map();
   for (const row of data) {
