@@ -54,7 +54,7 @@ function openCase(booking) {
   return booking.problem_status === 'open' || require('./giveBack').pending(booking) || mayAppeal(booking, 'household') || mayAppeal(booking, 'crew');
 }
 
-const PAID = 'id, payee_id, sold_id, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata';
+const PAID = 'id, payee_id, sold_type, sold_id, fee_pct, tip_cents, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata';
 /** Every charge that was taken, of visits, of links and of days asked for through a request, as the rules want it. */
 async function taken() {
   const [own, requested] = await Promise.all([
