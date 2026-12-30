@@ -24,6 +24,7 @@ const money = require('./money');
 const pilot = require('./pilot');
 const rules = require('./rules');
 const store = require('./store');
+const switches = require('./switches');
 
 const { CrewDayError } = rules;
 const bookings = () => require('./bookings');
@@ -37,7 +38,7 @@ const OPEN_HOLDS = ['authorized', 'authorize_pending', 'capture_pending'];
 const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', 'date_ask', 'late_ask', 'cant_reach', 'route'];
 
 const m = (cents) => rules.formatReceipt(cents);
-const isOn = () => String(process.env.CREW_DAY_ANOTHER_DAY || '').trim() === 'on';
+const isOn = () => switches.on('another_day');
 const CHANGED = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
 const NOT_NOW = () => new CrewDayError(409, 'NOT_MOVABLE', 'This visit can\'t move to another day now. You can still cancel free, or write to the crew.');
 const GONE = (code, message) => new CrewDayError(409, code, message);
