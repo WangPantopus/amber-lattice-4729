@@ -19,6 +19,7 @@
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
+ *   POST  /:businessId/commerce-settings/delivery-example   one example order with delivery settings not saved yet
  *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
  *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
@@ -59,6 +60,7 @@ const guestCheckout = require('../services/guestCheckout');
 const guestProof = require('../services/guestProof');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
+const delivery = require('../services/businessCommerce/delivery');
 const orderableItems = require('../services/businessCommerce/orderableItems');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
@@ -367,13 +369,16 @@ businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken,
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
-    const [view, note] = await Promise.all([
+    const [view, own, note] = await Promise.all([
       orderableItems.withCounts(req.params.businessId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })),
+      // Its own delivery. The settings open without it.
+      delivery.teamView(req.params.businessId, read.profile?.commerce_settings)
+        .catch((err) => { logger.warn('Delivery settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       // What its gift cards still hold, read before card orders are turned off. The settings open without it.
       perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
         .catch((err) => { logger.warn('Open gift cards not read', { businessId: req.params.businessId, error: err.message }); return null; }) : null,
     ]);
-    res.json({ commerce_settings: note ? { ...view, gift_cards_note: note } : view });
+    res.json({ commerce_settings: { ...view, ...(own ? { delivery: own } : {}), ...(note ? { gift_cards_note: note } : {}) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings read error');
   }
@@ -391,10 +396,23 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
       await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
     }
-    res.json({ commerce_settings: await orderableItems.withCounts(req.params.businessId,
-      settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings })) });
+    const view = await orderableItems.withCounts(req.params.businessId, settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }));
+    res.json({ commerce_settings: req.body.delivery === undefined ? view : { ...view, delivery: await delivery.teamView(req.params.businessId, saved.stored) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings update error');
+  }
+});
+
+// "Try it on an order": what one example order would cost a customer and leave the shop, with delivery settings not saved yet.
+businessRouter.post('/:businessId/commerce-settings/delivery-example', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
+    const { fee_cents, free_from_cents, min_order_cents, with_offer } = req.body || {};
+    const perms = await permsOf(req);
+    res.json({ example: await delivery.example({ businessUserId: req.params.businessId, settings: { fee_cents, free_from_cents, min_order_cents },
+      withOffer: with_offer !== false, keeps: perms.finance || perms.refund }) });
+  } catch (err) {
+    sendError(res, err, 'Delivery example error');
   }
 });
 
