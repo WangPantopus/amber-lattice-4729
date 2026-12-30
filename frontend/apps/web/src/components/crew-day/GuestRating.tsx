@@ -55,7 +55,7 @@ export default function GuestRating({ visit, crewName, who, onVisit, onGone, onR
         <div className="mt-1 space-y-1">
           <p className="text-[0.9375rem] leading-6 text-app-text"><span aria-hidden>{'★'.repeat(mine.stars)}{'☆'.repeat(5 - mine.stars)}</span><span className="sr-only">{stars(mine.stars)}</span>{mine.changed && <span className="ml-2 text-sm text-app-text-secondary">Changed later</span>}</p>
           {mine.comment && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{mine.comment}”</p>}
-          <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{rating.can ? `${rating.text} ${rating.until_text ?? ''}` : rating.why} {rating.back_text}</p>
+          <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{rating.can ? rating.until_text : rating.why} {rating.back_text}</p>
           {offer && rating.report && <p role="status" className="text-sm leading-5 text-app-text-strong">Something not right? <button type="button" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline" onClick={onReport}>Report a problem</button></p>}
           <Problem>{problem}</Problem>
           <div className="-ml-3 flex flex-wrap">{rating.can && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => setOpen(true)}>Change it</button>}<button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => void run('gone', () => crewDays.takeRatingBack(visit.id, who), () => setOffer(false))}><Busy on={busy === 'gone'}>Take it back</Busy></button></div>
