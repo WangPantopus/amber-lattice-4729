@@ -58,6 +58,7 @@ struct CrewDayVisitView: View {
                 ScrollViewReader { proxy in
                     CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
                         .onChange(of: model.stepped) { showTop(proxy) }
+                        .onChange(of: model.moving.led) { withAnimation { proxy.scrollTo(CrewDayInstead.id, anchor: .top) } }
                         // The crew's report, or the payment, made it another page while it was open.
                         .onChange(of: Stage(visit)) { showTop(proxy) }
                 }
@@ -190,10 +191,9 @@ struct CrewDayVisitView: View {
             CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 7)
         }
         messages(visit).crewDaySection(.trailing, 8)
-        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(
-            .trailing,
-            8
-        ) }
+        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard {
+            CrewDayWhoSees(lines: visit.whoSees).crewDaySection(.trailing, 8)
+        }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
@@ -204,9 +204,11 @@ struct CrewDayVisitView: View {
         }
     }
 
-    /// While the price is worked out, or waits for a yes.
+    /// Other days it may take, and what is asked while the price is worked out or waits for a yes.
     @ViewBuilder
     private func asked(_ visit: CrewDayVisitDTO) -> some View {
+        // A home that needs another day reads them with its steps; one that has its day, further down.
+        if model.showsOtherDays { CrewDayInstead(visit: visit, model: model).crewDaySection(.leading, visit.visit.off ? 3 : 6) }
         if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
             CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
         }
@@ -214,10 +216,7 @@ struct CrewDayVisitView: View {
         // While one more is asked for, they stand with that question.
         if let photos, Self.takesPhotos(visit),
            !visit.asks.contains(where: { $0.offers("send_photo") }) {
-            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(
-                .leading,
-                4
-            )
+            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(.leading, 4)
         }
     }
 

@@ -32,6 +32,7 @@ final class CrewDayVisitModel {
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
     private(set) var stepped = 0
     let card = CrewDayCardFlow()
+    let moving = CrewDayMoving()
     /// The bank gave no clear answer to a yes. The server finishes it once: nobody is asked to pay again meanwhile.
     private(set) var isPaySettling = false
     /// The reservation opens by itself once, right after a price was asked for.
@@ -69,6 +70,8 @@ final class CrewDayVisitModel {
     }
 
     private func show(_ visit: CrewDayVisitDTO) {
+        // What was said about moving is over once the visit is on another day.
+        if let before = self.visit?.visit.date, before != visit.visit.date { moving.problem = nil }
         phase = .loaded(visit)
     }
 
@@ -190,6 +193,15 @@ final class CrewDayVisitModel {
         }
     }
 
+    /// One step of another file's: nothing else begins meanwhile.
+    func whileBusy(_ key: String, _ step: () async -> Void) async {
+        guard busy == nil, !card.isWorking else { return }
+        busy = key
+        (problem, failedAsk) = (nil, nil)
+        defer { busy = nil }
+        await step()
+    }
+
     /// Whether the charge may still happen: the server couldn't say, or its answer never came.
     private static func leavesOpen(_ error: any Error) -> Bool {
         switch error as? APIError {
@@ -233,12 +245,15 @@ final class CrewDayVisitModel {
         problem = card.problem
     }
 
-    private func readAgain() async {
+    /// Whether it could be read.
+    @discardableResult
+    func readAgain() async -> Bool {
         let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
         if let answer { show(answer.booking) }
+        return answer != nil
     }
 
-    private func took(_ visit: CrewDayVisitDTO, done: String?) {
+    func took(_ visit: CrewDayVisitDTO, done: String?) {
         show(visit)
         sheet = nil
         if let done { toast = ToastMessage(text: done, kind: .success) }

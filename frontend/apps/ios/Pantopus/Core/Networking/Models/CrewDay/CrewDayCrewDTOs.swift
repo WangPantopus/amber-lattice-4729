@@ -423,6 +423,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var walkUps: CrewDayWalkUpsDTO?
     @KeptPart var rain: Rain?
     @KeptPart var rainCheck: RainCheck?
+    @KeptPart var couldGo: CrewDayCouldGoDTO?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     @KeptPart var pilot: CrewDayPilotDTO?
     let can: Can
@@ -451,6 +452,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case assignedUserIds = "assigned_user_ids"
         case pastCustomers = "past_customers"
         case rainCheck = "rain_check"
+        case couldGo = "could_go"
         case paidRoutes = "paid_routes"
         case invitationsOpened = "invitations_opened"
         case addressNoteText = "address_note_text"
@@ -478,6 +480,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _walkUps = try container.decode(KeptPart<CrewDayWalkUpsDTO>.self, forKey: .walkUps)
         _rain = try container.decode(KeptPart<Rain>.self, forKey: .rain)
         _rainCheck = try container.decode(KeptPart<RainCheck>.self, forKey: .rainCheck)
+        _couldGo = try container.decode(KeptPart<CrewDayCouldGoDTO>.self, forKey: .couldGo)
         _paidRoutes = try container.decode(KeptPart<CrewDayPaidRoutesDTO>.self, forKey: .paidRoutes)
         _pilot = try container.decode(KeptPart<CrewDayPilotDTO>.self, forKey: .pilot)
         can = try container.decode(Can.self, forKey: .can)
