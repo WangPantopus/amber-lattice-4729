@@ -25,9 +25,16 @@ async function whereIs(businessId, locationId) {
   return (places.find((place) => place.id === locationId) || places[0])?.location || null;
 }
 
+/** The place of a shop that has just one: the search names a place only where there are several. Null when that isn't sure. */
+async function onlyPlace(businessId) {
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id').eq('business_user_id', businessId).eq('is_active', true).limit(2);
+  return !error && data?.length === 1 ? data[0].id : null;
+}
+
 /**
  * @param {{ businessId: string, itemId: string, locationId?: string|null, userId?: string|null }} ask  `userId`: who asks, so that nobody they blocked is named
- * @returns {Promise<object|null>}  one item as the search answers it (`distance_miles` from the shop), or null
+ * @returns {Promise<{ item: object, placeId: string|null }|null>}  one item as the search answers it (`distance_miles` from the shop), and the place of
+ *   its shop it was found at; null for none
  * @throws when it can't be read
  */
 async function elsewhere({ businessId, itemId, locationId = null, userId = null }) {
@@ -47,7 +54,8 @@ async function elsewhere({ businessId, itemId, locationId = null, userId = null 
     lat: from.latitude, lon: from.longitude, text: name, radiusMiles: WITHIN_MILES, kinds: PICKED_UP, orderableOnly: true, inStockOnly: true, withinDays: 7,
     pageSize: LOOKED_AT, exclude: new Set([...exclude, String(businessId)]),
   });
-  return items.find((one) => textRank(one, name) === 3 && one.ready_text && one.business.username) || null;
+  const found = items.find((one) => textRank(one, name) === 3 && one.ready_text && one.business.username);
+  return found ? { item: found, placeId: found.business.location?.id || await onlyPlace(found.business.id) } : null;
 }
 
 module.exports = { elsewhere };

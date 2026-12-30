@@ -67,6 +67,8 @@ function readMark(mark, { businessId, userId, locationId = null, now = Date.now(
   // A guest buys with no account: whose mark it was can't be known.
   if (!userId) return { outcome: 'unbound', channel };
   if (said.u !== personIn(key, userId)) return { outcome: 'other_person', channel };
+  // The other shop beside something sold out was named for one place of it: a mark that doesn't say which is worth nothing.
+  if (channel === 'elsewhere' && !said.l) return { outcome: 'place_unknown', channel };
   // A mark for one place says nothing about a sale at another, or about one whose place isn't known (a gift card has none).
   if (said.l && !locationId) return { outcome: 'place_unknown', channel };
   if (said.l && !same(said.l, locationId)) return { outcome: 'other_place', channel };
