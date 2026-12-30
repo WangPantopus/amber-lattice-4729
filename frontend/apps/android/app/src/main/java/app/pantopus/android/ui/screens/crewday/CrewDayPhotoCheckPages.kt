@@ -1,11 +1,5 @@
 package app.pantopus.android.ui.screens.crewday
 
-import android.graphics.Color
-import android.os.Build
-import android.view.View
-import android.view.ViewGroup
-import android.view.Window
-import android.view.WindowManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -46,8 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -90,9 +80,7 @@ internal fun CrewDayPhotoCheckHost(
             else -> check.later()
         }
     }
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(decorFitsSystemWindows = false)) {
-        val view = LocalView.current
-        SideEffect { (view.parent as? DialogWindowProvider)?.window?.fillScreen(view) }
+    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         if (covering == photo.path) {
             CrewDayCoverPage(check, photo, drawing) { covering = null }
         } else {
@@ -111,20 +99,6 @@ internal fun CrewDayPhotoCheckHost(
                 ::back,
             )
         }
-    }
-}
-
-/** The page stands behind the phone's own bars too, with dark signs on them. A dialog's window leaves them out by itself. */
-@Suppress("DEPRECATION") // The bars' colors, which phones from before Android 15 still take.
-private fun Window.fillScreen(view: View) {
-    setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-    addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attributes = attributes.apply { fitInsetsTypes = 0 }
-    statusBarColor = Color.TRANSPARENT
-    navigationBarColor = Color.TRANSPARENT
-    WindowCompat.getInsetsController(this, view).run {
-        isAppearanceLightStatusBars = true
-        isAppearanceLightNavigationBars = true
     }
 }
 
