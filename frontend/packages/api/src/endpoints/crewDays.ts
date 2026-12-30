@@ -561,6 +561,15 @@ export const adminPayouts = () => get<{ crews: AdminCrewDayPayouts[] }>(`${admin
 export const adminCrewPayouts = (businessId: string) => get<{ crew: AdminCrewDayPayouts }>(payoutsOf(businessId));
 export const adminPayoutReview = (businessId: string, data: { decision: string; why: string; next_review: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/review`, data);
 export const adminPayoutHold = (businessId: string, data: { on: boolean; why: string; next_review?: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/hold`, data);
+/** Who was given a home's address or gate note, tries by a second person, private links, and the route's people. Never what was given, and never who the second person was. */
+export interface AdminCrewDayPeople {
+  booking_id: string; case_no: string; note: string; reads: { at: string; at_text: string; who: string; what: string }[]; tries: { at: string; at_text: string; text: string }[];
+  links: { guest: boolean; can_turn_off: boolean; events: { at: string; at_text: string; text: string }[] }; team: { who: string; on: boolean; text: string }[];
+}
+export const adminPeople = (visitId: string) => get<AdminCrewDayPeople>(`${admin}/visits/${id(visitId)}/people`);
+export const adminLinksOff = (visitId: string, why: string) => post<AdminCrewDayPeople>(`${admin}/visits/${id(visitId)}/links/off`, { why });
+/** The same answer whether a visit uses this email or not. */
+export const adminLinkAgain = (email: string) => post<{ title: string; text: string }>(`${admin}/links/again`, { email });
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
