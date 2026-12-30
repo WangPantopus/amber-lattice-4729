@@ -269,6 +269,12 @@ enum CrewDayCrewEndpoints {
         }
     }
 
+    /// `POST /business/:businessId/worth`: whether the discount is worth it, for the form as it stands. Keeps nothing. Route
+    /// `backend/routes/crewDays.js:222`.
+    static func worth(businessId: String, _ body: CrewDayWorthItBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/business/\(businessId)/worth", body: body)
+    }
+
     // MARK: Offers and usual terms
 
     static func offer(toRequest id: String, _ body: CrewDayOfferBody) -> Endpoint {

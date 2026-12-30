@@ -49,7 +49,9 @@ There is no switch: once merged and released it is available, and it does nothin
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
    messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
    people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
-   time. A crew's calendar is used as hours, never whose job it was.
+   time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
+   gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
+   (`backend/services/crewDay/photoGone.js`).
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
