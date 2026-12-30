@@ -19,7 +19,8 @@ const logger = require('../utils/logger');
 
 const HOLDER = `${os.hostname()}-${process.pid}`;
 
-async function withJobLock(name, ttlSeconds, fn) {
+// Voluntary per-person work can require the lease. An unreadable lease then skips the work.
+async function withJobLock(name, ttlSeconds, fn, { required = false } = {}) {
   const holder = `${HOLDER}-${Date.now()}`;
   let locked = false;
   try {
@@ -31,6 +32,7 @@ async function withJobLock(name, ttlSeconds, fn) {
     }
     locked = true;
   } catch (error) {
+    if (required) return undefined;
     logger.warn(`[CRON] ${name}: lock unavailable, running without it`, { error: error.message });
   }
   let failure = null;
@@ -43,7 +45,7 @@ async function withJobLock(name, ttlSeconds, fn) {
     if (locked) {
       try {
         const { error } = await supabaseAdmin.rpc('release_job_lock', {
-          p_job_name: name, p_locked_by: holder, p_success: !failure, p_error: failure?.message ?? null,
+          p_job_name: name, p_locked_by: holder, p_success: !failure, p_error: required && failure ? 'failed' : failure?.message ?? null,
         });
         if (error) throw new Error(error.message);
       } catch (error) {

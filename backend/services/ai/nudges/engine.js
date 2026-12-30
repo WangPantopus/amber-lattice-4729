@@ -157,7 +157,8 @@ function normalize(params) {
   if (requested && target.kind !== 'follow_up') throw new TypeError('sendNudge: only follow-ups are requested');
   // Where the notification opens: the assistant's conversation, unless the caller names one of the apps' screens.
   const link = typeof params.link === 'string' && params.link.startsWith('pantopus://') ? params.link : null;
-  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link };
+  const stillRequested = requested && typeof params.stillRequested === 'function' ? params.stillRequested : null;
+  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link, stillRequested };
 }
 
 // ─── Checks ────────────────────────────────────────────────────────────────
@@ -238,6 +239,8 @@ async function check(nudge, { now = new Date() } = {}) {
   // The brief goes at the time they chose: only quiet hours of their own hold it.
   const window = await heldPushes.pushWindow(nudge.userId, { fallbackTz: DEFAULT_TIMEZONE, now, ownOnly: nudge.kind === 'brief' });
   const type = typeOf(nudge.kind);
+  // A stock check cannot be saved up for the end of quiet hours.
+  if (nudge.stillRequested && window.until) return { ok: false, reason: 'quiet' };
   // A requested nudge isn't held back by the cap, but its row counts toward it for later suggestions.
   if (!nudge.requested && (await sentToday(nudge.userId, type, window.timeZone)).length >= DAILY_CAP[type]) return { ok: false, reason: 'cap' };
   if (!(await subjectReadable(nudge.subject, nudge.userId))) return { ok: false, reason: 'unreadable' };
@@ -446,6 +449,8 @@ async function pausedSince(row) {
 async function heldPushDropped(row) {
   if (!(Date.parse(row.metadata?.expires_at) > Date.now())) return true;
   if (await pausedSince(row)) return true;
+  // Quiet hours could have begun during delivery. Never replay a time-sensitive order reminder.
+  if (row.metadata?.kind === 'follow_up' && row.link?.startsWith('pantopus://order/')) return true;
   // About the person's own data, a rule they turned on, or asked for by them (a follow-up): neither Suggestions
   // nor a mute drops it, only its expiry.
   if (row.type === MEMORY_REVIEW_TYPE || row.type === RULE_TYPE || row.metadata?.requested === true) return false;
@@ -529,6 +534,9 @@ async function deliver(nudge, { window }) {
     return { sent: false, reason };
   };
 
+  if (nudge.stillRequested && (!(await nudge.stillRequested().catch(() => false)) || nudge.expiresAt.getTime() <= Date.now())) {
+    return undo('stopped');
+  }
   const row = await notificationService.createNotification({
     id: notificationId,
     userId,
@@ -583,8 +591,12 @@ async function deliver(nudge, { window }) {
 
   let pushed = 'sent';
   try {
-    const { heldUntil } = await heldPushes.pushOrHold(row, { send: pushNudge, fallbackTz: window.timeZone, ownOnly: kind === 'brief' });
-    if (heldUntil) pushed = 'held';
+    if (nudge.stillRequested && (!(await nudge.stillRequested()) || nudge.expiresAt.getTime() <= Date.now())) {
+      pushed = 'dropped';
+    } else {
+      const { heldUntil } = await heldPushes.pushOrHold(row, { send: pushNudge, fallbackTz: window.timeZone, ownOnly: kind === 'brief' });
+      if (heldUntil) pushed = 'held';
+    }
   } catch (err) {
     // The row and the message stand; only the push is lost.
     logger.warn('nudge.push_failed', { userId, kind, error: err.message });

@@ -252,11 +252,16 @@ function seriesRow({ plan, next }, { now, state }) {
 function checkBackRow(item, { now, state }) {
   const at = inZone(item.due_at, now.zoneName);
   const when = dayAndTime(at, now);
+  const ends = item.subject?.type === 'order' && DateTime.fromISO(item.subject.ends_on, { zone: now.zoneName });
+  const repeat = ends?.isValid && [7, 14, 28].includes(item.subject.every_days);
+  const note = repeat
+    ? `Every ${item.subject.every_days} days through ${monthDay(ends, now)}. Nothing is ordered or paid for automatically.`
+    : 'You get one notification. Nobody else sees it.';
   return row({
     id: `follow_up:${item.id}`, kind: 'check_back', title: `Check back: ${clip(item.summary, 140)}`, at: item.due_at, line: capital(when),
-    sentence: sentence(`You asked Pantopus to look at this again: ${item.summary}`), next: `Next: ${when}`, note: 'You get one notification. Nobody else sees it.',
+    sentence: sentence(`You asked Pantopus to look at this again: ${item.summary}`), next: `Next: ${when}`, note,
     controls: [control('cancel_check_back', 'Cancel it', {
-      style: 'destructive', id: item.id, confirm: { title: 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
+      style: 'destructive', id: item.id, confirm: { title: repeat ? 'Stop all reminders for this order?' : 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
     })],
   }, { state, pausedLine: at < now ? `Paused. It was set for ${when}.` : PAUSED_ROW });
 }
