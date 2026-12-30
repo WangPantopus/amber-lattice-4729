@@ -255,49 +255,32 @@ final class InviteeBookingDraftStore {
     }
 }
 
-/// One-shot in-session relay for the D2 → C6 "Pick another time" hand-off.
-///
-/// The frozen router hands screens only `push`, so D2 cannot rewind the
-/// navigation path itself. Instead D2 signals here and dismisses; D1 sees the
-/// pending entry on re-appear and continues the unwind; the C6 slot picker
-/// consumes the entry and marks the conflicted slot as just-taken (Frame 6
-/// WARN toast + taken-row treatment) so the booker lands on the picker, not a
-/// dead-ended D1 whose route still carries the lost start time.
+/// The review signals before Back. Intake skips the stale form and the picker refreshes its times.
 @MainActor
 final class SlotTakenRelay {
     static let shared = SlotTakenRelay()
 
-    struct Entry {
-        let slug: String
-        let eventTypeSlug: String
-        let start: String
+    enum Reason {
+        case taken(String)
+        case refresh
     }
 
-    private var pending: Entry?
+    private var pending: (key: String, reason: Reason)?
 
     private init() {}
 
-    /// Record the conflicted slot for this booking flow (D2, on 409).
-    func signal(slug: String, eventTypeSlug: String, start: String) {
-        pending = Entry(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+    func signal(slug: String, eventTypeSlug: String, start: String, reason: Reason) {
+        pending = (InviteeBookingDraftStore.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start), reason)
     }
 
-    /// Whether an unwind is pending for this flow (D1, without consuming —
-    /// the picker below still needs the entry).
-    func hasPending(slug: String, eventTypeSlug: String) -> Bool {
-        matches(slug: slug, eventTypeSlug: eventTypeSlug)
+    func hasPending(slug: String, eventTypeSlug: String, start: String) -> Bool {
+        pending?.key == InviteeBookingDraftStore.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
     }
 
-    /// Consume the pending entry for this flow (C6), returning the taken start.
-    func consume(slug: String, eventTypeSlug: String) -> String? {
-        guard matches(slug: slug, eventTypeSlug: eventTypeSlug), let entry = pending else { return nil }
-        pending = nil
-        return entry.start
-    }
-
-    private func matches(slug: String, eventTypeSlug: String) -> Bool {
-        guard let pending else { return false }
-        return pending.slug == slug && pending.eventTypeSlug == eventTypeSlug
+    func consume(slug: String, eventTypeSlug: String, start: String?) -> Reason? {
+        guard let start, hasPending(slug: slug, eventTypeSlug: eventTypeSlug, start: start) else { return nil }
+        defer { pending = nil }
+        return pending?.reason
     }
 }
 

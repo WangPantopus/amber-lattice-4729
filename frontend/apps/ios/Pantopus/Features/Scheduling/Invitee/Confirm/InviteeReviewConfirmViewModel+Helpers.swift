@@ -45,3 +45,29 @@ extension InviteeReviewConfirmViewModel {
         return formatter.string(from: end)
     }
 }
+
+extension InviteeReviewConfirmViewModel {
+    /// Older servers can return an earlier booking for the same start but a different length.
+    func matchesReview(_ response: PublicBookingCreateResponse, event: PublicEventTypeView) -> Bool {
+        let booking = response.booking
+        guard !booking.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !response.manageToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              booking.status == "confirmed" || booking.status == "pending",
+              response.eventType.map({ $0.id == event.id }) ?? true, event.bookingDuration > 0,
+              let start = SchedulingTime.parseUTC(bookingStart),
+              booking.startAt.flatMap(SchedulingTime.parseUTC) == start,
+              let end = booking.endAt.flatMap(SchedulingTime.parseUTC) else { return false }
+        return end.timeIntervalSince(start) == TimeInterval(event.bookingDuration) * 60
+    }
+
+    func stopForReview(_ reason: State) {
+        state = reason
+        returnToPicker(.refresh)
+    }
+
+    /// Signal before the customer goes back, including when they use the system Back button.
+    func returnToPicker(_ reason: SlotTakenRelay.Reason) {
+        InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)
+        SlotTakenRelay.shared.signal(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart, reason: reason)
+    }
+}

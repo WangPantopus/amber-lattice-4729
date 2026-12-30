@@ -110,6 +110,7 @@ final class DiscoverySlotPickerViewModel {
     /// The times of whoever is picked; everyone's for anyone.
     private var offeredSlots: [SlotDTO] {
         guard let host else { return rangeSlots }
+        guard missingHost == nil else { return [] }
         return rangeSlots.filter { $0.hostIds?.contains(host.id) == true }
     }
 
@@ -145,7 +146,15 @@ final class DiscoverySlotPickerViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard !didLoad else {
+            if let reason = SlotTakenRelay.shared.consume(slug: slug, eventTypeSlug: eventTypeSlug, start: selectedSlotStart) {
+                selectedSlotStart = nil
+                rangeSlots = []
+                if case let .taken(start) = reason { markSlotTaken(start) }
+                await fetchRange(preserveDay: true)
+            }
+            return
+        }
         didLoad = true
         // Claim the link before the host read. Even a month change during that read needs its length.
         let asked = oneOffToken == nil ? BookingSlotAsk.take(slug: slug, eventTypeSlug: eventTypeSlug) : nil
@@ -219,7 +228,7 @@ final class DiscoverySlotPickerViewModel {
         await fetchRange()
     }
 
-    private func fetchRange() async {
+    private func fetchRange(preserveDay: Bool = false) async {
         guard phase != .expiredOpening else { return }
         fetchGeneration &+= 1
         let generation = fetchGeneration
@@ -275,7 +284,7 @@ final class DiscoverySlotPickerViewModel {
                     phase = .ready
                 }
             }
-            if phase == .ready { selectFirstAvailableDayIfNeeded() }
+            if phase == .ready, !preserveDay { selectFirstAvailableDayIfNeeded() }
         } catch {
             guard generation == fetchGeneration else { return }
             let words = (error as? SchedulingError).map { message(for: $0) }
@@ -295,10 +304,9 @@ extension DiscoverySlotPickerViewModel {
         selectFirstAvailableDayIfNeeded()
     }
 
-    /// Someone picked before who isn't offered any more makes way for anyone.
     private func offer(_ answer: [BookingHostDTO]?) {
         hosts = answer ?? []
-        if let host, !hosts.contains(host) { self.host = hosts.first { $0.id == host.id } }
+        if let host, let updated = hosts.first(where: { $0.id == host.id }) { self.host = updated }
     }
 
     func selectDate(_ date: Date) {
@@ -358,13 +366,6 @@ extension DiscoverySlotPickerViewModel {
     func markSlotTaken(_ slotStart: String) {
         takenSlotStart = slotStart
         selectedSlotStart = nil
-    }
-
-    /// Consume a pending D2 "Pick another time" hand-off for this flow (the
-    /// `SlotTakenRelay` seam) when the picker re-appears after the unwind.
-    func consumeSlotTakenSignal() {
-        guard let start = SlotTakenRelay.shared.consume(slug: slug, eventTypeSlug: eventTypeSlug) else { return }
-        markSlotTaken(start)
     }
 
     func changeMonth(_ delta: Int) async {

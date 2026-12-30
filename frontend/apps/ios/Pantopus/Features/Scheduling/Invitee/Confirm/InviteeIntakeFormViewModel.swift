@@ -411,7 +411,7 @@ final class InviteeIntakeFormViewModel {
     /// (D2 → D1 → C6). Checked on re-appear; the C6 picker consumes the relay
     /// entry, so this only peeks.
     var shouldUnwindForSlotTaken: Bool {
-        SlotTakenRelay.shared.hasPending(slug: slug, eventTypeSlug: eventTypeSlug)
+        SlotTakenRelay.shared.hasPending(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
     }
 
     /// Build the draft, stash it for D2, and push the review route.

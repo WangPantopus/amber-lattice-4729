@@ -23,6 +23,8 @@ final class InviteeReviewConfirmViewModel {
         case loading
         case ready
         case confirming
+        case checkOriginal
+        case providerChanged
         case error(message: String)
     }
 
@@ -267,10 +269,9 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Confirm
 
     func confirm() async {
-        guard state != .confirming, let event = eventType, !needsDetails else { return }
+        guard state == .ready, !slotTakenActive, let event = eventType, !needsDetails else { return }
         inlineBanner = nil
         asksAgain = false
-        slotTakenActive = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
         // Its payment is still going through: the booking's own page asks the server again; nothing is paid twice.
         if settles, let unpaidToken {
@@ -306,6 +307,7 @@ final class InviteeReviewConfirmViewModel {
                     signedIn: BookingPlace.isSignedIn
                 )
             )
+            guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
             if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
                 unpaidToken = response.manageToken
                 await pay(manageToken: response.manageToken, clientSecret: secret)
@@ -327,11 +329,16 @@ final class InviteeReviewConfirmViewModel {
             return
         }
         switch error {
+        case .conflict("BOOKING_CHANGED", _), .slotConflict("BOOKING_CHANGED", _, _), .decoding:
+            stopForReview(.checkOriginal)
+        case .unknown("HOST_NOT_OFFERED", _), .conflict("HOST_UNAVAILABLE", _):
+            stopForReview(.providerChanged)
         case let .slotConflict(_, message, alternatives):
             slotTakenAlternatives = alternatives
             slotTakenMessage = message
             slotTakenActive = true
-        case .transport, .decoding, .server:
+            returnToPicker(.taken(bookingStart))
+        case .transport, .server:
             heardNothing()
         case let .conflict(code, message):
             if code == "BOOKING_IN_PROGRESS" {
@@ -392,15 +399,6 @@ extension InviteeReviewConfirmViewModel {
         showSlotTakenSheet = true
     }
 
-    /// "Pick another time" from the slot-taken sheet. Records the conflicted
-    /// slot on the relay so the unwind continues past D1 back onto the C6
-    /// picker (which shows the Frame 6 taken treatment); the view follows this
-    /// with `dismiss()`.
-    func pickAnotherTime() {
-        showSlotTakenSheet = false
-        SlotTakenRelay.shared.signal(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
-    }
-
     /// A time row updates the review. Only the separate confirmation button can book it.
     func selectAlternative(_ alternative: SchedulingSlotAlternative) {
         guard showSlotTakenSheet, slotTakenActive, state == .ready, unpaidToken == nil, !settles,
@@ -428,18 +426,12 @@ extension InviteeReviewConfirmViewModel {
     }
 
     var slotTakenTitle: String {
-        BookingPlace.isSignedIn ? "This time was just taken" : "This time isn't free any more"
+        "This time isn’t available anymore"
     }
 
-    /// The slot-taken banner body, interpolating the just-taken time when known
-    /// (JSX: "Someone booked Wed, Jun 17 at 9:30 AM before you finished…").
     var slotTakenBannerBody: String {
-        // Signed out, the app can't know whose booking took it; the server says what to do.
-        if !BookingPlace.isSignedIn, let slotTakenMessage { return slotTakenMessage }
-        if let when = slotTakenLabel {
-            return "Someone booked \(when) before you finished. Nothing was charged."
-        }
-        return "Someone booked it before you finished. Nothing was charged."
+        if BookingPlace.isSignedIn { return "This attempt didn’t book or charge you. Choose another time." }
+        return slotTakenMessage ?? "If you just booked this time, check your email before choosing another."
     }
 }
 

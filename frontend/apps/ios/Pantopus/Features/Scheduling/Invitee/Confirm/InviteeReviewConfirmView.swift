@@ -45,8 +45,35 @@ struct InviteeReviewConfirmView: View {
             loadingScroll
         case .ready, .confirming:
             reviewScroll
+        case .checkOriginal, .providerChanged:
+            recovery
         case let .error(message):
             errorState(message)
+        }
+    }
+
+    private var recovery: some View {
+        let check = viewModel.state == .checkOriginal
+        let bookings = check && BookingPlace.isSignedIn
+        let original = bookings
+            ? "Check My bookings before trying again. We couldn’t verify this appointment."
+            : "Check your confirmation email before trying again. We couldn’t verify this appointment."
+        return ScrollView {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: check ? "Check your original booking" : "This provider is no longer available",
+                message: check ? original : "Review who’s available and choose a time again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        }
+        .safeAreaInset(edge: .bottom) {
+            ConfirmFooter {
+                ConfirmPrimaryButton(label: bookings ? "My bookings" : "Back to available times", accent: viewModel.accent) {
+                    if bookings { viewModel.push(.customerMyBookings) } else { dismiss() }
+                }
+            }
         }
     }
 
@@ -54,6 +81,8 @@ struct InviteeReviewConfirmView: View {
         ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
             if viewModel.state == .confirming {
                 ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
+            } else if viewModel.slotTakenActive {
+                ConfirmPrimaryButton(label: "See other times", accent: viewModel.accent) { viewModel.presentSlotTaken() }
             } else {
                 ConfirmPrimaryButton(
                     label: viewModel.ctaLabel,
@@ -264,9 +293,7 @@ struct InviteeReviewConfirmView: View {
             accent: viewModel.accent,
             onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: {
-                // Signal the relay, then start the D2 → D1 → C6 unwind; D1
-                // continues it and the picker consumes the taken slot.
-                viewModel.pickAnotherTime()
+                viewModel.showSlotTakenSheet = false
                 dismiss()
             }
         )
