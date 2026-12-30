@@ -111,7 +111,7 @@ struct CrewDayVisitView: View {
     private func dock(_ actions: [CrewDayActionDTO]) -> some View {
         CrewDayDock {
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-            anotherCard
+            CrewDayExtraCardButton(model: model)
             if model.unsure == nil, let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
                 CrewDayPayWords(pay: pay)
             }
@@ -134,16 +134,6 @@ struct CrewDayVisitView: View {
                 .accessibilityIdentifier("crewDay.action.report")
         } else {
             CrewDayActionButton(action: action, busy: model.busy, perform: perform)
-        }
-    }
-
-    @ViewBuilder private var anotherCard: some View {
-        if model.extraNeedsCard, model.unsure == nil, let extra = model.visit?.extra {
-            GhostButton(
-                title: "Try another card for \(CrewDayMoney.text(extra.additionalCents ?? extra.amountCents))",
-                isLoading: model.card.isWorking
-            ) { await model.approveExtraWithAnotherCard() }
-                .accessibilityIdentifier("crewDay.extra.card")
         }
     }
 
@@ -407,7 +397,7 @@ extension CrewDayVisitView {
         VStack(spacing: Spacing.s3) {
             if model.sheet == nil, saysProblemInSteps(visit) {
                 CrewDayProblemNote(text: model.problem)
-                anotherCard
+                CrewDayExtraCardButton(model: model)
             }
             if visit.day.card != nil, visit.day.canShare {
                 VStack(spacing: 6) {

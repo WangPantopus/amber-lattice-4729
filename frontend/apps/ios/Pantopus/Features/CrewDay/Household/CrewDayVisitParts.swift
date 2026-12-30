@@ -222,3 +222,18 @@ struct CrewDayShareButton: View {
         return URL(string: offer.shareUrl).map { [words, $0] } ?? [words]
     }
 }
+
+/// The card said no to the extra alone: another one can be tried for it.
+struct CrewDayExtraCardButton: View {
+    let model: CrewDayVisitModel
+
+    var body: some View {
+        if model.extraNeedsCard, model.unsure == nil, let extra = model.visit?.extra {
+            GhostButton(
+                title: "Try another card for \(CrewDayMoney.text(extra.additionalCents ?? extra.amountCents))",
+                isLoading: model.card.isWorking
+            ) { await model.approveExtraWithAnotherCard() }
+                .accessibilityIdentifier("crewDay.extra.card")
+        }
+    }
+}
