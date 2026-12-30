@@ -181,10 +181,16 @@ final class DeliverySettingsModel {
         }
     }
 
-    /// The page was left: nothing typed there is held any more.
+    /// The page comes up with what is saved now, not with what it showed the last time.
+    func willOpen() {
+        state = .loading
+    }
+
+    /// The page was left: nothing typed there is held any more. It keeps its looks while it slides away.
     func leave() {
         reads += 1
-        state = .loading
+        problems = []
+        if let saved { draft = DeliverySettingsDraft(saved) }
     }
 
     private static let unread = "We couldn\u{2019}t load your delivery settings."

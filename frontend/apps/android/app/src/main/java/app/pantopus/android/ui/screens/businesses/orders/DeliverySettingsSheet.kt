@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -94,6 +96,11 @@ internal fun DeliverySettingsSheet(
 ) {
     val palette = commercePalette
     var asksToClose by rememberSaveable { mutableStateOf(false) }
+    // On a phone held sideways the keyboard takes the room a pinned foot would leave: there it is the page's own end.
+    val low = LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
+    val view = LocalView.current
+    LaunchedEffect(ui.refusals) { ui.problems.firstOrNull()?.let { view.announceForAccessibility(it.text) } }
+    LaunchedEffect(ui.done) { ui.done?.let { view.announceForAccessibility(it) } }
     val leave = { if (ui.changed) asksToClose = true else viewModel.close() }
     val sheet =
         rememberWaitingSheet(
@@ -113,6 +120,7 @@ internal fun DeliverySettingsSheet(
                 modifier =
                     Modifier
                         .weight(1f)
+                        .then(if (low || !ui.ready) Modifier.navigationBarsPadding() else Modifier)
                         .verticalScroll(rememberScrollState())
                         .padding(Spacing.s4),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s4),
@@ -122,6 +130,7 @@ internal fun DeliverySettingsSheet(
                         DeliverySettingsForm(ui, viewModel)
                         DeliveryExampleCard(ui, viewModel)
                         WhatCounts()
+                        if (low) Foot(ui, viewModel::save)
                     }
                     ui.failed != null -> Failed(ui.failed, viewModel::open)
                     else ->
@@ -130,7 +139,10 @@ internal fun DeliverySettingsSheet(
                         }
                 }
             }
-            if (ui.ready) Foot(ui, viewModel::save)
+            if (ui.ready && !low) {
+                HorizontalDivider(color = palette.border)
+                Foot(ui, viewModel::save, Modifier.background(palette.surface).navigationBarsPadding().padding(FOOT))
+            }
         }
     }
     if (asksToClose) {
@@ -193,34 +205,24 @@ private fun Failed(
     }
 }
 
-/** What it counts for and Save, always in reach; and what became of the last Save, read out. */
+/** What it counts for, what became of the last Save, and Save. */
 @Composable
 private fun Foot(
     ui: DeliverySettingsUi,
     onSave: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = commercePalette
-    val view = LocalView.current
-    val problem = ui.barProblem
-    LaunchedEffect(ui.refusals) { ui.problems.firstOrNull()?.let { view.announceForAccessibility(it.text) } }
-    LaunchedEffect(ui.done) { ui.done?.let { view.announceForAccessibility(it) } }
-    HorizontalDivider(color = palette.border)
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(palette.surface)
-                .navigationBarsPadding()
-                .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        problem?.let {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        ui.barProblem?.let {
             Text(it, color = palette.down, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.testTag("deliverySettings.problem"))
         }
         Text(
             when {
                 !ui.canEdit -> "Your role can see these. Ask the owner or an admin to change them."
                 ui.done != null -> ui.done
+                // The seal counts at once, also for orders that haven't left.
+                ui.knowsSeal -> "Except for the seal, changes count for new orders only."
                 else -> "Changes count for new orders only."
             },
             color = if (ui.done != null) palette.up else palette.textSecondary,
@@ -292,3 +294,5 @@ internal fun SettingSmall(
 ) = Text(text, color = commercePalette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = modifier)
 
 private const val PAGE_HEIGHT = 0.96f
+private const val LOW_SCREEN_DP = 480
+private val FOOT = PaddingValues(horizontal = Spacing.s4, vertical = Spacing.s3)

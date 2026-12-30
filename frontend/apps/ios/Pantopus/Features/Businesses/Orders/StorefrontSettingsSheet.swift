@@ -104,7 +104,8 @@ struct StorefrontSettingsSheet: View {
             .onChange(of: showsDelivery) { _, isShown in if !isShown { delivery.leave() } }
             .task { await delivery.look() }
         }
-        .keepsTypedWords(!isUntouched || delivery.hasChanges, isBusy: isSaving || delivery.isSaving)
+        // The delivery page asks before it drops something: a phone's swipe down, which asks nothing, waits for that.
+        .keepsTypedWords(!isUntouched, isBusy: isSaving || delivery.isSaving || delivery.hasChanges)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
         // Cancel drops a change without asking, so Esc is Cancel only while everything is as it was.
@@ -191,7 +192,10 @@ struct StorefrontSettingsSheet: View {
         if let carSide {
             CarSideSection(side: Binding(get: { carSide }, set: { self.carSide = $0 }), canEdit: settings.canEdit)
         }
-        DeliverySettingsRow(model: delivery) { showsDelivery = true }
+        DeliverySettingsRow(model: delivery) {
+            delivery.willOpen()
+            showsDelivery = true
+        }
     }
 
     private var salesTax: some View {

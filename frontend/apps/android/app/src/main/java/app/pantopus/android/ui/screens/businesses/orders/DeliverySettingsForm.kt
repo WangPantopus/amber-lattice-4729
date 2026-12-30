@@ -25,17 +25,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +46,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.DeliveryHoursDto
+import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberTyped
 import app.pantopus.android.ui.screens.orders.CommerceCard
@@ -75,6 +72,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import java.time.LocalTime
 import java.util.Locale
 
 /** How long before its time an order has to be in, in minutes: an hour to a week. */
@@ -182,12 +180,17 @@ internal fun SettingSwitch(
 
 // ---- the boxes ----
 
-/** Two beside each other, as drawn. */
+/** Two beside each other, as drawn; one under the other in large text, where half a phone breaks their words. */
 @Composable
 private fun Beside(
     first: @Composable () -> Unit,
     second: @Composable () -> Unit,
 ) {
+    if (LocalDensity.current.fontScale > STACK_TEXT) {
+        first()
+        second()
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.weight(1f)) { first() }
         Box(Modifier.weight(1f)) { second() }
@@ -289,7 +292,7 @@ private fun Days(
     viewModel: DeliverySettingsViewModel,
 ) {
     val words = deliveryDaysWords(ui.form.times)
-    Labelled("Days", ui.said(DeliveryField.Times).takeUnless { ui.daysOpen }, DeliveryField.Times) {
+    Labelled("Days", ui.said(DeliveryField.Times), DeliveryField.Times, Modifier.comesUp(ui, DeliveryField.Times)) {
         Chosen(
             "Days",
             words ?: "Choose days",
@@ -473,7 +476,6 @@ private fun DeliveryDays(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .comesUp(ui, DeliveryField.Times)
                 .border(1.dp, palette.border, RoundedCornerShape(Radii.lg))
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s1)
                 .testTag("deliverySettings.week"),
@@ -483,7 +485,6 @@ private fun DeliveryDays(
             SettingSwitch(name, on = hours != null, enabled = enabled, tag = "deliverySettings.day.$day") { viewModel.setDay(day, it) }
             hours?.let { Hours(name, it, enabled, viewModel::setHours) }
         }
-        ui.said(DeliveryField.Times)?.let { Problem(it, DeliveryField.Times) }
     }
 }
 
@@ -499,16 +500,17 @@ private fun Hours(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        Box(Modifier.weight(1f)) { TimeBox("$name, from", hours.from, enabled) { onChange(hours.copy(from = it)) } }
+        val tag = "deliverySettings.day.${hours.day}"
+        Box(Modifier.weight(1f)) { TimeBox("$name, from", "$tag.from", hours.from, enabled) { onChange(hours.copy(from = it)) } }
         Text("to", color = commercePalette.textSecondary, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics {})
-        Box(Modifier.weight(1f)) { TimeBox("$name, until", hours.to, enabled) { onChange(hours.copy(to = it)) } }
+        Box(Modifier.weight(1f)) { TimeBox("$name, until", "$tag.until", hours.to, enabled) { onChange(hours.copy(to = it)) } }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeBox(
     label: String,
+    tag: String,
     time: String,
     enabled: Boolean,
     onChange: (String) -> Unit,
@@ -517,24 +519,19 @@ private fun TimeBox(
     Chosen(
         label,
         deliveryClock(time),
-        tag = "deliverySettings.time.$label",
+        tag = tag,
         icon = PantopusIcon.Clock,
         enabled = enabled,
         onClick = { open = true },
     )
     if (!open) return
-    val state = rememberTimePickerState(hourOf(time), time.takeLast(2).toIntOrNull() ?: 0, is24Hour = false)
-    AlertDialog(
-        onDismissRequest = { open = false },
-        confirmButton = {
-            TextButton(onClick = {
-                onChange(String.format(Locale.US, "%02d:%02d", state.hour, state.minute))
-                open = false
-            }) { Text("OK") }
+    TimeOnlyPickerDialog(
+        initial = LocalTime.of(hourOf(time), time.takeLast(2).toIntOrNull() ?: 0),
+        onSelect = {
+            onChange(String.format(Locale.US, "%02d:%02d", it.hour, it.minute))
+            open = false
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
-        title = { Text(label) },
-        text = { TimePicker(state) },
+        onDismiss = { open = false },
     )
 }
 
@@ -620,3 +617,4 @@ private fun Modifier.comesUp(
 }
 
 private const val CENTS = 100
+private const val STACK_TEXT = 1.3f

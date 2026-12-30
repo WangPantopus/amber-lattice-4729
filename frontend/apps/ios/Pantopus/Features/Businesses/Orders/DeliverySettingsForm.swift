@@ -102,7 +102,7 @@ struct DeliverySettingsForm: View {
     }
 
     private var days: some View {
-        labelled(.times, "Days", showsProblem: !model.showsDays) {
+        labelled(.times, "Days") {
             let words = DeliverySettingsWords.days(model.draft.times)
             Button { model.showsDays.toggle() } label: {
                 chosen(words, or: "Choose days", icon: model.showsDays ? .chevronUp : .chevronDown)
@@ -157,7 +157,6 @@ struct DeliverySettingsForm: View {
     private func labelled(
         _ field: DeliverySettingsField,
         _ label: String,
-        showsProblem: Bool = true,
         @ViewBuilder content: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -166,7 +165,7 @@ struct DeliverySettingsForm: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityHidden(true)
             content()
-            if showsProblem { problem(field) }
+            problem(field)
         }
         .id(field)
     }
@@ -329,6 +328,7 @@ private extension DeliverySettingsForm {
 @MainActor
 private struct DeliveryDaysEditor: View {
     let model: DeliverySettingsModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -340,24 +340,21 @@ private struct DeliveryDaysEditor: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("deliverySettings.day.\(day.day)")
                 if hours(day.day) != nil {
-                    HStack(spacing: Spacing.s2) {
+                    // Under each other at the largest text sizes, where the two are wider than a phone.
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+                        : AnyLayout(HStackLayout(spacing: Spacing.s2))
+                    layout {
                         picker(day, \.from, "from")
                         Text("to")
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .accessibilityHidden(true)
                         picker(day, \.to, "until")
-                        Spacer(minLength: Spacing.s0)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, Spacing.s2)
                 }
-            }
-            if let words = model.said(.times) {
-                Text(words)
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("deliverySettings.times.problem")
             }
         }
         .disabled(!model.canEdit)

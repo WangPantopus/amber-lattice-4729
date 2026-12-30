@@ -146,6 +146,9 @@ struct BroughtItemsSheet: View {
         .task { await model.load() }
         // On a big screen a tap beside it would drop what is ticked: Cancel does that.
         .keepsTypedWords(!model.changed.isEmpty, isBusy: model.isSaving)
+        .onChange(of: model.error) { _, words in
+            if let words { AccessibilityNotification.Announcement(words).post() }
+        }
         .accessibilityIdentifier("broughtItems")
         .closesOnEscape("Cancel", enabled: model.changed.isEmpty && !model.isSaving) { dismiss() }
         .presentationSizingPageOnIPad()

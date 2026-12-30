@@ -36,6 +36,7 @@ final class DeliveryExampleModel {
         guard var ask else { return }
         ask.withOffer = withOffer
         isSettling = true
+        problem = nil
         do {
             if told != nil { try await Task.sleep(for: .milliseconds(250)) }
             let answer: DeliveryExampleResponse = try await StorefrontAPI.send(
@@ -43,7 +44,6 @@ final class DeliveryExampleModel {
             )
             guard !Task.isCancelled else { return }
             told = answer.example
-            problem = nil
         } catch {
             guard !Task.isCancelled, !(error is CancellationError) else { return }
             let fallback = "The example didn\u{2019}t load."

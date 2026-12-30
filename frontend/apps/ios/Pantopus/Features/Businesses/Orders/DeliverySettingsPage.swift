@@ -49,8 +49,10 @@ struct DeliverySettingsPage: View {
     @State private var example: DeliveryExampleModel
     @State private var asksToDiscard = false
     @State private var choosesItems = false
-    /// The page's width, for the bar at its foot.
+    /// The page's width, for the margins of the bar at its foot.
     @State private var width: CGFloat = 0
+    /// The answers and the example stand beside each other: so do what Save counts for, and Save.
+    @State private var isWide = false
     @FocusState private var focus: DeliverySettingsField?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
@@ -89,6 +91,9 @@ struct DeliverySettingsPage: View {
                 }
             }
             .overlay(alignment: .top) { toast }
+            .onChange(of: model.toast) { _, toast in
+                if let toast { AccessibilityNotification.Announcement(toast.text).post() }
+            }
             .sendsOnCommandReturn("Save", enabled: model.state == .loaded && model.canEdit, isSending: model.isSaving) { save() }
             .task { await model.open() }
     }
@@ -112,7 +117,7 @@ struct DeliverySettingsPage: View {
         switch model.state {
         case .loading:
             ScrollView {
-                WideColumns {
+                DeliverySettingsSides(isSplit: $isWide) {
                     Shimmer(height: 420, cornerRadius: Radii.xl)
                         .placeColumn(.leading, order: 0)
                     Shimmer(height: 320, cornerRadius: Radii.xl)
@@ -141,7 +146,7 @@ struct DeliverySettingsPage: View {
 
     private var loaded: some View {
         ScrollView {
-            WideColumns {
+            DeliverySettingsSides(isSplit: $isWide) {
                 DeliverySettingsForm(model: model, focus: $focus) { choosesItems = true }
                     .placeColumn(.leading, order: 0)
                 DeliveryExampleCard(
@@ -158,6 +163,11 @@ struct DeliverySettingsPage: View {
             }
             .padding(.vertical, Spacing.s4)
             .wideColumnsMargins()
+            if typeSize.isAccessibilitySize {
+                footWords
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.bottom, Spacing.s4)
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: focus) { old, _ in
@@ -169,30 +179,18 @@ struct DeliverySettingsPage: View {
 
     // MARK: - The foot of the page
 
-    private var isWide: Bool {
-        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
-    }
-
-    /// What it counts for, and Save: under each other, or each under its own column.
+    /// What it counts for, and Save: under each other, or each under its own column. At the largest text sizes the words are the
+    /// page's own last lines, or they and Save would leave no room for it.
     private var bar: some View {
         let layout = isWide
             ? AnyLayout(HStackLayout(spacing: WideLayout.gap))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
         return layout {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                if let problem = barProblem {
-                    Text(problem)
-                        .foregroundStyle(Theme.Color.error)
-                        .accessibilityIdentifier("deliverySettings.problem")
-                }
-                Text(model.canEdit
-                    ? "Changes count for new orders only."
-                    : "Your role can see these. Ask the owner or an admin to change them.")
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+            if !typeSize.isAccessibilitySize {
+                footWords
+            } else if let problem = model.problems.first(where: { $0.field == .save }) {
+                refusal(problem.text)
             }
-            .scaledFont(13)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
             if model.canEdit {
                 PantopusButton(title: "Save", kind: .business, isLoading: model.isSaving) { await model.save() }
                     .accessibilityIdentifier("deliverySettings.save")
@@ -205,6 +203,33 @@ struct DeliverySettingsPage: View {
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+    }
+
+    private var footWords: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            if let problem = barProblem { refusal(problem) }
+            Text(counts)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .scaledFont(13)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func refusal(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.error)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("deliverySettings.problem")
+    }
+
+    /// The seal counts at once, also for orders that haven't left.
+    private var counts: String {
+        guard model.canEdit else { return "Your role can see these. Ask the owner or an admin to change them." }
+        return model.saved?.knowsSeal == true
+            ? "Except for the seal, changes count for new orders only."
+            : "Changes count for new orders only."
     }
 
     private var barProblem: String? {
@@ -227,6 +252,28 @@ struct DeliverySettingsPage: View {
             focus = types ? first.field : nil
             AccessibilityNotification.Announcement(first.text).post()
         }
+    }
+}
+
+/// The answers on one side, the example on the other. In a sheet a side is narrower than a page's column: the open Duo's sheet
+/// holds a small phone's line on each side of its fold, an iPad mini's a little more. Upright the Duo has one column, as drawn.
+private struct DeliverySettingsSides<Content: View>: View {
+    @Binding var isSplit: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
+    var body: some View {
+        let allowed = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+        let narrowest: CGFloat = hinge == nil ? 320 : 288
+        let split = allowed && PlaceColumnsSplit(width: width, hinge: hinge, gap: WideLayout.gap, minimumColumn: narrowest) != nil
+        PlaceColumnsLayout(splits: allowed, hinge: hinge, gap: WideLayout.gap, minimumColumn: narrowest) { content() }
+            .modifier(PlaceSectionsReadTogether())
+            .environment(\.placeColumnsSplit, split)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($hinge)
+            .onChange(of: split, initial: true) { _, now in isSplit = now }
     }
 }
 
