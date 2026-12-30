@@ -91,6 +91,13 @@ data class CrewDayNextRouteDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
 )
 
+/** By how a day goes ahead: whoever books, or only with enough homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayHoldTextsDto(
+    val guaranteed: String? = null,
+    val conditional: String? = null,
+)
+
 /** `GET /api/crew-days/business/:id`. */
 @JsonClass(generateAdapter = true)
 data class CrewDayListDto(
@@ -104,6 +111,8 @@ data class CrewDayListDto(
     val requests: List<CrewDayRequestDto> = emptyList(),
     /** With no street waiting: how one gets here. */
     @Json(name = "requests_note") val requestsNote: String? = null,
+    /** For the form, when the homes' cards are held; null from an older server, and for who may not set up a day. */
+    @Json(name = "hold_texts") val holdTexts: CrewDayHoldTextsDto? = null,
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
