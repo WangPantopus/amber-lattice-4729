@@ -51,4 +51,4 @@ function forNew(day, rows, now = Date.now()) {
 }
 const isFull = (day, rows, now = Date.now()) => reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
 
-module.exports = { lastTime, before, goesAhead, standing, forNew, isFull, NEIGHBORS };
+module.exports = { lastTime, before, reservedAt, goesAhead, standing, forNew, isFull, NEIGHBORS };

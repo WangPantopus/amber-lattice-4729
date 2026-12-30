@@ -151,7 +151,7 @@ async function invitation(code, user = null) {
     viewer = { role: crew ? 'crew' : mine.length ? 'household' : 'none', booking_id: mine[0]?.id || null, booking_ids: mine.map((b) => b.id) };
   }
   const [title, body] = CLOSED_WORDS[status] || [];
-  const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day) });
+  const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day), rows });
   return {
     // When a minimum was reached is a sign of the last home that came: said at the fixed times too.
     ...offer(day, both.seen), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: standingForNew(day, rows),
@@ -499,7 +499,7 @@ async function crewDay(dayId, userId) {
   const paid = pilot.within(routes, 'crew', day);
   const taken = committedIn(rows);
   const walk = await walkUp.look(day);
-  const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney });
+  const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
   return {
     ...offer(day), ...dayCard(day, rows), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
     // Pantopus called this day off: there is nothing left to share, change or call off.

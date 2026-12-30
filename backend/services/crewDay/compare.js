@@ -24,6 +24,7 @@ const { schedulingOn } = require('../scheduling/schedulingShared');
 const rules = require('./rules');
 const store = require('./store');
 const publicly = require('./publicly');
+const worthIt = require('./worthIt');
 
 const { CrewDayError } = rules;
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -38,13 +39,16 @@ const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message,
 
 /** From the form: what a price option carries of the comparison. `before`: the stored option of the same id. Left out, what was confirmed stays. */
 function kept(raw, before, field) {
+  return { ...worthIt.tripOf(raw, before, field.replace('same_work', 'trip')), ...wordOf(raw, before, field) };
+}
+function wordOf(raw, before, field) {
   if (!raw?.usual_item_id) return {};
   const itemId = String(raw.usual_item_id);
   if (raw.same_work === undefined) return before?.same && before.usual_item_id === itemId ? { same: before.same } : {};
   if (raw.same_work === null) return {};
   const { price_cents: price, tax } = raw.same_work;
   if (!Number.isInteger(price) || !TAXES.includes(tax)) throw invalid('Say whether sales tax is in your catalog price.', field);
-  return { same_work: { price_cents: price, tax } };
+  return { same_work: { price_cents: price, tax }, ...(before?.same ? { was: before.same } : {}) };
 }
 
 /** Everything the crew looked at when it said "the same work". The database keeps an object's keys in an order of its own. */
@@ -70,23 +74,46 @@ const isPublished = (item, businessUserId) => Boolean(item) && item.kind === 'se
  * day, a form or an offer as one; a template has none and keeps no confirmation). No price is stored: it is read anew. Only a
  * request that carries `same_work` can be refused: opening a day never fails on a catalog price that moved.
  */
-async function withUsualPrices(businessUserId, options, day = null) {
+async function withUsualPrices(businessUserId, options, day = null, rows = []) {
   const ids = [...new Set(options.map((o) => o.usual_item_id).filter(Boolean))];
   if (ids.some((id) => !UUID.test(id))) throw invalid('Pick the usual price from your catalog.', 'price_options');
-  const items = await itemsOf(ids);
-  return options.map(({ usual_price_cents: _old, same_work: said, ...option }, i) => {
+  const items = await known(ids);
+  const reserved = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  const now = new Date().toISOString();
+  const out = [];
+  for (const [i, { usual_price_cents: _old, same_work: said, was, ...option }] of options.entries()) {
+    // eslint-disable-next-line no-await-in-loop -- at most six prices
+    out.push(await stamped(i, option, said, was));
+  }
+  return out;
+
+  /** `was`: what stood confirmed before this word. */
+  async function stamped(i, option, said, was) {
     const item = items.get(option.usual_item_id);
     if (!item || String(item.business_user_id) !== String(businessUserId) || item.kind !== 'service') {
       const { usual_item_id: _gone, same: _same, ...plain } = option;
       return plain;
     }
-    if (!said || !day) return option;
-    const field = `price_options.${i}.same_work`;
-    if (!isPublished(item, businessUserId) || !isFixed(item)) throw invalid('Only a published service with one fixed price can be compared.', field);
-    if (item.price_cents !== said.price_cents) throw invalid(`Your catalog price is ${m(item.price_cents)} now. Open this page again and look at it once more.`, field);
-    if (said.tax === 'none' && day.tax_rate_bp > 0) throw invalid('Say whether sales tax is in your catalog price.', field);
-    return { ...option, same: { mark: markOf(option, day, item), tax: said.tax, at: new Date().toISOString() } };
-  });
+    const whole = day && { ...day, business_user_id: businessUserId };
+    if (said && day) {
+      const field = `price_options.${i}.same_work`;
+      if (!isPublished(item, businessUserId) || !isFixed(item)) throw invalid('Only a published service with one fixed price can be compared.', field);
+      if (item.price_cents !== said.price_cents) throw invalid(`Your catalog price is ${m(item.price_cents)} now. Open this page again and look at it once more.`, field);
+      if (said.tax === 'none' && day.tax_rate_bp > 0) throw invalid('Say whether sales tax is in your catalog price.', field);
+      const worth = await worthIt.standingOf(whole, option, alone(item, said.tax, day), reserved);
+      // What homes read no saving for comes back at one of the fixed times.
+      const back = was && worthIt.paused(whole, was, rows) ? { back_from: now } : {};
+      return { ...option, same: { mark: markOf(option, day, item), tax: said.tax, at: now, worth, ...back } };
+    }
+    const { same } = option;
+    // An edit of its minutes, places or minimum can turn it round for the crew.
+    if (!same || !day || !same.worth || same.mark !== markOf(option, day, item)) return option;
+    const worth = await worthIt.standingOf(whole, option, alone(item, same.tax, day), reserved);
+    if (worth.verdict === 'worse' && same.worth.verdict !== 'worse') return { ...option, same: { ...same, look_from: same.look_from || now } };
+    if (!same.look_from) return option;
+    const { look_from: _look, ...clear } = same;
+    return { ...option, same: { ...clear, ...(worthIt.paused(whole, same, rows) ? { back_from: now } : {}) } };
+  }
 }
 
 // ── Both totals ────────────────────────────────────────────────
@@ -101,7 +128,7 @@ function alone(item, tax, day) {
 }
 
 /** Where the comparison of one price stands: { state, item, cents, with_tax }, or null when the crew picked no catalog service. */
-function stateOf(option, day, items) {
+function stateOf(option, day, items, rows = []) {
   if (option.needs_look || !option.price_cents || !option.usual_item_id) return null;
   const item = items.get(String(option.usual_item_id));
   if (!isPublished(item, day.business_user_id)) return { state: 'gone' };
@@ -112,7 +139,8 @@ function stateOf(option, day, items) {
   if (!option.same) return { state: 'confirm', item };
   if (option.same.mark !== markOf(option, day, item)) return { state: 'changed', item };
   const total = alone(item, option.same.tax, day);
-  return { state: total.cents > option.price_cents ? 'shown' : 'not_lower', item, tax: option.same.tax, ...total };
+  if (total.cents <= option.price_cents) return { state: 'not_lower', item, tax: option.same.tax, ...total };
+  return { state: worthIt.looks(day, option.same, rows) ? 'look' : 'shown', paused: worthIt.paused(day, option.same, rows), verdict: option.same.worth?.verdict || 'unknown', item, tax: option.same.tax, ...total };
 }
 
 /** Which of these services can be booked online now. Asked apart, because `attachBooking` answers none when it couldn't read. */
@@ -123,21 +151,26 @@ async function openOnline(ids) {
   return new Set((data || []).filter((link) => link.visibility === 'public' && link.page?.is_live && !link.page.is_paused).map((link) => String(link.catalog_item_id)));
 }
 
-/** Everything these days' prices are compared with, read now: a function (option, day) → where it stands. */
-async function read(days) {
-  const items = await itemsOf([...new Set(days.flatMap((day) => (day.price_options || []).map((o) => o.usual_item_id)).filter(Boolean).map(String))]);
+/** These services as they are now, each with its booking page. */
+async function known(ids) {
+  const items = await itemsOf(ids);
   // Who is looking matters for the way there, not for the price.
   const [booked, open] = await Promise.all([serviceBooking.attachBooking([...items.values()], {}), openOnline([...items.keys()])]);
   // Without its booking page a price that is paid whole online would get tax on top, and a saving that isn't there.
   if (booked.some((item) => open.has(String(item.id)) && !item.book_url)) throw store.unavailable('usual_booking', new Error('booking pages unread'));
-  const known = new Map(booked.map((item) => [String(item.id), item]));
-  return (option, day) => stateOf(option, day, known);
+  return new Map(booked.map((item) => [String(item.id), item]));
+}
+/** Where each price of this day stands, read now: a function (option, day). `rows`: its homes. */
+async function read(day, rows = []) {
+  const items = await known([...new Set((day.price_options || []).map((o) => o.usual_item_id).filter(Boolean).map(String))]);
+  return (option) => stateOf(option, day, items, rows);
 }
 
 /** What a home reads beside a price while the day takes homes, or null. */
 function saving(option, day, stand) {
   const now = stand(option, day);
-  if (now?.state !== 'shown') return null;
+  // Homes hear of it at the fixed times, the crew at once: the two may differ until the next one.
+  if (!now || !['shown', 'look'].includes(now.state) || now.paused) return null;
   const certain = publicly.goesAhead(day, publicly.lastTime(day.timezone));
   return { by_itself_cents: now.cents, together_cents: option.price_cents, save_cents: now.cents - option.price_cents, certain,
     text: `${m(option.price_cents)} with the street${certain ? '' : ', if the day goes ahead'}. ${m(now.cents)} by itself.` };
@@ -148,7 +181,7 @@ function saving(option, day, stand) {
 /** The visit by itself for one price option, or for the work as a whole. `more`: what a home asked for beyond the listed price: then nobody knows its total. */
 function way(day, option, stand, crewName, more = null) {
   const now = option && !more ? stand(option, day) : null;
-  const same = now && ['shown', 'not_lower'].includes(now.state) && now.cents ? now : null;
+  const same = now && ['shown', 'look', 'not_lower'].includes(now.state) && now.cents ? now : null;
   const ahead = day.service_date >= rules.todayIn(day.timezone);
   const dateText = ahead ? rules.formatDay(day.service_date) : null;
   const service = (rules.SERVICES[day.service] || rules.SERVICES.other).label;
@@ -184,10 +217,10 @@ async function quietly(what, day, work) {
 }
 
 /** For the invitation: { seen, by_itself }. `seen(option)`: what stands beside each price. `taking`: whether the day takes homes. */
-async function forInvitation(day, { facts, viewer = {}, taking, lowest }) {
+async function forInvitation(day, { facts, viewer = {}, taking, lowest, rows }) {
   const none = { seen: () => ({ compare: null, by_itself: null }), by_itself: null };
   return await quietly('invitation', day, async () => {
-    const [stand, goes] = await Promise.all([read([day]), mayGo(day, facts, viewer)]);
+    const [stand, goes] = await Promise.all([read(day, rows), mayGo(day, facts, viewer)]);
     const wayOf = (option) => (goes ? way(day, option, stand, facts.name) : null);
     return {
       by_itself: wayOf(lowest),
@@ -212,8 +245,8 @@ async function forVisit(booking, day, { facts, taking }) {
   const pricing = offered && taking && listed;
   return await quietly('visit', day, async () => {
     const option = (day.price_options || []).find((o) => o.id === booking.option_id) || null;
-    const [stand, goes, rowsOf] = await Promise.all([read([day]), mayGo(day, facts, { userId: booking.household_user_id }), pricing ? store.bookingsByDay([day.id]) : null]);
-    const rows = rowsOf?.get(String(day.id)) || [];
+    const rows = pricing ? (await store.bookingsByDay([day.id])).get(String(day.id)) || [] : [];
+    const [stand, goes] = await Promise.all([read(day, rows), mayGo(day, facts, { userId: booking.household_user_id })]);
     // The price it was given may be older than the list's.
     const same = pricing && option?.price_cents === booking.price_cents && !publicly.isFull(day, rows) && publicly.forNew(day, rows).key !== 'closed';
     const more = listed ? null : (day.add_ons || []).filter((one) => (booking.add_on_ids || []).includes(one.id)).map((one) => one.label);
@@ -229,13 +262,16 @@ const TEXTS = {
   changed: () => 'Something changed since you confirmed it. Homes see no saving until you look again.',
   not_lower: () => 'Your catalog price isn\'t higher than this one, so there is no saving to show.',
   not_fixed: () => 'That catalog price is a range or by the hour. Only one fixed price can be compared.',
+  look: () => 'This trip may pay you less for an hour than single visits now. Homes see no saving until you confirm the price again.',
   gone: () => 'That service isn\'t in your published catalog now.',
   tax: () => 'Say first how much sales tax is in this day\'s prices.',
 };
 /** The day's own price options for its crew, each with where its comparison stands. Without the right to see money, nothing of it. */
-async function forCrew(day, { seesMoney = false } = {}) {
-  const stand = seesMoney ? await quietly('crew', day, () => read([day])) : null;
-  return (day.price_options || []).map(({ same, usual_price_cents: _old, ...option }) => {
+async function forCrew(day, { seesMoney = false, rows = [] } = {}) {
+  const stand = seesMoney ? await quietly('crew', day, () => read(day, rows)) : null;
+  return (day.price_options || []).map(({ same, usual_price_cents: _old, trip, ...own }) => {
+    if (!seesMoney) return own;
+    const option = trip ? { ...own, trip } : own;
     if (!stand) return option;
     const now = stand({ ...option, same }, day);
     const seen = saving({ ...option, same }, day, stand);
@@ -248,4 +284,16 @@ async function forCrew(day, { seesMoney = false } = {}) {
   });
 }
 
-module.exports = { kept, withUsualPrices, saving, way, forInvitation, forVisit, forCrew, markOf, stateOf, isFixed };
+/** Pure of the page around it: what a home would pay by itself for each price of a form or a day, as far as the crew said it. */
+async function totalsFor(day) {
+  const items = await known([...new Set((day.price_options || []).map((o) => o.usual_item_id).filter((id) => UUID.test(id || '')).map(String))]);
+  return (option) => {
+    const item = items.get(String(option.usual_item_id));
+    if (option.needs_look || !option.price_cents || !isPublished(item, day.business_user_id) || !isFixed(item)) return null;
+    // Without its word on the tax the lower total counts: the one it is charged as.
+    const tax = option.same_work?.tax || option.same?.tax;
+    return { ...alone(item, tax || 'inside', day), unsaid: !tax && day.tax_rate_bp > 0 };
+  };
+}
+
+module.exports = { totalsFor, kept, withUsualPrices, saving, way, forInvitation, forVisit, forCrew, markOf, stateOf, isFixed };
