@@ -14,7 +14,7 @@ const logger = require('../../utils/logger');
 const { inWords } = require('../../utils/inWords');
 const { wantedText } = require('../../utils/wantedBudget');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
-const { releasedGigs } = require('../gigSides');
+const { releasedGig, releasedGigs } = require('../gigSides');
 const blockService = require('../blockService');
 const { searchWords, watchEnds, watchIsOver } = require('../marketplace/savedSearchWords');
 const { setListingSaved } = require('./listingSaves');
@@ -585,6 +585,11 @@ async function remove(user, kind, id) {
     if (kind === 'post' && !taken.length) await take('PostSave', (query) => query.eq('id', id).is('post_id', null));
   }
   if (taken.some(({ table }) => table === 'SavedPlace')) placesChanged(user.id);
+  // Removing an unavailable Task is final. A failed lookup must not undo the removal.
+  if (kind === 'task' && taken.length) {
+    const { data, error } = await releasedGig(id, 'id');
+    if (error || !data) return { removed: true, undo: null };
+  }
   return { removed: true, undo: undoToken(user.id, taken) };
 }
 
