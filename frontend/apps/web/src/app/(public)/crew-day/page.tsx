@@ -21,7 +21,7 @@ const GROUPS = [
     items: [
       { text: 'See your own price before you book', small: 'Open the link or scan the card, say what your home needs, and get a price for it. Asking takes no spot and needs no card.' },
       { text: 'No account needed', small: 'A code sent to your email opens your own private page for the visit. You can add it to an account later.' },
-      { text: 'Pay after the work, not before', small: 'Your card is saved when you reserve, held for the exact total 24 to 48 hours before the visit, and charged only after you’ve had time to look at the work.' },
+      { text: 'Pay after the work, not before', small: 'Your card is saved when you reserve, held for the exact total shortly before the visit, and charged only after you’ve had time to look at the work.' },
       { text: 'Leave free until the crew starts', small: 'Cancel in a tap. Nobody else’s price moves when a home joins or leaves.' },
     ],
   },
