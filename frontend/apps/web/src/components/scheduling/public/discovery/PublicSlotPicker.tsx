@@ -143,11 +143,13 @@ export default function PublicSlotPicker({
   }, [slug, eventTypeSlug, hostId]);
 
   const joinWaitlist = async ({
+    client_request_id,
     email,
     name,
     desired_from,
     desired_to,
   }: {
+    client_request_id: string;
     email: string;
     name: string;
     desired_from?: string;
@@ -155,6 +157,7 @@ export default function PublicSlotPicker({
   }) => {
     if (hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
     const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
+      client_request_id,
       email,
       ...(accountOnly ? { account_only: true } : {}),
       name: name || null,
@@ -337,7 +340,7 @@ export default function PublicSlotPicker({
       />
 
       <WaitlistJoinSheet
-        key={JSON.stringify([session, accountOnly, slug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents])}
+        key={JSON.stringify([session, accountOnly, slug, eventTypeSlug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents, eventType.currency])}
         open={waitlistOpen && !hostId}
         day={waitlistDay}
         timezone={tz}

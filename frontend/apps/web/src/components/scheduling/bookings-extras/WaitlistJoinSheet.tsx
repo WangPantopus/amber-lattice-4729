@@ -32,14 +32,13 @@ export interface WaitlistJoinResult {
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Plain copy for the statuses the join endpoint returns. */
-function joinErrorMessage(err: unknown): string | null {
-  const { statusCode: status, data } = (err ?? {}) as { statusCode?: number; data?: { error?: string } };
+/** Only known refusals before a save allow another attempt. */
+function retryMessage(status?: number, code?: string): string | null {
   // Only this explicit pre-insert refusal makes a 5xx safe to retry.
-  if (status === 503 && data?.error === "AUTH_UNAVAILABLE") {
+  if (status === 503 && code === "AUTH_UNAVAILABLE") {
     return "We couldn’t check your sign-in. Your request wasn’t saved. Please try again in a moment.";
   }
-  if (status === 409 && data?.error === "WAITLIST_ACCOUNT_CHANGED") {
+  if (status === 409 && code === "WAITLIST_ACCOUNT_CHANGED") {
     return "Your request wasn’t saved. Check your sign-in and use the email on your account.";
   }
   if (status === 400) return "Check your email address and try again.";
@@ -115,6 +114,7 @@ export default function WaitlistJoinSheet({
   /** A signed-in visitor's name, filled in when the field is still empty. */
   defaultName?: string;
   onJoin?: (data: {
+    client_request_id: string;
     email: string;
     name: string;
     desired_from?: string;
@@ -138,6 +138,8 @@ export default function WaitlistJoinSheet({
   // State updates land after the click that set them, so a second click in the
   // same moment would still see `submitting === false`. The ref blocks it.
   const inFlight = useRef(false);
+  // This sheet is keyed by account, service and time zone. Keep the attempt in memory only.
+  const attempt = useRef<{ draft: string; id: string } | null>(null);
 
   if (!open) return null;
 
@@ -154,6 +156,15 @@ export default function WaitlistJoinSheet({
       setError("Choose a future window long enough for the visit. Avoid times the clock skips or repeats.");
       return;
     }
+    const input = { email: email.trim(), name: name.trim(), ...range };
+    const draft = JSON.stringify(input);
+    if (attempt.current?.draft !== draft) {
+      if (!globalThis.crypto?.randomUUID) {
+        setError("Your browser couldn’t start a waitlist request. Please open this page in a secure browser.");
+        return;
+      }
+      attempt.current = { draft, id: crypto.randomUUID() };
+    }
     inFlight.current = true;
     // Keep the submitted fields for a manual retry, even if the account loads late.
     setEmail(email);
@@ -161,11 +172,7 @@ export default function WaitlistJoinSheet({
     setSubmitting(true);
     setError(null);
     try {
-      await onJoin({
-        email: email.trim(),
-        name: name.trim(),
-        ...range,
-      });
+      await onJoin({ ...input, client_request_id: attempt.current.id });
       const windowLabel = range
         ? [
             fmtDate(range.desired_to, timezone),
@@ -176,9 +183,13 @@ export default function WaitlistJoinSheet({
         : "Any date and time";
       setReceipt({ service: `${eventTypeName || "Service"} · ${host}`, windowLabel });
     } catch (err) {
-      const message = joinErrorMessage(err);
+      const { statusCode, data } = (err ?? {}) as { statusCode?: number; data?: { error?: string } };
+      const message = retryMessage(statusCode, data?.error);
+      // Older servers ignore the request ID. Never resend after an uncertain reply.
       setUncertain(!message);
-      setError(message ?? "We couldn’t confirm your request. You may already be on the list. Please don’t send it again.");
+      setError(statusCode === 409 && data?.error === "WAITLIST_REQUEST_CHANGED"
+        ? "This waitlist request has changed or ended. Please don’t send it again."
+        : message ?? "We couldn’t confirm your request. You may already be on the list. Please don’t send it again.");
     } finally {
       inFlight.current = false;
       setSubmitting(false);

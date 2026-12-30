@@ -838,6 +838,8 @@ export interface BookingManageView {
 }
 
 export interface PublicWaitlistInput {
+  /** Reuse for the same customer's unchanged waitlist request only. */
+  client_request_id?: string;
   name?: string | null;
   email: string;
   /** Refuse a guest fallback if this request began in the customer's account. */
