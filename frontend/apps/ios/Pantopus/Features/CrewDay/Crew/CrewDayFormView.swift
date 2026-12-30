@@ -74,7 +74,7 @@ struct CrewDayFormView: View {
         .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.
         .onChange(of: model.draft) { model.problem = nil }
-        .onChange(of: "\(model.draft.service) \(model.fits ?? -1)") { model.fillPlaces() }
+        .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
     }

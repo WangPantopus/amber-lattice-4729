@@ -200,7 +200,14 @@ final class CrewDayFormModel {
 
     private func startFromUsual(_ list: CrewDayListDTO) {
         if let template = list.templates?.first(where: { $0.service == draft.service }) {
+            let picked = hasPickedPlaces ? draft.capacity : nil
             Self.fill(&draft, from: template, most: max(list.limits.capacity, 1))
+            // A number the crew picked itself stays, whatever it usually takes. Its usual one never goes below the homes it needs.
+            if let picked {
+                draft.capacity = picked
+            } else if draft.isConditional {
+                draft.capacity = max(draft.capacity, draft.minHomes)
+            }
         }
         given = terms
     }
