@@ -28,5 +28,31 @@ struct CrewDayJobsDTO: Decodable, Hashable {
         }
     }
 
+    /// What the first paid days take on this date; nil for a crew outside them, and from an older server.
+    struct Rule: Decodable, Hashable {
+        /// Whether a day may be on it.
+        @Kept var ok: Bool
+        /// "10:00".
+        @Kept var from: String
+        @Kept var to: String
+        @Kept var hoursText: String
+        /// Why this date can't be taken, whatever the reason.
+        @KeptPart var why: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, from, to, why
+            case hoursText = "hours_text"
+        }
+    }
+
     @KeptList var jobs: [Job]
+    @KeptPart var rule: Rule?
+
+    /// A date that couldn't be read: nothing is known of it.
+    static let none = CrewDayJobsDTO(jobs: [], rule: nil)
+
+    private enum CodingKeys: String, CodingKey {
+        case jobs
+        case rule = "pilot_day"
+    }
 }

@@ -33,13 +33,15 @@ extension CrewDayFormModel {
         return "This kind of work isn't part of the first paid days."
     }
 
+    /// The server's own sentence for the date, where it has one: a weekday, another visit day that week, nobody on duty.
     var dateOutside: String? {
+        if let rule = onDate?.rule { return rule.ok ? nil : rule.why ?? "This date can't be taken. Pick another one." }
         guard let limits, !Self.fits(draft.date, limits.days) else { return nil }
         return "Pick a day from \(limits.daysText)."
     }
 
     var hoursOutside: String? {
-        hoursOutside(draft.from, draft.until)
+        hoursOutside(draft.from, draft.until, onDate?.rule)
     }
 
     var reachOutside: String? {
@@ -48,20 +50,25 @@ extension CrewDayFormModel {
     }
 
     var rainDateOutside: String? {
+        if let rule = onRainDate?.rule { return rule.ok ? nil : rule.why ?? "This date can't be taken. Pick another one." }
         guard let limits, let first = limits.rainDays.min(), let last = limits.rainDays.max(),
               !Self.fits(draft.rainDate, limits.rainDays) else { return nil }
         return "Pick a day from \(Self.name(first)) to \(Self.name(last))."
     }
 
     var rainHoursOutside: String? {
-        hoursOutside(draft.rainFrom, draft.rainUntil)
+        hoursOutside(draft.rainFrom, draft.rainUntil, onRainDate?.rule)
     }
 
-    /// Hours as "08:00" also compare as text.
-    private func hoursOutside(_ from: Date, _ until: Date) -> String? {
-        guard let limits, !limits.from.isEmpty, !limits.to.isEmpty,
-              CrewDayClock.hour(from) < limits.from || CrewDayClock.hour(until) > limits.to else { return nil }
-        return "Keep it inside \(limits.hoursText)."
+    /// Hours as "08:00" also compare as text. What the picked date takes goes before the usual hours.
+    private func hoursOutside(_ from: Date, _ until: Date, _ rule: CrewDayJobsDTO.Rule?) -> String? {
+        guard limits != nil || rule != nil else { return nil }
+        // A date that can't be taken has said so already.
+        if let rule, !rule.ok { return nil }
+        let first = rule?.from ?? limits?.from ?? ""
+        let last = rule?.to ?? limits?.to ?? ""
+        guard !first.isEmpty, !last.isEmpty, CrewDayClock.hour(from) < first || CrewDayClock.hour(until) > last else { return nil }
+        return "Keep it inside \(rule?.hoursText ?? limits?.hoursText ?? "")."
     }
 
     private static func fits(_ date: Date?, _ days: [Int]) -> Bool {
