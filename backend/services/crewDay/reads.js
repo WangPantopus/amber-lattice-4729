@@ -398,7 +398,7 @@ function extrasOf(booking, seesMoney) {
 function feeOf(booking, share) {
   if (!share || (booking.started_at && booking.proposal?.case?.stopped && booking.problem_status === 'open')) return null;
   const { basis, fee_pct: pct, fee_cents: fee, card_fee_cents: card, net_cents: net, text, taken } = share;
-  return { basis, fee_pct: pct, fee_cents: fee, card_fee_cents: card, net_cents: net, text, final: taken };
+  return { basis, fee_pct: pct, fee_cents: fee, commission_cents: fee - card, card_fee_cents: card, net_cents: net, text, final: taken };
 }
 
 async function crewHome(booking, index, day, reader, { withPhotos = false, alone = false, share = null } = {}) {
