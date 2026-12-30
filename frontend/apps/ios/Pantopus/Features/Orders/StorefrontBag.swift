@@ -98,6 +98,8 @@ struct StorefrontBag: Codable, Hashable {
     var pickup: Pickup?
     /// Brought out to the car, where the shop does that; nil is no.
     var toCar: Bool?
+    /// Brought by the shop; nil is no. Only that: where to isn't kept on the phone.
+    var delivers: Bool?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
     /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
@@ -138,7 +140,7 @@ struct StorefrontBag: Codable, Hashable {
             note.trimmingCharacters(in: .whitespacesAndNewlines)
         ]
         // Only named when it is chosen, so that an order sent by an app from before this is still known by its bag.
-        return (things + rest.map { $0 ?? "" } + (toCar == true ? ["car"] : [])).joined(separator: "|")
+        return (things + rest.map { $0 ?? "" } + (delivers == true ? ["delivery"] : toCar == true ? ["car"] : [])).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -370,6 +372,14 @@ final class StorefrontBags {
 
     func setToCar(_ toCar: Bool, businessId: String) {
         edit(businessId) { $0.toCar = toCar ? true : nil }
+    }
+
+    /// Brought, or picked up after all: a coupon that couldn't be kept for the other way is tried again.
+    func setDelivers(_ delivers: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.delivers = delivers ? true : nil
+            bag.takeCouponBack()
+        }
     }
 
     func setAttempt(_ attempt: StorefrontBag.Attempt, businessId: String) {

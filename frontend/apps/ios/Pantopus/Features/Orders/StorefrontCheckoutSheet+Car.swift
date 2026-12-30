@@ -12,7 +12,10 @@ extension StorefrontCheckoutSheet {
 
     /// Where it says why nothing was ordered.
     var whyId: String {
-        model.carGone ? Self.carId : model.problem == nil ? Self.noticeId : Self.problemId
+        if model.isBringing ? model.delivery.timeProblem != nil || model.delivery.refused != nil : model.delivery.not != nil {
+            return Self.deliveryId
+        }
+        return model.carGone ? Self.carId : model.problem == nil ? Self.noticeId : Self.problemId
     }
 
     @ViewBuilder var car: some View {

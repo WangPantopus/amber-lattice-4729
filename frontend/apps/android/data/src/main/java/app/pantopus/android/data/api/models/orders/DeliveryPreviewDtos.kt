@@ -1,0 +1,68 @@
+package app.pantopus.android.data.api.models.orders
+
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+
+/**
+ * Where a bag goes. Sent with the bag it is priced or ordered for and nowhere else: never kept on the phone, and printed, in a log or a
+ * crash report, it says nothing.
+ */
+@JsonClass(generateAdapter = true)
+data class DeliveryAddressRequest(
+    val recipient: String,
+    val street: String,
+    val unit: String? = null,
+    val city: String,
+    val state: String,
+    val zip: String,
+    val phone: String? = null,
+    @Json(name = "way_in") val wayIn: String? = null,
+) {
+    override fun toString(): String = "DeliveryAddressRequest(hidden)"
+}
+
+/** A time the shop brings orders in, and until when an order for it can be placed. */
+@JsonClass(generateAdapter = true)
+data class DeliverySlotDto(
+    @Json(name = "scheduled_for_at") val startAt: String,
+    @Json(name = "pickup_window_end_at") val endAt: String,
+    /** "Sat, Jan 2 · 11:00 AM–1:00 PM", in the shop's own time. */
+    val text: String,
+    /** "Thu, Dec 31 at 12:00 PM". */
+    @Json(name = "order_by_text") val orderByText: String? = null,
+)
+
+/** One way to get this very bag (`pickup`, `local_delivery`), and what it comes to that way. */
+@JsonClass(generateAdapter = true)
+data class FulfillmentOptionDto(
+    val mode: String,
+    @Json(name = "total_text") val totalText: String,
+    @Json(name = "tax_known") val taxKnown: Boolean = false,
+    /** Why not this bag. */
+    val reason: String? = null,
+    @Json(name = "min_order_cents") val minOrderCents: Int? = null,
+    @Json(name = "to_minimum_cents") val toMinimumCents: Int? = null,
+    /** What of the bag the shop doesn't bring. */
+    @Json(name = "blocked_item_ids") val blockedItemIds: List<String>? = null,
+)
+
+/** The delivery of a bag that was priced for one. */
+@JsonClass(generateAdapter = true)
+data class BagFulfillmentDto(
+    /** Why it can't be brought; null while nothing stands in the way. */
+    val reason: String? = null,
+    /** "Free", or "$6.00". */
+    @Json(name = "fee_text") val feeText: String? = null,
+    @Json(name = "is_free") val isFree: Boolean = false,
+    /** The shop brings it for nothing from here on; null where it never does. */
+    @Json(name = "free_from_cents") val freeFromCents: Int? = null,
+    @Json(name = "remaining_cents") val remainingCents: Int? = null,
+    @Json(name = "remaining_text") val remainingText: String? = null,
+    @Json(name = "min_order_cents") val minOrderCents: Int? = null,
+    @Json(name = "to_minimum_cents") val toMinimumCents: Int? = null,
+    @Json(name = "max_miles") val maxMiles: Int? = null,
+    @Json(name = "blocked_item_ids") val blockedItemIds: List<String>? = null,
+    /** False: the tax isn't in the total yet, and nobody says it is zero. */
+    @Json(name = "tax_known") val taxKnown: Boolean = false,
+    val times: List<DeliverySlotDto>? = null,
+)

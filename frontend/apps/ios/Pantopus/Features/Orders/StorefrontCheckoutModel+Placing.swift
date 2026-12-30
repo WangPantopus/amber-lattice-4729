@@ -14,13 +14,15 @@ extension StorefrontCheckoutModel {
         guard let preview else { return nil }
         let card = preview.amountDueCents ?? preview.totalCents
         let gift = preview.giftCard?.applied == true ? preview.giftCard?.appliedText : nil
-        let pickup = bag?.pickup
+        let pickup = isBringing ? nil : bag?.pickup
+        // Which home it is, only by its number: this is kept with the bag.
+        let brought = isBringing ? "delivery \(delivery.version) \(delivery.time?.startAt ?? "")" : nil
         let parts: [String] = [
             "\(card)",
             "\(preview.totalCents)",
             gift ?? "",
             pickupPlaceId ?? "",
-            pickup?.startAt ?? "",
+            brought ?? pickup?.startAt ?? "",
             pickup?.endAt ?? ""
         ]
         return parts.joined(separator: "|")
@@ -99,6 +101,7 @@ extension StorefrontCheckoutModel {
         isScheduling = false
         timeLost = nil
         choseNow = false
+        delivery.startOver()
         // The form is drawn again, and opens as it did the first time.
         placed = nil
     }
@@ -209,6 +212,7 @@ extension StorefrontCheckoutModel {
         guard failure.isPlainNo, let refusal = failure.refusal else { return }
         if failure.code == .requestReused { return await reused(refusal.details?.orderId, sentAs: requestId) }
         await wasRefused(requestId, firstTry: !wasOpen)
+        if isRefusedDelivery(refusal) { return }
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,
@@ -217,6 +221,10 @@ extension StorefrontCheckoutModel {
             pickupTaken: preview?.modes.payAtPickup == true && mode == .prepaid,
             scheduleTaken: takesSchedule && bag?.pickup == nil
         )
+        await putRight(failure, read)
+    }
+
+    private func putRight(_ failure: StorefrontFailure, _ read: StorefrontProblem) async {
         switch failure.code {
         case .priceChanged:
             await price(saying: read.text)
