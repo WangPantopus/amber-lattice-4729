@@ -3,10 +3,12 @@
 /**
  * The order in which the pilot's paid routes come (docs/product/crew-day/README.md). One at a time, over all crews.
  *
- *   Trial A   two guaranteed visits of one crew, no paid extra work. Again until one of them ran and staff wrote down that every real
- *             transaction of it was reconciled, through to the crew's payout
- *   Trial B   the same crew and work, three homes that all have to come, their minimum counted in cards that hold. Again until staff
- *             wrote down the review of what is promised, what was lost, the cash and the next route
+ *   Trial A   two guaranteed visits of one crew, no paid extra work. Again until one of them had two homes that really paid, and staff
+ *             wrote down that every transaction of it was reconciled, through to the crew's payout. With one paid home it was tried, and
+ *             its money is reconciled all the same
+ *   Trial B   the same crew and work, three homes that all have to come, their minimum counted in cards that hold. Again until one of
+ *             them ran. After each that was tried, also one that fell short, staff write the review of what is promised, what was lost,
+ *             the cash and the next route
  *   Routes    like the days before, one after the other. A second crew from the sixth on. After ten, failed ones too, a review
  *
  * A number opens nothing, and neither does what staff write: the founder names how far the pilot may go, and both have to be there.
@@ -26,7 +28,7 @@ const rules = require('./rules');
 const store = require('./store');
 
 const { CrewDayError } = rules;
-const RULES = { required: true, trial_a: { capacity: 2 }, trial_b: { capacity: 3, min_homes: 3 }, second_crew_from: 6, review_every: 10 };
+const RULES = { required: true, trial_a: { capacity: 2, paid: 2 }, trial_b: { capacity: 3, min_homes: 3 }, second_crew_from: 6, review_every: 10 };
 const STAGES = ['trial_a', 'trial_b', 'routes', 'second_crew'];
 const KINDS = { route: 'pilot_route', written: 'pilot_checkpoint' };
 // A day that took its number and isn't open yet belongs to an opening under way, or to one that died.
@@ -74,6 +76,8 @@ async function written() {
 }
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Homes of a route whose payment was taken and didn't go back in full. */
+const paidHomes = ({ rows }) => rows.filter((b) => b.status === 'paid').length;
 /** What keeps a route's transactions from being reconciled yet, or null. */
 function unsettled({ payments, rows }) {
   if (rows.some((b) => rules.COMMITTED.includes(b.status) && b.status !== 'paid')) return 'Not every home is paid or ended yet.';
@@ -92,16 +96,17 @@ function next(list, notes) {
   const over = real.filter((route) => route.state === 'over');
   const reconciled = (route) => notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id));
   const charged = (route) => route.payments.some((p) => p.captured_at);
-  const a = over.find((route) => route.trial === 'trial_a' && route.ran && charged(route) && reconciled(route)) || null;
-  const reviewed = notes.some((note) => note.key === 'after_b');
-  const trial = !a ? 'trial_a' : !reviewed ? 'trial_b' : 'routes';
+  const a = over.find((route) => route.trial === 'trial_a' && paidHomes(route) >= RULES.trial_a.paid && reconciled(route)) || null;
+  const reviewed = (route) => notes.some((note) => note.key === 'after_b' && String(note.crew_day_id) === String(route.day.id));
+  const b = over.find((route) => route.trial === 'trial_b' && route.ran && reviewed(route)) || null;
+  const trial = !a ? 'trial_a' : !b ? 'trial_b' : 'routes';
   const attempts = real.length;
   const tens = Math.floor(attempts / RULES.review_every);
   const needs = [];
   if (active) needs.push(`${NAMES[active.trial]}, route ${active.number}, isn't over yet. One route at a time.`);
   // Whatever became of a trial: money that was taken on it is reconciled before the next route.
   for (const route of over.filter((one) => one.trial === 'trial_a' && charged(one) && !reconciled(one))) needs.push(`Write down that every transaction of route ${route.number} was reconciled.`);
-  if (trial === 'trial_b' && !active && over.some((route) => route.trial === 'trial_b' && route.ran)) needs.push('Trial B ran. Write the review of promises, losses and cash before another route.');
+  for (const route of over.filter((one) => one.trial === 'trial_b' && !reviewed(one))) needs.push(`Route ${route.number} was Trial B${route.ran ? '' : ' and didn\'t run'}. Write the review of promises, losses and cash before another route.`);
   if (tens && notes.filter((note) => note.key === 'after_ten').length < tens) needs.push(`${count(attempts, 'route')} were tried. Write the review before another one.`);
   if (trial === 'trial_b' && typeof rules.byHeldCards !== 'function') needs.push('Trial B counts its minimum in cards that hold. This server can\'t do that yet.');
   if (allowed() < stageOf(trial)) needs.push(allowed() ? `The founder hasn't allowed ${trial === 'routes' ? 'routes after the trials' : NAMES[trial]} yet.` : 'The founder hasn\'t allowed any trial yet.');
@@ -175,15 +180,16 @@ function canWrite(list, notes) {
   const done = (route) => notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id));
   const open = over.filter((route) => route.payments.some((p) => p.captured_at) && !done(route));
   const [first] = [...open.filter((route) => route.trial === 'trial_a'), ...open];
-  const b = over.filter((route) => route.trial === 'trial_b').pop();
-  const tried = list.filter((route) => route.state !== 'dead');
-  const real = tried.length;
+  const tried = over.filter((route) => route.trial === 'trial_b');
+  const b = tried.filter((route) => !notes.some((note) => note.key === 'after_b' && String(note.crew_day_id) === String(route.day.id))).pop();
+  const all = list.filter((route) => route.state !== 'dead');
+  const real = all.length;
   const no = (why) => ({ ok: false, why, crew_day_id: null });
   const waits = first && unsettled(first);
   return {
     reconciled: !first ? no('No route waits for it.') : waits ? { ok: false, why: `Route ${first.number}: ${waits}`, crew_day_id: first.day.id } : { ok: true, why: null, crew_day_id: first.day.id, payments: first.payments.filter((p) => p.captured_at).length, charged_cents: first.payments.filter((p) => p.captured_at).reduce((sum, p) => sum + p.amount_total, 0) },
-    after_b: !b ? no('Trial B hasn\'t been tried yet.') : list.some((route) => ['active', 'opening'].includes(route.state)) ? no('A route is still going.') : unsettled(b) ? no(`Route ${b.number}: ${unsettled(b)}`) : { ok: true, why: null, crew_day_id: b.day.id },
-    after_ten: real < RULES.review_every ? no(`${count(real, 'route')} of ${RULES.review_every} were tried.`) : { ok: true, why: null, crew_day_id: tried[real - 1].day.id },
+    after_b: !b ? no(tried.length ? 'Every Trial B that was tried has its review.' : 'Trial B hasn\'t been tried yet.') : list.some((route) => ['active', 'opening'].includes(route.state)) ? no('A route is still going.') : unsettled(b) ? no(`Route ${b.number}: ${unsettled(b)}`) : { ok: true, why: null, crew_day_id: b.day.id },
+    after_ten: real < RULES.review_every ? no(`${count(real, 'route')} of ${RULES.review_every} were tried.`) : { ok: true, why: null, crew_day_id: all[real - 1].day.id },
   };
 }
 
@@ -195,7 +201,7 @@ async function page() {
   const text = where.needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.`;
   return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs: where.needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: RULES.required,
     routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran,
-      homes_paid: route.rows.filter((b) => b.status === 'paid').length, reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),
+      homes_paid: paidHomes(route), reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),
     can_write: canWrite(list, notes), fields: Object.fromEntries(Object.entries(WRITTEN).map(([key, { title, fields }]) => [key, { title, fields }])), written: notes,
     // What the review before the third route has to look at, as it is now.
     money: money && { outstanding_cents: money.outstanding_cents, loss_cents: money.loss_cents, funding_cents: money.config.funding.cents, ceiling_cents: money.ceiling_cents, protected_cents: money.config.limits?.protected_cents ?? null } };

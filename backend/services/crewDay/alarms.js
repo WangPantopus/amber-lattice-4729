@@ -3,14 +3,15 @@
 /**
  * Who is woken when something can't wait, and what happens until somebody has it (docs/product/crew-day/README.md).
  *
- *  - Four things page and nothing else: `safety`, `pause_failed`, `wrong_charge` and `money_deadline`. They are read every minute
+ *  - These page and nothing else: `safety`, a day that lost one of its two people or both after it was decided (`cover`, `no_cover`),
+ *    `pause_failed`, `wrong_charge` and `money_deadline`. They are read every minute
  *    from what is recorded anyway, so a server that stopped or restarted misses none.
  *  - The page carries the kind, the case number and a link that needs a staff sign-in. Never a name, an address, a street, an
  *    amount, anybody's words or a photo: it is read on a lock screen, and it lies with another company.
  *  - One page for one problem. Its record has an id made from the problem itself, so two servers can't both write it, and the
  *    same key goes with every try. It is closed once the case is taken in our own queue or is settled.
  *  - Two services at the paging company, since each has one time after which it calls the backup: five minutes for an emergency
- *    (`safety`), ten for urgent money (the other three). A test goes to both, and both have to be heard.
+ *    (`safety`, `cover`, `no_cover`), ten for urgent money (the other three). A test goes to both, and both have to be heard.
  *  - Whoever presses "I have it" on the phone hasn't taken it here: after those minutes everybody on staff hears it too.
  *  - When it can't be sent it is tried again every minute, staff hear it at once another way, and nothing new is paid for until
  *    one goes through. Accepted means that the service took it, never that a person heard it.
@@ -35,14 +36,14 @@ const { CrewDayError } = rules;
 const RULES = { required: true, zone: 'America/Los_Angeles' };
 const RECORD = 'alarm';
 const HOUR = 60 * 60 * 1000;
-const KINDS = { safety: 'Crew Day safety', pause_failed: 'Crew Day pause failed', wrong_charge: 'Crew Day wrong charge', money_deadline: 'Crew Day money deadline', test: 'TEST Crew Day alarm' };
+const KINDS = { safety: 'Crew Day safety', cover: 'Crew Day with one person on duty', no_cover: 'Crew Day with nobody on duty', pause_failed: 'Crew Day pause failed', wrong_charge: 'Crew Day wrong charge', money_deadline: 'Crew Day money deadline', test: 'TEST Crew Day alarm' };
 const SERVICES = {
   emergency: { key: 'CREW_DAY_ALARM_KEY', name: 'emergencies', minutes: 5, test: 'TEST Crew Day emergency alarm' },
   money: { key: 'CREW_DAY_ALARM_KEY_MONEY', name: 'urgent money', minutes: 10, test: 'TEST Crew Day money alarm' },
 };
 const keyFor = (service) => String(process.env[SERVICES[service].key] || '').trim();
 /** Which service a record goes to. A test says it itself. */
-const serviceOf = (data) => data.service || (data.alarm === 'safety' ? 'emergency' : 'money');
+const serviceOf = (data) => data.service || (['safety', 'cover', 'no_cover'].includes(data.alarm) ? 'emergency' : 'money');
 const titleOf = (data) => (data.alarm === 'test' && data.service ? SERVICES[data.service].test : KINDS[data.alarm]);
 const TEST_GOOD_MS = 24 * HOUR;
 const CHARGE_AHEAD_MS = 2 * HOUR;
@@ -110,6 +111,20 @@ function holdLimit(now) {
   return (night ? night.toMillis() : now) + HOLD_LEFT_MS;
 }
 
+/** Dates that were decided and lost somebody since, while a home still waits for its visit or the crew is at one: one home of each, for its case number. */
+async function uncovered(now) {
+  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).not('pilot->duty', 'is', null).limit(200);
+  if (error) throw store.unavailable('alarm_duty', error);
+  const lost = (data || []).flatMap((day) => Object.entries(day.pilot.duty).filter(([date, duty]) => duty.decided_at && !duty.off_at && date >= rules.todayIn(day.timezone, new Date(now)))
+    .map(([date, duty]) => ({ day, date, away: [duty, duty.backup].filter((one) => one?.withdrawn_at || !one?.accepted_at) }))).filter(({ away }) => away.length);
+  if (!lost.length) return [];
+  const rowsOf = await store.bookingsByDay(lost.map(({ day }) => day.id));
+  return lost.flatMap(({ day, date, away }) => {
+    const [booking] = (rowsOf.get(String(day.id)) || []).filter((b) => b.service_date === date && rules.ON_ROUTE.includes(b.status) && !b.missed_at).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    return booking ? [{ booking, gone: away.length, key: `duty:${date}:${day.pilot.duty[date].lost_at}` }] : [];
+  });
+}
+
 /** Everything that pages at this moment: [{ kind, booking, began }]. `began` tells one problem at a home from the next. */
 async function found(now = Date.now()) {
   const problems = () => supabaseAdmin.from('CrewDayBooking').select('*');
@@ -156,6 +171,7 @@ async function found(now = Date.now()) {
     const waits = b.problem_status === 'open' ? !owner(b) : !b.charge_due_at || Date.parse(b.charge_due_at) >= ends;
     if (waits) add('money_deadline', b, new Date(ends).toISOString());
   }
+  for (const { booking, key, gone } of await uncovered(now)) add(gone > 1 ? 'no_cover' : 'cover', booking, key);
   // When the bank wants its answer isn't kept anywhere, so it counts as soon, but wakes nobody at night.
   const hour = DateTime.fromMillis(now, { zone: RULES.zone }).hour;
   if (hour >= 8 && hour < 20) {
