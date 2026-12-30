@@ -67,6 +67,8 @@ data class PublicEventTypeView(
     @Json(name = "address_needed") val addressNeeded: Boolean? = null,
     /** Opaque revision of the terms shown for a business service, when provided. */
     @Json(name = "terms_revision") val termsRevision: String? = null,
+    @Json(name = "allow_invitee_cancel") val allowInviteeCancel: Boolean? = null,
+    @Json(name = "allow_invitee_reschedule") val allowInviteeReschedule: Boolean? = null,
 )
 
 /** `GET /api/public/book/:slug` — page + status + bookable event types. */
