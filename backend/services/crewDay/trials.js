@@ -46,8 +46,9 @@ const refuse = (message, extra) => Object.assign(new CrewDayError(extra ? 422 : 
 /** How far the founder allows: 0 is nowhere. */
 const allowed = () => STAGES.indexOf(String(process.env.CREW_DAY_PILOT_STAGE || '').trim()) + 1;
 const stageOf = (key) => STAGES.indexOf(key) + 1;
-function idOf(number) {
-  const h = crypto.createHash('sha256').update([KINDS.route, number].join('|')).digest('hex');
+/** The same id for the same thing on every server: a route's number is taken once, and what staff write about it is written once. */
+function idOf(...what) {
+  const h = crypto.createHash('sha256').update((what.length > 1 ? what : [KINDS.route, ...what]).join('|')).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -78,6 +79,8 @@ async function written() {
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Homes of a route whose payment was taken and didn't go back in full. */
 const paidHomes = ({ rows }) => rows.filter((b) => b.status === 'paid').length;
+/** Up to which ten the review was written: 1 for the first ten routes. Two for the same ten are one. */
+const tensWritten = (notes) => Math.max(0, ...notes.filter((note) => note.key === 'after_ten').map((note) => note.tens || 1));
 /** What keeps a route's transactions from being reconciled yet, or null. */
 function unsettled({ payments, rows }) {
   if (rows.some((b) => rules.COMMITTED.includes(b.status) && b.status !== 'paid')) return 'Not every home is paid or ended yet.';
@@ -107,7 +110,7 @@ function next(list, notes) {
   // Whatever became of a trial: money that was taken on it is reconciled before the next route.
   for (const route of over.filter((one) => one.trial === 'trial_a' && charged(one) && !reconciled(one))) needs.push(`Write down that every transaction of route ${route.number} was reconciled.`);
   for (const route of over.filter((one) => one.trial === 'trial_b' && !reviewed(one))) needs.push(`Route ${route.number} was Trial B${route.ran ? '' : ' and didn\'t run'}. Write the review of promises, losses and cash before another route.`);
-  if (tens && notes.filter((note) => note.key === 'after_ten').length < tens) needs.push(`${count(attempts, 'route')} were tried. Write the review before another one.`);
+  if (tens > tensWritten(notes)) needs.push(`${count(attempts, 'route')} were tried. Write the review before another one.`);
   if (trial === 'trial_b' && typeof rules.byHeldCards !== 'function') needs.push('Trial B counts its minimum in cards that hold. This server can\'t do that yet.');
   if (allowed() < stageOf(trial)) needs.push(allowed() ? `The founder hasn't allowed ${trial === 'routes' ? 'routes after the trials' : NAMES[trial]} yet.` : 'The founder hasn\'t allowed any trial yet.');
   const first = real[0]?.day?.business_user_id || null;
@@ -184,12 +187,13 @@ function canWrite(list, notes) {
   const b = tried.filter((route) => !notes.some((note) => note.key === 'after_b' && String(note.crew_day_id) === String(route.day.id))).pop();
   const all = list.filter((route) => route.state !== 'dead');
   const real = all.length;
+  const tens = Math.floor(real / RULES.review_every);
   const no = (why) => ({ ok: false, why, crew_day_id: null });
   const waits = first && unsettled(first);
   return {
     reconciled: !first ? no('No route waits for it.') : waits ? { ok: false, why: `Route ${first.number}: ${waits}`, crew_day_id: first.day.id } : { ok: true, why: null, crew_day_id: first.day.id, payments: first.payments.filter((p) => p.captured_at).length, charged_cents: first.payments.filter((p) => p.captured_at).reduce((sum, p) => sum + p.amount_total, 0) },
     after_b: !b ? no(tried.length ? 'Every Trial B that was tried has its review.' : 'Trial B hasn\'t been tried yet.') : list.some((route) => ['active', 'opening'].includes(route.state)) ? no('A route is still going.') : unsettled(b) ? no(`Route ${b.number}: ${unsettled(b)}`) : { ok: true, why: null, crew_day_id: b.day.id },
-    after_ten: real < RULES.review_every ? no(`${count(real, 'route')} of ${RULES.review_every} were tried.`) : { ok: true, why: null, crew_day_id: all[real - 1].day.id },
+    after_ten: tens <= tensWritten(notes) ? no(`${real} of ${(tensWritten(notes) + 1) * RULES.review_every} routes ${real === 1 ? 'was' : 'were'} tried.`) : { ok: true, why: null, tens, crew_day_id: all[real - 1].day.id },
   };
 }
 
@@ -221,9 +225,11 @@ async function write(userId, body = {}) {
   // Whoever says that everything was reconciled says how much that was. A sum from an older look isn't this one.
   if (body.key === 'reconciled' && (Number(body.payments) !== may.payments || Number(body.charged_cents) !== may.charged_cents)) throw new CrewDayError(409, 'CHANGED', `This route has ${count(may.payments, 'payment')}, ${rules.formatReceipt(may.charged_cents)} together. Refresh and compare again.`);
   const money = await require('./paidRoutes').standing();
-  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: may.crew_day_id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.written, visible_to: 'operator',
-    data: { key: body.key, ...said, ...(body.key === 'reconciled' ? { payments: may.payments, charged_cents: may.charged_cents } : {}), outstanding_cents: money.outstanding_cents, loss_cents: money.loss_cents, funding: money.config.funding } });
+  // One for each route, or for each ten: of two people who write at the same moment one is heard, and the other reads it.
+  const { data: mine, error } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: idOf(KINDS.written, body.key, may.tens || may.crew_day_id), crew_day_id: may.crew_day_id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.written, visible_to: 'operator',
+    data: { key: body.key, ...said, ...(may.tens ? { tens: may.tens } : {}), ...(body.key === 'reconciled' ? { payments: may.payments, charged_cents: may.charged_cents } : {}), outstanding_cents: money.outstanding_cents, loss_cents: money.loss_cents, funding: money.config.funding } }], { onConflict: 'id', ignoreDuplicates: true }).select('id');
   if (error) throw store.unavailable(KINDS.written, error);
+  if (!mine.length) throw new CrewDayError(409, 'CHANGED', 'Somebody has just written this. Refresh to read it.');
   return page();
 }
 
