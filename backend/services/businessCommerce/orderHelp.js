@@ -112,14 +112,18 @@ const CARD_NAMES = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Exp
 const cardName = (payment) => (payment?.payment_method_last4 && CARD_NAMES[payment.payment_method_brand]
   ? `${CARD_NAMES[payment.payment_method_brand]} ending ${payment.payment_method_last4}` : null);
 
-/**
- * What a request is about, in cents: what was missing of the order where they chose that from its items, else all that is left. The shop can
- * still give back more, or less, as on every order.
- */
-const askedFor = (m, request) => Math.min(request?.outcome.missing_cents ?? m.left, m.left);
-
 /** The most that a part of it can come to: a tip goes back only with everything, and all of it is no part. */
 const mostInParts = (m) => m.left - ((m.cardLeft > 0 && m.payment.tip_cents) || 1);
+
+/**
+ * What a request is about, in cents: what was missing of the order where they chose that from its items, never more than that; else all that is
+ * left. The shop can still give back more, or less, as on every order.
+ */
+function askedFor(m, request) {
+  const cents = request?.outcome.missing_cents;
+  if (!Number.isSafeInteger(cents) || cents >= m.left) return m.left;
+  return Math.max(0, Math.min(cents, mostInParts(m)));
+}
 
 const { FAILED, PENDING: ACTIVE } = returnedRefunds;
 
@@ -519,10 +523,12 @@ async function ask(order, body) {
       }
       if (state !== 'can_ask') throw CANT_ASK_NOW();
       const { note: _note, reminded_at: _reminded, paying: _paying, missing: _missing, missing_cents: _cents, own: _own, ...kept } = outcome;
-      // A card can't be given back less than this. Where it comes to all that is left, or to more than a part can be, it is a request for all of it.
-      const cents = chosen?.cents > 0 ? Math.max(chosen.cents, m.cardLeft > 0 ? require('../businessMoney/refunds').MIN_REFUND_CENTS : 0) : null;
+      // What they chose was free, or a coupon paid for all of it: that is a note, and never a request for the rest of the order.
+      if (chosen && !(chosen.cents > 0)) throw refuse(409, 'NOTHING_TO_ASK', 'Nothing was paid for that, so there is no money to ask back. You can still let the shop know.');
+      // A card can't be given back less than this.
+      const cents = chosen ? Math.max(chosen.cents, m.cardLeft > 0 ? require('../businessMoney/refunds').MIN_REFUND_CENTS : 0) : null;
       if (await save(order, request, { status: 'waiting', due_at: new Date(answerBy(m, now)).toISOString(), closed_at: null,
-        outcome: { ...kept, state: 'asked', asks: (outcome.asks || 0) + 1, reason, words, asked_at: at, ...picked, ...(cents && cents <= mostInParts(m) ? { missing_cents: cents } : {}) } })) {
+        outcome: { ...kept, state: 'asked', asks: (outcome.asks || 0) + 1, reason, words, asked_at: at, ...picked, ...(chosen ? { missing_cents: cents } : {}) } })) {
         await changed(order);
         await tellShop(order, { title: 'A refund was asked for', key: `asked:${(outcome.asks || 0) + 1}` });
         return;
