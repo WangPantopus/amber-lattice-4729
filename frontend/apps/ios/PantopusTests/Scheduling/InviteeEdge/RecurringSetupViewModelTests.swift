@@ -28,7 +28,7 @@ final class RecurringSetupViewModelTests: XCTestCase {
     }
 
     // swiftlint:disable:next line_length
-    private let eventTypeJSON = #"{"eventType":{"id":"et1","name":"Intro","slug":"intro","durations":[30],"default_duration":30,"price_cents":4000,"currency":"usd"}}"#
+    private let eventTypeJSON = #"{"eventType":{"id":"et1","name":"Intro","slug":"intro","is_active":true,"durations":[30],"default_duration":30,"price_cents":4000,"currency":"usd"}}"#
 
     func testLoadConfigures() async {
         SequencedURLProtocol.sequence = [.status(200, body: eventTypeJSON)]
@@ -76,6 +76,7 @@ final class RecurringSetupViewModelTests: XCTestCase {
         ],"failed":[]}
         """
         SequencedURLProtocol.sequence = [.status(201, body: booked)]
+        viewModel.review()
         await viewModel.confirm()
         guard case let .booked(count) = viewModel.state else { return XCTFail("expected booked, got \(viewModel.state)") }
         XCTAssertEqual(count, 2)
@@ -87,6 +88,7 @@ final class RecurringSetupViewModelTests: XCTestCase {
         SequencedURLProtocol.sequence = [.status(200, body: eventTypeJSON), .status(409, body: conflict)]
         let viewModel = makeViewModel()
         await viewModel.load()
+        viewModel.review()
         await viewModel.confirm()
         XCTAssertNotNil(viewModel.slotConflict)
         guard case .configuring = viewModel.state else { return XCTFail("expected configuring, got \(viewModel.state)") }
