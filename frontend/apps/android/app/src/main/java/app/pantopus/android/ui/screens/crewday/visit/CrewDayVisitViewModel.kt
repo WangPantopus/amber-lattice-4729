@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTryDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
@@ -191,6 +192,8 @@ class CrewDayVisitViewModel
             val over = note.isOver(answer)
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
+            // What only held while something else was open is over with it. A refusal of the card itself stays.
+            if (free && problem.value != null && problem.value == saidMeanwhile) clearProblem()
             when {
                 free -> notes.forget(id, note)
                 over && !note.known -> notes.known(id, note)
@@ -266,8 +269,19 @@ class CrewDayVisitViewModel
             if (now == null) refresh()
             if (now != null && _payNote.value == null) cardTerms.follow(now, cardTerms.reading())
             clearProblem()
-            note.ofMine(answer)?.let { if (it.outcome in WENT_THROUGH) finish(CHECKED, it.text) else say(it.text) }
+            note.ofMine(answer)?.let { if (it.outcome in WENT_THROUGH) finish(CHECKED, it.text) else sayOf(it, it.text) }
             return true
+        }
+
+        /** The sentence about a tap that is over while something else of the visit is still open. */
+        private var saidMeanwhile: String? = null
+
+        private fun sayOf(
+            tried: CrewDayTryDto?,
+            text: String?,
+        ) {
+            saidMeanwhile = text.takeIf { tried?.known == true && !tried.again }
+            say(text)
         }
 
         /** The last tap this page has noted. */
@@ -325,7 +339,7 @@ class CrewDayVisitViewModel
                 !over -> unknown()
                 answer is NetworkResult.Success -> went(key, answer.data)
                 answer is NetworkResult.Failure -> {
-                    say(answer.error.crewDayMessage)
+                    sayOf(note.ofMine(answer), answer.error.crewDayMessage)
                     refresh()
                 }
             }
@@ -667,7 +681,7 @@ class CrewDayVisitViewModel
                         working(null)
                         went(CARD, answer.data)
                     }
-                    is NetworkResult.Failure -> yesRefused(answer.error, waited)
+                    is NetworkResult.Failure -> yesRefused(answer.error, note?.ofMine(answer), waited)
                 }
             }
         }
@@ -675,13 +689,14 @@ class CrewDayVisitViewModel
         /** From an older server a hold without an answer can be asked for again, card and terms as they are: it knows one it has done. */
         private suspend fun yesRefused(
             error: NetworkError,
+            tried: CrewDayTryDto?,
             waited: Boolean,
         ) {
             val lost = error.gotNoAnswer
             if (error.crewDayCode in CARD_REFUSED) cardTerms.drop()
             if (!lost) cardTerms.refused(error.crewDayCode)
             working(null)
-            say(error.crewDayMessage)
+            sayOf(tried, error.crewDayMessage)
             refresh()
             // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
             val unknown = lost || error.crewDayCode == NOT_NEEDED
