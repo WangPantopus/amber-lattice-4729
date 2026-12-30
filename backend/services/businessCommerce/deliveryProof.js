@@ -17,7 +17,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { removePhotoMetadata, PhotoNotCleanedError } = require('../photoMetadata');
+const { removePhotoMetadata, MediaNotCleanedError } = require('../photoMetadata');
 const { haversineMeters } = require('../../utils/geo');
 
 const steps = () => require('./deliverySteps');
@@ -72,9 +72,18 @@ async function nearOf(order, place) {
   }
 }
 
-async function drop(path) {
-  const { error } = await (await bucket()).remove([path]);
-  if (error) throw new Error('deliveryProof: photo not deleted');
+/** Deletes a photo that is written down as due, and strikes it off. False when the store is away: the worker tries again. */
+async function drop(orderId, path) {
+  try {
+    const { error } = await (await bucket()).remove([path]);
+    if (error) throw new Error('not deleted');
+    const { error: kept } = await supabaseAdmin.rpc('delivery_photo_gone', { p_order_id: orderId, p_path: path });
+    if (kept) throw new Error('not struck off');
+    return true;
+  } catch (err) {
+    logger.warn('deliveryProof.not_deleted_yet', { orderId });
+    return false;
+  }
 }
 
 /**
@@ -87,7 +96,7 @@ async function keep(order, body, buffer) {
   if (!S.isBrought(order)) throw fail(409, 'NOT_A_DELIVERY', 'This order is picked up, not delivered.');
   const request = String(body?.client_request_id || '').toLowerCase();
   if (!UUID.test(request)) throw fail(400, 'VALIDATION', 'This photo could not be sent. Take it again.', { field: 'client_request_id' });
-  if (isKept(order) && order.delivery_proof.request === request) return order;
+  if (isKept(order) && [order.delivery_proof.request, ...(order.delivery_proof.past || [])].includes(request)) return order;
   if (!S.isOut(order) || S.isCalledOff(order)) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t on its way any more. Look at it again.');
   if (Number(body?.seen) !== (order.delivery.rev || 0)) throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
   if (!buffer?.length) throw fail(400, 'VALIDATION', 'Take a photo first.', { field: 'photo' });
@@ -95,7 +104,7 @@ async function keep(order, body, buffer) {
   try {
     clean = await removePhotoMetadata(buffer);
   } catch (err) {
-    if (err instanceof PhotoNotCleanedError) throw fail(err.status, err.code, err.message);
+    if (err instanceof MediaNotCleanedError) throw fail(err.status, err.code, err.message);
     throw err;
   }
   const ending = EXTENSIONS[clean.mimetype];
@@ -108,36 +117,35 @@ async function keep(order, body, buffer) {
   const secret = place ? sealed().seal(JSON.stringify(place), order.id) : null;
   if (place && !secret) throw unavailable();
   const near = await nearOf(order, place);
-  const path = `orders/${order.id}/door-${crypto.randomUUID()}.${ending}`;
-  const { error: notStored } = await (await bucket()).upload(path, clean.buffer, { contentType: clean.mimetype, cacheControl: '0', upsert: false });
+  // A name that says nothing: it stands in the link. Written down first, so that whatever goes wrong from here it gets deleted.
+  const path = `door/${crypto.randomUUID()}.${ending}`;
+  const target = await bucket();
+  const { data: noted, error: notNoted } = await supabaseAdmin.rpc('note_delivery_photo', { p_order_id: order.id, p_path: path });
+  if (notNoted) throw unavailable();
+  if (!noted) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t on its way any more. Look at it again.');
+  const { error: notStored } = await target.upload(path, clean.buffer, { contentType: clean.mimetype, cacheControl: '0', upsert: false });
   if (notStored) {
     logger.error('deliveryProof.not_stored', { orderId: order.id });
+    await drop(order.id, path);
     throw unavailable();
   }
-  const proof = { path, request, trip: order.delivery.trips || 0, at: new Date(now).toISOString(), source, ...(near ? { near } : {}), ...(secret ? { shared: true, place: secret } : {}),
+  const proof = { path, request, at: new Date(now).toISOString(), source, ...(near ? { near } : {}), ...(secret ? { shared: true, place: secret } : {}),
     // Its own time only where it waited for a connection: over two minutes and under a day before it came.
     ...(taken < now - 2 * 60 * 1000 && taken > now - LATE_MS ? { taken_at: new Date(taken).toISOString() } : {}) };
-  // Only over the order as it was read: another step in between, and the photo belongs to nothing.
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ delivery_proof: proof }).eq('id', order.id)
-    .in('status', S.OPEN).eq('delivery->>state', 'out').eq('delivery->>rev', String(order.delivery.rev || 0))
-    .or(order.delivery_proof?.path ? `delivery_proof->>path.eq.${order.delivery_proof.path}` : 'delivery_proof.is.null').select('*').maybeSingle();
-  if (!error && !data) {
-    // Two copies of one request at once: the other one kept it.
-    const now2 = await require('./orders').readOrder(order.id).catch(() => null);
-    if (now2 && isKept(now2) && now2.delivery_proof.request === request) { await drop(path).catch(() => null); return now2; }
-  }
-  if (error || !data) {
-    await drop(path).catch(() => logger.warn('deliveryProof.left_over', { orderId: order.id }));
-    if (error) throw unavailable();
-    throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
-  }
-  const before = order.delivery_proof?.path;
-  if (before && before !== path) await drop(before).catch(() => logger.warn('deliveryProof.left_over', { orderId: order.id }));
-  return data;
+  const { data, error } = await supabaseAdmin.rpc('keep_delivery_proof', { p_order_id: order.id, p_seen: Number(body.seen), p_proof: proof });
+  // Not known whether it was kept: nothing is deleted here. If it wasn't, it is still written down as due.
+  if (error || !data) throw unavailable();
+  if (!data.ok || !data.changed) await drop(order.id, path);
+  if (data.error === 'TOO_MANY_PHOTOS') throw fail(409, 'TOO_MANY_PHOTOS', 'That’s many photos of one delivery. Use the last one.');
+  if (!data.ok) throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
+  // Whatever was replaced, also by somebody else in between, goes now; what can't goes with the worker.
+  const replaced = Object.entries(data.order.delivery_photos_due || {}).filter(([, since]) => Date.parse(since) === 0).map(([one]) => one);
+  for (const one of replaced) await drop(order.id, one); // eslint-disable-line no-await-in-loop -- seldom more than one
+  return data.order;
 }
 
-/** Whether "left at the door" can be said now: a photo of this very trip. */
-const isKept = (order) => Boolean(order?.delivery_proof?.path) && Number(order.delivery_proof.trip) === Number(order.delivery?.trips || 0);
+/** Whether there is a photo of this very trip to say "left at the door" with, and to show. None once the address is gone, whatever the store still has. */
+const isKept = (order) => Boolean(order?.delivery_proof?.path) && !order.address_cleared_at && Number(order.delivery_proof.trip) === Number(order.delivery?.trips || 0);
 
 /** What is said of the place, as a word for the apps and as text: at_address, away, not_compared (shared, but the address has no known point), not_shared, or none for a photo from a computer. */
 function nearWords(proof) {
@@ -175,23 +183,25 @@ async function forBuyer(order) {
   return { ...outline(order), photo_url: await linkOf(order), place: place ? { latitude: place.latitude, longitude: place.longitude } : null };
 }
 
-/** For the hourly worker, after the addresses: deletes the photos whose address is gone, then forgets where they were. Answers how many. */
-async function sweep({ limit = 200 } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, delivery_proof').not('address_cleared_at', 'is', null)
-    .not('delivery_proof->>path', 'is', null).order('address_cleared_at').limit(limit);
-  if (error) throw new Error(error.message);
+/** A photo that is being sent at this moment is written down as due already: the worker leaves it this long. */
+const SENDING_MS = 60 * 60 * 1000;
+
+/** For the hourly worker, after the addresses: deletes every photo that is due, and answers how many. One the store can't delete now waits for the next round. */
+async function sweep({ size = 200, nowMs = Date.now() } = {}) {
   let gone = 0;
-  for (const { id, delivery_proof: { path, ...rest } } of data || []) {
-    try {
-      await drop(path); // eslint-disable-line no-await-in-loop -- one after another
-      const { error: kept } = await supabaseAdmin.from('BusinessOrder').update({ delivery_proof: rest }).eq('id', id).eq('delivery_proof->>path', path); // eslint-disable-line no-await-in-loop
-      if (kept) throw new Error(kept.message);
-      gone += 1;
-    } catch (err) {
-      logger.warn('deliveryProof.not_swept', { orderId: id });
+  for (let last = null; ;) {
+    let asked = supabaseAdmin.from('BusinessOrder').select('id, delivery_photos_due').not('delivery_photos_due', 'is', null);
+    if (last) asked = asked.gt('id', last);
+    const { data, error } = await asked.order('id').limit(size); // eslint-disable-line no-await-in-loop -- one page after another
+    if (error) throw new Error(error.message);
+    for (const { id, delivery_photos_due: due } of data || []) {
+      for (const [path, since] of Object.entries(due)) {
+        if (Date.parse(since) <= nowMs - SENDING_MS && await drop(id, path)) gone += 1; // eslint-disable-line no-await-in-loop
+      }
     }
+    if ((data || []).length < size) return gone;
+    last = data[data.length - 1].id;
   }
-  return gone;
 }
 
 module.exports = { keep, isKept, outline, forShop, forBuyer, sweep };
