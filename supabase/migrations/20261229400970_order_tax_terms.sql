@@ -15,16 +15,18 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public."BusinessOrder" ADD COLUMN IF NOT EXISTS tax_terms jsonb;
 
--- TRUE when the terms are whole and fit the order's tax to the cent. Answers FALSE for anything it cannot read; never an error.
-CREATE OR REPLACE FUNCTION public.order_tax_terms_fit(p_terms jsonb, p_tax_cents integer)
+-- TRUE when the terms are whole and fit this order: its tax to the cent, no tax on a fee or a charge it doesn't have, and in force on its
+-- day. The same rules as the shared contract's orderTaxTerms. Answers FALSE for anything it cannot read; never an error.
+CREATE OR REPLACE FUNCTION public.order_tax_terms_fit(p_terms jsonb, p_tax_cents integer, p_fee_cents integer, p_charges_cents integer, p_order_day date)
  RETURNS boolean
  LANGUAGE plpgsql
  IMMUTABLE
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE k text; v_sum numeric := 0;
+DECLARE k text; v text; v_sum numeric := 0; v_from date; v_through date;
 BEGIN
-  IF jsonb_typeof(p_terms) IS DISTINCT FROM 'object' OR p_tax_cents IS NULL THEN RETURN false; END IF;
+  IF jsonb_typeof(p_terms) IS DISTINCT FROM 'object' OR p_tax_cents IS NULL OR p_fee_cents IS NULL OR p_charges_cents IS NULL OR p_order_day IS NULL THEN
+    RETURN false; END IF;
   FOR k IN SELECT jsonb_object_keys(p_terms) LOOP
     IF k NOT IN ('quote_id', 'version', 'jurisdiction_code', 'tax_collected_by', 'checked_at', 'effective_from', 'effective_through',
       'goods_tax_cents', 'fulfillment_fee_tax_cents', 'item_charges_tax_cents', 'zero_tax_confirmed') THEN RETURN false; END IF;
@@ -34,21 +36,35 @@ BEGIN
     IF (p_terms->>k)::numeric < 0 OR (p_terms->>k)::numeric <> trunc((p_terms->>k)::numeric) THEN RETURN false; END IF;
     v_sum := v_sum + (p_terms->>k)::numeric;
   END LOOP;
+  FOREACH k IN ARRAY ARRAY['quote_id', 'version', 'jurisdiction_code', 'tax_collected_by', 'checked_at', 'effective_from', 'effective_through'] LOOP
+    IF jsonb_typeof(p_terms->k) IS DISTINCT FROM 'string' THEN RETURN false; END IF;
+  END LOOP;
+  IF jsonb_typeof(p_terms->'zero_tax_confirmed') IS DISTINCT FROM 'boolean' THEN RETURN false; END IF;
+  IF p_terms->>'effective_from' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR p_terms->>'effective_through' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    OR p_terms->>'checked_at' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]{1,9})?)?(Z|[+-]([01][0-9]|2[0-3]):?[0-5][0-9])$' THEN
+    RETURN false; END IF;
+  -- make_date refuses a day that doesn't exist.
+  BEGIN
+    v := p_terms->>'effective_from'; v_from := make_date(substr(v, 1, 4)::integer, substr(v, 6, 2)::integer, substr(v, 9, 2)::integer);
+    v := p_terms->>'effective_through'; v_through := make_date(substr(v, 1, 4)::integer, substr(v, 6, 2)::integer, substr(v, 9, 2)::integer);
+    v := p_terms->>'checked_at'; PERFORM make_date(substr(v, 1, 4)::integer, substr(v, 6, 2)::integer, substr(v, 9, 2)::integer);
+  EXCEPTION WHEN datetime_field_overflow THEN RETURN false;
+  END;
   RETURN v_sum = p_tax_cents
-    AND coalesce(p_terms->>'quote_id', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-    AND jsonb_typeof(p_terms->'version') IS NOT DISTINCT FROM 'string' AND p_terms->>'version' ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'
-    AND coalesce(p_terms->>'tax_collected_by', '') IN ('pantopus', 'shop')
-    AND jsonb_typeof(p_terms->'jurisdiction_code') IS NOT DISTINCT FROM 'string' AND p_terms->>'jurisdiction_code' ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'
-    AND jsonb_typeof(p_terms->'checked_at') IS NOT DISTINCT FROM 'string'
-    AND coalesce(p_terms->>'effective_from', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND coalesce(p_terms->>'effective_through', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-    AND jsonb_typeof(p_terms->'zero_tax_confirmed') IS NOT DISTINCT FROM 'boolean'
-    AND (p_terms->>'zero_tax_confirmed')::boolean = (v_sum = 0);
+    AND (p_fee_cents > 0 OR (p_terms->>'fulfillment_fee_tax_cents')::numeric = 0)
+    AND (p_charges_cents > 0 OR (p_terms->>'item_charges_tax_cents')::numeric = 0)
+    AND p_order_day BETWEEN v_from AND v_through
+    AND (p_terms->>'zero_tax_confirmed')::boolean = (v_sum = 0)
+    AND p_terms->>'quote_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    AND p_terms->>'version' ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'
+    AND p_terms->>'jurisdiction_code' ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'
+    AND p_terms->>'tax_collected_by' IN ('pantopus', 'shop');
 END $function$;
-REVOKE ALL ON FUNCTION public.order_tax_terms_fit(jsonb, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.order_tax_terms_fit(jsonb, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.order_tax_terms_fit(jsonb, integer, integer, integer, date) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.order_tax_terms_fit(jsonb, integer, integer, integer, date) TO service_role;
 
 ALTER TABLE public."BusinessOrder" DROP CONSTRAINT IF EXISTS bo_tax_terms;
-ALTER TABLE public."BusinessOrder" ADD CONSTRAINT bo_tax_terms CHECK (tax_terms IS NULL OR public.order_tax_terms_fit(tax_terms, tax_cents)) NOT VALID;
+ALTER TABLE public."BusinessOrder" ADD CONSTRAINT bo_tax_terms CHECK (tax_terms IS NULL OR public.order_tax_terms_fit(tax_terms, tax_cents, fulfillment_fee_cents, item_charges_cents, order_day)) NOT VALID;
 ALTER TABLE public."BusinessOrder" VALIDATE CONSTRAINT bo_tax_terms;
 CREATE UNIQUE INDEX IF NOT EXISTS business_order_tax_quote ON public."BusinessOrder" ((tax_terms->>'quote_id')) WHERE tax_terms IS NOT NULL;
 
@@ -111,8 +127,8 @@ BEGIN
   ELSIF v_fulfillment IN ('local_delivery', 'shipping') THEN
     IF v_fee < 0 OR v_charges < 0 THEN RAISE EXCEPTION 'place_business_order: a charge is never below zero'; END IF;
   ELSE RAISE EXCEPTION 'place_business_order: % is not a way to get an order', v_fulfillment; END IF;
-  IF v_tax_terms IS NOT NULL AND NOT public.order_tax_terms_fit(v_tax_terms, v_tax) THEN
-    RAISE EXCEPTION 'place_business_order: tax_terms do not fit tax_cents'; END IF;
+  IF v_tax_terms IS NOT NULL AND NOT public.order_tax_terms_fit(v_tax_terms, v_tax, v_fee, v_charges, v_day) THEN
+    RAISE EXCEPTION 'place_business_order: tax_terms do not fit this order'; END IF;
   -- A day somewhere on Earth is never more than one day from the UTC day.
   IF abs(v_day - v_utc_day) > 1 THEN
     RAISE EXCEPTION 'place_business_order: order_day must be the business''s own day today'; END IF;
