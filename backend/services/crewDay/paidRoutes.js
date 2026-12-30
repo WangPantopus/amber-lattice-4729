@@ -121,8 +121,10 @@ async function promised() {
     // The visit's own line is for one of them, and only where something says so: its name on the visit, the mark that lets its hold go, or the bill's own id (money.billOf). Never its sum.
     // What nothing says counts beside it. Too much for a moment is right here; too little never is.
     const bill = (what, mark) => require('./money').billOf(b, what, mark);
-    const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.taken_cents ? null : mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
-    const own = said.find((id) => id && all.has(id));
+    const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
+    // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided.
+    const taken = committed && mark?.taken_cents ? mark.invoice_id : null;
+    const own = said.find((id) => id && id !== taken && all.has(id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
     if (home && own) { home.cents = committed ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
     // Extra work that is being approved has a line of its own: only the bill that was written for this very extra, under its claim, is the same.
