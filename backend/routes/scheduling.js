@@ -2063,6 +2063,8 @@ const openingTimes = {
 const requestedOpening = Joi.object(openingTimes).strict();
 const reviewedOpening = Joi.object({
   event_type_id: Joi.string().uuid().required(),
+  // Older clients reviewed the time and price without the assignment mode.
+  assignment_mode: Joi.string().valid('one_on_one', 'collective', 'round_robin', 'group'),
   ...openingTimes,
   price_cents: Joi.number().integer().min(0).required(),
   currency: Joi.string().valid('USD').required(),
@@ -2095,11 +2097,20 @@ async function checkWaitlistOpening(req, res, next) {
   const now = Date.now();
   if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
-  const et = await bookingService.getEventTypeById(entry.event_type_id);
+  // A lookup failure must stop the queue. Only a confirmed no-fit may skip a customer.
+  const { data: et, error: serviceError } = await supabaseAdmin.from('EventType').select('*')
+    .eq('id', entry.event_type_id).maybeSingle();
+  if (serviceError) {
+    return res.status(503).json({ error: 'SERVICE_CHECK_FAILED', message: 'We could not check this service. Try again.' });
+  }
   // The ordinary customer picker lists only public services. Preserve a
   // waiting request if the host has since taken that service off the page.
   if (!et?.is_active || et.visibility !== 'public' || isVisitType(et)
     || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  if ((occurrence && et.assignment_mode !== 'group')
+    || (expected?.assignment_mode !== undefined && expected.assignment_mode !== et.assignment_mode)) {
+    return res.status(409).json({ error: 'OPENING_CHANGED', message: 'This service changed. Check the opening again.' });
+  }
   const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone, slug')
     .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
     .eq('is_live', true).eq('is_paused', false).maybeSingle();
@@ -2161,7 +2172,7 @@ async function checkWaitlistOpening(req, res, next) {
     });
     const match = slots.find(slot => !exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end));
     if (match) {
-      opening = { ...terms, start_at: match.start, end_at: match.end };
+      opening = { ...terms, assignment_mode: et.assignment_mode, start_at: match.start, end_at: match.end };
       break;
     }
   }

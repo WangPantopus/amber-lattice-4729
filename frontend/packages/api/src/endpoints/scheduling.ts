@@ -933,6 +933,7 @@ export function getEventTypeWaitlist(
 
 export interface WaitlistOpening {
   event_type_id: string;
+  assignment_mode?: EventType["assignment_mode"];
   start_at: string;
   end_at: string;
   price_cents: number;
