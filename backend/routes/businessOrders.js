@@ -14,6 +14,10 @@
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
  *   POST  /:businessId/orders/:orderId/hand-over      { code }: the four digits the customer says (orders.manage)
  *   POST  /:businessId/orders/:orderId/counter-payment { paid }: money taken at the counter, or taken off again (orders.manage)
+ *   POST  /:businessId/orders/:orderId/delivery       { step: leave | hand_on | back | done, seen, by?, why?, how? } (orders.manage)
+ *   GET   /:businessId/delivery-people                who on the team can bring an order (orders.manage)
+ *   POST  /:businessId/orders/:orderId/address        where it goes, on a tap, while it is being brought; each look is noted (orders.manage)
+ *   POST  /:businessId/orders/:orderId/left-out       { items: [{ id, quantity }], client_request_id }: not in it, its money goes back (finance.manage)
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
@@ -36,6 +40,8 @@
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
  *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
+ *   GET   /:orderId/address                           where it goes, for its proven buyer, while it is kept
+ *   PUT   /:orderId/address                           { recipient, street, unit?, city, state, zip, phone?, way_in? }: put right while it isn't on its way
  *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
@@ -64,6 +70,8 @@ const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
+const orderDelivery = require('../services/businessCommerce/orderDelivery');
+const orderAddress = require('../services/businessCommerce/orderAddress');
 const catalogItems = require('../services/businessCatalogItems');
 const batches = require('../services/businessCommerce/batch');
 
@@ -304,6 +312,59 @@ const atTheCounter = (path, act, line) => businessRouter.post(`/:businessId/orde
 });
 atTheCounter('hand-over', (order, body, by) => orders.handOver(order, body.code, by), 'Order handover error');
 atTheCounter('counter-payment', (order, body, by) => orders.counterPayment(order, body.paid, by), 'Counter payment error');
+
+// ── An order the shop brings (services/businessCommerce/orderDelivery.js) ──
+// A step that comes too late carries the order as it stands, so the screen shows what a colleague did.
+businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const view = async (one) => orders.viewForBusiness(one, await permsOf(req), await giftView(req));
+    try {
+      res.json({ order: await view(await orderDelivery.move(order, req.body || {}, { actorId: req.user.id })) });
+    } catch (err) {
+      if (!['DELIVERY_MOVED_ON', 'ORDER_ALREADY_CLOSED'].includes(err.code)) throw err;
+      const now = await orders.readOrder(order.id).then((one) => (one ? view(one) : null)).catch(() => null);
+      res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.details ? { details: err.details } : {}), ...(now ? { order: now } : {}) });
+    }
+  } catch (err) {
+    sendError(res, err, 'Order delivery error');
+  }
+});
+
+businessRouter.get('/:businessId/delivery-people', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    res.json({ people: await orderDelivery.people(req.params.businessId) });
+  } catch (err) {
+    sendError(res, err, 'Delivery people error');
+  }
+});
+
+// A POST, as it writes who looked. The address is in this one answer and in no other.
+businessRouter.post('/:businessId/orders/:orderId/address', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    res.json(await orderAddress.forShop(order.id, { businessUserId: req.params.businessId, userId: req.user.id }));
+  } catch (err) {
+    sendError(res, err, 'Order address error');
+  }
+});
+
+businessRouter.post('/:businessId/orders/:orderId/left-out', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const done = await orderDelivery.leaveOut(order, req.body || {}, { actorId: req.user.id, ...(await giftView(req)) });
+    res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });
+  } catch (err) {
+    sendError(res, err, 'Order left out error');
+  }
+});
 
 businessRouter.post('/:businessId/orders/:orderId/decline', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
   try {
@@ -571,6 +632,24 @@ buyerRouter.post('/:orderId/pickup-code', knownViewer, tokenLimiter, async (req,
     sendError(res, err, 'Pickup code error');
   }
 });
+
+// Where it goes: for whoever ordered it, signed in or with the proof their email got. The link alone never shows it.
+const ownAddress = (act) => async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    // One ordered without an account and saved to one later: only once its email was proven, as for its receipt (receipts/receiptData.js).
+    if (req.user ? order.guest_token_hash && !guestProof.emailProven(order) : !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await act(order, req));
+  } catch (err) {
+    sendError(res, err, 'Order address error');
+  }
+};
+buyerRouter.get('/:orderId/address', knownViewer, tokenLimiter, ownAddress((order) => orderAddress.forBuyer(order.id, { mine: true })));
+buyerRouter.put('/:orderId/address', knownViewer, tokenLimiter, ownAddress(async (order, req) => {
+  await orderDelivery.changeAddress(order, req.body || {});
+  return orderAddress.forBuyer(order.id, { mine: true });
+}));
 
 // ── "Something was wrong" (services/businessCommerce/orderHelp.js) ──
 

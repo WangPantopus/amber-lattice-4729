@@ -70,6 +70,27 @@ async function keep(order, body) {
   if (!data) throw fail(409, 'ORDER_MOVED_ON', 'This order has already moved on.');
 }
 
+/**
+ * The buyer puts it right before it leaves, or after it came back (orderDelivery.changeAddress). The same ZIP code and state only: the tax and
+ * how far it is were settled for those. Read and written in one go against the order's state, so it never changes under somebody on the way.
+ */
+async function correct(order, body) {
+  const address = checked(body);
+  const row = await fresh(order.id);
+  if (!row?.address_sealed) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
+  const before = opened(row);
+  if (address.zip.slice(0, 5) !== before.zip.slice(0, 5) || address.state !== before.state) {
+    throw fail(422, 'ANOTHER_ZIP', "Another ZIP code can change the tax and the way there, so it needs a new order. Ask the shop to call this one off: all of your money goes back.", { field: 'zip' });
+  }
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: sealed().seal(JSON.stringify(address), order.id) })
+    .eq('id', order.id).in('status', [...BRINGING]).or('delivery.is.null,delivery->>state.is.null,delivery->>state.neq.out').is('address_cleared_at', null).select('id').maybeSingle();
+  if (error) {
+    logger.warn('orderAddress.not_corrected', { orderId: order.id, code: error.code });
+    throw fail(503, 'ADDRESS_UNAVAILABLE', "We couldn't keep the address. Please try again in a moment.");
+  }
+  if (!data) throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Message the shop.');
+}
+
 // ── Who sees it ──────────────────────────────────────────────
 
 /** The order's address row, read now: never from a list or an earlier answer. */
@@ -174,4 +195,4 @@ async function forget(userId) {
   return (data || []).length;
 }
 
-module.exports = { COLUMNS, configured, checked, keep, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };
+module.exports = { COLUMNS, configured, checked, keep, correct, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };

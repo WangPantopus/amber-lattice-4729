@@ -49,6 +49,7 @@ const batches = require('./batch');
 const storefront = require('./storefront');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
+const delivery = require('./orderDelivery');
 const { payWords } = require('./payWords');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
@@ -401,6 +402,7 @@ async function close(order, to, { from, patch = {}, by }) {
   if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
   if (moved.changed) {
     const settled = await payments.settleEnded(moved.order);
+    await events.calledOffOnTheWay(moved.order);
     await events.closed(moved.order, { by, settled }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   }
   return moved.order;
@@ -1053,6 +1055,8 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
 async function updateStatus(order, to, { actorId = null } = {}) {
   if (!['preparing', 'ready', 'completed', 'no_show'].includes(to)) throw invalid('status', 'Choose the next step.');
   if (order.status === to) return order;
+  // "Picked up" isn't "delivered": one that is brought or sent ends by its own step alone (orderDelivery.js), and the database holds to that.
+  if (['completed', 'no_show'].includes(to) && delivery.isSent(order)) throw fail(409, 'DELIVERY_STEPS', 'Open this order in the newest version of Pantopus to say how the delivery went.');
   if (to === 'completed' && order.pickup_code_required) throw pickupCode.codeNeeded(order);
   if (to === 'no_show') {
     if (order.payment_mode !== 'pay_at_pickup' || order.status !== 'ready') throw closedError(order.status);
@@ -1203,6 +1207,7 @@ async function cancelPaid(order, words, actorId) {
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
   const { giftBack, reward } = await tender.settleClosedParts(ended);
+  await events.calledOffOnTheWay(ended);
   await events.closed(ended, { by: 'business', settled: { card: 'refunded', giftBack, reward } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
 }
@@ -1274,6 +1279,7 @@ async function expire(order, { source = 'sweeper' } = {}) {
 async function cancelRefunded(order) {
   const moved = await transition(order.id, ['accepted', 'preparing', 'ready'], 'cancelled', { decline_reason: 'Refunded' });
   if (moved.ok && moved.order?.status === 'cancelled') await tender.settleClosed(moved.order);
+  if (moved.ok && moved.changed) await events.calledOffOnTheWay(moved.order);
   if (moved.ok && moved.changed) await events.moved(moved.order, { quiet: true }).catch(() => null);
   return moved.order || order;
 }
@@ -2144,11 +2150,12 @@ async function sweepCoupons({ size = 200, page = 500, now = Date.now() } = {}) {
  * Orders accepted a day ago that nobody closed (the bag was handed over and "Picked up" never tapped): marked picked
  * up, quietly. Left open they would count against the buyer for good: towards the two they may have to pay for at
  * pickup, and against closing their account. An order placed for a later pickup time is often accepted days before it:
- * its day starts when its pickup window ends. Answers how many were closed.
+ * its day starts when its pickup window ends. Never one that is brought or sent: a clock doesn't know that it arrived (orderDelivery.sweep). Answers
+ * how many were closed.
  */
 async function sweepStale({ limit = 50 } = {}) {
   const dayAgo = new Date(Date.now() - STALE_OPEN_MS).toISOString();
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', ['accepted', 'preparing', 'ready'])
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', ['accepted', 'preparing', 'ready']).is('fulfillment_terms', null)
     .lte('accepted_at', dayAgo).or(`pickup_window_end_at.is.null,pickup_window_end_at.lte."${dayAgo}"`).order('accepted_at').limit(limit);
   if (error) throw new Error(error.message);
   let ended = 0;

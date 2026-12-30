@@ -30,6 +30,8 @@ const shared = require('../businessMoney/shared');
 const views = require('./orderViews');
 const returnedRefunds = require('../returnedRefunds');
 
+const delivery = () => require('./orderDelivery');
+
 const KIND = 'refund_ask';
 const SWITCH = 'order_help';
 const HOUR_MS = 60 * 60 * 1000;
@@ -57,6 +59,13 @@ const REASONS = [
   { key: 'wrong_amount', label: 'I was charged the wrong amount', words: 'I was charged the wrong amount.', question: 'What should it have been?', answer_starts: 'It should have been:' },
   { key: 'other', label: 'Something else', words: null },
 ];
+// For an order the shop brings, "it wasn't ready" is no answer: what can be wrong is that it never came, or that something wasn't in it.
+const DELIVERY_REASONS = [
+  { key: 'never_came', label: "It didn't come", words: "My order didn't come." },
+  { key: 'missing', label: 'Something was missing', words: 'Something was missing from my order.', question: 'What was missing?', answer_starts: 'Missing:' },
+  ...REASONS.filter((one) => one.key !== 'not_ready'),
+];
+const reasonsFor = (order) => (delivery().isSent(order) ? DELIVERY_REASONS : REASONS);
 
 const money = (cents) => shared.money(cents);
 const refuse = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
@@ -223,7 +232,7 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
   const tell = told || !on ? [] : [button('tell_shop', 'Just let them know')];
   const out = { state, title: null, line: null, facts: [], reasons: [], ask: null, told_line: told ? `${name} has your note` : null, answer_by: null, actions: [] };
   const giftWords = m.gift.last4 ? `gift card ending ${m.gift.last4}` : 'gift card';
-  const choices = (actions) => ({ actions, reasons: actions.some((one) => one.kind !== write.kind) ? REASONS : [] });
+  const choices = (actions) => ({ actions, reasons: actions.some((one) => one.kind !== write.kind) ? reasonsFor(order) : [] });
   const wayBack = () => {
     // Without a refund of its own (a dispute the bank decided) nobody knows when it went.
     const over = !m.lastBackAt || now - m.lastBackAt > ON_ITS_WAY_MS;
@@ -290,7 +299,7 @@ function receiptLine(order, { zone, now }) {
   const done = inZone(order.completed_at, zone);
   if (views.unconfirmed(order)) return `Not marked as picked up · ${money(order.total_cents)}`;
   const local = DateTime.fromJSDate(now, { zone });
-  return `Picked up ${daysFrom(done, local) === 0 ? `at ${fullClock(done)}` : dayAndTime(done, local)} · ${money(order.total_cents)}`;
+  return `${delivery().statusText(order) || 'Picked up'} ${daysFrom(done, local) === 0 ? `at ${fullClock(done)}` : dayAndTime(done, local)} · ${money(order.total_cents)}`;
 }
 
 /** Whether how a request ended can still be read with the switch off: for a day. */
@@ -411,8 +420,8 @@ async function moneyIsOpen(order, now = Date.now()) {
 }
 
 /** What the customer sent, checked: { reason, words }. */
-function reasonFrom(body) {
-  const reason = REASONS.find((one) => one.key === body?.reason);
+function reasonFrom(order, body) {
+  const reason = reasonsFor(order).find((one) => one.key === body?.reason);
   const own = String(typeof body?.words === 'string' ? body.words : '').trim();
   // Their own words go behind the sentence of a reason that asks a question, as they typed them.
   const words = reason?.key === 'other' ? own : reason?.question && own && own !== reason.words ? `${reason.words} ${reason.answer_starts} ${own}` : reason?.words;
@@ -451,7 +460,7 @@ async function save(order, request, changes) {
  * message }; the route answers with the order as it stands.
  */
 async function ask(order, body) {
-  const { reason, words } = reasonFrom(body);
+  const { reason, words } = reasonFrom(order, body);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const now = Date.now();
     const { m, request, state } = await standing(order, now);
