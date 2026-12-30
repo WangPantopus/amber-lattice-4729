@@ -71,6 +71,9 @@ data class WaitingPhoto(
     /** Not refused: it goes by itself, and nothing else about its order is to be said meanwhile. */
     val waits: Boolean get() = said == null
 
+    /** The server has it: neither photo nor place is needed here any more. */
+    fun arrived() = copy(sent = true, latitude = null, longitude = null, accuracyM = null)
+
     /** Printed, in a log or a crash report, it says nothing of where a customer lives. */
     override fun toString(): String = "WaitingPhoto(hidden)"
 }
@@ -104,6 +107,7 @@ data class HeardPhoto(
  * order is said to be delivered; until the server answers, it isn't, and the ticket says so. It lies encrypted outside every backup. Photo and
  * place go once they were sent, when they are taken back, after a day, on signing out, and when this person no longer handles the orders.
  */
+@Suppress("TooManyFunctions") // one for each step of a photo's way
 @Singleton
 class DeliveryPhotos
     @Inject
@@ -266,9 +270,6 @@ class DeliveryPhotos
 
         /** True once it needn't be tried again: it is delivered, or the server said no. */
         private suspend fun send(photo: WaitingPhoto): Boolean = (if (photo.sent) null else upload(photo)) ?: sayDelivered(photo.arrived())
-
-        /** Neither photo nor place is needed here any more. */
-        private fun WaitingPhoto.arrived() = copy(sent = true, latitude = null, longitude = null, accuracyM = null)
 
         /** Null once the server has it, and that it is delivered can be said; else whether it needn't be tried again. */
         private suspend fun upload(photo: WaitingPhoto): Boolean? {

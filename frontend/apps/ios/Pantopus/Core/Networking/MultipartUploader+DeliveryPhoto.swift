@@ -33,7 +33,9 @@ extension MultipartUploader {
                 to: apiBaseURL.appendingPathComponent(path),
                 boundary: boundary,
                 body: Self.buildBody(boundary: boundary, file: file, fields: fields),
-                expectedSessionGeneration: session
+                expectedSessionGeneration: session,
+                // At a door the connection is often slow: no limit in total, only on nothing moving.
+                patient: true
             )
         } catch let error as APIError {
             throw StorefrontAPI.failure(from: error)

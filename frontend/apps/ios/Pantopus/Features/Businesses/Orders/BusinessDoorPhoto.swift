@@ -42,7 +42,6 @@ struct BusinessDoorPhotoSheet: View {
     /// The place is where the photo was taken only while they still stand there.
     private static let stillThere: TimeInterval = 3 * 60
 
-
     private var customer: String {
         opened.customer.firstName
     }
