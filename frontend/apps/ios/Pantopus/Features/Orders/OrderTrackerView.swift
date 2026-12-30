@@ -424,7 +424,7 @@ private extension OrderTrackerView {
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
         if order.isUnconfirmed {
-            return "Nobody typed your pickup code, so it was closed after a day. If you didn't get it, ask \(order.business.name)."
+            return "Nobody marked it as picked up, so it was closed after a day. If you didn't get it, ask \(order.business.name)."
         }
         switch order.status {
         case .pendingPayment:

@@ -207,7 +207,7 @@ private fun ticketPills(
 ): List<Pair<String, CommerceTone>> =
     buildList {
         when (if (order.isUnconfirmed) UNCONFIRMED else order.status) {
-            UNCONFIRMED -> add("Closed without a code" to CommerceTone.Plain)
+            UNCONFIRMED -> add("Closed after a day" to CommerceTone.Plain)
             OrderStatus.PLACED -> acceptWithin(order.acceptDeadlineAt, now, order.pickupTimezone)?.let { add(it to CommerceTone.Bad) }
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> {
                 add((if (order.status == OrderStatus.PREPARING) "Preparing" else "Accepted") to CommerceTone.Business)
