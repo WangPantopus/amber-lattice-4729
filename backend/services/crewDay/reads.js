@@ -83,7 +83,7 @@ function offer(day, seen = null) {
     included: day.included || [], excluded: day.excluded || [], outside_only: day.outside_only, prep_note: day.prep_note, reply_hours: day.reply_hours,
     // Only what the crew said itself: false also stands for a crew that said nothing.
     tax_included: day.tax_rate_bp > 0, not_taxed: !(day.tax_rate_bp > 0) && day.pilot?.not_taxed === true, price_from: lowest ? option(lowest) : null,
-    price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(plain), rain_date: rainDate(day),
+    price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(plain), rain_date: rainDate(day), hold_text: cards.heldWhen(day),
   };
 }
 
@@ -294,6 +294,7 @@ async function householdPage(booking, given = null) {
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
     calendar: reserved && booking.status !== 'new_dates' && !rules.workDone(booking) ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
+    rating: await require('./guestRating').view(booking, day).catch(() => null),
     created_at: booking.created_at,
   };
 }
@@ -468,7 +469,7 @@ async function routeOn(date, rows, homeOf, day, joining = null) {
   const active = here.filter((b) => b.hold_state !== 'failed' || rules.workDone(b));
   // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
   const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
-  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), places: require('./places').leftOf(day, committedIn(rows)), shortText: next ? await extras.shortText(next, day) : null });
+  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), places: require('./places').leftOf(day, committedIn(rows)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: here });
   return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: here.filter((b) => !active.includes(b)).map((b) => homeOf.get(b.id)),
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }
@@ -546,7 +547,7 @@ async function crewList(businessUserId, userId) {
   return {
     can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId), next_route: await nextRoute(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
-    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates,
+    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
     limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS },
   };

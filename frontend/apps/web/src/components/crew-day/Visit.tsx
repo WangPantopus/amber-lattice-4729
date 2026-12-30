@@ -18,6 +18,7 @@ import CardForm, { approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
+import GuestRating from './GuestRating';
 import HomeSave from './HomeSave';
 import { BankAsks, NO_ANSWER, NO_ANSWER_EXTRA, PayAgain, PayUnsure, chargeOk, nobodyKnows } from './PayAgain';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
@@ -462,7 +463,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                   : actions.some((action) => action.key === 'receipt') && <div className="mt-4">{button({ ...actions.find((action) => action.key === 'receipt')!, style: 'secondary' })}</div>}
                 <p className="mt-3 flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Private to you. Other people in your home can&apos;t see it.</p>
                 {/* The same stars and form as on the receipt. Whether this visit can be reviewed, and by whom, is the server's to say; a private link can't. Below the line about privacy: a review is public. */}
-                {!who && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
+                {!who && !visit.rating && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
+                <GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
               </Card>
             ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!held && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
@@ -490,6 +492,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
+          {/* With an open case too: it stays the guest's, to take back at any time. */}
+          {!settled && visit.rating?.mine && <Card className="order-5"><GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} /></Card>}
           {visit.stop && <Card title="When they stopped" className="order-2"><p className="text-sm leading-5 text-app-text-strong">{visit.stop.at_text}{visit.problem?.offer || !visit.stop.reason_text || visit.state.body.includes(visit.stop.reason_text) ? '' : `. ${visit.stop.reason_text}`}</p>{visit.stop.hold_text && <p className="mt-1 text-sm leading-5 text-app-text-secondary">{visit.stop.hold_text}</p>}</Card>}
           {visit.existing_damage && <Card title="Damage the crew found first" className="order-3"><div className="space-y-3"><p className="text-[0.8125rem] leading-5 text-app-text-secondary">Noted before they started. Something not right about it? Write to them below.</p><p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">{visit.existing_damage.note}</p><Photos photos={visit.existing_damage.photos} label="Photo of the damage" /></div></Card>}
           {visit.problem && (
