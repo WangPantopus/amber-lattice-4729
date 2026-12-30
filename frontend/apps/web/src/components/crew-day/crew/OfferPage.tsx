@@ -17,7 +17,7 @@ import DayStrip from './DayStrip';
 const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'good', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
 
 /** What a crew's yes is for. Anything else in it, and the crew has to have seen it first. */
-const groupKey = (group: crewDays.CrewDayGroup) => JSON.stringify([group.state, group.stops, group.total_cents, group.net_cents, group.minutes, group.minutes_text, group.work, group.can]);
+const groupKey = (group: crewDays.CrewDayGroup) => group.version ?? JSON.stringify([group.state, group.stops, group.total_cents, group.net_cents, group.minutes, group.minutes_text, group.work, group.can]);
 
 /** The homes that are ready, as the crew may know them: work and money, never whose. */
 function Group({ group, clash }: { group: crewDays.CrewDayGroup; clash: boolean }) {
@@ -68,6 +68,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const pool = offer.status === 'pending' && offer.pooled ? offer : null;
   // Homes reserved before this yes, and enough of them are ready: the crew says yes to exactly this group.
   const group = offer.group ?? null;
+  // Its homes are ready, and the day still can't open: the server says why. A job at that time has its own words above.
+  const stuck = Boolean(group) && !now.can_confirm && !now.clash;
   const changed = Boolean(group && seen !== null && seen !== groupKey(group));
   const deciding = offer.can.confirm && !group;
   const opens = Boolean(pool?.can_open) && !now.clash;
@@ -80,7 +82,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
       <div className="mb-5"><When>{offer.date_text}, {offer.window_text}</When></div>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          {group && <div ref={groupTop} tabIndex={-1} className="scroll-mt-20 space-y-5 outline-none"><Group group={group} clash={now.clash} /></div>}
+          {group && <div ref={groupTop} tabIndex={-1} className="scroll-mt-20 space-y-5 outline-none"><Group group={group} clash={now.clash} />{stuck && <StateCard tone="warn" title="This day can't open now" body={now.text} />}</div>}
           {!group && <StateCard tone={pool?.enough && !now.clash ? 'good' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />}
           {!group && offer.reserved_text && <p className="px-1 text-sm font-semibold leading-5 text-app-text">{offer.reserved_text}</p>}
           {pool && now.clash && <StateCard tone="warn" title="You already have work then" body="You can't open this day over it. Offer another day, or take this one back." />}
@@ -92,13 +94,13 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
         <div className="contents lg:sticky lg:top-20 lg:block lg:space-y-5">
           <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
           {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
-          {(opens || (group && !now.clash) || (deciding && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
+          {(opens || (group && !now.clash && !stuck) || (deciding && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
           {group && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
-              {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. Read how it stands now before you answer.</p> : <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.</p>}
+              {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. Read how it stands now before you answer.</p> : !stuck && !now.clash && <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.</p>}
               <Problem>{problem}</Problem>
               {changed && <button type="button" className={crewButton} onClick={() => { setProblem(''); setSeen(groupKey(group)); setResting(true); setTimeout(() => setResting(false), 900); groupTop.current?.scrollIntoView({ block: 'start' }); groupTop.current?.focus({ preventScroll: true }); }}>Read it again</button>}
-              {!changed && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
+              {!changed && !stuck && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.version ? { version: group.version } : {}), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
               {!changed && group.can.decline && <button type="button" className={secondaryButton} disabled={Boolean(busy) || resting} onClick={() => { setProblem(''); setSheet('no'); }}>{group.state === 'short' ? 'Let it go' : "I can't come"}</button>}
             </div>
           )}
