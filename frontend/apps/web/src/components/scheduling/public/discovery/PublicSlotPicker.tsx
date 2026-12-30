@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
-import type { BookingSlot, PublicEventType, PublicBookingHost } from "@pantopus/types";
+import type { BookingSlot, PublicEventType, PublicBookingHost, PublicSlotsResponse } from "@pantopus/types";
 import { hasActiveSession, publicBooking } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
 import {
@@ -28,6 +28,7 @@ import { priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
 import HostChoice from "@/components/scheduling/public/HostChoice";
 import { durationLabel, locationIcon } from "./discoveryUtils";
 import { fetchMe } from "@/lib/me";
+import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 
 interface PublicSlotPickerProps {
   slug: string;
@@ -51,6 +52,22 @@ function sameClock(a: string, b: string): boolean {
   }
 }
 
+// The page can outlive its service, price or duration. A different service behind the same
+// URL must not inherit a calendar choice or appear to have an empty waitlist.
+function checkedSlots(res: PublicSlotsResponse, service: PublicEventType, tz: string, hostId: string | null) {
+  const current = res.eventType;
+  if (res.status !== "active" || res.timezone !== tz || current?.id !== service.id
+    || current.name !== service.name || current.default_duration !== service.default_duration
+    || current.currency !== service.currency || current.price_cents !== service.price_cents
+    || current.price_text !== service.price_text || current.pay_text !== service.pay_text
+    || current.pay_now_cents !== service.pay_now_cents) {
+    throw new Error("This service changed. Reload the page to check the latest details.");
+  }
+  if (hostId && !res.hosts?.some((person) => person.id === hostId)) return [];
+  return res.slots.filter((slot) => Date.parse(slot.end) - Date.parse(slot.start) === service.default_duration * 60_000
+    && (!hostId || slot.host_ids?.includes(hostId)));
+}
+
 export default function PublicSlotPicker({
   slug,
   eventTypeSlug,
@@ -70,6 +87,7 @@ export default function PublicSlotPicker({
   const [elsewhere, setElsewhere] = useState(false);
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
+  const [finishBy, setFinishBy] = useState<string | null>(null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
     null,
@@ -135,10 +153,10 @@ export default function PublicSlotPicker({
     const asked = opened.current ? undefined : "page";
     opened.current = true;
     const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, ...(asked ? { asked } : {}) });
+    const slots = checkedSlots(res, eventType, range.tz, hostId);
     if (read === latestRead.current) setHosts(res.hosts ?? []);
-    const slots = res.slots ?? [];
-    return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
-  }, [slug, eventTypeSlug, hostId]);
+    return slots;
+  }, [slug, eventTypeSlug, eventType, hostId]);
 
   // A day tapped that has no time: the business learns which days people want, never who asked.
   const askDay = useCallback((day: string) => {
@@ -151,7 +169,7 @@ export default function PublicSlotPicker({
 
   // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
   // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
-  const chosen = useRef<string | null>(null);
+  const choice = useRef({ hostId: requestedHost, tz, finishBy, changed: false });
   const onScreen = useRef(false);
   useEffect(() => {
     onScreen.current = true;
@@ -162,7 +180,7 @@ export default function PublicSlotPicker({
 
   const changeHost = (id: string | null) => {
     // Ignore any pending link lookup once the customer has made a choice by hand.
-    chosen.current = "manual";
+    choice.current = { ...choice.current, hostId: id, changed: true };
     setHostId(id);
     setPicked(null);
     const here = new URL(window.location.href);
@@ -172,11 +190,19 @@ export default function PublicSlotPicker({
   };
 
   const handlePick = (slot: BookingSlot) => {
+    // Recheck at handoff too. A link can finish loading after the customer changed the clock or provider.
+    const current = choice.current;
+    if (!onScreen.current || current.hostId !== hostId || current.tz !== tz || current.finishBy !== finishBy) return;
     if (hostId && !slot.host_ids?.includes(hostId)) return;
-    chosen.current = slot.start;
+    const start = Date.parse(slot.start);
+    const end = Date.parse(slot.end);
+    if (end - start !== eventType.default_duration * 60_000 || end <= start) return;
+    if (finishBy !== null) {
+      const cutoff = uniqueWallTime(wallTime(new Date(start), tz).date, finishBy, tz);
+      if (cutoff === null || end > cutoff) return;
+    }
+    choice.current.changed = true;
     setPicked(slot.start);
-    // Hand off to W6 (confirm). The route 404s until W6 merges — expected
-    // during parallel build.
     const params = new URLSearchParams({
       start: slot.start,
       end: slot.end,
@@ -227,8 +253,8 @@ export default function PublicSlotPicker({
       })
       .then((res) => {
         // Gone from this page, or a time chosen by hand while this was read: the link's time is let go.
-        if (!onScreen.current || chosen.current !== null) return;
-        const slot = (res.slots ?? []).find((candidate) => Date.parse(candidate.start) === at);
+        if (!onScreen.current || choice.current.changed) return;
+        const slot = checkedSlots(res, eventType, tz, hostId).find((candidate) => Date.parse(candidate.start) === at);
         if (slot) handlePick(slot);
       })
       .catch(() => {
@@ -293,14 +319,25 @@ export default function PublicSlotPicker({
 
       {/* The service waitlist cannot restrict an opening to a named person. */}
       <SlotPicker
-        showFinishBy
+        finishBy={finishBy}
+        onFinishByChange={(time) => {
+          choice.current = { ...choice.current, finishBy: time, changed: true };
+          setFinishBy(time);
+        }}
+        onNavigate={() => { choice.current.changed = true; }}
         fetchSlots={fetchSlots}
         pillar={pillar}
         tz={tz}
-        onTzChange={setTz}
+        onTzChange={(next) => {
+          choice.current = { ...choice.current, tz: next, changed: true };
+          setTz(next);
+        }}
         onPick={handlePick}
         selected={picked}
-        onNotifyMe={hostId ? undefined : () => setWaitlistOpen(true)}
+        onNotifyMe={hostId ? undefined : () => {
+          choice.current.changed = true;
+          setWaitlistOpen(true);
+        }}
         onAskDay={askDay}
       />
 
