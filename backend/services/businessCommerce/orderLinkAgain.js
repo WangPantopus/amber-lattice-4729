@@ -39,6 +39,20 @@ async function keepTimes(order, times) {
   return data;
 }
 
+/** Marks this mail on the order. Digits asked for in the same moment changed the field: it is read again. Null when another ask was first. */
+async function mark(order, now) {
+  for (let from = order, tries = 0; from && tries < 4; tries += 1) {
+    const marked = await keepTimes(from, [...sentTimes(from, now), now]); // eslint-disable-line no-await-in-loop -- one after another
+    if (marked) return marked;
+    // eslint-disable-next-line no-await-in-loop -- the same
+    const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, guest_proof').eq('id', order.id).eq('guest_email', order.guest_email).is('customer_user_id', null).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (data && sentTimes(data, now).some((at) => now - at < WAIT_MS)) return null;
+    from = data;
+  }
+  return null;
+}
+
 async function mailLinks(email) {
   const now = Date.now();
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('guest_email', email).is('customer_user_id', null).not('guest_token_hash', 'is', null)
@@ -59,8 +73,7 @@ async function mailLinks(email) {
   if (!lines.length) return;
 
   // Marked before it is sent. Of two that ask at once, one gets to mark it.
-  const [anchor] = data;
-  const marked = await keepTimes(anchor, [...sentTimes(anchor, now), now]);
+  const marked = await mark(data[0], now);
   if (!marked) return;
   const many = lines.length > 1;
   const words = `You asked for the ${many ? 'links to your orders' : 'link to your order'}.`;
