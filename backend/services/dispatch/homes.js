@@ -53,11 +53,12 @@ async function requireResident(homeId, userId) {
 async function disclosure(homeId, userId, withRecord) {
   const access = await residentAccess(homeId, userId);
   if (!access) return null;
-  const mayEdit = withRecord && access.occupancy?.age_band === 'adult' && access.permissions?.includes('maintenance.edit');
-  if (!mayEdit) return { record: false };
+  // A resident may retain edit rights after losing permission to see the log.
+  const mayReadRecord = (permissions) => Array.isArray(permissions)
+    && permissions.includes('maintenance.view') && permissions.includes('maintenance.edit');
+  if (!withRecord || access.occupancy?.age_band !== 'adult' || !mayReadRecord(access.permissions)) return { record: false };
   const { data, error } = await supabaseAdmin.rpc('home_record_context', { p_home_id: homeId, p_user_id: userId });
-  return { record: !error && data?.allowed === true && data.private === false
-    && Array.isArray(data.permissions) && data.permissions.includes('maintenance.edit') };
+  return { record: !error && data?.allowed === true && data.private === false && mayReadRecord(data.permissions) };
 }
 
 /** The homes this person lives at, the ones they own or run first, oldest first. */
