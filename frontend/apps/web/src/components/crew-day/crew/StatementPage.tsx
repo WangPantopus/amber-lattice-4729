@@ -23,9 +23,9 @@ function HomeRows({ home }: { home: Home }) {
     <Rows rows={[
       { label: home.counted ? 'They paid' : 'They pay', value: dollars(home.paid_cents) },
       ...(home.refunded_cents ? [{ label: 'Went back', value: dollars(-home.refunded_cents) }] : []),
-      ...(home.fee_cents ? [{ label: <>Pantopus fee{home.basis_text && <span className="block text-[0.8125rem]">{home.basis_text}</span>}</>, value: dollars(-home.fee_cents), wide: true }] : []),
+      ...(home.fee_cents ? [{ label: 'Pantopus fee', value: dollars(-home.fee_cents) }] : []),
       ...(home.card_fee_cents ? [{ label: 'Card fee', value: dollars(-home.card_fee_cents) }] : []),
-      { label: net, value: dollars(home.net_cents), strong: true },
+      { label: <>{net}{home.basis_text && <span className="block text-[0.8125rem] font-normal leading-5">{home.basis_text}</span>}</>, value: dollars(home.net_cents), strong: true, wide: true },
     ]} />
   );
 }
