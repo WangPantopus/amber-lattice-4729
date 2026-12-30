@@ -58,6 +58,8 @@ export interface SendQuoteLine {
 
 /** What the sender's form shows before anything is sent: what the payer pays, what Pantopus keeps and why, what you get. */
 export interface SendQuote {
+  /** Present only when the server checked this booking and balance. */
+  booking_id?: string;
   customer_pays_cents: number;
   customer_pays_text: string;
   fee_basis: 'own' | 'pantopus';

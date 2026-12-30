@@ -22,7 +22,6 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.money.MoneyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,7 +31,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -221,11 +219,10 @@ class SendMoneyViewModel
             watchQuote()
         }
 
-        @OptIn(FlowPreview::class)
         private fun watchQuote() {
             viewModelScope.launch {
                 combine(_lineItems, _tax, _recipient, _tab, _hub) { _, _, _, _, _ -> Unit }
-                    .debounce(QUOTE_DEBOUNCE_MILLIS)
+                    .combine(_bookingId) { _, _ -> Unit }
                     .collect { requote() }
             }
         }
@@ -249,16 +246,23 @@ class SendMoneyViewModel
                     lineItems = items,
                     taxCents = taxCents,
                     payLink = _tab.value != SendTab.Named,
+                    bookingId = _bookingId.value,
                 )
             val forBusiness = businessId
-            _quote.value = _quote.value.copy(loading = true, error = null)
+            _quote.value = if (request.bookingId != null) SendQuoteUi(loading = true) else _quote.value.copy(loading = true, error = null)
             quoteJob =
                 viewModelScope.launch {
+                    delay(QUOTE_DEBOUNCE_MILLIS)
                     val result = quotes.quoteBusinessInvoice(forBusiness, request)
-                    if (forBusiness != businessId) return@launch
+                    if (!isActive || forBusiness != businessId || request.bookingId != _bookingId.value) return@launch
                     _quote.value =
                         when (result) {
-                            is NetworkResult.Success -> SendQuoteUi(quote = result.data)
+                            is NetworkResult.Success ->
+                                if (request.bookingId != null && result.data.bookingId != request.bookingId) {
+                                    SendQuoteUi(error = "Couldn’t confirm the booking balance. Reload the booking.")
+                                } else {
+                                    SendQuoteUi(quote = result.data)
+                                }
                             is NetworkResult.Failure ->
                                 SendQuoteUi(
                                     error = result.error.moneyMessage("Couldn't work out the fees. They'll show again in a moment."),
@@ -576,6 +580,12 @@ class SendMoneyViewModel
 
         private fun makePayLink(hub: BusinessMoneyHubDto) {
             val bill = validatedBill(hub) ?: return
+            val preview = _quote.value
+            if (_bookingId.value != null && (preview.quote?.bookingId != _bookingId.value || preview.quote?.payoutsReady != true)) {
+                _sendError.value = preview.error ?: "Check the booking balance before making a link."
+                if (!preview.loading) requote()
+                return
+            }
             val email = _recipientEmail.value.trim()
             if (email.isNotEmpty() && !EMAIL.matches(email)) {
                 _sendError.value = "Enter a valid email address, or leave it blank."

@@ -162,7 +162,8 @@ export const quoteSend = (businessId: string, data: {
   line_items: LineItem[];
   tax_cents?: number;
   gig_id?: string | null;
-  /** The draft is a link anyone can pay, which costs less than an invoice. */
+  /** A booking balance keeps the deposit terms even on a payment link. */
+  booking_id?: string;
   pay_link?: boolean;
 }) => post<{ quote: SendQuote }>(`/api/businesses/${businessId}/invoices/quote`, data);
 
