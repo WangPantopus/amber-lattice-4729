@@ -59,7 +59,7 @@ function optionId(prefix) {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-function parseOptions(list, existing = []) {
+function parseOptions(list, existing = [], service = null) {
   if (!Array.isArray(list) || list.length < 1 || list.length > 6) {
     throw invalid('Add one to six price options.', 'price_options');
   }
@@ -69,12 +69,16 @@ function parseOptions(list, existing = []) {
     const label = text(raw?.label, { field: `price_options.${i}.label`, label: 'Each option', min: 1, max: 60 });
     const needsLook = Boolean(raw?.needs_look);
     const id = raw?.id && known.has(raw.id) && !seen.has(raw.id) ? raw.id : optionId('opt');
+    // Which homes it is for. An older app doesn't send it: what was said before stays while the option keeps its name.
+    const before = existing.find((o) => o.id === id && o.label === label)?.takes;
+    const takes = needsLook ? null : raw?.takes === undefined ? before : require('./fits').takesFrom(raw.takes, service, `price_options.${i}.takes`);
     seen.add(id);
     return {
       id,
       label,
       price_cents: needsLook ? null : money(raw?.price_cents, { field: `price_options.${i}.price_cents`, label: label }),
       needs_look: needsLook,
+      ...(takes ? { takes } : {}),
       ...(!needsLook && raw?.usual_item_id ? { usual_item_id: String(raw.usual_item_id) } : {}),
     };
   });
@@ -232,7 +236,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const taxRate = pick('tax_rate_bp') == null ? 0 : integer(pick('tax_rate_bp'), { field: 'tax_rate_bp', label: 'The sales tax', min: 0, max: 1500 });
   const notTaxed = input.not_taxed !== undefined ? input.not_taxed === true : base.pilot?.not_taxed === true;
   if (input.not_taxed === true && taxRate > 0) throw invalid('Enter the sales tax, or say that this work isn\'t taxed. Not both.', 'tax_rate_bp');
-  const priceOptions = parseOptions(pick('price_options'), base.price_options || []);
+  const priceOptions = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
   const addOns = parseAddOns(pick('add_ons'), base.add_ons || []);
   const title = input.title !== undefined
     ? (text(input.title, { field: 'title', label: 'The title', min: 1, max: 80 }))
@@ -593,7 +597,7 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
   const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
   const row = {
-    business_user_id: businessUserId, service, price_options: await withUsualPrices(businessUserId, parseOptions(body.price_options)), add_ons: parseAddOns(body.add_ons),
+    business_user_id: businessUserId, service, price_options: await withUsualPrices(businessUserId, parseOptions(body.price_options, [], service)), add_ons: parseAddOns(body.add_ons),
     included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
     outside_only: body.outside_only == null ? true : Boolean(body.outside_only), prep_note: text(body.prep_note, { field: 'prep_note', label: 'The note for households', max: 500 }),
     tax_rate_bp: number('tax_rate_bp', 'The sales tax', { min: 0, max: 1500 }) || 0, capacity: number('capacity', 'How many homes you can take', rules.CAPACITY), radius_m: number('radius_m', 'The reach in meters', rules.RADIUS_M),

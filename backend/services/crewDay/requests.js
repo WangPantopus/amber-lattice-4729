@@ -349,6 +349,8 @@ async function waitingFor(businessUserId) {
   const everyone = [...named.data, ...open.map((o) => o.request)];
   const offersOf = require('./offers');
   const [rows, keys, offers, again] = await Promise.all([interest.rowsOf(everyone.map((r) => r.id)), interest.keysOf(everyone), offersOf.rowsOf(everyone.map((r) => r.id)), offersOf.askedAgain(everyone.map((r) => r.id))]);
+  // For each offer of its own that still runs: how many homes of that street and around it really fit it (./fits.js).
+  const fitting = await offersOf.fitting([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), everyone, rows, keys);
   return [...named.data.map((request) => [{ request, meters: null }]), ...byStreet(open).slice(0, 30)].map((street) => {
     const { request: r, meters } = street[0];
     const asked = street.map((one) => one.request);
@@ -373,7 +375,7 @@ async function waitingFor(businessUserId) {
       fit_text: interest.fitText(asked.flatMap((o) => [o.pilot?.fit, ...(rows.get(String(o.id)) || []).map((row) => row.fit)]), r.service), offer_from: offersOf.firstDates(r),
       any_crew: meters !== null, homes: interest.band(here.size), homes_text: interest.bandText(here.size),
       // Only whether there is room for an offer: a crew never learns that another sent one, or its price.
-      my_offer: mine && offersOf.forItsCrew(mine, place), asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by), detail: detail.filter(Boolean).join(' '),
+      my_offer: mine && { ...offersOf.forItsCrew(mine, place), fits_text: fitting.get(String(mine.id)) || null }, asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by), detail: detail.filter(Boolean).join(' '),
       // While the crew sets up the day for it.
       setup_note: [told, notes ? `They said: \u201C${notes}\u201D` : null].filter(Boolean).join(' '),
       // Where a day would start from: the street, to the nearest hundred meters or so, never the house.
