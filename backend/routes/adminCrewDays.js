@@ -18,9 +18,12 @@ const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
-const alarms = require('../services/crewDay/alarms');
+const people = require('../services/crewDay/people');
 const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
+const proof = require('../services/crewDay/proof');
+const economics = require('../services/crewDay/economics');
+const alarms = require('../services/crewDay/alarms');
 const duty = require('../services/crewDay/duty');
 const checks = require('../services/crewDay/checks');
 const trials = require('../services/crewDay/trials');
@@ -34,6 +37,11 @@ router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab ||
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
 router.get('/exposure', answer('admin_exposure', async () => ({ ...await paidRoutes.exposure(), pilot: pilot.configured() })));
+// What Crew Days leave Pantopus, each part apart. For staff alone.
+router.get('/economics', answer('admin_economics', (req) => economics.ofStretch(req.query)));
+router.get('/:id/economics', answer('admin_economics_day', (req) => economics.ofDay(req.params.id)));
+router.get('/visits/:id/minutes', answer('admin_minutes', async (req) => ({ minutes: await economics.minutesPage(req.params.id) })));
+router.post('/visits/:id/minutes', answer('admin_minutes_add', async (req) => ({ minutes: await economics.addMinutes(req.params.id, req.user.id, req.body || {}) })));
 // When each crew is paid out: its routes and why each counts or doesn't, and what a person decided.
 router.get('/payouts', answer('admin_payouts', () => payouts.list()));
 router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => ({ crew: await payouts.pageOf(crewId(req)) })));
@@ -56,6 +64,11 @@ router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRou
 router.get('/alarms', answer('admin_alarms', () => alarms.page()));
 router.post('/alarms/test', answer('admin_alarm_test', (req) => alarms.test(req.user.id)));
 router.post('/alarms/:id/take', answer('admin_alarm_take', (req) => alarms.take(req.params.id, req.user.id)));
+// Who was given an address, second tries, private links, and the route's people. Never what was given.
+router.post('/links/again', answer('admin_link_again', (req) => people.linkAgain(req.user.id, req.body || {})));
+router.get('/visits/:id/people', answer('admin_people', (req) => people.page(req.params.id, req.user.id)));
+router.post('/visits/:id/tries/:tryId/reveal', answer('admin_reveal', (req) => people.reveal(req.params.id, req.params.tryId, req.user.id, req.body || {})));
+router.post('/visits/:id/links/off', answer('admin_links_off', (req) => people.linksOff(req.params.id, req.user.id, req.body || {})));
 // One street's request: its homes as A, B, C and the crews that could be asked.
 router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {
@@ -69,6 +82,10 @@ router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const people = await admin.households([booking]);
   return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
 }));
+// Whether a card's hold still covers this visit. Nothing here charges anything.
+router.get('/visits/:id/proof', answer('admin_proof', async (req) => ({ proof: await proof.page(req.params.id) })));
+router.post('/visits/:id/proof/tell', answer('admin_proof_tell', (req) => proof.tell(req.params.id, req.user.id)));
+router.post('/visits/:id/proof/reached', answer('admin_proof_reached', (req) => proof.reached(req.params.id, req.user.id, req.body || {})));
 router.get('/:id', answer('admin_day', (req) => admin.detail(req.params.id, req.user.id)));
 router.post('/:id/review', answer('admin_review', async (req) => {
   await days.review(req.params.id, req.user.id, { approve: req.body?.approve === true, note: req.body?.note });

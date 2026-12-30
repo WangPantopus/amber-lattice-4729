@@ -356,6 +356,7 @@ async function start(code, user, body = {}) {
     logger.error('crewDay.start_failed', { crewDayId: day.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your request. Please try again.");
   }
+  require('./brought').came(day, booking, body);
   if (message) {
     await store.addEvent({ day, booking, actorUserId: user?.id || null, actorRole: 'household', kind: 'message', data: { text: message }, visibleTo: 'both' });
   }
@@ -371,6 +372,8 @@ async function settle(day, booking, { message = null } = {}) {
     placed = await transition(booking, ['unverified'], { ...await placeFor(day, booking), contact_verified_at: nowIso(), code_hash: null, code_expires_at: null,
       ...(message ? { last_household_message_at: nowIso() } : {}) });
   } catch (err) {
+    // That it happened, never who it was (./people.js).
+    if (err.code === 'HOME_TAKEN') await require('./people').secondTry(booking).catch((e) => logger.warn('crewDay.second_try_unsaved', { error: e.message }));
     if (['HOME_TAKEN', 'ALREADY_BOOKED', 'NO_TIME_TODAY', 'NEEDS_LOOK', 'BOOKING_CLOSED'].includes(err.code)) await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     throw err;
   }
