@@ -230,6 +230,31 @@ export async function getGigs(
   };
 }
 
+export interface GigBusinessChoice {
+  businessId: string;
+  name: string;
+  distance: string;
+  rating: number | null;
+  reviewCount: number;
+  licenseVerified: boolean;
+  sentAt: string | null;
+}
+
+export interface GigOutreach {
+  actorId: string;
+  sessionScope: string;
+  gigId: string;
+  scopeVersion: number;
+  updatedAt: string;
+  service: string;
+  businesses: GigBusinessChoice[];
+}
+
+/** Read only. A business can offer this service without having a time available. */
+export function getGigOutreach(gigId: string): Promise<GigOutreach> {
+  return get<GigOutreach>(`/api/gigs/${encodeURIComponent(gigId)}/outreach`);
+}
+
 /**
  * Get a single gig by ID with full details
  */
@@ -807,6 +832,8 @@ export async function autocompleteGigs(
 /** A search for tasks a person saved: what it looks for, around which point, and whether it tells of new ones. */
 export interface SavedTaskSearch {
   id: string;
+  /** Present only when reviewing a search with versioned edits. */
+  version?: string;
   /** What an app named it; the web gives none. */
   name: string | null;
   category: string | null;
@@ -823,13 +850,15 @@ export interface SavedTaskSearch {
   last_notified_at: string | null;
 }
 
-export async function getSavedTaskSearches(): Promise<{ searches: SavedTaskSearch[] }> {
-  return get('/api/gigs/saved-searches');
+export async function getSavedTaskSearches(reviewId?: string): Promise<{ searches: SavedTaskSearch[] }> {
+  return get('/api/gigs/saved-searches', reviewId ? { review_id: reviewId } : undefined);
 }
 
 /** The same words and filters again change that search's area, distance and alerts (`deduped`). */
 export async function saveTaskSearch(
-  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>,
+  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'> & {
+    previous?: Pick<SavedTaskSearch, 'id' | 'version' | 'name' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>;
+  },
 ): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
   return post('/api/gigs/saved-searches', params);
 }

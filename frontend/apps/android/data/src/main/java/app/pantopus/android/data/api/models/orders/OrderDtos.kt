@@ -31,6 +31,9 @@ object OrderPaymentMode {
     const val PAY_AT_PICKUP = "pay_at_pickup"
 }
 
+/** `pickup_proof` of an order with a code that nobody closed for a day: no word on whether it was picked up. */
+private const val PICKUP_UNCONFIRMED = "unconfirmed"
+
 /** One line of an order, priced when it was placed. */
 @JsonClass(generateAdapter = true)
 data class OrderItemDto(
@@ -131,7 +134,15 @@ data class BuyerOrderDto(
     val help: OrderHelpDto? = null,
     /** Only once a bank sent a refund back. */
     val refund: OrderRefundDto? = null,
+    /** Handed over with the customer's four digits, never with a tap; null from an older server. */
+    @Json(name = "pickup_code_required") val pickupCodeRequired: Boolean? = null,
+    /** `code`, `none`, or `unconfirmed`: nobody typed its code for a day, so the clock closed it. */
+    @Json(name = "pickup_proof") val pickupProof: String? = null,
+    /** The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice. */
+    @Json(name = "pickup_code") val pickupCode: String? = null,
 ) {
+    val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
+
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
@@ -206,7 +217,10 @@ data class BusinessOrderDto(
     @Json(name = "refunded_cents") val refundedCents: Int? = null,
     @Json(name = "refunded_text") val refundedText: String? = null,
     @Json(name = "can_refund") val canRefund: Boolean? = null,
-    /** What this person may do now: `accept`, `decline`, `preparing`, `ready`, `completed`, `no_show`, `cancel`, `refund`. */
+    /**
+     * What this person may do now: `accept`, `decline`, `preparing`, `ready`, `completed`, `no_show`, `cancel`, `refund`; for an
+     * order with a pickup code `record_payment`, `remove_payment` and `hand_over`.
+     */
     @Json(name = "allowed_actions") val allowedActions: List<String>? = null,
     /** When a pay-at-pickup order nobody collected may be marked so. */
     @Json(name = "no_show_available_at") val noShowAvailableAt: String? = null,
@@ -232,13 +246,33 @@ data class BusinessOrderDto(
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */
     @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
+    /** The punch-card reward the customer used on it, for who may refund. A live message leaves it out. */
+    @Json(name = "reward_back") val rewardBack: RewardBackDto? = null,
     /** Its customer asks for the money back, or left a note. */
     @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
     /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
     @Json(name = "returned_note") val returnedNote: String? = null,
+    /** Handed over with the customer's four digits, which nothing here ever carries; null from an older server. */
+    @Json(name = "pickup_code_required") val pickupCodeRequired: Boolean? = null,
+    @Json(name = "pickup_proof") val pickupProof: String? = null,
+    /** After five wrong codes: until when it can't be handed over. */
+    @Json(name = "pickup_code_locked_until") val pickupCodeLockedUntil: String? = null,
 ) {
+    val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
+
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
+
+/** "Give their $5 reward back too", and what that means: for a refund of all that can still go back. */
+@JsonClass(generateAdapter = true)
+data class RewardBackDto(
+    val title: String = "",
+    val text: String = "",
+    /** False once the reward has run out. */
+    @Json(name = "can_give") val canGive: Boolean = false,
+    /** A refund of less leaves something paid, and the line out. */
+    @Json(name = "all_back_cents") val allBackCents: Int = Int.MAX_VALUE,
+)
 
 /** How many orders stand where, for the queue's tabs. */
 @JsonClass(generateAdapter = true)
@@ -287,6 +321,18 @@ data class OrderStatusRequest(
     val status: String,
 )
 
+/** The four digits the customer said. */
+@JsonClass(generateAdapter = true)
+data class HandOverRequest(
+    val code: String,
+)
+
+/** Money taken at the counter, or taken off the order again. */
+@JsonClass(generateAdapter = true)
+data class CounterPaymentRequest(
+    val paid: Boolean,
+)
+
 @JsonClass(generateAdapter = true)
 data class DeclineOrderRequest(
     /** `sold_out`, `too_busy`, `closing_soon` or `other`. */
@@ -310,6 +356,8 @@ data class RefundOrderRequest(
      * REFUND_STATE_CHANGED`). Left out where the order didn't say it, as in a live message: missing isn't 0.
      */
     @Json(name = "expected_refunded_cents") val expectedRefundedCents: Int? = null,
+    /** Whether the reward the customer used comes back too; left out where nobody was asked. */
+    @Json(name = "give_reward_back") val giveRewardBack: Boolean? = null,
 )
 
 /** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */
@@ -392,6 +440,8 @@ data class CommerceSettingsDto(
     @Json(name = "items_to_turn_on") val itemsToTurnOn: Int? = null,
     /** Items whose sizes or colors have to be added first. */
     @Json(name = "items_needing_choices") val itemsNeedingChoices: Int? = null,
+    /** The address of its public page, which an item's own link starts from; null while it isn't published. */
+    @Json(name = "page_url") val pageUrl: String? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

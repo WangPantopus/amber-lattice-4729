@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
+@file:Suppress("PackageNaming", "TooManyFunctions", "LargeClass")
 
 package app.pantopus.android.ui.screens.businesses.orders
 
@@ -106,7 +106,7 @@ sealed interface RefundStep {
     data class Unsure(val sent: SentRefund, val again: Boolean = false) : RefundStep
 
     /** The customer took the request back, or it ended, a moment before. */
-    data class Gone(val question: RefundQuestion, val amountCents: Int?) : RefundStep
+    data class Gone(val question: RefundQuestion, val amountCents: Int?, val giveRewardBack: Boolean? = null) : RefundStep
 
     /**
      * Something was refunded, or the request was answered, while the sheet was open: nothing in it is so any more. [waits]:
@@ -160,6 +160,8 @@ data class BusinessOrdersUi(
     /** Minutes picked for an order not accepted yet. */
     val prep: Map<String, Int> = emptyMap(),
     val working: Set<String> = emptySet(),
+    /** Why the last pickup code typed for an order wasn't taken, by its id. */
+    val codeProblems: Map<String, String> = emptyMap(),
     /** How far the server's clock is ahead of this phone's, for the countdowns. */
     val clockAheadMs: Long = 0,
     /** A pickup order was just paid at the counter and cards aren't on yet: its total. */
@@ -548,6 +550,65 @@ class BusinessOrdersViewModel
             act(order.id, done) { orders.setStatus(businessId, order.id, status) }
         }
 
+        /** Money taken at the counter for an order with a pickup code, or taken off it again. */
+        fun recordPayment(
+            order: BusinessOrderDto,
+            paid: Boolean,
+        ) {
+            val total = order.totalText ?: order.orderNumber
+            act(order.id, done = if (paid) "$total recorded for ${order.orderNumber}" else "The payment was taken off") {
+                orders.counterPayment(businessId, order.id, paid)
+            }
+        }
+
+        /** The four digits the customer said. */
+        fun handOver(
+            order: BusinessOrderDto,
+            code: String,
+        ) {
+            if (order.id in _ui.value.working) return
+            _ui.update { it.copy(working = it.working + order.id, codeProblems = it.codeProblems - order.id) }
+            viewModelScope.launch {
+                when (val result = orders.handOver(businessId, order.id, code)) {
+                    is NetworkResult.Success -> {
+                        val now = result.data.order
+                        put(now)
+                        val unlock = result.data.showStripeUnlockPrompt == true || now.showStripeUnlockPrompt == true
+                        val total = now.totalText.takeIf { unlock }
+                        _ui.update { it.copy(working = it.working - order.id, unlockTotal = total ?: it.unlockTotal) }
+                        _notices.emit(OrdersNotice("${order.orderNumber} is handed over"))
+                    }
+                    is NetworkResult.Failure -> codeRefused(order, result.error)
+                }
+            }
+        }
+
+        private suspend fun codeRefused(
+            order: BusinessOrderDto,
+            error: NetworkError,
+        ) {
+            val problem = error.commerceProblem(ACTION_FAILED)
+            // Closed for a while after too many, handed over by a colleague, or only the answer was lost: what it is now says it.
+            val now = if (problem.code == CommerceCode.WRONG_PICKUP_CODE) null else readAgain(order.id)?.also { put(it) }
+            val saysItself = now != null && (now.status != OrderStatus.READY || now.pickupCodeLockedUntil != null)
+            val refused = (error.code ?: 0) in REFUSALS
+            // "Nothing was handed over" only where that is known: the server said no, or the order still stands here.
+            val words =
+                when {
+                    refused -> "${problem.message} $NOT_HANDED_OVER"
+                    now != null -> "$ACTION_FAILED $NOT_HANDED_OVER"
+                    else -> HAND_OVER_UNSURE
+                }
+            _ui.update {
+                it.copy(
+                    working = it.working - order.id,
+                    codeProblems = if (saysItself) it.codeProblems else it.codeProblems + (order.id to words),
+                )
+            }
+            // By this very tap when only its answer was lost, or by a colleague: either way they have it.
+            if (now?.status == OrderStatus.COMPLETED) _notices.emit(OrdersNotice("${order.orderNumber} is handed over"))
+        }
+
         fun decline(
             orderId: String,
             reason: String,
@@ -569,12 +630,13 @@ class BusinessOrdersViewModel
             orderId: String,
             amountCents: Int?,
             askId: String? = null,
+            giveRewardBack: Boolean? = null,
         ) {
             if (orderId in _ui.value.working) return
             val before = sentRefunds.of(orderId)
             // As it was when the sheet opened, never the newest: a live message may have moved it unseen.
             val seen = _ui.value.refundSeen
-            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, expectedCents = seen)
+            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, seen, giveRewardBack)
             sentRefunds.keep(orderId, sent)
             _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
             viewModelScope.launch {
@@ -586,6 +648,7 @@ class BusinessOrdersViewModel
                             clientRequestId = sent.id,
                             askId = sent.askId,
                             expectedRefundedCents = sent.expectedCents,
+                            giveRewardBack = sent.giveRewardBack,
                         )
                     val answer = orders.refund(businessId, orderId, request)
                     val error = answer.error
@@ -619,7 +682,9 @@ class BusinessOrdersViewModel
                     silent -> RefundStep.Unsure(sent, again)
                     code != CONFLICT -> null
                     else ->
-                        problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
+                        problem.confirm
+                            ?.takeIf { problem.code == CommerceCode.ASK_GONE }
+                            ?.let { RefundStep.Gone(it, sent.amountCents, sent.giveRewardBack) }
                             // It isn't as they saw it any more: the same button would only be refused again.
                             ?: RefundStep.Moved(
                                 words = problem.refundedSince?.trimEnd('.') ?: problem.message,
@@ -947,6 +1012,8 @@ class BusinessOrdersViewModel
             val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."
+            const val NOT_HANDED_OVER = "Nothing was handed over."
+            const val HAND_OVER_UNSURE = "We couldn't tell whether that went through. Check the order before you hand it over."
 
             /** Items one change may name (the server's limit). */
             const val MOST_AT_ONCE = 500

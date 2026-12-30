@@ -20,9 +20,29 @@ const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
+const links = require('../services/crewDay/links');
+const hearAgain = require('../services/crewDay/hearAgain');
+const season = require('../services/crewDay/season');
+const walkUp = require('../services/crewDay/walkUp');
+const asks = require('../services/crewDay/asks');
+const askDate = require('../services/crewDay/askDate');
+const late = require('../services/crewDay/late');
+const statement = require('../services/crewDay/statement');
+const results = require('../services/crewDay/results');
+const grow = require('../services/crewDay/grow');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
+const cases = require('../services/crewDay/cases');
 const changes = require('../services/crewDay/changes');
+const extras = require('../services/crewDay/extras');
+const interest = require('../services/crewDay/interest');
+const rules = require('../services/crewDay/rules');
+const scopes = require('../services/crewDay/scopes');
+const offers = require('../services/crewDay/offers');
+const homeSave = require('../services/crewDay/homeSave');
+const stops = require('../services/crewDay/stops');
+const review = require('../services/crewDay/review');
+const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
 
 const router = express.Router();
@@ -30,6 +50,10 @@ const router = express.Router();
 const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
   message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const startLimiter = limiter('start', 10 * 60 * 1000, 20);
+// Stopping an email goes by its own link: a mail provider's machines send many people's from one address, and none may be lost.
+const stopLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `crew-day-stop:${guests.stopsFor(req.params.token || req.body?.token || req.headers['x-crew-day-token']) || clientIpKey(req)}`,
+  message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
 const codeLimiter = limiter('code', 10 * 60 * 1000, 40);
 const privateLimiter = limiter('private', 60 * 1000, 120);
 // Asking tells local businesses, so one person asks a few times a day, however often they take it back.
@@ -62,13 +86,23 @@ router.post('/starts/:id/verify', codeLimiter, answer('verify', async (req) => {
   return { ...await page(booking, { withToken: true }), existing };
 }));
 
+/** Seeing finished work is being told of it, also when no message got through: the 24 hours start. */
+const seen = async (booking) => (review.waits(booking) ? review.start(booking.id, 'opened') : booking);
+
 // ── A household ────────────────────────────────────────────────
 
+// A guest who lost the link. The answer never says whether that address has a visit.
+router.post('/link-again', startLimiter, answer('link_again', async (req) => links.again(req.body || {})));
+// "Stop these emails": from the page the email leads to, and from a mail app's own button. Looking at a link stops nothing.
+const wayOut = (token) => (season.owns(token) ? season : hearAgain);
+router.get('/hear-again/stop', privateLimiter, answer('hear_again_read', (req) => wayOut(req.headers['x-crew-day-token']).stopView(req.headers['x-crew-day-token'])));
+router.post('/hear-again/stop', stopLimiter, answer('hear_again_stop', (req) => { const token = req.body?.token || req.headers['x-crew-day-token']; return wayOut(token).stop(token); }));
+router.post('/hear-again/stop/:token', stopLimiter, answer('hear_again_stop', (req) => wayOut(req.params.token).stop(req.params.token)));
 // The private link's own page, by its token alone.
 router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
   const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
   await messages.markRead(booking, 'household');
-  return page(booking);
+  return page(await seen(booking));
 }));
 router.get('/mine', verifyToken, answer('mine', (req) => reads.mine(req.user.id)));
 router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.id)));
@@ -84,30 +118,53 @@ const own = async (id, who) => bookings.householdBooking(id, who);
 router.get('/visits/:id', answer('visit', async (req) => {
   const { booking } = await own(req.params.id, req.who);
   await messages.markRead(booking, 'household');
-  return page(booking);
+  return page(await seen(booking));
 }));
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
+router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
+// What the crew asked while it works out the price: a photo, the address, or a plain no.
+router.post('/visits/:id/ask-answer', visit('ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); const by = !body.id ? asks.answer : late.askOf(booking)?.id === body.id ? late.answerHome : askDate.askOf(booking)?.id === body.id ? askDate.answerHome : asks.answer; return by(booking, day, who, body); }));
+// Another day, asked by a home that has reserved. Its visit stays until both said yes.
+router.post('/visits/:id/ask-date', visit('ask_date', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.ask(booking, day, who, body); }));
+router.post('/visits/:id/ask-end', visit('ask_end', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.takeBack(booking, day, who, body); }));
 router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   return messages.fromHousehold(day, booking, who, body.text);
 }));
+router.post('/visits/:id/link-again', visit('link_again', async (id, who) => { const { booking, day } = await own(id, who); return links.againFor(booking, day); }));
+// Updates to another address: a code goes there first, then the old link is off and the new one's token comes back.
+router.post('/visits/:id/email', codeLimiter, visit('email', async (id, who, body) => { const { booking, day } = await own(id, who); return links.askEmail(booking, day, body); }));
+router.post('/visits/:id/email-code', codeLimiter, answer('visit_email_code', async (req) => {
+  const { booking, day } = await own(req.params.id, req.who);
+  return page(await links.confirmEmail(booking, day, req.body || {}), { withToken: true });
+}));
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
 router.post('/visits/:id/card', visit('card', (id, who, body) => bookings.useCard(id, who, body)));
+router.post('/visits/:id/pay', visit('pay', (id, who, body) => bookings.payAgain(id, who, body)));
 // After the household approved a hold with its bank: what Stripe says now.
-router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { await own(id, who); return money.checkCard(id); }));
+router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); }));
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
 router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
-router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => bookings.answerExtra(id, who, body)));
-router.post('/visits/:id/looks-good', visit('looks_good', async (id, who) => {
+router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => extras.answer(id, who, body)));
+router.post('/visits/:id/looks-good', visit('looks_good', async (id, who, body) => {
   const { booking, day } = await own(id, who);
-  return money.confirm(booking, day, who);
+  return money.confirm(booking, day, who, body);
 }));
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
+router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
+router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
+router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
-router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
+router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
+router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, body); }));
+router.patch('/visits/:id', visit('remind', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, { on: Boolean(body.remind_next_season) }); }));
+
+// Into the home's shared record, only when asked: who reads it first, then the save.
+router.get('/visits/:id/home-save', answer('visit_home_preview', (req) => homeSave.preview(req.params.id, req.who)));
+router.post('/visits/:id/home-save', answer('visit_home_save', (req) => homeSave.save(req.params.id, req.who, req.body || {})));
 
 // One photo a request, up to 10 MB (JPEG, PNG or HEIC; kept without its location or camera).
 const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
@@ -127,6 +184,31 @@ router.post('/claim', verifyToken, answer('claim', async (req) => {
 
 router.get('/requests/crew/:businessId', verifyToken, answer('request_crew', async (req) => ({ nearby: await reads.forBusiness(req.params.businessId, req.user.id) })));
 router.post('/requests', verifyToken, askLimiter, answer('request', async (req) => ({ id: (await requests.create(req.user.id, req.body || {})).id }), 201));
+// ── A street's request: the homes that want it, and the crews' offers ──
+
+const requestPage = async (id, userId) => ({ ...await requests.page(id, userId), paid_routes: await paidRoutes.view('household') });
+const about = (where, fn) => answer(`request_${where}`, async (req) => { await fn(req.params.id, req.user.id, req.body || {}); return requestPage(req.params.id, req.user.id); });
+// What a home is asked for each kind of work. The same for everybody.
+router.get('/questions', verifyToken, answer('questions', async () => ({ services: rules.SERVICE_KEYS.map((service) => ({ service, questions: scopes.questions(service) })) })));
+router.get('/nearby-requests', verifyToken, answer('nearby_requests', async (req) => ({ requests: await interest.nearby(req.user.id) })));
+router.get('/requests/:id', verifyToken, about('read', async () => {}));
+router.post('/requests/:id/change', verifyToken, about('change', (id, userId, body) => requests.change(id, userId, body)));
+router.post('/requests/:id/interest', verifyToken, about('join', (id, userId, body) => interest.join(id, userId, body)));
+router.delete('/requests/:id/interest', verifyToken, answer('request_leave', (req) => interest.leave(req.params.id, req.user.id, req.query.home_id || null)));
+router.post('/requests/:id/not-interested', verifyToken, answer('request_dismiss', (req) => interest.dismiss(req.params.id, req.user.id)));
+router.post('/requests/:id/offers', verifyToken, answer('offer_send', async (req) => ({ offer: await offers.send(req.params.id, req.user.id, req.body || {}) }), 201));
+
+/** What a home does with an offer: the whole request comes back. */
+const chooses = (where, fn) => answer(`offer_${where}`, async (req) => requestPage(await fn(req.params.id, req.user.id, req.body || {}), req.user.id));
+router.post('/offers/:id/choose', verifyToken, chooses('choose', offers.choose));
+router.post('/offers/:id/change-mind', verifyToken, chooses('change_mind', offers.changeMind));
+router.post('/offers/:id/recommend', verifyToken, chooses('recommend', offers.recommend));
+router.post('/offers/:id/ask-again', verifyToken, chooses('ask_again', offers.askAgain));
+router.get('/offers/:id/calendar', verifyToken, answer('offer_calendar', (req) => offers.calendar(req.params.id, req.user.id)));
+router.post('/offers/:id/withdraw', verifyToken, answer('offer_withdraw', async (req) => ({ offer: await offers.withdraw(req.params.id, req.user.id) })));
+router.post('/offers/:id/decline', verifyToken, answer('offer_decline', async (req) => ({ offer: await offers.decline(req.params.id, req.user.id, req.body || {}) })));
+router.post('/offers/:id/confirm', verifyToken, answer('offer_confirm', async (req) => ({ crew_day: await reads.crewDay(await offers.confirm(req.params.id, req.user.id, req.body || {}), req.user.id) })));
+
 router.post('/requests/:id/withdraw', verifyToken, answer('request_withdraw', (req) => requests.withdraw(req.params.id, req.user.id)));
 router.post('/requests/:id/decline', verifyToken, answer('request_decline', async (req) => { await requests.decline(req.params.id, req.user.id, req.body || {}); return { declined: true }; }));
 router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dismiss(req.params.id, req.user.id)));
@@ -134,21 +216,40 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 // ── The crew ───────────────────────────────────────────────────
 
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
-router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date)));
+router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
+router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
+router.get('/business/:businessId/templates', verifyToken, answer('templates', async (req) => ({ templates: await days.templatesOf(req.params.businessId, req.user.id) })));
+router.put('/business/:businessId/templates/:service', verifyToken, answer('template_save', async (req) => ({ template: await days.saveTemplate(req.params.businessId, req.user.id, req.params.service, req.body || {}) })));
+router.delete('/business/:businessId/templates/:service', verifyToken, answer('template_remove', (req) => days.removeTemplate(req.params.businessId, req.user.id, req.params.service)));
 router.post('/', verifyToken, answer('create', async (req) => reads.crewDay((await days.create(req.user.id, req.body || {})).id, req.user.id), 201));
 
 const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
   const extra = await fn(req.params.id, req.user.id, req.body || {});
   return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
 });
+router.put('/:id/walk-ups', verifyToken, crewDay('walk_ups', async (id, userId, body) => { await walkUp.setSwitch(id, userId, body); }));
+router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) => hearAgain.list(req.params.id, req.user.id)));
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
+// Every dollar of the day by home, for whoever may see money there, and the same as a file.
+// How a day went, with what it cost the crew: its own word, for the crew alone.
+router.get('/:id/result', verifyToken, answer('crew_result', (req) => results.ofDay(req.params.id, req.user.id)));
+router.put('/:id/own-costs', verifyToken, answer('own_costs', async (req) => results.ofDay(await results.setCosts(req.params.id, req.user.id, req.body || {}), req.user.id)));
+router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
+router.get('/:id/statement.csv', verifyToken, answer('crew_statement_file', async (req, res) => {
+  const file = statement.csvOf(await statement.read(req.params.id, req.user.id));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.name}"`, 'Cache-Control': 'no-store' });
+  res.send(file.text);
+}));
 router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
-router.post('/:id/open', verifyToken, crewDay('open', (id, userId) => days.openDay(id, userId)));
+router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days.openDay(id, userId, body)));
 router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
 router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
-router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => changes.invitePast(id, userId)));
+router.post('/:id/invite-chosen', verifyToken, crewDay('invite_chosen', (id, userId, body) => hearAgain.inviteChosen(id, userId, body)));
+router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => hearAgain.invite(id, userId)));
 router.post('/:id/route/order', verifyToken, crewDay('route_order', (id, userId, body) => dayOf.order(id, userId, body)));
 router.post('/:id/running-late', verifyToken, crewDay('running_late', (id, userId, body) => dayOf.runningLate(id, userId, body)));
 
@@ -162,15 +263,33 @@ router.post('/homes/:id/messages', verifyToken, home('message', async (id, userI
   return messages.fromCrew(day, booking, userId, body.text);
 }));
 router.post('/homes/:id/quote', verifyToken, home('quote', (id, userId, body) => bookings.sendQuote(id, userId, body)));
+router.post('/homes/:id/ask', verifyToken, home('ask', async (id, userId, body) => { const { booking, day } = await bookings.crewBooking(id, userId, 'profile.edit'); return asks.ask(booking, day, userId, body); }));
+router.post('/homes/:id/ask-end', verifyToken, home('ask_end', async (id, userId, body) => { const { booking } = await bookings.crewBooking(id, userId, 'profile.edit'); return asks.takeBack(booking, body); }));
+router.post('/homes/:id/ask-date-answer', verifyToken, home('ask_date_answer', async (id, userId, body) => { const { booking, day } = await bookings.crewBooking(id, userId); return askDate.answerCrew(booking, day, userId, body); }));
 router.post('/homes/:id/decline', verifyToken, home('decline', (id, userId, body) => bookings.declineHome(id, userId, body)));
 router.post('/homes/:id/release', verifyToken, home('release', (id, userId, body) => bookings.release(id, userId, body)));
-router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => bookings.proposeExtra(id, userId, body)));
-router.delete('/homes/:id/extra', verifyToken, home('extra_withdraw', (id, userId) => bookings.withdrawExtra(id, userId)));
+router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => extras.propose(id, userId, body)));
+router.post('/homes/:id/extra-note', verifyToken, home('extra_note', (id, userId, body) => extras.tell(id, userId, body)));
+router.delete('/homes/:id/extra', verifyToken, home('extra_withdraw', (id, userId) => extras.withdraw(id, userId)));
 router.post('/homes/:id/propose-dates', verifyToken, home('propose_dates', (id, userId, body) => changes.proposeForHome(id, userId, body)));
 router.post('/homes/:id/on-the-way', verifyToken, home('on_the_way', (id, userId, body) => dayOf.onTheWay(id, userId, body)));
+router.post('/homes/:id/here', verifyToken, home('here', (id, userId) => dayOf.here(id, userId)));
+router.post('/homes/:id/skip', verifyToken, home('skip', (id, userId) => dayOf.skip(id, userId)));
+router.post('/homes/:id/access-restored', verifyToken, home('access_restored', (id, userId) => dayOf.accessRestored(id, userId)));
 router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf.startWork(id, userId)));
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
+router.post('/homes/:id/stop', verifyToken, answer('home_stop', async (req) => {
+  const { booking, sent } = await stops.stop(req.params.id, req.user.id, req.body || {});
+  // Whoever is off the route by now reads the answer to the stop, not the home.
+  return { home: booking ? await reads.crewHomePage(req.params.id, req.user.id) : null, stop_sent: sent };
+}));
+router.post('/homes/:id/stop-report', verifyToken, home('stop_report', (id, userId, body) => stops.report(id, userId, body)));
+router.post('/homes/:id/resume', verifyToken, home('resume', (id, userId) => stops.resume(id, userId)));
+router.post('/homes/:id/existing-damage', verifyToken, home('existing_damage', (id, userId, body) => stops.existingDamage(id, userId, body)));
 router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => dayOf.markDone(id, userId, body)));
-router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: 'done', buffer: req.file?.buffer }), 201));
+router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
+router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
+router.post('/homes/:id/problem-appeal', verifyToken, home('problem_appeal', (id, userId, body) => cases.appealByCrew(id, userId, body)));
+router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: ['extra', 'answer'].includes(req.body?.purpose) ? req.body.purpose : 'done', buffer: req.file?.buffer }), 201));
 
 module.exports = router;

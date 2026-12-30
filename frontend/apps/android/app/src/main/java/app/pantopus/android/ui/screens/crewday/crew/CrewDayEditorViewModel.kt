@@ -8,6 +8,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPilotDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayForm
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -73,6 +76,9 @@ data class CrewDayEditorUi(
     val otherWork: Boolean,
     /** The crew's own work on the date; null until read. */
     val jobs: List<CrewDayJobDto>? = null,
+    /** What the server says about the date, and about the rain date, that were picked; null until it was asked. */
+    val pilotDay: CrewDayPickedDay? = null,
+    val rainDay: CrewDayPickedDay? = null,
     /** The fields that may still change; null: all of them. */
     val editable: List<String>? = null,
     /** It can be opened from here: a new day, a draft, or one Pantopus sent back or set up. */
@@ -139,6 +145,7 @@ data class CrewDaySaved(
 
 /** New day (blank, for a request, a repeat, or what is left of a day), or a saved one to change. */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class CrewDayEditorViewModel
     @Inject
     constructor(
@@ -152,6 +159,19 @@ class CrewDayEditorViewModel
         val requestId: String? = arg(REQUEST_KEY)
         val fill: Boolean = kept.get<Boolean>(FILL_KEY) == true
 
+        /** An offer for that street, not a day: nothing opens until the homes choose it and the crew has checked its calendar. */
+        val offering: Boolean = requestId != null && kept.get<Boolean>(OFFER_KEY) == true
+        val offerNote: StateFlow<String> = kept.getStateFlow(OFFER_NOTE, "")
+        val offerHours: StateFlow<Int> = kept.getStateFlow(OFFER_HOURS, DAY_HOURS)
+
+        fun writeOfferNote(words: String) {
+            kept[OFFER_NOTE] = words
+        }
+
+        fun offerFor(hours: Int) {
+            kept[OFFER_HOURS] = hours
+        }
+
         /** The day being changed: the one it was opened for, or the draft its first save made. */
         private var dayId: String? = arg(SAVED_KEY) ?: arg(CrewDayBoardViewModel.DAY_ID_KEY)
 
@@ -159,6 +179,7 @@ class CrewDayEditorViewModel
         val purpose: Purpose =
             when {
                 arg(CrewDayBoardViewModel.DAY_ID_KEY) != null -> Purpose.Edit
+                offering -> Purpose.Offer
                 fill -> Purpose.Fill
                 repeatOf != null -> Purpose.Repeat
                 else -> Purpose.New
@@ -176,6 +197,22 @@ class CrewDayEditorViewModel
         private val _saved = MutableSharedFlow<CrewDaySaved>(extraBufferCapacity = 1)
         val saved: SharedFlow<CrewDaySaved> = _saved.asSharedFlow()
 
+        /** Where a new day's form is; kept while the app is away. An open day's few fields stay on one page. */
+        val step: StateFlow<Int> = kept.getStateFlow(STEP_KEY, WORK)
+
+        fun back() {
+            _problem.value = null
+            kept[STEP_KEY] = WORK
+        }
+
+        /** On to the prices, once the street and the date are known. */
+        fun next() {
+            val now = _state.value.loaded ?: return
+            val missing = whereAndWhen(now)
+            _problem.value = missing
+            if (missing == null) kept[STEP_KEY] = PRICES
+        }
+
         private var nextKey = 0
         private var reading: Job? = null
 
@@ -184,6 +221,12 @@ class CrewDayEditorViewModel
         }
 
         private fun arg(key: String): String? = kept.get<String>(key)?.takeIf { it.isNotBlank() }
+
+        /** The first day an offer sent now can name; null where the server didn't say, or it isn't an offer. */
+        fun firstOfferDate(ui: CrewDayEditorUi): LocalDate? {
+            val from = ui.list.requests.firstOrNull { offering && it.id == requestId }?.offerFrom ?: return null
+            return (if (ui.form.conditional) from.conditional else from.guaranteed)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        }
 
         fun load() {
             _state.value = CrewDayUiState.Loading
@@ -206,7 +249,11 @@ class CrewDayEditorViewModel
         ) {
             val form =
                 day?.let { CrewDayForm.of(it, repeat = dayId == null) }
-                    ?: CrewDayForm.blank(list, list.requests.firstOrNull { it.id == requestId })
+                    // A gap is for homes nearby that nobody told of it: they can find it, unless the crew picks otherwise.
+                    ?: CrewDayForm
+                        .blank(list, list.requests.firstOrNull { it.id == requestId })
+                        .within(list.pilot)
+                        .copy(discoverable = fill)
             val open = dayId != null && (day?.status == "open" || day?.status == "in_progress")
             val fresh =
                 CrewDayEditorUi(
@@ -214,7 +261,7 @@ class CrewDayEditorViewModel
                     form = form,
                     homes = form.priceOptions.map(::line),
                     extras = form.addOns.map(::line),
-                    tax = if (form.taxRateBp > 0) (form.taxRateBp / PERCENT).toString().removeSuffix(".0") else "",
+                    tax = taxTyped(form.taxRateBp),
                     street = if (form.streetLabel.isBlank()) "" else "${form.streetLabel}, ${form.city}",
                     otherWork = fill || form.busy.isNotEmpty() || form.minutesPerHome != null,
                     editable = day?.editableFields?.takeIf { open },
@@ -223,7 +270,16 @@ class CrewDayEditorViewModel
             val typed = kept.get<String>(TYPED_KEY)?.let { fresh.typed(it) { nextKey++ } }
             _state.value = CrewDayUiState.Loaded(typed ?: fresh)
             readJobs()
+            askPilot(rain = false)
+            askPilot(rain = true)
         }
+
+        /** A blank form's usual hours; those of the first paid days for a crew that takes part. */
+        private fun CrewDayForm.within(pilot: CrewDayPilotDto?): CrewDayForm =
+            pilot
+                ?.takeIf { it.on && it.takesPart && it.from.isNotEmpty() && it.to.isNotEmpty() }
+                ?.let { copy(windowStart = it.from, windowEnd = it.to) }
+                ?: this
 
         private fun line(option: CrewDayOptionDto) =
             CrewDayPriceLine(nextKey++, option.id, option.label, crewDollarsTyped(option.priceCents), option.needsLook, option.usualItemId)
@@ -233,12 +289,32 @@ class CrewDayEditorViewModel
         fun change(edit: (CrewDayForm) -> CrewDayForm) {
             val before = _state.value.loaded?.form
             ui { it.copy(form = edit(it.form)) }
-            if (before?.serviceDate != _state.value.loaded?.form?.serviceDate) readJobs()
+            val now = _state.value.loaded?.form
+            if (before?.serviceDate != now?.serviceDate) {
+                readJobs()
+                askPilot(rain = false)
+            }
+            if (before?.rainDate != now?.rainDate) askPilot(rain = true)
         }
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
-            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it)) } ?: now }
+            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it).fitted()) } ?: now }
             _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
+        }
+
+        /** The crew said how many homes: here, or when it saved the day. */
+        private val ownHomes: Boolean get() = dayId != null || kept.get<Boolean>(OWN_HOMES) == true
+
+        /** A gap takes as many homes as fit in it, up to the usual number, until the crew picks a number itself. */
+        private fun CrewDayEditorUi.fitted(): CrewDayEditorUi {
+            if (!fill || ownHomes || form.serviceDate.isEmpty()) return this
+            val usual = kept.get<Int>(USUAL_HOMES) ?: form.capacity.also { kept[USUAL_HOMES] = it }
+            return copy(form = form.copy(capacity = minOf(fits ?: return this, usual).coerceAtLeast(1)))
+        }
+
+        fun pickHomes(homes: Int) {
+            kept[OWN_HOMES] = true
+            change { it.copy(capacity = homes, minHomes = minOf(it.minHomes, homes)) }
         }
 
         /** Another service brings its own list of what is included, unless the crew already wrote its own. */
@@ -248,6 +324,8 @@ class CrewDayEditorViewModel
                 val untouched = form.included == services.firstOrNull { it.key == form.service }?.included
                 form.copy(
                     service = key,
+                    // It was said about the other work.
+                    notTaxed = false,
                     included = if (untouched) services.firstOrNull { it.key == key }?.included.orEmpty() else form.included,
                 )
             }
@@ -255,7 +333,16 @@ class CrewDayEditorViewModel
 
         fun typeStreet(text: String) = ui { it.copy(street = text) }
 
-        fun typeTax(text: String) = ui { it.copy(tax = text) }
+        /** A rate takes back the word that the work isn't taxed, and the word clears the rate: only one of them holds. */
+        fun typeTax(text: String) = sayTax { it.copy(tax = text, form = it.form.copy(notTaxed = it.form.notTaxed && text.isBlank())) }
+
+        fun sayNotTaxed(on: Boolean) = sayTax { it.copy(tax = if (on) "" else it.tax, form = it.form.copy(notTaxed = on)) }
+
+        /** What was asked is being answered: the sentence that asked for it goes. */
+        private fun sayTax(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
+            _problem.value = null
+            ui(edit)
+        }
 
         fun setHome(line: CrewDayPriceLine) = ui { it.copy(homes = it.homes.map { old -> if (old.key == line.key) line else old }) }
 
@@ -291,21 +378,46 @@ class CrewDayEditorViewModel
                 }
         }
 
+        private val asking = mutableMapOf<Boolean, Job>()
+
+        /** Asks about the picked date, or the rain date. Hours that nobody changed become those of that date. */
+        private fun askPilot(rain: Boolean) {
+            asking.remove(rain)?.cancel()
+            val now = _state.value.loaded ?: return
+            val pilot = now.limits ?: return
+            val date = if (rain) now.form.rainDate else now.form.serviceDate
+            if (date.isEmpty() || now.editable != null) return
+            asking[rain] =
+                viewModelScope.launch {
+                    val said = repository.pilotDay(businessId, date, dayId, now.form.serviceDate.takeIf { rain })
+                    val says = if (said is NetworkResult.Success) said.data else pilot.usual(date)
+                    val picked = CrewDayPickedDay(date, says ?: return@launch)
+                    ui { if (rain) it.withRainDay(picked) else it.withDay(picked) }
+                }
+        }
+
+        private fun CrewDayEditorUi.withDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+            val untouched = form.windowStart to form.windowEnd in listOfNotNull(pilotDay?.hours, limits?.let { it.from to it.to })
+            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(pilotDay = picked)
+            return copy(pilotDay = picked, form = form.at(from, to))
+        }
+
+        private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+            val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
+            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
+            return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
+        }
+
         // ── Saving ──
 
         /** Saves the day; [preview]: then shows it as homes will see it. The server checks the whole form as one. */
         fun save(preview: Boolean) {
             val now = _state.value.loaded ?: return
             if (_busy.value != null) return
-            val missing = missing(now)
+            val missing = missing(now, goesOut = preview && now.opens)
             _problem.value = missing
             if (missing != null) return
-            val form =
-                now.form.copy(
-                    taxRateBp = now.taxRateBp ?: 0,
-                    priceOptions = now.homes.map { it.option() },
-                    addOns = now.extras.map { it.option() },
-                )
+            val form = now.typedForm()
             _busy.value = if (preview) PREVIEW else SAVE
             viewModelScope.launch {
                 val id = dayId
@@ -332,26 +444,113 @@ class CrewDayEditorViewModel
             }
         }
 
+        private val _offered = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** The offer went out. */
+        val offered: SharedFlow<Unit> = _offered.asSharedFlow()
+
+        fun sendOffer() {
+            val now = _state.value.loaded ?: return
+            val request = requestId ?: return
+            if (_busy.value != null) return
+            _problem.value = missing(now, goesOut = true)
+            if (_problem.value != null) return
+            _busy.value = OFFER
+            viewModelScope.launch {
+                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value)) {
+                    is NetworkResult.Success -> _offered.emit(Unit)
+                    is NetworkResult.Failure -> _problem.value = sent.error.crewDayMessage
+                }
+                _busy.value = null
+            }
+        }
+
+        // ── Templates ──
+
+        private val _templateSaved = MutableStateFlow(false)
+
+        /** These prices were just kept as the usual ones. */
+        val templateSaved: StateFlow<Boolean> = _templateSaved.asStateFlow()
+
+        fun useTemplate(template: CrewDayTemplateDto) =
+            ui {
+                template.capacity?.let { homes -> kept[USUAL_HOMES] = homes }
+                val used = it.form.using(template)
+                // The crew's own number stays, and no template goes below the homes a trip needs.
+                val homes = if (ownHomes) it.form.capacity else maxOf(used.capacity, if (used.conditional) used.minHomes else 1)
+                val form = used.copy(capacity = homes)
+                it.copy(
+                    form = form,
+                    homes = form.priceOptions.map(::line),
+                    extras = form.addOns.map(::line),
+                    tax = taxTyped(form.taxRateBp),
+                )
+            }
+
+        fun saveTemplate() {
+            val now = _state.value.loaded ?: return
+            if (_busy.value != null) return
+            _busy.value = TEMPLATE
+            _problem.value = null
+            viewModelScope.launch {
+                when (val saved = repository.saveTemplate(businessId, now.typedForm())) {
+                    is NetworkResult.Success -> _templateSaved.value = true
+                    is NetworkResult.Failure -> _problem.value = saved.error.crewDayMessage
+                }
+                _busy.value = null
+            }
+        }
+
+        private fun taxTyped(rateBp: Int): String = if (rateBp > 0) (rateBp / PERCENT).toString().removeSuffix(".0") else ""
+
+        /** The form with its prices and tax as they were typed. */
+        private fun CrewDayEditorUi.typedForm(): CrewDayForm =
+            form.copy(taxRateBp = taxRateBp ?: 0, priceOptions = homes.map { it.option() }, addOns = extras.map { it.option() })
+
         private fun List<CrewDayPriceLine>.named(options: List<CrewDayOptionDto>?): List<CrewDayPriceLine> =
             mapIndexed { at, line -> line.copy(id = options?.getOrNull(at)?.id ?: line.id) }
 
-        private fun missing(ui: CrewDayEditorUi): String? =
+        /** [goesOut]: homes will read it. A draft can wait with its tax; nothing goes out before the crew said something about it. */
+        private fun missing(
+            ui: CrewDayEditorUi,
+            goesOut: Boolean,
+        ): String? =
+            whereAndWhen(ui)
+                ?: when {
+                    ui.taxRateBp == null -> "Enter the sales tax as a percent, like 8.7."
+                    goesOut && ui.taxRateBp == 0 && !ui.form.notTaxed ->
+                        "Say how much sales tax is inside your prices, or that this work isn't taxed."
+                    else -> null
+                }
+
+        private fun whereAndWhen(ui: CrewDayEditorUi): String? =
             when {
                 ui.form.streetLabel.isBlank() || ui.form.center == null || ui.form.center?.latitude == 0.0 ->
                     "Pick an address on the street from the list, so homes nearby can find their price."
                 ui.form.serviceDate.isEmpty() -> "Pick the date."
-                ui.taxRateBp == null -> "Enter the sales tax as a percent, like 8.7."
                 else -> null
             }
 
-        enum class Purpose { New, Fill, Repeat, Edit }
+        enum class Purpose { New, Fill, Repeat, Edit, Offer }
 
         companion object {
             const val REPEAT_KEY = "repeat"
             const val REQUEST_KEY = "request"
             const val FILL_KEY = "fill"
+            private const val OWN_HOMES = "ownHomes"
+            private const val USUAL_HOMES = "usualHomes"
             const val PREVIEW = "preview"
             const val SAVE = "save"
+            const val OFFER_KEY = "offer"
+            const val OFFER = "offer"
+            const val TEMPLATE = "template"
+            const val DAY_HOURS = 24
+            private const val OFFER_NOTE = "crewDay.offerNote"
+            private const val OFFER_HOURS = "crewDay.offerHours"
+            const val WORK = 1
+            const val PRICES = 2
+            const val LOOK = 3
+            private const val STEP_KEY = "crewDay.editorStep"
             private const val SAVED_KEY = "crewDay.savedDay"
             private const val TYPED_KEY = "crewDay.typedDay"
             private const val PERCENT = 100.0

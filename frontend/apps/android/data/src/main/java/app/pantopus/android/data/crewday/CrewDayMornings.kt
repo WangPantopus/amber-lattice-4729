@@ -1,0 +1,169 @@
+package app.pantopus.android.data.crewday
+
+import android.content.Context
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOnDayDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
+import app.pantopus.android.data.storage.ChatFileCipher
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * A home of a day that is coming, kept so that work can be stopped or reported there without signal. It says no more than the
+ * crew's own name for the home: no address, no access note.
+ */
+@JsonClass(generateAdapter = true)
+data class CrewDayMorningHome(
+    val homeId: String,
+    val businessId: String,
+    val dayId: String,
+    val label: String,
+    val details: String? = null,
+    /** What the crew does there, line by line. */
+    val agreed: List<String> = emptyList(),
+    /** The work had begun when this was read. */
+    val started: Boolean = false,
+    val onDay: CrewDayOnDayDto = CrewDayOnDayDto(),
+    val manager: CrewDayPhoneDto? = null,
+) {
+    fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
+
+    fun isOver(now: Instant): Boolean = !now.isBefore(instant(onDay.until) ?: Instant.MIN)
+
+    /** As much of the home as a stop or a report begins with. */
+    fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager)
+
+    private fun instant(at: String): Instant? = runCatching { Instant.parse(at) }.getOrNull()
+}
+
+/** One person's, in one file. */
+@JsonClass(generateAdapter = true)
+data class CrewDayMorningFile(
+    val accountId: String,
+    val homes: List<CrewDayMorningHome>,
+)
+
+/** Encrypted under noBackupFilesDir, one file per account; another account's is deleted, never read. */
+@Singleton
+class CrewDayMorningStore
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        private val cipher: ChatFileCipher,
+        moshi: Moshi,
+    ) {
+        private val root = File(context.noBackupFilesDir, "crew-day-mornings")
+        private val adapter = moshi.adapter(CrewDayMorningFile::class.java)
+
+        fun load(account: String): List<CrewDayMorningHome> {
+            val mine = file(account)
+            root.listFiles().orEmpty().filter { it != mine }.forEach { it.delete() }
+            if (!mine.isFile) return emptyList()
+            return runCatching { adapter.fromJson(cipher.decrypt(mine.readBytes(), scope(mine)).toString(Charsets.UTF_8)) }
+                .onFailure { Timber.w("Kept Crew Day homes could not be opened") }
+                .getOrNull()
+                ?.takeIf { it.accountId == account }
+                ?.homes
+                .orEmpty()
+        }
+
+        /** Throws when the phone can't keep it. */
+        fun save(
+            account: String,
+            homes: List<CrewDayMorningHome>,
+        ) {
+            val file = file(account)
+            if (homes.isEmpty()) {
+                file.delete()
+                return
+            }
+            check(root.isDirectory || root.mkdirs()) { "no folder for the homes" }
+            val temporary = File.createTempFile("write-", ".tmp", root)
+            try {
+                FileOutputStream(temporary).use { output ->
+                    output.write(cipher.encrypt(adapter.toJson(CrewDayMorningFile(account, homes)).toByteArray(), scope(file)))
+                    output.fd.sync()
+                }
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                temporary.delete()
+            }
+        }
+
+        fun clear() {
+            root.deleteRecursively()
+        }
+
+        private fun scope(file: File) = "crew-day-mornings/${file.name}"
+
+        private fun file(account: String) =
+            File(root, MessageDigest.getInstance("SHA-256").digest(account.toByteArray()).joinToString("") { "%02x".format(it) } + ".enc")
+    }
+
+/** The homes of coming days, as they were last read. [CrewDayReports] owns when, and lets go of them at every sign-out. */
+@Singleton
+class CrewDayMornings
+    @Inject
+    constructor(
+        private val store: CrewDayMorningStore,
+    ) {
+        /** The disk, one at a time. */
+        private val disk = Mutex()
+        private val _kept = MutableStateFlow<List<CrewDayMorningHome>>(emptyList())
+        val kept: StateFlow<List<CrewDayMorningHome>> = _kept.asStateFlow()
+
+        internal suspend fun load(account: String) = disk.withLock { put(account, withContext(Dispatchers.IO) { store.load(account) }) }
+
+        /** [homes] take the place of all that [replaced] names. [allowed] is asked under the lock, as for a stop. */
+        internal suspend fun keep(
+            account: String,
+            homes: List<CrewDayMorningHome>,
+            allowed: () -> Boolean,
+            replaced: (CrewDayMorningHome) -> Boolean,
+        ) = disk.withLock {
+            val ids = homes.map { it.homeId }.toSet()
+            if (allowed()) put(account, _kept.value.filterNot { it.homeId in ids || replaced(it) } + homes)
+        }
+
+        /** What is over goes. True: something is left. */
+        internal suspend fun sweep(account: String?): Boolean =
+            disk.withLock {
+                if (account != null) put(account, _kept.value)
+                _kept.value.isNotEmpty()
+            }
+
+        internal suspend fun leave() =
+            disk.withLock {
+                _kept.value = emptyList()
+                withContext(Dispatchers.IO) { store.clear() }
+            }
+
+        private suspend fun put(
+            account: String,
+            homes: List<CrewDayMorningHome>,
+        ) {
+            val coming = homes.filterNot { it.isOver(Instant.now()) }
+            val same = coming == _kept.value && coming.size == homes.size
+            _kept.value = coming
+            if (same) return
+            withContext(Dispatchers.IO) { runCatching { store.save(account, coming) } }
+                .onFailure { Timber.w(it, "Couldn't keep the homes of a coming Crew Day on this phone") }
+        }
+    }

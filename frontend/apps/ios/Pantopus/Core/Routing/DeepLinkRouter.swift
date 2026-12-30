@@ -220,6 +220,8 @@ final class DeepLinkRouter {
         /// (mail_delivered / mail_claimed / mail_escrow_*), opened in the
         /// existing mail item detail.
         case mailItem(mailId: String)
+        /// `/app/mailbox/:drawer/offers/:deliveryId`: one local offer, over the Mailbox (a coupon in Saved opens it).
+        case mailOffer(deliveryId: String)
         /// `/app/mailbox/sent/:id` — a card the person sent, on its page in
         /// Sent (the holiday_card_claimed / holiday_card_expired notices, and
         /// holiday_card_email_failed for one card whose email didn't go out).
@@ -381,7 +383,7 @@ final class DeepLinkRouter {
         /// `/claim-receipt?t=`: saves what was paid without an account to this one.
         case claimReceipt(token: String)
         /// `/crew-day/:code`: a street's Crew Day invitation. A guest's `/crew-day/visit/:token` stays the web's.
-        case crewDayInvitation(code: String)
+        case crewDayInvitation(code: String, via: CrewDayVia? = nil)
         /// `/app/crew-days/bookings/:id`: a household's own visit, from its notices.
         case crewDayVisit(id: String)
         /// `/app/crew-days`: Your Crew Days; `/app/crew-days/ask`: asking for a day, `?crew=` of one crew.
@@ -1018,7 +1020,7 @@ final class DeepLinkRouter {
         case "pay", "book", "booking":
             return checkoutDestination(segments, comps: comps) ?? .unknown(url)
         case "crew-day", "crew-days":
-            return crewDayDestination(segments, crew: idValue("crew", in: comps)) ?? .unknown(url)
+            return crewDayDestination(segments, crew: idValue("crew", in: comps), via: .inLink(comps?.queryItems)) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
@@ -1381,11 +1383,11 @@ final class DeepLinkRouter {
 
     /// Crew Day's own addresses. A share code is eight characters with no look-alikes (`crewDay/rules.js`), so
     /// `/crew-day/visit/<token>`, a guest's private page, never opens here.
-    private func crewDayDestination(_ segments: [String], crew: String?) -> Destination? {
+    private func crewDayDestination(_ segments: [String], crew: String?, via: CrewDayVia?) -> Destination? {
         let rest = Array(segments.dropFirst())
         if segments.first == "crew-day" {
             guard rest.count == 1, rest[0].range(of: "^[a-hjkmnp-z2-9]{8}$", options: .regularExpression) != nil else { return nil }
-            return .crewDayInvitation(code: rest[0])
+            return .crewDayInvitation(code: rest[0], via: via)
         }
         if rest.isEmpty { return .crewDays }
         if rest == ["ask"] { return .crewDayAsk(businessId: crew.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }) }
@@ -1498,6 +1500,11 @@ final class DeepLinkRouter {
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
             return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
+            // The web's drawers: an offer is the same one whichever it was opened from.
+            if segments.count == 4, ["personal", "home", "business", "earn"].contains(sub), segments[2] == "offers",
+               UUID(uuidString: segments[3]) != nil {
+                return .mailOffer(deliveryId: segments[3])
+            }
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
             return .mailItem(mailId: sub)
         }
@@ -1584,6 +1591,9 @@ extension DeepLinkRouter.Destination {
         // Launch cut #2 (Personas): "View as".
         case .viewAs:
             LaunchFeatures.personas
+        // A card that is held keeps its page, for its two people alone: they can still confirm it or cancel it.
+        case .listingPart(_, .handover(.some)):
+            true
         // Launch cut #3 (Marketplace).
         case .listing, .listingPart, .findItem, .homeSearch:
             LaunchFeatures.marketplace
@@ -1624,7 +1634,7 @@ extension DeepLinkRouter.Destination {
     var opensMailbox: Bool {
         switch self {
         case .vacationHold, .mailDay, .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
-             .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailbox, .mailItem, .mailOffer, .mailSentCard, .mailCards:
             true
         default:
             false

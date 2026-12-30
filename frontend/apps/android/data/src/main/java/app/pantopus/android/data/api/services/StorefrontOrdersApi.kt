@@ -5,10 +5,12 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderResponse
 import app.pantopus.android.data.api.models.orders.CommerceSettingsResponse
+import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.ItemStockResponse
 import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
@@ -49,6 +51,8 @@ interface StorefrontOrdersApi {
         /** `no-cache` after a window was refused: a copy kept on the way would offer it again. */
         @Header("Cache-Control") cacheControl: String? = null,
         @Query("location_id") locationId: String? = null,
+        /** What the bag takes to prepare, so no time is listed that it couldn't have. */
+        @Query("prep_minutes") prepMinutes: Int? = null,
     ): PickupSlotsResponse
 
     @POST("api/businesses/{businessId}/orders")
@@ -64,6 +68,12 @@ interface StorefrontOrdersApi {
 
     @POST("api/orders/{orderId}/cancel")
     suspend fun cancel(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
+    /** A new pickup code; the one before stops working. */
+    @POST("api/orders/{orderId}/pickup-code")
+    suspend fun newPickupCode(
         @Path("orderId") orderId: String,
     ): BuyerOrderResponse
 
@@ -127,6 +137,22 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Path("orderId") orderId: String,
         @Body body: OrderStatusRequest,
+    ): BusinessOrderResponse
+
+    /** The four digits the customer says; `409`, `422` and `429` say why not. */
+    @POST("api/businesses/{businessId}/orders/{orderId}/hand-over")
+    suspend fun handOver(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: HandOverRequest,
+    ): BusinessOrderResponse
+
+    /** The same twice is once. */
+    @POST("api/businesses/{businessId}/orders/{orderId}/counter-payment")
+    suspend fun counterPayment(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: CounterPaymentRequest,
     ): BusinessOrderResponse
 
     @POST("api/businesses/{businessId}/orders/{orderId}/decline")

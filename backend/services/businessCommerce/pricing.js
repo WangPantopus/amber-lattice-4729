@@ -33,18 +33,19 @@ const TIP_FLOOR_MAX = 2000;
 const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
 // 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
-const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct', 'assistant']);
+const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
-const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
+const invalid = (field, error, extra = {}) => fail(400, 'VALIDATION', error, { field, ...extra });
 const loyalty = () => require('./loyalty');
 const tender = () => require('./orderTender');
 
+/** The shop's own page when the app says nothing, or `direct`: the iPhone's word for the same. The two carry the same fee. */
 function wayInOf(value) {
-  return WAYS_IN.has(value) ? value : 'direct';
+  return WAYS_IN.has(value) ? value : 'business_page';
 }
 
 /** The bag as sent, checked for shape only: [{ catalog_item_id, quantity, modifier_option_ids, item_note }]. */
@@ -75,7 +76,9 @@ function bagFrom(items) {
 function chosenOptions(item, optionIds) {
   const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
   const picked = new Map(groups.map((g) => [String(g.id), []]));
-  const bad = () => invalid('items', `Choose the options for ${item.name} again.`);
+  // Which line of the bag it is, so an app can offer to choose again right there.
+  const line = { details: { choose_again: { catalog_item_id: item.id, modifier_option_ids: optionIds } } };
+  const bad = () => invalid('items', `Choose the options for ${item.name} again.`, line);
   for (const raw of optionIds) {
     const [maybeGroup, maybeOption] = raw.includes(':') ? [raw.slice(0, raw.indexOf(':')), raw.slice(raw.indexOf(':') + 1)] : [null, raw];
     const full = (g) => !(picked.get(String(g.id)).length < Math.max(1, Number(g.max_select) || 1));
@@ -94,7 +97,7 @@ function chosenOptions(item, optionIds) {
   let cents = 0;
   for (const group of groups) {
     const list = picked.get(String(group.id));
-    if (group.required && list.length === 0) throw invalid('items', `Choose ${String(group.name || 'an option').toLowerCase()} for ${item.name}.`);
+    if (group.required && list.length === 0) throw invalid('items', `Choose ${String(group.name || 'an option').toLowerCase()} for ${item.name}.`, line);
     for (const option of list) {
       const delta = Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0;
       cents += delta;
@@ -135,6 +138,9 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   const refused = (reason, error) => ({ applied: false, reason, error, deliveryId });
   if (!viewer?.id) return refused('sign_in_required', 'Sign in to use a coupon.');
   if (paymentMode !== 'prepaid') return refused('prepaid_only', 'Coupons come off card orders. To use it at pickup, show it at the counter.');
+  // A coupon is kept for an order for an hour at most, and an order for a later time may wait for its answer overnight. Until it
+  // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
+  if (body.scheduled_for_at) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
   const coupons = require('../coupons/offerRedemptions');
   try {
     let id = redemptionId;

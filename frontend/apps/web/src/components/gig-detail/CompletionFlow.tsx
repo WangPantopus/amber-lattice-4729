@@ -19,15 +19,15 @@ import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
+import { WorkerAckBanner, type WorkerAcknowledgement } from './CompletionActionCards';
 import GigStopDialog from './GigStopDialog';
 import NoShowModal from './NoShowModal';
 import type { GigStopAction } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 
 /** Shape of gig data used by CompletionFlow */
-interface CompletionGigData {
+interface CompletionGigData extends WorkerAcknowledgement {
   price?: number | string;
-  accepted_by?: string | null;
   /** The worker as the task names them (their Local Profile), sent to the poster and the worker. */
   acceptedBy?: { type?: string | null; displayName?: string | null } | null;
   payment_status?: string;
@@ -44,8 +44,6 @@ interface CompletionGigData {
   ending?: api.gigs.GigEnding | null;
   /** A new time that was suggested, or the way to suggest one, before the start. */
   new_time?: api.gigs.GigNewTime | null;
-  /** The reader blocked the other side: their way out of the task. */
-  blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   [key: string]: unknown;
 }
 
@@ -415,6 +413,11 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           )}
         </section>
       )}
+
+      {isOwner && !asBusiness && !isWorker && isAssigned &&
+        currentUserId && gig.user_id === currentUserId && gig.id === gigId && (
+          <WorkerAckBanner gig={gig} />
+        )}
 
       {/* Owner panel */}
       {isOwner && (

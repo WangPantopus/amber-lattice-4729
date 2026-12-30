@@ -469,8 +469,8 @@ export async function updateLocation(businessId: string, locationId: string, dat
   return patch(`/api/businesses/${businessId}/locations/${locationId}`, data);
 }
 
-/** `items_sold_nowhere`: how many items were sold only there. Absent from an older server. */
-export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number }> {
+/** `items_sold_nowhere`: how many items were sold only there; `open_orders`: how many are still to be picked up there, null when that couldn't be read. Absent from an older server. */
+export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number; open_orders?: number | null }> {
   return del(`/api/businesses/${businessId}/locations/${locationId}`);
 }
 
@@ -1329,7 +1329,27 @@ export interface ItemSearchResult {
     distance_miles: number | null;
     open_now: boolean | null;
     ordering_enabled: boolean;
+    /** The nearest of its places that sells it, which the distance and the hours are about. Only for one with several. */
+    location?: { id: string; name: string | null };
   };
+}
+
+/** A shop of the business map near a search that found little: where to look, never what it has or asks for. */
+export interface NearbyShop {
+  id: string;
+  name: string;
+  category: string | null;
+  group: BusinessMapGroup;
+  street: string | null;
+  city: string | null;
+  lat: number;
+  lng: number;
+  distance_miles: number;
+  open_now: boolean | null;
+  website: string | null;
+  phone_e164: string | null;
+  /** The day its listing was last renewed. */
+  listed_on: string | null;
 }
 
 export async function searchItemsNearby(params: {
@@ -1342,9 +1362,20 @@ export async function searchItemsNearby(params: {
   orderable_only?: boolean;
   /** Comma-separated kinds. */
   kind?: string;
+  /** 1: with few found, `shops` too, while the business map is on for the person. */
+  shops?: 1;
   page?: number;
   page_size?: number;
-}, options?: { signal?: AbortSignal }): Promise<{ items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean }> {
+}, options?: { signal?: AbortSignal }): Promise<{
+  items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean;
+  /** Fewer than three of them can still be had. */
+  few?: boolean;
+  /** Then, the words ask for a kind of business ("dentist"), which a list of businesses answers better. */
+  names_business?: boolean;
+  shops?: NearbyShop[];
+  /** They were asked for and couldn't be read. */
+  shops_unread?: boolean;
+}> {
   return get('/api/businesses/items/search', params, options);
 }
 

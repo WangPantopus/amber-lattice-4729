@@ -10,7 +10,7 @@
 // ============================================================
 
 import { del, apiRequest, get, patch, post } from '../client';
-import type { CatalogItem } from './businesses';
+import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
 /** What the stock switch answers (team only, so a count is in it). */
@@ -59,7 +59,14 @@ export interface StorefrontCommerce {
   max_schedule_days?: number;
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: number;
+  /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. Absent from an older server. */
+  accepts_at_once?: boolean;
+  /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
+  catalog_unread?: boolean;
 }
+
+/** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
 
 // ---- The business's settings ----
 
@@ -92,7 +99,7 @@ export interface CommerceSettings {
   scheduled_pickup_enabled?: boolean;
   /** 1 to 14. */
   max_schedule_days?: number;
-  /** 15 to 1440. */
+  /** 15 minutes to 4 days. */
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: 15 | 30 | 60 | number;
   /** "Stop getting requests like this" (tables); absent until somebody has used it. */
@@ -150,6 +157,8 @@ export interface OrderInput {
   coupon_code?: string | null;
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
+  /** What the server gave with the shop in a search: it notes that it showed it, and nothing depends on it. */
+  origin_mark?: string | null;
   /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
   apply_loyalty_reward?: boolean;
   /** One of the two, on a card order: a gift card this person claimed, or the code of one. */
@@ -304,6 +313,11 @@ export interface OrderPreview {
   changed?: { title: string; line: string | null } | null;
   /** For Pantopus's own suggestion, at a business that accepts by itself: "… you can't cancel after you pay." */
   cancel_line?: string | null;
+  /**
+   * What happens with their money, until when the shop answers and whether they can cancel, in the server's words: `bag` beside the bag's
+   * button, `card` where the card is typed. Null while the pickup time they chose can't be had.
+   */
+  before_you_pay?: { bag: string; card: string } | null;
 }
 
 // ---- An order ----
@@ -375,6 +389,10 @@ interface OrderCore {
   pickup_window_end_at?: string | null;
   scheduled_pickup_text?: string | null;
   pickup_timezone?: string | null;
+  /** Handed over with the customer's four digits. Absent from an older server. */
+  pickup_code_required?: boolean;
+  /** How it was picked up: "code", "none" (an order without one) or "unconfirmed": nobody said so, and the clock closed it after a day. */
+  pickup_proof?: string | null;
 }
 
 /** What became of a refund that the customer's bank sent back (contract 14, 6.1). Every amount and word is the server's; a line without an amount isn't there. */
@@ -428,11 +446,15 @@ export interface BuyerOrder extends OrderCore {
   /** With `can_review`: send `post` to businessReviews.postReview. */
   review?: { post: Record<string, string>; prompt: string; paid_customer: boolean } | null;
   is_guest?: boolean;
+  /** Four digits to say at the counter. Only on the order's own page, once it is ready. Never in a log or an address. */
+  pickup_code?: string;
   refunded_cents?: number;
   refunded_text?: string | null;
 }
 
-export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'completed' | 'no_show' | 'cancel' | 'refund';
+export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'completed' | 'no_show' | 'cancel' | 'refund'
+  /** For an order with a pickup code: the counter's money, and the handover itself. */
+  | 'record_payment' | 'remove_payment' | 'hand_over';
 
 /** With 409 REFUND_STATE_CHANGED: what was refunded since the sheet opened ("Ben refunded $2.00 a moment ago."). `by`: null where it isn't known. */
 export interface RefundedSince { cents: number; text: string; by: string | null; line: string }
@@ -467,6 +489,9 @@ export interface QueueOrder extends OrderCore {
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
   allowed_actions?: (QueueAction | (string & {}))[];
   no_show_available_at?: string | null;
+  /** After five wrong codes: until when it can't be handed over. */
+  pickup_code_locked_until?: string | null;
+  counter_paid_at?: string | null;
   /** Which location it is picked up at ("Downtown, Camas"), for a business with several. Absent from an older server. */
   pickup_place?: string | null;
   /** An order for later: when to start making it, and whether that is still a way off (nothing to do yet). */
@@ -476,6 +501,11 @@ export interface QueueOrder extends OrderCore {
   /** Only for someone with finance.view. */
   refunded_cents?: number;
   refunded_text?: string | null;
+  /**
+   * Over (`picked_up`: whether somebody said it was collected), and paid in part with a punch-card reward: "Give their $5 reward back too" and what it means, for a refund of at
+   * least `all_back_cents`, which is all that can still go back. `can_give` is false once the reward has run out.
+   */
+  reward_back?: { title: string; text: string; can_give: boolean; all_back_cents: number; picked_up?: boolean } | null;
 }
 
 /** Where a card is authorized for an order. */
@@ -503,8 +533,13 @@ export interface OrderErrorDetails {
   resume_at?: string | null;
   cap_cents?: number;
   cap_text?: string;
-  order_id?: string;
+  /** `ORDER_REQUEST_REUSED`: the order that request made, null when it is somebody else's. */
+  order_id?: string | null;
   current_status?: OrderStatus | (string & {});
+  /** The same: how that order is paid. */
+  payment_mode?: OrderPaymentMode;
+  /** The same, to the guest who made it: opens it. */
+  guest_receipt_token?: string;
   reason?: string;
 }
 
@@ -512,6 +547,23 @@ const PUBLIC_PAGE = { stayOnUnauthorized: true };
 const store = (businessId: string) => `/api/businesses/${encodeURIComponent(businessId)}/orders`;
 const order = (orderId: string) => `/api/orders/${encodeURIComponent(orderId)}`;
 const guestHeader = (token?: string | null) => (token ? { headers: { 'X-Guest-Receipt-Token': token } } : {});
+
+/** What a guest's link alone shows of their order: the shop, and how far it is. */
+export interface GuestOrderOutline {
+  id: string;
+  status: OrderStatus | (string & {});
+  status_text: string;
+  /** "unconfirmed" where nobody said that it was picked up. */
+  pickup_proof?: string | null;
+  payment_mode: OrderPaymentMode;
+  placed_at: string | null;
+  accept_deadline_at: string | null;
+  business: { id: string; name: string; username: string | null; logo_url: string | null };
+  is_guest: boolean;
+}
+export type GuestOrderAnswer =
+  | { needs_proof: true; order: GuestOrderOutline; claimed?: boolean }
+  | { needs_proof?: false; order: BuyerOrder; claimed?: boolean; claim_token?: string; claim_expires_at?: string };
 
 // ---- The buyer ----
 
@@ -548,18 +600,35 @@ export const createOrder = (businessId: string, data: OrderInput & {
  * 409 PAYMENT_NOT_AUTHORIZED (not yet: the card form stays) | ORDER_ALREADY_CLOSED (it expired unpaid, or was cancelled).
  */
 export const confirmOrderAuth = (orderId: string, guestReceiptToken?: string | null) =>
-  post<{ order: BuyerOrder }>(`${order(orderId)}/confirm-auth`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
+  post<{ order: BuyerOrder | GuestOrderOutline; needs_proof?: boolean }>(`${order(orderId)}/confirm-auth`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
 
-export const getOrder = (orderId: string, guestReceiptToken?: string | null) =>
-  apiRequest<{ order: BuyerOrder }>('GET', order(orderId), undefined, { ...PUBLIC_PAGE, ...guestHeader(guestReceiptToken) });
+export const getOrder = (orderId: string) => apiRequest<{ order: BuyerOrder }>('GET', order(orderId), undefined, PUBLIC_PAGE);
 
-/** The order a guest's link opens, by the link alone; `claim_token` while it can be saved to an account. */
-export const openGuestOrder = (guestReceiptToken: string) =>
-  post<{ order: BuyerOrder; claim_token?: string; claim_expires_at?: string }>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
+/** How a guest's order stands, by the token this browser has for it. */
+export const getGuestOutline = (orderId: string, guestReceiptToken: string) =>
+  apiRequest<{ order: GuestOrderOutline }>('GET', order(orderId), undefined, { ...PUBLIC_PAGE, ...guestHeader(guestReceiptToken) });
+
+/** The order a guest's link opens: its outline, and all of it with the proof that they read its email. `claim_token` while it can be saved to an account. */
+export const openGuestOrder = (guestReceiptToken: string, guestProof?: string | null) =>
+  post<GuestOrderAnswer>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) }, PUBLIC_PAGE);
+/** The links to an address's orders, by email. The answer is the same whether it has any. 422 VALIDATION | 429 RATE_LIMITED. */
+export const emailOrderLinks = (email: string) => post<{ title: string; text: string }>('/api/orders/link-again', { email }, PUBLIC_PAGE);
+/** Six digits to the email the order was placed with. 429 CODE_TOO_SOON or CODE_TOO_MANY. */
+export const sendGuestDigits = (guestReceiptToken: string) =>
+  post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
+/** The digits typed. `guest_proof` opens this order for twelve hours: in a body or a header, never in an address or a log. */
+export const checkGuestDigits = (guestReceiptToken: string, code: string) =>
+  post<{ guest_proof: string; guest_proof_expires_at: string; guest_proof_seconds: number; order: BuyerOrder }>('/api/orders/guest-proof/check', { guest_receipt_token: guestReceiptToken, code }, PUBLIC_PAGE);
 
 /** Until the business accepts it. 409 ORDER_ALREADY_CLOSED (`details.current_status`). */
-export const cancelOrder = (orderId: string, guestReceiptToken?: string | null) =>
-  post<{ order: BuyerOrder }>(`${order(orderId)}/cancel`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
+export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder | GuestOrderOutline }>(`${order(orderId)}/cancel`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
+
+/** A new pickup code; the one before stops working. */
+export const newPickupCode = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/pickup-code`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
 export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
@@ -620,6 +689,13 @@ export const acceptOrder = (businessId: string, orderId: string, prepMinutes?: n
 export const setOrderStatus = (businessId: string, orderId: string, status: 'preparing' | 'ready' | 'completed' | 'no_show') =>
   post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'status'), { status });
 
+/** The four digits the customer said. 422 WRONG_CODE (`details.tries_left`), 429 CODE_LOCKED (`details.locked_until`). */
+export const handOverOrder = (businessId: string, orderId: string, code: string) =>
+  post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'hand-over'), { code });
+/** Money taken at the counter, or taken off again. The same twice is once. */
+export const recordCounterPayment = (businessId: string, orderId: string, paid: boolean) =>
+  post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'counter-payment'), { paid });
+
 /** Also cancels an order already accepted; a paid one is refunded in full, which needs finance.manage. */
 export type DeclineReason = 'sold_out' | 'too_busy' | 'closing_soon' | 'other';
 export const declineOrder = (businessId: string, orderId: string, data: {
@@ -652,6 +728,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   ask_id?: string;
   /** The order's `refunded_cents` as the page showed it. 409 REFUND_STATE_CHANGED, with the `order`, when more was refunded since: nothing goes back. */
   expected_refunded_cents?: number;
+  /** The choice on the line of `reward_back`, only where it was shown. Ignored where it doesn't fit. */
+  give_reward_back?: boolean;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**

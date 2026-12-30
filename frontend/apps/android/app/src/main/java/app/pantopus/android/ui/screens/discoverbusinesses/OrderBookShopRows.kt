@@ -66,9 +66,11 @@ internal fun LazyListScope.shopResults(
     viewModel: OrderBookShopViewModel,
     routes: OrderBookShopRoutes,
     useMyLocation: () -> Unit,
+    changeArea: () -> Unit,
 ) {
     val askLocalPros = routes.onAskLocalPros.takeIf { state.intent == ShopIntent.Quote }
     if (askLocalPros != null) item(key = "dispatch") { AskLocalProsCard(askLocalPros) }
+    areaRow(state, changeArea)
     val items = state.shownItems
     val businesses = state.shownBusinesses
     val nothing = state.showsNothing
@@ -76,7 +78,7 @@ internal fun LazyListScope.shopResults(
         state.loading || (nothing && state.readingPlaces && !state.failed && !state.needsPlace) ->
             items(SKELETON_ROWS, key = { "skeleton$it" }) { RowSkeleton() }
         state.needsPlace -> {
-            item(key = "needsPlace") { WhereToLook(state, useMyLocation, routes.onAddHome) }
+            item(key = "needsPlace") { WhereToLook(state, useMyLocation, changeArea, routes.onAddHome) }
             marketplace(routes)
             item(key = "globalSearch") { SearchEverything(state, routes) }
         }
@@ -91,6 +93,9 @@ internal fun LazyListScope.shopResults(
             if (state.noneFit) item(key = "noneFit") { NoneFit(state.intent, onShowAll = { viewModel.pick(null) }) }
             businessRows(businesses, state, viewModel, routes)
             if (state.unread) item(key = "failed") { CouldNotSearch(hasRows = !nothing, onRetry = viewModel::refresh) }
+            if (state.showsFewFound) {
+                item(key = "fewFound") { FewFound(state.searched, state.near, routes.onMap, Modifier.padding(horizontal = Spacing.s4)) }
+            }
             placeRows(state, routes)
             if (nothing && !state.unread && !state.noneFit) {
                 item(key = "empty") { NothingHere(state, viewModel::clearFilters, routes.onInviteBusiness) }
@@ -101,12 +106,28 @@ internal fun LazyListScope.shopResults(
     }
 }
 
+/** Where it looks, for a person with no home. */
+private fun LazyListScope.areaRow(
+    state: OrderBookShopState,
+    changeArea: () -> Unit,
+) {
+    val area = state.area?.takeIf { !state.needsPlace } ?: return
+    item(key = "area") { ShopAreaLine(area.name, changeArea, Modifier.padding(horizontal = Spacing.s4)) }
+}
+
 private fun LazyListScope.itemRows(
     items: List<ItemSearchHitDto>,
     state: OrderBookShopState,
     viewModel: OrderBookShopViewModel,
     routes: OrderBookShopRoutes,
 ) {
+    // Said, so that nobody takes it for none.
+    if (state.itemsFailed && !state.unread) {
+        item(key = "itemsFailed") {
+            val words = "Couldn't look for items just now. Try again"
+            ShopLink(words, PantopusIcon.RefreshCw, "orderBookShop.itemsRetry", viewModel::refresh)
+        }
+    }
     if (items.isEmpty()) return
     item(key = "items") { SectionHeading("Items") }
     items(if (state.showsAllItems) items else items.take(FIRST_ITEMS), key = { "item.${it.id}" }) { hit ->
@@ -168,6 +189,17 @@ private fun LazyListScope.placeRows(
     }
 }
 
+/** "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it. */
+private fun ItemSearchHitDto.facts(): List<String> {
+    val shop = listOfNotNull(business.name, business.location?.name)
+    val rest = listOfNotNull(priceText, distanceWords(business.distanceMiles))
+    // The shop's own page says it of an old count too.
+    val unsure = listOfNotNull("May have run out".takeIf { stockUnsure == true })
+    val known = if (business.location?.name == null) listOf(shop + rest) else listOf(shop, rest)
+    val lines = known + listOf(listOfNotNull(readyText), unsure)
+    return lines.map { it.joinToString(" · ") }.filter { it.isNotEmpty() }
+}
+
 @Composable
 private fun ItemCard(
     hit: ItemSearchHitDto,
@@ -175,7 +207,7 @@ private fun ItemCard(
 ) {
     ShopCard(
         title = hit.name,
-        lines = listOf(listOfNotNull(hit.business.name, hit.priceText, distanceWords(hit.business.distanceMiles)).joinToString(" · ")),
+        lines = hit.facts(),
         action = hit.leadAction(),
         tag = "orderBookShop.item",
         onClick = onClick,
@@ -401,6 +433,7 @@ private fun NoneFit(
 private fun WhereToLook(
     state: OrderBookShopState,
     useMyLocation: () -> Unit,
+    chooseArea: () -> Unit,
     onAddHome: () -> Unit,
 ) {
     Column(
@@ -411,9 +444,14 @@ private fun WhereToLook(
         EmptyState(
             icon = PantopusIcon.MapPin,
             headline = "Where should we look?",
-            subcopy = "Use your location, or add your home, to see shops and services near you.",
+            subcopy = "Use your location, choose an area, or add your home, to see shops and services near you.",
             ctaTitle = if (state.locating) "Finding you…" else "Use my location",
             onCta = useMyLocation,
+        )
+        GhostButton(
+            title = "Choose an area",
+            onClick = chooseArea,
+            modifier = Modifier.padding(horizontal = Spacing.s6).testTag("orderBookShop.changeArea"),
         )
         GhostButton(
             title = "Add your home",
@@ -489,4 +527,4 @@ private const val SKELETON_ROWS = 6
 private const val FIRST_ITEMS = 5
 
 /** As the business map names them on its own list. */
-private const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"
+internal const val PLACES_SOURCES = "Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors"
