@@ -12,6 +12,7 @@
 import { del, apiRequest, get, patch, post } from '../client';
 import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
+import type { ResultsRow } from './mailCampaignMoney';
 
 /** What the stock switch answers (team only, so a count is in it). */
 export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity' | 'modifiers'> & { low_stock?: boolean; updated_at?: string };
@@ -818,6 +819,10 @@ export const getItemBatch = (businessId: string, itemId: string) => get<BatchAns
 export const offerItemBatch = (businessId: string, itemId: string, data: BatchInput) => post<BatchAnswer>(batchPath(businessId, itemId), data);
 /** Takes it back; with `ordinary` the item is sold every day again. Orders that are placed stay. */
 export const takeBackItemBatch = (businessId: string, itemId: string, ordinary = false) => del<BatchAnswer>(`${batchPath(businessId, itemId)}${ordinary ? '?ordinary=1' : ''}`);
+
+/** What became of a batch, in finished words: drawn as the rows of a mail campaign's results. Money only for whoever may see it. */
+export interface BatchResults { version: number; sections: { key: string; title: string; rows: ResultsRow[] }[]; note: string | null }
+export const getBatchResults = (businessId: string, itemId: string) => get<BatchResults>(`${batchPath(businessId, itemId)}/results`);
 
 /** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>

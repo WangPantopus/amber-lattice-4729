@@ -81,7 +81,7 @@ export function StopReportForm({ home, typed, busy, problem, onSend }: FormProps
       <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">What is done?</legend>
         {lines.map((line) => <Choice key={line} crew type="checkbox" checked={done.includes(line)} onChange={() => { setMissing(''); setDone(done.includes(line) ? done.filter((one) => one !== line) : [...done, line]); }} title={line} />)}</fieldset>
       <Field label="How far did you get? (optional)" hint="The household reads this and sees the photos. Write nothing about anyone who is hurt.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} placeholder="Front gutters are clear. The back isn't started." onChange={(e) => { setMissing(''); setNote(e.target.value); }} />}</Field>
-      <Field label="Photos, only if it's safe">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={(next) => { setMissing(''); setPhotos(next); }} send={(file) => crewDays.uploadWorkPhoto(home.id, file, 'answer')} />}</Field>
+      <Field label="Photos, only if it's safe">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={(next) => { setMissing(''); setPhotos(next); }} send={(file) => crewDays.uploadWorkPhoto(home.id, file, 'answer')} forget={(path) => crewDays.leaveOutWorkPhoto(home.id, path)} />}</Field>
       <p className="text-sm leading-5 text-app-text-secondary">You don&apos;t set a price here. A manager does, and the household decides.</p>
       <Problem>{missing || problem}</Problem>
       <button type="button" className={crewButton} disabled={busy} onClick={send}><Busy on={busy}>Send what was done</Busy></button>
@@ -98,7 +98,7 @@ export function DamageForm({ home, busy, problem, onSend }: FormProps) {
   return (
     <div ref={box} tabIndex={-1} className="space-y-4 outline-none">
       <Field label="What was already damaged?" error={missing && !note.trim() ? 'Write what was damaged before you started.' : null} hint="The household reads this too. It stops nothing.">{(p) => <TextArea {...p} rows={3} maxLength={500} value={note} placeholder="The downspout by the garage was already bent." onChange={(e) => setNote(e.target.value)} />}</Field>
-      <Field label="Photos (optional)">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file, 'answer')} />}</Field>
+      <Field label="Photos (optional)">{() => <PhotoPicker label="Add photos" max={8} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadWorkPhoto(home.id, file, 'answer')} forget={(path) => crewDays.leaveOutWorkPhoto(home.id, path)} />}</Field>
       <Problem>{problem}</Problem>
       <button type="button" className={crewButton} disabled={busy} onClick={() => { if (!note.trim()) { setMissing(true); return; } onSend(() => crewDays.noteDamage(home.id, { note: note.trim(), photo_paths: photos.map((p) => p.path) }), 'Noted. The household sees it too.'); }}><Busy on={busy}>Save this note</Busy></button>
     </div>

@@ -52,8 +52,6 @@ const ALLOWED: [string, RegExp][] = ([
 ]);
 
 const FEWER_LIKE_THIS = new RegExp(`^/api/ai/nudges/${UUID}/fewer$`);
-// A "What do you need?" card's follow-up (Track A): sending the draft is the card's whole point, not an extra.
-const DISPATCH_ROUTE = new RegExp(`^/api/dispatch/(?:${UUID}|\\{\\{[^}]+\\}\\})/route$`);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value);
@@ -142,11 +140,55 @@ export type ActionOutcome =
 export const NOT_ALLOWED_TEXT = "This card can't be used in this version of Pantopus.";
 export const SESSION_CHANGED_TEXT = 'This card is from an earlier sign-in. Ask again.';
 const REPEAT_NOT_SET = "The repeat wasn't set.";
-const DISPATCH_NOT_SENT = 'Nothing was sent yet. Try again.';
 
-type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome; code?: string };
+// The second request is the action promised by these two cards. An optional
+// repeat on an already saved plan has a different outcome if it fails.
+const WATCH_DRAFT = '/api/dispatch/goods/wants';
+const ASK_DRAFT = '/api/dispatch/draft';
+const WATCH_NEXT = '/api/dispatch/goods/wants/{{response.dispatch.id}}/watch';
+const ASK_NEXT = '/api/dispatch/{{response.dispatch.id}}/route';
+
+// A card for an existing draft sends the last request directly.
+const WATCH = new RegExp(`^/api/dispatch/goods/wants/(${UUID})/watch$`);
+const ROUTE = new RegExp(`^/api/dispatch/(${UUID})/route$`);
+
+function unconfirmed(watch: boolean): ActionOutcome {
+  return { kind: 'failed', message: watch
+    ? "We couldn't confirm the heads-up. Check your watches before trying again."
+    : "We couldn't confirm whether your request was sent. Check its status before trying again." };
+}
+
+function dispatchConfirmed(reply: unknown, id: string, request: AIActionCardRequest, watch: boolean): boolean {
+  if (!isPlainObject(reply) || !isPlainObject(reply.dispatch)) return false;
+  const result = reply.dispatch;
+  if (result.id !== id || result.viewer_role !== 'requester' || result.status !== 'routing') return false;
+  const body = request.body;
+  if (watch) {
+    const want = valueAt(result, 'scope.item_want.max_price_cents');
+    return result.dispatch_kind === 'item' && valueAt(result, 'scope.side') === 'want'
+      && valueAt(result, 'watch.state') === 'watching'
+      && Date.parse(String(valueAt(result, 'watch.expires_at'))) > Date.now()
+      && (body?.max_price_cents == null || body.max_price_cents === want)
+      && (body?.radius_miles == null || body.radius_miles === valueAt(result, 'scope.item_want.radius_miles'));
+  }
+  if (reply.pay != null || !(Date.parse(String(result.routing_expires_at)) > Date.now())) return false;
+  if (body?.route_mode === 'favor') return result.route_mode === 'favor';
+  if (body?.crew_day_group_id) {
+    return result.route_mode === 'crew_day' && valueAt(result, 'crew_day.group_id') === body.crew_day_group_id;
+  }
+  if (result.route_mode !== 'business_quote' && result.route_mode !== 'direct_rebook') return false;
+  const requested = body?.selected_business_ids;
+  if (!Array.isArray(requested) || !requested.length || !Array.isArray(result.invited_businesses)) return false;
+  const invited = result.invited_businesses.map(business => valueAt(business, 'id'));
+  return invited.length === requested.length && new Set(requested).size === requested.length
+    && requested.every(businessId => typeof businessId === 'string' && invited.includes(businessId));
+}
+
+type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome };
 
 async function send(request: AIActionCardRequest): Promise<Sent> {
+  const watchId = WATCH.exec(request.path)?.[1];
+  const target = watchId ?? ROUTE.exec(request.path)?.[1];
   const headers: Record<string, string> = {};
   for (const value of Object.values(request.headers || {})) headers[SESSION_SCOPE_HEADER] = value;
   try {
@@ -156,13 +198,19 @@ async function send(request: AIActionCardRequest): Promise<Sent> {
       request.body ?? {},
       { headers, suppressDevErrorOverlay: true },
     );
+    if (target && !dispatchConfirmed(json, target, request, !!watchId)) {
+      return { ok: false, outcome: unconfirmed(!!watchId) };
+    }
     return { ok: true, json: json ?? {} };
   } catch (err) {
     const failure = err as { statusCode?: number; code?: string; message?: string; data?: { code?: string; error?: string } } | null;
     const code = failure?.code || failure?.data?.code || failure?.data?.error;
-    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' }, code };
+    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' } };
+    if (target && code !== 'WATCH_LIMIT' && code !== 'INVALID_STATE' && code !== 'USE_CREW_DAYS') {
+      return { ok: false, outcome: unconfirmed(!!watchId) };
+    }
     const message = failure?.message && !/^[A-Z][A-Z0-9_]*$/.test(failure.message) ? failure.message : "That didn't work. Try again.";
-    return { ok: false, outcome: { kind: 'failed', message, code }, code };
+    return { ok: false, outcome: { kind: 'failed', message, code } };
   }
 }
 
@@ -171,24 +219,31 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
   if (!allowsRequest(action.request)) return { kind: 'not_allowed' };
   const then = action.then?.request ?? null;
   if (then && !allowsTemplate(then)) return { kind: 'not_allowed' };
+  const watching = action.request.path === WATCH_DRAFT;
+  const asking = action.request.path === ASK_DRAFT;
+  // A paid request can stop at a draft so the person can choose a price.
+  if ((watching && then?.path !== WATCH_NEXT)
+    || (asking && !then && action.done?.label !== 'Ready')
+    || (asking && then && then.path !== ASK_NEXT)
+    || (then && (WATCH.test(action.request.path) || ROUTE.test(action.request.path)))
+    || (then?.path.startsWith('/api/dispatch/') && !watching && !asking)) return { kind: 'not_allowed' };
   const first = await send(action.request);
   if (!first.ok) return first.outcome;
   let second: unknown = null;
   let note: string | null = null;
-  if (then && DISPATCH_ROUTE.test(then.path)) {
-    // The draft is saved but nobody has been asked until the route goes through: a failure here is the card's failure,
-    // and the card stays usable (the draft answers the same dispatch again for the card's own request id).
-    const filled = fillRequest(then, first.json);
-    if (!filled || !allowsRequest(filled)) return { kind: 'failed', message: DISPATCH_NOT_SENT };
-    const sent = await send(filled);
-    if (!sent.ok) {
-      if (sent.outcome.kind === 'failed') {
-        if (sent.code === 'INVALID_STATE') return { kind: 'failed', message: sent.outcome.message };
-        const base = sent.outcome.message.replace(/\s*(?:Please\s+)?Try again\.?$/i, '').trim();
-        return { kind: 'failed', message: base ? `${base} ${DISPATCH_NOT_SENT}` : DISPATCH_NOT_SENT };
-      }
-      return sent.outcome;
+  if (asking && !then) {
+    const id = valueAt(first.json, 'dispatch.id');
+    if (typeof id !== 'string' || !new RegExp(`^${UUID}$`).test(id)
+      || valueAt(first.json, 'dispatch.viewer_role') !== 'requester'
+      || valueAt(first.json, 'dispatch.status') !== 'drafting') {
+      return { kind: 'failed', message: "We couldn't confirm this draft. Check your requests." };
     }
+  } else if (then && (watching || asking)) {
+    const id = valueAt(first.json, 'dispatch.id');
+    const filled = fillRequest(then, first.json);
+    if (typeof id !== 'string' || !filled || !allowsRequest(filled)) return unconfirmed(watching);
+    const sent = await send(filled);
+    if (!sent.ok) return sent.outcome;
     second = sent.json;
   } else if (then) {
     const filled = fillRequest(then, first.json);

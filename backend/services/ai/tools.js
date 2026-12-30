@@ -14,6 +14,7 @@ const { resolveLocation } = require('../context/locationResolver');
 const { escapeIlike } = require('../../utils/escapeIlike');
 const { draftPickupSchedule } = require('./pickupDraft');
 const { readToolDefinitions, runReadTool, PLACE_POST_TYPES } = require('./readTools');
+const crewDay = require('./readToolsCrewDay');
 const { nearbyReadToolDefinitions, runNearbyReadTool } = require('./readToolsNearby');
 const { aroundReadToolDefinitions, runAroundReadTool } = require('./readToolsAround');
 const { ideaReadToolDefinitions, runIdeaReadTool } = require('./readToolsIdeas');
@@ -458,6 +459,12 @@ async function _executeToolImpl(name, args, ctx) {
   if (idea) return idea;
   const trains = await runSupportTrainReadTool(name, args, ctx);
   if (trains) return trains;
+  if (name === crewDay.name) {
+    if (!ctx.identity) return ctx.identityAsk
+      ? { error: 'Ask them to verify their identity before checking this Crew Day. The app offers the button.', identity_needed: true }
+      : { error: IDENTITY_NEEDED };
+    return crewDay.readCrewDay(args, ctx);
+  }
   const verification = await runVerificationReadTool(name, args, ctx);
   if (verification) return verification;
   // What the phones keep behind their identity check is read only once the app says it passed (agentService
