@@ -88,6 +88,8 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         public let readyText: String?
         /// With it, until when it can be ordered for then: "Order before 3:45 PM on Saturday".
         public let orderByText: String?
+        /// Asked for "gluten free" or "vegan": that it is the shop that says so. To be shown with it.
+        public let saysSoText: String?
         public let business: Business
 
         public var id: String {
@@ -102,6 +104,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case lowStock = "low_stock"
             case readyText = "ready_text"
             case orderByText = "order_by_text"
+            case saysSoText = "says_so_text"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -114,6 +117,7 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             lowStock = c.lenient(Bool.self, forKey: .lowStock) ?? false
             readyText = c.lenient(String.self, forKey: .readyText)
             orderByText = c.lenient(String.self, forKey: .orderByText)
+            saysSoText = c.lenient(String.self, forKey: .saysSoText)
             business = try c.decode(Business.self, forKey: .business)
         }
     }

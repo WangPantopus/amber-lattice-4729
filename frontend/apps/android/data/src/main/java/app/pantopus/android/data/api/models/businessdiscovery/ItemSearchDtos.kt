@@ -62,6 +62,8 @@ data class ItemSearchHitDto(
     @Json(name = "ready_text") val readyText: String? = null,
     /** With it, until when it can be ordered for then: "Order before 3:45 PM on Saturday". */
     @Json(name = "order_by_text") val orderByText: String? = null,
+    /** Asked for "gluten free" or "vegan": that it is the shop that says so. To be shown with it. */
+    @Json(name = "says_so_text") val saysSoText: String? = null,
     val bookable: Boolean? = null,
     @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
     val business: ItemSearchBusinessDto,
