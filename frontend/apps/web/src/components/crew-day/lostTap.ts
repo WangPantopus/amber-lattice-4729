@@ -10,6 +10,7 @@ export interface SentTap {
   way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, or extra work. */ about: 'pay' | 'hold' | 'extra';
   /** The server knows how it ended, and says that nothing new may be tapped yet. */ ended: boolean;
   was: string; session: string;
+  /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the visit read anew. */ raw?: string;
 }
 
 const KEY = 'pantopus.crew-day-tap.';
@@ -27,10 +28,20 @@ const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:$
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
 const forget = (at: string) => { try { window.sessionStorage.removeItem(at); } catch { /* Nothing was kept. */ } };
-/** The note as it stands there now, whoever's it is. */
-const stored = (at: string): SentTap | null => { try { const tap = JSON.parse(window.sessionStorage.getItem(at) || 'null') as SentTap | null; return tap && typeof tap.id === 'string' ? tap : null; } catch { return null; } };
+const WAYS: SentTap['way'][] = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check'];
+const complete = (tap: Partial<SentTap> | null) => Boolean(tap && typeof tap.id === 'string' && tap.id && typeof tap.numbered === 'boolean' && WAYS.includes(tap.way as SentTap['way']) && ['pay', 'hold', 'extra'].includes(String(tap.about)) && typeof tap.ended === 'boolean' && typeof tap.was === 'string' && typeof tap.session === 'string');
+/** The note as it stands there now, whoever's it is. Something that can't be read, or lacks a part, is never "no note": it comes back with `raw`. */
+const stored = (at: string): SentTap | null => {
+  let raw: string | null = null;
+  try { raw = window.sessionStorage.getItem(at); } catch { return null; }
+  if (raw === null) return null;
+  let tap: Partial<SentTap> | null = null;
+  try { tap = JSON.parse(raw) as Partial<SentTap> | null; } catch { /* Broken. */ }
+  if (complete(tap)) return { ...tap as SentTap, raw: undefined };
+  return { id: '', numbered: false, way: 'pay', about: 'pay', ended: false, was: '', session: at.startsWith(`${KEY}link.`) ? 'link' : 'account', raw };
+};
 /** Whether the note that stands there is still this very tap's, and this person's. A late answer to an earlier tap never touches a newer one. */
-const stands = (visitId: string, tap: SentTap) => { const now = stored(place(visitId, tap.session)); return now?.id === tap.id && now.session === tap.session; };
+const stands = (visitId: string, tap: SentTap) => { const now = stored(place(visitId, tap.session)); return now !== null && now.id === tap.id && now.session === tap.session && now.raw === tap.raw; };
 /** Written, and read back as it was written, for the same person. */
 function write(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) {
   const text = JSON.stringify(tap);
@@ -58,6 +69,7 @@ export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTa
   const at = place(visitId, who ? 'link' : 'account');
   const tap = stored(at);
   if (!tap) return null;
+  if (tap.raw !== undefined) return tap;
   try { if (tap.session === sessionOf(who)) return tap; } catch { return null; }
   forget(at);
   return null;
@@ -70,6 +82,8 @@ export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap
  * `became`: about its number. Without one (`byPage`: a tap without a number, or a server that doesn't know numbers) the visit's own page decides, once it stands otherwise.
  */
 export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDays.CrewDayTry | null, byPage: boolean): 'over' | 'ended' | 'open' {
+  // What nobody can read is set aside only by hand.
+  if (tap.raw !== undefined) return 'open';
   if (['paid', 'refunded'].includes(visit.status) && !/^(paid|refunded)\|/.test(tap.was)) return 'over';
   if (became?.id === tap.id) return !became.known ? 'open' : became.again ? 'over' : 'ended';
   // A tap without a number that was refused waits only for the page to be read.
