@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOfferDaysDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
 import app.pantopus.android.data.crewday.CrewDayForm
 import app.pantopus.android.data.crewday.crewKeepsCents
@@ -145,7 +146,7 @@ private fun PricesAndScope(
     Prices(ui, viewModel)
     WhatToKnow(ui, viewModel)
     if (viewModel.offering) {
-        OfferWords(viewModel, viewModel.pooled(ui))
+        OfferWords(viewModel, viewModel.offerDaysOf(ui))
         return
     }
     CrewDayCard(title = "Who can find it") {
@@ -286,13 +287,14 @@ private fun Template(
 }
 
 private val OFFER_HOURS = listOf(12, 18, 24)
-private val OFFER_DAYS = listOf(14, 10, 7, 5, 3)
+private val OFFER_DAYS = listOf(10, 7, 5)
 
 /** What the homes read beside the terms, and how long the offer stands. */
 @Composable
 private fun OfferWords(
     viewModel: CrewDayEditorViewModel,
-    pooled: Boolean,
+    /** Where homes answer one by one it stands for days; null: for hours. */
+    range: CrewDayOfferDaysDto?,
 ) {
     val note by viewModel.offerNote.collectAsStateWithLifecycle()
     val hours by viewModel.offerHours.collectAsStateWithLifecycle()
@@ -306,9 +308,10 @@ private fun OfferWords(
             max = 300,
             testTag = "crewDay.offer.note",
         )
-        if (pooled) {
-            val days by viewModel.offerDays.collectAsStateWithLifecycle()
-            CrewDaySelect("How long your offer stands", OFFER_DAYS.map { it to "$it days" }, days, viewModel::offerForDays)
+        if (range != null) {
+            val picked by viewModel.offerDays.collectAsStateWithLifecycle()
+            val days = (OFFER_DAYS.filter { it in range.least..range.usual } + range.least + range.usual).distinct().sortedDescending()
+            CrewDaySelect("How long your offer stands", days.map { it to "$it days" }, picked ?: range.usual, viewModel::offerForDays)
         } else {
             CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
         }
