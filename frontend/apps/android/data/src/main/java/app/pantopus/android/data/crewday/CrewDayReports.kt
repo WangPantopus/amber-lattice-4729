@@ -371,7 +371,12 @@ class CrewDayReports
                 _sent.value = emptyMap()
                 saved.clear()
                 loadedFor = null
-                if (files) withContext(Dispatchers.IO) { store.clear() }
+                if (files) {
+                    withContext(Dispatchers.IO) {
+                        store.clear()
+                        CrewDayPayNotes.forgetAccounts(context)
+                    }
+                }
                 halts.leave(files)
                 // Read again after the next sign-in: it is no work of anybody's.
                 ahead.leave()

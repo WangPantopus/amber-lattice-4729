@@ -33,12 +33,18 @@ internal fun CrewDayVisitDto.withoutPaying(): CrewDayVisitDto =
 /** Where the paying buttons were: that it isn't known, and the one thing to do. */
 @Composable
 internal fun PayUnknown(
+    /** The visit was read since, and it still can't be said. */
+    checked: Boolean,
     checking: Boolean,
     onCheck: () -> Unit,
 ) = Column(
     modifier = Modifier.testTag("crewDay.pay.unknown").semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
 ) {
-    CrewDayStateCard("warn", "We didn't hear back", "We can't say yet whether this went through. Please don't pay again yet.")
+    CrewDayStateCard(
+        "warn",
+        if (checked) "We still don't know" else "We didn't hear back",
+        "We can't say yet whether this went through. Please don't pay again yet." + if (checked) " Check again in a few minutes." else "",
+    )
     CrewDayButton("Check again", onCheck, Modifier.testTag("crewDay.pay.check"), CrewDayButtonStyle.Secondary, busy = checking)
 }
