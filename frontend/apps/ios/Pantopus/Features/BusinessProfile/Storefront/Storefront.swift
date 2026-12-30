@@ -92,6 +92,11 @@ extension StorefrontItem {
         }
     }
 
+    /// Its delivery as its page says it: nothing while the shop takes no orders, or while this can't be had.
+    func shownDelivery(isPaused: Bool) -> ItemDeliveryDTO? {
+        isPaused || !canOrder || whyNot != nil ? nil : delivery
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,

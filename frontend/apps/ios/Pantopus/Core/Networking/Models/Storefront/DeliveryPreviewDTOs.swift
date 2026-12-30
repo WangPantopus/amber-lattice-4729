@@ -181,4 +181,17 @@ public struct ItemDeliveryDTO: Decodable, Sendable, Hashable {
         case freeFromText = "free_from_text"
         case minOrderText = "min_order_text"
     }
+
+    /// "Sat, Jan 2 · 11:00 AM–1:00 PM · Free from $50.00 · $15.00 smallest order". `saysTime`: false once its last moment to order
+    /// passed on a page that is open.
+    func words(saysTime: Bool = true, now: Date = Date()) -> String {
+        var first: String?
+        if saysTime, let next, let by = StorefrontTime.date(next.orderBy), by > now {
+            let start = StorefrontTime.date(next.startAt) ?? by
+            first = next.text + (StorefrontTime.otherZoneName(next.timezone, now: start).map { " (\($0))" } ?? "")
+        }
+        return [first, freeFromText.map { "Free from \($0)" }, minOrderText.map { "\($0) smallest order" }]
+            .compactMap(\.self)
+            .joined(separator: " \u{00B7} ")
+    }
 }

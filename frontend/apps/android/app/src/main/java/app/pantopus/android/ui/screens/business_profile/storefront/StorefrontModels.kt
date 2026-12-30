@@ -48,6 +48,9 @@ data class StorefrontItem(
     /** Its link opens its sheet: it can be had, or it is a batch, whose sheet says why it can't. */
     val opensByLink: Boolean get() = canAdd || (orderable && batch != null)
 
+    /** Its delivery as its page says it: nothing while the shop takes no orders ([paused]), or while this can't be had. */
+    fun shownDelivery(paused: Boolean): ItemDeliveryDto? = delivery.takeIf { !paused && orderable && whyNot == null }
+
     /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
     val whyNot: String?
         get() =

@@ -29,6 +29,8 @@ struct StorefrontHowToGet: View {
     /// "Today · Tue Dec 29, 10:00 AM – 11:00 AM": the first time that can still be had.
     @State private var next: String?
     @State private var hasRead = false
+    /// The last moment to order that passed while this is open: its first time isn't said any more.
+    @State private var passed: String?
 
     private var commerce: StorefrontCommerceDTO {
         shop.storefront.commerce
@@ -67,7 +69,7 @@ struct StorefrontHowToGet: View {
     private var ahead: String {
         guard shop.storefront.takesSchedule, item.batch == nil, let minutes = commerce.leadMinutes else { return "Changed your mind?" }
         // A delivery has a notice of its own.
-        return "To choose a \(item.delivery == nil ? "" : "pickup ")time, order at least \(Self.words(minutes)) before it"
+        return "To choose a \(delivery == nil ? "" : "pickup ")time, order at least \(Self.words(minutes)) before it"
     }
 
     private var cancel: String {
@@ -76,17 +78,22 @@ struct StorefrontHowToGet: View {
             : "Cancel free until \(shop.name) accepts."
     }
 
-    /// "Sat, Jan 2 · 11:00 AM–1:00 PM · Free from $50.00 · $15.00 smallest order". A first time that can't be ordered for any more, or
-    /// not while the shop takes no orders, isn't said.
+    /// "Sat, Jan 2 · 11:00 AM–1:00 PM · Free from $50.00 · $15.00 smallest order". A first time that can't be ordered for any more
+    /// isn't said.
     private func brought(_ delivery: ItemDeliveryDTO) -> String {
-        var first: String?
-        if !shop.storefront.isPaused(), let next = delivery.next, let by = StorefrontTime.date(next.orderBy), by > Date() {
-            let start = StorefrontTime.date(next.startAt) ?? by
-            first = next.text + (StorefrontTime.otherZoneName(next.timezone, now: start).map { " (\($0))" } ?? "")
-        }
-        return [first, delivery.freeFromText.map { "Free from \($0)" }, delivery.minOrderText.map { "\($0) smallest order" }]
-            .compactMap(\.self)
-            .joined(separator: " \u{00B7} ")
+        delivery.words(saysTime: passed != delivery.next?.orderBy)
+    }
+
+    /// Nothing of a delivery while the shop takes no orders, or while this can't be had.
+    private var delivery: ItemDeliveryDTO? {
+        item.shownDelivery(isPaused: shop.storefront.isPaused())
+    }
+
+    /// The first time goes the moment it can't be ordered for any more.
+    private func watchTheClock() async {
+        guard let by = delivery?.next?.orderBy, let end = StorefrontTime.date(by) else { return }
+        if end > Date() { try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 0.2)) }
+        if !Task.isCancelled { passed = by }
     }
 
     var body: some View {
@@ -102,7 +109,7 @@ struct StorefrontHowToGet: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 row(.store, "Pickup, free", [when, address])
                 Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-                if let delivery = item.delivery {
+                if let delivery {
                     row(.truck, "Delivery, \(delivery.isFree ? "free" : delivery.feeText)", [brought(delivery)])
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
                 }
@@ -115,6 +122,7 @@ struct StorefrontHowToGet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront.item.howToGet")
         .task { await read() }
+        .task(id: delivery?.next?.orderBy) { await watchTheClock() }
     }
 
     private func row(_ icon: PantopusIcon, _ title: String, _ lines: [String?]) -> some View {
