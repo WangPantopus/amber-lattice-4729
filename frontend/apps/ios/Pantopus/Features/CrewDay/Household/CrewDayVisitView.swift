@@ -67,7 +67,8 @@ struct CrewDayVisitView: View {
             }
         }
         .hidesTabBar(!docked.isEmpty)
-        .readsAgain { await model.load() }
+        // While the bank is asked for a visit today, what became of it is looked at sooner.
+        .readsAgain(every: .seconds(model.visit?.isAskingCard == true ? 6 : 20)) { await model.load() }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let visit = model.visit { CrewDayVisitSheet(sheet: sheet, visit: visit, model: model) }
@@ -165,7 +166,7 @@ struct CrewDayVisitView: View {
         asks(visit, waiting: true).crewDaySection(.leading, 0)
         // For apps that show no questions the server says the crew's as the visit's own state: once is enough.
         if visit.state.key != "late_asked" || !visit.asks.contains(where: { $0.isLive && $0.wantsAnswer }) {
-            state(visit).crewDaySection(.leading, 1)
+            standing(visit).crewDaySection(.leading, 1)
         }
         asks(visit, waiting: false).crewDaySection(.leading, 1)
         if let extra = visit.extra {
@@ -179,7 +180,7 @@ struct CrewDayVisitView: View {
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.leading, 2) }
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 3) }
         asked(visit)
-        if !visit.steps.isEmpty {
+        if !visit.steps.isEmpty, !visit.isAskingCard {
             CrewDayPanel(title: "Step by step", identifier: "crewDay.steps") { CrewDayStepList(steps: visit.steps) }
                 .crewDaySection(.leading, 4)
         }
@@ -189,7 +190,10 @@ struct CrewDayVisitView: View {
             CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 7)
         }
         messages(visit).crewDaySection(.trailing, 8)
-        if visit.agreement != nil, !visit.whoSees.isEmpty { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(.trailing, 8) }
+        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(
+            .trailing,
+            8
+        ) }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
@@ -326,6 +330,11 @@ struct CrewDayVisitView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
+    private func standing(_ visit: CrewDayVisitDTO) -> some View {
+        if let walk = visit.joining { CrewDayWalkUpCard(walk: walk, visit: visit) } else { state(visit) }
+    }
+
     private func state(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
             if let progress = visit.day.card?.progress {
@@ -361,7 +370,7 @@ extension CrewDayVisitView {
 
     private func foot(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayBeside(spacing: Spacing.s3) {
-            if visit.canAskDate != nil {
+            if visit.canAskDate != nil, !visit.isAskingCard {
                 CrewDayQuietButton(title: "Ask for another day") { model.askForAnotherDay() }
                     .disabled(model.busy != nil)
                     .accessibilityIdentifier("crewDay.askDate")
@@ -382,7 +391,7 @@ extension CrewDayVisitView {
         if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
         // A payment that waits has both its buttons in a panel of its own.
         if visit.payBeside("pay") != nil || anotherCardFirst(visit) != nil { elsewhere.append("fix_card") }
-        let shown = visit.actions.filter { !elsewhere.contains($0.key) }
+        let shown = visit.stepsNow.filter { !elsewhere.contains($0.key) }
         // What leads stands first, wherever the server lists it.
         return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
     }

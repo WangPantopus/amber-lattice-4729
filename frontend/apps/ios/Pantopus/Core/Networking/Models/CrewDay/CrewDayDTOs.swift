@@ -201,9 +201,11 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let bookByLine: String?
     let viewer: Viewer?
     let paidRoutes: CrewDayPaidRoutesDTO?
+    /// The crew is on the street and takes homes as they come.
+    let today: CrewDayTodayDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case availability, viewer
+        case availability, viewer, today
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
     }
@@ -215,6 +217,8 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
         paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
+        // Where nothing paid is taken nobody is told that a visit fits.
+        today = paidRoutes?.closedText == nil ? try? container.decodeIfPresent(CrewDayTodayDTO.self, forKey: .today) : nil
     }
 }
 

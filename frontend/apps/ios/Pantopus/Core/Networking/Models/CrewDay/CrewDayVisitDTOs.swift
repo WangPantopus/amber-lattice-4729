@@ -183,6 +183,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
+    /// Joining on the day itself; nil anywhere else.
+    @KeptPart var walkUp: CrewDayWalkUpDTO?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     /// Once reserved: what happened and what comes.
     @KeptList var steps: [CrewDayStepDTO]
@@ -201,6 +203,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
+        case walkUp = "walk_up"
         case canMessage = "can_message"
     }
 }
