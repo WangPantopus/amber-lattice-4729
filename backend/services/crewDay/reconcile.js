@@ -4,11 +4,12 @@
  * Whether the money of Crew Days is where it was agreed to be, to the cent (docs/product/crew-day/README.md). Rules only: it is handed the
  * records and answers what doesn't agree. It reads nothing, writes nothing, and nothing here moves or holds money. ./moneyCheck.js reads.
  *
- * Every difference is one of three:
+ * Every difference is one of three, and a charge that can't be compared at all stands beside them:
  *  - `waits`: a bank, a transfer or a job of ours has still to come. `late` when that takes longer than usual, and nothing more: what is
  *    only late is never taken for money that is missing.
  *  - `known`: it stays, and the reason is on record: a lost dispute, money its crew owes, a card's fee that was an estimate.
  *  - `unexplained`: everything else, from one cent on.
+ *  - `uncompared`: one side of the comparison isn't there or can't be read, most of all our own. It counts like one that nobody can explain, whole.
  *
  * Two rules for what a crew gets, by who collects the sales tax. `pantopus`: the tax is on what the home pays in the end, the commission on
  * that price before tax, and the card's fee stays the first charge's. `crew`, and every payment that says nothing: as it was agreed until
@@ -83,9 +84,11 @@ function finder(ids, now) {
   const age = (since) => (at(since) === null ? Infinity : now - at(since));
   return {
     found,
+    old: (since, usual) => age(since) > usual,
     waits: (what, cents, since, usual, text, more) => add('waits', what, cents, since, text, { late: age(since) > usual, ...more }),
     known: (what, cents, since, text, more) => add('known', what, cents, since, text, more),
     unexplained: (what, cents, since, text, more) => add('unexplained', what, cents, since, text, more),
+    uncompared: (what, cents, since, text, more) => add('uncompared', what, cents || 1, since, text, more),
     /** Not there yet, or not there: a wait at first, then nobody can explain it. */
     missing: (what, cents, since, text, more) => add(age(since) > GRACE ? 'unexplained' : 'waits', what, cents, since, text, more),
   };
@@ -156,8 +159,13 @@ function crewsPart(one, terms, shareCents, find) {
 function withBank(one, taken, find) {
   const { payment, bank, receipts = [], returned = null } = one;
   const meta = payment.metadata || {};
+  if (!payment.stripe_payment_intent_id) { find.uncompared('bank_no_id', payment.amount_total, payment.captured_at, 'The payment has no number of the bank\'s, so nobody can ask for it there.'); return; }
   if (!bank) { find.missing('bank_missing', payment.amount_total, payment.captured_at, 'We have a payment that the bank doesn\'t know.'); return; }
   if (bank.captured !== payment.amount_total) find.unexplained('bank_amount', bank.captured - payment.amount_total, payment.captured_at, `The bank took ${m(bank.captured)}, and our record says ${m(payment.amount_total)}.`);
+  if (!Number.isInteger(bank.fee) && !(payment.refunded_amount >= payment.amount_total)) {
+    if (find.old(payment.captured_at, USUAL.card_fee)) find.uncompared('bank_no_fee', payment.amount_total - (payment.refunded_amount || 0), payment.captured_at, 'The bank still doesn\'t say what the card cost.');
+    else find.waits('bank_fee_open', termsOf(one).card, payment.captured_at, Infinity, 'The bank hasn\'t said yet what the card cost.');
+  }
   if (bank.fee > 0 && bank.fee !== termsOf(one).card) {
     const off = bank.fee - termsOf(one).card;
     // Where Pantopus bears it, nobody writes the real fee down later.
@@ -196,11 +204,17 @@ function transaction(one) {
   const full = back >= payment.amount_total;
   const terms = termsOf(one);
   const onIt = booking ? [booking.invoice_id, ...(booking.extra?.holds || []).map((h) => h.invoice_id)] : null;
-  const stray = !invoice || invoice.payment_id !== payment.id || (onIt && !onIt.includes(invoice.id)) || (Boolean(meta.crew_day_booking_id) && !booking);
+  const whole = payment.amount_total - back;
+  if (payment.marked === false) find.uncompared('not_marked', whole, payment.captured_at, 'A payment for a visit isn\'t marked as one, so nothing else counts it.');
+  if (!payment.captured_at) find.uncompared('no_date', whole, payment.updated_at, 'Money was taken, and the payment doesn\'t say when.');
+  if (String(payment.currency || 'usd').toLowerCase() !== 'usd') find.uncompared('currency', whole, payment.captured_at, 'The payment isn\'t in US dollars.');
+  if (!invoice) find.uncompared('no_invoice', whole, payment.captured_at, 'What was agreed for this payment isn\'t on record.');
+  const stray = invoice && (invoice.payment_id !== payment.id || (onIt && !onIt.includes(invoice.id)) || (Boolean(meta.crew_day_booking_id) && !booking));
   if (stray && !full) find.missing('no_visit', payment.amount_total - back, payment.captured_at, 'Money was taken that no visit stands for.');
   if (invoice && terms.total !== payment.amount_total) find.unexplained('total', payment.amount_total - terms.total, payment.captured_at, `${m(terms.total)} was agreed, and ${m(payment.amount_total)} was taken.`);
   if (invoice && terms.tax !== (Number(meta.tax_cents) || 0) && !meta.repriced_refunded_amount) find.unexplained('tax', terms.tax - (Number(meta.tax_cents) || 0), payment.captured_at, `${m(terms.tax)} of tax was agreed, and the payment has ${m(Number(meta.tax_cents) || 0)}.`);
-  if (!['crew', 'pantopus'].includes(terms.collector)) find.unexplained('collector', terms.tax || 1, payment.captured_at, 'It isn\'t clear who collects the tax.');
+  const unclear = !['crew', 'pantopus'].includes(terms.collector);
+  if (unclear) find.uncompared('collector', whole, payment.captured_at, 'It isn\'t clear who collects the tax.');
   if (invoice && payment.fee_basis && invoice.fee_basis && payment.fee_basis !== invoice.fee_basis) find.unexplained('basis', payment.amount_platform_fee || 1, payment.captured_at, 'The payment has other terms than the ones agreed.');
 
   // The share as it stands on the payment, for what had gone back when it was worked out.
@@ -212,8 +226,8 @@ function transaction(one) {
   if (feeWaits && !full) find.waits('card_fee', terms.card || estimate(payment.amount_total), payment.captured_at, USUAL.card_fee, 'The bank hasn\'t said what the card cost. The crew\'s share waits for it.');
   let shareCents = payment.amount_to_payee;
   if (!full || payment.transfer_completed_at) {
-    if (terms.pct === null) find.unexplained('no_rate', payment.amount_platform_fee, payment.captured_at, 'The payment doesn\'t say at which rate it was agreed.');
-    else {
+    if (terms.pct === null) find.uncompared('no_rate', whole, payment.captured_at, 'The payment doesn\'t say at which rate it was agreed.');
+    else if (!unclear) {
       const card = bearsCard ? Number(meta.business_card_fee_cents ?? should.card) : 0;
       const ours = { crew: payment.amount_to_payee, commission: payment.amount_platform_fee, card };
       const parts = { ...ours, tax: terms.total - priced - ours.crew - ours.commission - ours.card };
@@ -237,6 +251,23 @@ function transaction(one) {
   };
 }
 
+/** A charge whose record can't even be read: named, and in no sum. */
+function unreadable({ payment, now }) {
+  const ids = { payment_id: payment.id, booking_id: payment.metadata?.crew_day_booking_id || null, day_id: null, business_user_id: payment.payee_id || null };
+  const find = finder(ids, now);
+  find.uncompared('unreadable', Number(payment.amount_total) || 1, payment.captured_at, 'The record of this payment can\'t be read.');
+  return { ...ids, collector: 'crew', card_by: 'pantopus', basis: null, agreed: null, now: Object.fromEntries(['charged', 'back', 'dispute', 'beyond', 'left', 'tax', 'tax_all', 'card', 'card_whole', 'crew', 'commission', 'credited', 'taken_back', 'crew_owes'].map((key) => [key, 0])), found: find.found };
+}
+const readable = (payment) => ['amount_total', 'amount_platform_fee', 'amount_to_payee'].every((key) => Number.isSafeInteger(payment[key]) && payment[key] >= 0) && payment.amount_total > 0;
+/** The same as `transaction`, and never an error: one record that is broken doesn't hide the others. */
+function charge(one) {
+  try {
+    return readable(one.payment) ? transaction(one) : unreadable(one);
+  } catch {
+    return unreadable(one);
+  }
+}
+
 // ── One visit ──────────────────────────────────────────────────
 
 const DECIDED_HERE = /^Crew Day (price lowered by agreement|support refund)$/;
@@ -247,7 +278,7 @@ function visit({ booking, payments, requests = [], receipts = [], now }) {
   const charged = sum(payments, (p) => p.amount_total);
   const back = sum(payments, (p) => p.refunded_amount);
   const last = newest(payments.map((p) => p.captured_at), booking.paid_at);
-  if (paid && !payments.length) find.missing('payment_missing', booking.price_cents, booking.paid_at, 'A visit says it was paid, and there is no payment for it.');
+  if (paid && !payments.length) find.uncompared('payment_missing', booking.price_cents, booking.paid_at, 'A visit says it was paid, and there is no payment for it.');
   if (paid && payments.length && charged !== booking.price_cents + sum(payments, (p) => p.tip_cents)) find.unexplained('visit_total', charged - booking.price_cents, last, `The visit costs ${m(booking.price_cents)}, and ${m(charged)} was taken for it.`);
   if (paid && payments.length && back !== (booking.refunded_cents || 0)) find.missing('visit_refund', back - (booking.refunded_cents || 0), newest(receipts.map((r) => r.provider_created_at), last), `The visit says ${m(booking.refunded_cents || 0)} went back, and its payments say ${m(back)}.`);
   const refund = booking.proposal?.case?.refund;
@@ -282,7 +313,7 @@ function crew(one) {
   const find = finder({ payment_id: null, booking_id: null, day_id: null, business_user_id: one.business_user_id }, one.now);
   const signed = (tx) => (tx.direction === 'credit' ? 1 : -1) * Number(tx.amount);
   const shouldBe = sum(transactions, signed);
-  if (one.balance !== shouldBe) find.unexplained('wallet', one.balance - shouldBe, newest(transactions.map((tx) => tx.created_at)), `The crew's wallet holds ${m(one.balance)}, and its history adds up to ${m(shouldBe)}.`);
+  if (one.balance !== shouldBe) find.unexplained('wallet', one.balance - shouldBe, newest(transactions.map((tx) => tx.created_at)), `The crew's wallet holds ${m(one.balance)}, and its history adds up to ${m(shouldBe)}.`, { basis: String(one.balance - shouldBe) });
   const givenBack = new Map(transactions.filter((tx) => tx.type === 'withdrawal_reversal').map((tx) => [tx.metadata?.original_tx_id, tx]));
   const sends = transactions.filter((tx) => tx.type === 'withdrawal');
   const byTx = transfers && new Map(transfers.map((t) => [t.wallet_tx_id, t]));
@@ -325,17 +356,24 @@ function crew(one) {
 const byState = (found, state) => found.filter((one) => one.state === state).sort((a, b) => b.cents - a.cents || (a.key < b.key ? -1 : 1));
 /**
  * Everything together. `charges` from `transaction`, `visits` from `visit` and `unmarked`, `crews` from `crew`, `unknown`: charges the bank has and we don't.
- * Answers { sums, waits, known, unexplained }.
+ * `unpaid`: invoices that say they were paid and name no payment. Answers { sums, waits, known, unexplained, uncompared }.
  */
-function together({ charges, visits = [], crews = [], unknown = [], now }) {
+function together({ charges, visits = [], crews = [], unknown = [], unpaid = [], now }) {
   const add = (of) => sum(charges, of);
   const sums = { charged: add((c) => c.now.charged), back: add((c) => c.now.back), lost_to_banks: add((c) => c.now.dispute), back_beyond: add((c) => c.now.beyond), tax_pantopus: add((c) => c.now.tax), tax_crew: add((c) => (c.collector === 'pantopus' ? 0 : c.now.tax_all)), commission: add((c) => c.now.commission),
     card_pantopus: add((c) => (c.card_by === 'crew' ? 0 : c.now.card_whole)), card_crew: add((c) => c.now.card), crew: add((c) => c.now.crew), credited: add((c) => c.now.credited), taken_back: add((c) => c.now.taken_back), crew_owes: add((c) => c.now.crew_owes), sent: sum(crews, (c) => c.sent), paid_out: sum(crews, (c) => c.paid_out) };
   if (sums.charged - sums.back !== sums.tax_pantopus + sums.commission + sums.card_crew + sums.crew) throw new Error('the sums of the money check do not add up');
   const find = finder({ payment_id: null, booking_id: null, day_id: null, business_user_id: null }, now);
-  for (const c of unknown) find.missing('bank_charge_unknown', c.captured - sum((c.refunds || []).filter((r) => r.status === 'succeeded'), (r) => r.amount), c.created_at, `The bank took ${m(c.captured)} for a Crew Day, and no payment here says so.`, { ref: c.id, booking_id: c.booking_id || null });
+  for (const c of unknown) {
+    const cents = c.captured - sum((c.refunds || []).filter((r) => r.status === 'succeeded'), (r) => r.amount);
+    const more = { ref: c.id, booking_id: c.booking_id || null, payment_id: c.payment_id || null };
+    // Ours, and not marked as taken yet: that takes a moment. No record at all is the worst there is, and nothing to wait for.
+    if (c.known === 'uncaptured') find.missing('bank_charge_unmarked', cents, c.created_at, `The bank took ${m(c.captured)}, and our payment doesn't say so.`, more);
+    else find.uncompared('bank_charge_unknown', cents, c.created_at, c.known ? `The bank took ${m(c.captured)} for a Crew Day, and our payment doesn't say what it is for.` : `The bank took ${m(c.captured)} for a Crew Day, and we have no payment for it.`, more);
+  }
+  for (const i of unpaid) find.uncompared('invoice_without_payment', i.total_cents, i.paid_at, 'An invoice of a visit says it was paid, and names no payment.', { ref: i.id, booking_id: i.crew_day_booking_id });
   const found = [...charges.flatMap((c) => c.found), ...visits, ...crews.flatMap((c) => c.found), ...find.found];
-  return { sums, waits: byState(found, 'waits'), known: byState(found, 'known'), unexplained: byState(found, 'unexplained') };
+  return { sums, waits: byState(found, 'waits'), known: byState(found, 'known'), unexplained: byState(found, 'unexplained'), uncompared: byState(found, 'uncompared') };
 }
 
-module.exports = { GRACE, USUAL, termsOf, share, owedBack, transaction, visit, unmarked, crew, together };
+module.exports = { GRACE, USUAL, termsOf, share, owedBack, transaction, charge, visit, unmarked, crew, together };
