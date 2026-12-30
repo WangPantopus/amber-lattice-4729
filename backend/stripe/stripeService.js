@@ -535,15 +535,25 @@ class StripeService {
    */
   async cancelUnrecordedIntents({ customerId, invoiceId, since }) {
     const created = Math.floor(Date.parse(since) / 1000) - 60;
-    const { data: intents } = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100 });
     let cancelled = 0;
-    for (const intent of intents) {
-      if (intent.metadata?.invoice_id !== invoiceId || ['canceled', 'succeeded', 'processing'].includes(intent.status)) continue;
-      const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
-      if (error) throw new Error('Could not look for the payment');
-      if (known) continue;
-      await stripe.paymentIntents.cancel(intent.id);
-      cancelled += 1;
+    let after;
+    // Every page: a payment that was left out would be a hold nobody asked about.
+    for (let page = 0; ; page += 1) {
+      const batch = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100, ...(after ? { starting_after: after } : {}) });
+      if (!Array.isArray(batch?.data) || typeof batch.has_more !== 'boolean') throw new Error('Stripe did not list the payments');
+      for (const intent of batch.data) {
+        if (intent.metadata?.invoice_id !== invoiceId || intent.status === 'canceled') continue;
+        const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
+        if (error) throw new Error('Could not look for the payment');
+        if (known) continue;
+        // Under way or taken, and nowhere written down: that isn't gone.
+        if (['succeeded', 'processing'].includes(intent.status)) throw new Error('A payment is under way that has no record');
+        await stripe.paymentIntents.cancel(intent.id);
+        cancelled += 1;
+      }
+      if (!batch.has_more) break;
+      after = batch.data.at(-1)?.id;
+      if (!after || page === 49) throw new Error('Stripe did not list all the payments');
     }
     return cancelled;
   }
