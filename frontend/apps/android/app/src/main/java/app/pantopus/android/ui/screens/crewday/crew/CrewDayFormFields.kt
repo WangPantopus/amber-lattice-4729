@@ -145,7 +145,7 @@ private fun PricesAndScope(
     Prices(ui, viewModel)
     WhatToKnow(ui, viewModel)
     if (viewModel.offering) {
-        OfferWords(viewModel)
+        OfferWords(viewModel, viewModel.pooled(ui))
         return
     }
     CrewDayCard(title = "Who can find it") {
@@ -286,10 +286,14 @@ private fun Template(
 }
 
 private val OFFER_HOURS = listOf(12, 18, 24)
+private val OFFER_DAYS = 3..14
 
 /** What the homes read beside the terms, and how long the offer stands. */
 @Composable
-private fun OfferWords(viewModel: CrewDayEditorViewModel) {
+private fun OfferWords(
+    viewModel: CrewDayEditorViewModel,
+    pooled: Boolean,
+) {
     val note by viewModel.offerNote.collectAsStateWithLifecycle()
     val hours by viewModel.offerHours.collectAsStateWithLifecycle()
     CrewDayCard(title = "Your offer") {
@@ -302,7 +306,12 @@ private fun OfferWords(viewModel: CrewDayEditorViewModel) {
             max = 300,
             testTag = "crewDay.offer.note",
         )
-        CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
+        if (pooled) {
+            val days by viewModel.offerDays.collectAsStateWithLifecycle()
+            CrewDaySelect("How long your offer stands", OFFER_DAYS.map { it to "$it days" }, days, viewModel::offerForDays)
+        } else {
+            CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
+        }
     }
 }
 

@@ -172,6 +172,16 @@ class CrewDayEditorViewModel
             kept[OFFER_HOURS] = hours
         }
 
+        /** Where homes decide one by one an offer stands for days, so that each has time to look. */
+        val offerDays: StateFlow<Int> = kept.getStateFlow(OFFER_DAYS, USUAL_DAYS)
+
+        fun offerForDays(days: Int) {
+            kept[OFFER_DAYS] = days
+        }
+
+        fun pooled(ui: CrewDayEditorUi): Boolean =
+            offering && ui.list.requests.firstOrNull { it.id == requestId }.let { it?.pooled == true || it?.myOffer?.pooled == true }
+
         /** The day being changed: the one it was opened for, or the draft its first save made. */
         private var dayId: String? = arg(SAVED_KEY) ?: arg(CrewDayBoardViewModel.DAY_ID_KEY)
 
@@ -456,8 +466,9 @@ class CrewDayEditorViewModel
             _problem.value = missing(now, goesOut = true)
             if (_problem.value != null) return
             _busy.value = OFFER
+            val days = offerDays.value.takeIf { pooled(now) }
             viewModelScope.launch {
-                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value)) {
+                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value, days)) {
                     is NetworkResult.Success -> _offered.emit(Unit)
                     is NetworkResult.Failure -> _problem.value = sent.error.crewDayMessage
                 }
@@ -545,6 +556,8 @@ class CrewDayEditorViewModel
             const val OFFER = "offer"
             const val TEMPLATE = "template"
             const val DAY_HOURS = 24
+            private const val USUAL_DAYS = 14
+            private const val OFFER_DAYS = "crewDay.offerDays"
             private const val OFFER_NOTE = "crewDay.offerNote"
             private const val OFFER_HOURS = "crewDay.offerHours"
             const val WORK = 1

@@ -32,6 +32,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import app.pantopus.android.data.api.net.NetworkError
@@ -122,6 +123,11 @@ open class CrewDaysRepository
             offerId: String,
             on: Boolean,
         ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.recommend(offerId, CrewDayRecommendBody(on)) }
+
+        open suspend fun sayWorks(
+            offerId: String,
+            body: CrewDayWorksBody,
+        ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.sayWorks(offerId, body) }
 
         // ── One visit ──
 

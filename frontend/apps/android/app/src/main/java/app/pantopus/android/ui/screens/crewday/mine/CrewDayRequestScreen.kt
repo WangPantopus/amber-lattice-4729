@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayNearbyRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayInterestBody
 import app.pantopus.android.data.crewday.CrewDayRequestChangeBody
@@ -85,6 +86,19 @@ class CrewDayRequestViewModel
             offerId: String,
             on: Boolean,
         ) = step("recommend$offerId") { repository.recommend(offerId, on) }
+
+        fun sayWorks(
+            offerId: String,
+            body: CrewDayWorksBody,
+        ) {
+            val said =
+                when {
+                    body.on == false -> "Taken back."
+                    body.first == true -> "Saved as your first choice. Nothing is booked."
+                    else -> "Saved. Nothing is booked."
+                }
+            step("works$offerId", said) { repository.sayWorks(offerId, body) }
+        }
 
         fun join(
             homeId: String?,
@@ -201,9 +215,13 @@ fun CrewDayRequestScreen(
                         else -> "$live crews can come"
                     },
                 )
-                if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
+                if (live > 0) CrewDayQuiet(request.pool?.text ?: "Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
-                request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
+                request.offers.forEach { offer ->
+                    val each: (@Composable () -> Unit)? =
+                        request.pool?.let { { WorksForMe(offer, busy, viewModel, onOpenInvitation) } }
+                    OfferToCompare(offer, taking, busy, viewModel, each) { choosing = offer.id }
+                }
             }
             OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
             request.nextWord?.text?.takeIf(String::isNotBlank)?.let {

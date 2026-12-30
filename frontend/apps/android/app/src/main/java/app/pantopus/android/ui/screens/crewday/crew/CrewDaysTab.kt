@@ -346,6 +346,11 @@ private fun MyOffer(
             offer.text,
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
+        listOfNotNull(offer.worksText, offer.openText).forEach { CrewDayQuiet(it) }
+        if (offer.pooled && offer.canOpen) {
+            // By way of its calendar, which looks once more at that day's other jobs.
+            CrewDayButton("Open this day", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.open.${offer.id}"))
+        }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
         }

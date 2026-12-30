@@ -36,6 +36,8 @@ internal fun OfferToCompare(
     taking: Boolean,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
+    /** Each home answers for itself: its own yes stands in place of choosing for the street. */
+    each: (@Composable () -> Unit)?,
     onChoose: () -> Unit,
 ) {
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
@@ -58,8 +60,12 @@ internal fun OfferToCompare(
         }
         if (offer.fitsMyHome == false) CrewDayQuiet("Your home may need its own price from this crew.")
         offer.recommendedText?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
-        offer.chooseText?.let { CrewDayQuiet(it) }
-        Answers(offer, taking, busy, viewModel, onChoose)
+        if (each != null) {
+            each()
+        } else {
+            offer.chooseText?.let { CrewDayQuiet(it) }
+            Answers(offer, taking, busy, viewModel, onChoose)
+        }
     }
 }
 

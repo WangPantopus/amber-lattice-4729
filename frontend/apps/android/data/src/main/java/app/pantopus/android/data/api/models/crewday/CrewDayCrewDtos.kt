@@ -124,6 +124,12 @@ data class CrewDayMyOfferDto(
     @Json(name = "confirm_by_text") val confirmByText: String? = null,
     @Json(name = "crew_day_id") val crewDayId: String? = null,
     val can: CrewDayMyOfferCanDto = CrewDayMyOfferCanDto(),
+    /** The street decides home by home: this crew opens its day itself, and nobody has to choose it. */
+    val pooled: Boolean = false,
+    /** "5+ homes say this works". */
+    @Json(name = "works_text") val worksText: String? = null,
+    @Json(name = "can_open") val canOpen: Boolean = false,
+    @Json(name = "open_text") val openText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
