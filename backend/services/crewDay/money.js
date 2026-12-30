@@ -247,6 +247,8 @@ const staleBefore = () => new Date(Date.now() - CLAIM_STALE_MS).toISOString();
 /** Nobody is asking this home's card, or charging it, right now. */
 const unclaimed = (column) => (q) => q.or(`${column}.is.null,${column}.lt.${staleBefore()}`);
 const claimLive = (at) => Boolean(at) && Date.parse(at) >= Date.parse(staleBefore());
+/** No other card while nobody knows whether the earlier hold stands or was even taken: never two for one visit. */
+const asksBank = () => new CrewDayError(409, 'HOLD_CHANGING', 'We\'re still asking your bank about the earlier hold on your card, so we didn\'t ask another one. Please try again in a few minutes.');
 const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
 
 /**
@@ -437,7 +439,7 @@ async function finishLost(booking) {
  */
 async function letGoForSure(booking, { lost = false } = {}) {
   if (booking.hold_state !== 'placed' && booking.proposal?.letting_go?.lost) return finishLost(booking);
-  if (booking.hold_state !== 'placed' || (!booking.invoice_id && !lost)) return { booking, gone: await allKnown(booking) };
+  if (booking.hold_state !== 'placed' || (!booking.invoice_id && !lost && !booking.proposal?.letting_go?.lost)) return { booking, gone: await allKnown(booking) };
   const invoice = booking.invoice_id;
   let now = booking;
   if (!now.proposal?.letting_go || now.proposal.letting_go.invoice_id !== invoice) {
@@ -446,7 +448,8 @@ async function letGoForSure(booking, { lost = false } = {}) {
   }
   let gone = false;
   try {
-    gone = now.proposal.letting_go.lost ? await endedAtBank(invoice, now) : await invoiceSettled(invoice, now);
+    // Where our own record says already that it ended, only the bank can tell whether that is so.
+    gone = now.proposal.letting_go.lost || (await endedInvoices([invoice])).has(invoice) ? await endedAtBank(invoice, now) : await invoiceSettled(invoice, now);
   } catch (err) {
     logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
   }
@@ -618,10 +621,12 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
 async function useCard(given, day, card) {
   let booking = given;
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
+  // Lost, and nobody has seen it yet: found now, so that this card can take its place at once.
+  if (rules.ON_ROUTE.includes(booking.status) && (await heldByNothing([booking])).length) booking = await correctHold(booking);
   // An earlier hold was lost, and its bank hasn't said that nothing stands or was taken: it is asked once more, and before that no other card is.
   if (booking.proposal?.letting_go?.lost) {
     const free = await letGoForSure(booking);
-    if (!free?.gone) throw new CrewDayError(409, 'HOLD_CHANGING', 'We\'re still asking your bank about the earlier hold on your card, so we didn\'t ask another one. Please try again in a few minutes.');
+    if (!free?.gone) throw asksBank();
     ({ booking } = free);
   }
   if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return { booking: await swapCard(booking, day, card), approve: null };
@@ -647,6 +652,13 @@ async function swapCard(booking, day, card) {
   if (card.payment_method_id === booking.payment_method_id) return booking;
   const claimed = await claimHold(booking);
   if (!claimed) throw busyNow();
+  // Its hold is being let go, or is lost and nobody has seen it yet: then the bank is asked first (endLost), whatever our own record says.
+  const lost = !claimed.proposal?.letting_go && (!claimed.invoice_id || (await endedInvoices([claimed.invoice_id]).catch(async (err) => { await unclaim(claimed); throw err; })).has(claimed.invoice_id));
+  if (lost || claimed.proposal?.letting_go) {
+    const free = await unclaim(claimed);
+    if (free && lost) await endLost(free);
+    throw asksBank();
+  }
   let asked;
   try {
     asked = await authorize(day, { ...claimed, ...card });
@@ -771,6 +783,7 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
       if (refused) {
         // What is left to pay becomes one charge, for the next card: this extra joins the visit's own part again.
         await closeInvoice(booking.invoice_id);
+        await mustBeGone(booking, booking.invoice_id);
         await patchExtra(booking.id, (extra) => ({ ...extra, holds: extra.holds.filter((h) => h.id !== hold.id) }));
         if (refused === again.WHY.ended) return await waitForYes(day, booking, held);
         return await chargeFailed(day, booking, refused, { reason, quiet });
@@ -788,6 +801,7 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
       // No hold to take (it ran out, or was never placed): the old payment is closed, and only then the card is asked, or its household.
       const paid = await closeInvoice(booking.invoice_id);
       if (paid) return (await onInvoicePaid(paid)) || readBooking(booking.id);
+      await mustBeGone(booking, booking.invoice_id);
       if (!mayAsk) return await waitForYes(day, booking, held);
       const asked = await authorize(day, booking);
       if (asked.failure) return await chargeFailed(day, booking, asked.failure, { reason, quiet });
@@ -806,6 +820,13 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
 }
 
 /** Takes one extra's own hold, or asks its card again when that is gone. Answers why the card refused, or null once paid. */
+/**
+ * After the work, before a card is asked anew or its household for a yes: the bank itself says that the earlier hold is gone and wasn't taken, whatever our
+ * own record says. Throws otherwise; then the charge is tried again later, and staff hear of it (stuck). Never paid twice.
+ */
+async function mustBeGone(booking, invoiceId) {
+  if (invoiceId && !await endedAtBank(invoiceId, booking)) throw new Error('the bank has not said that the earlier hold is gone');
+}
 async function chargeExtra(day, booking, hold, mayAsk) {
   const invoice = await rail().readInvoice(hold.invoice_id);
   const live = invoice && (invoice.status === 'paid' || Date.parse(hold.expires_at) > Date.now() || await beingTaken(invoice));
@@ -813,6 +834,7 @@ async function chargeExtra(day, booking, hold, mayAsk) {
   if (result.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(result.paymentStatus)) throw new Error(`extra ${result.paymentStatus}`);
   if (result.outcome !== 'paid') {
     const paid = await closeInvoice(hold.invoice_id);
+    if (!paid) await mustBeGone(booking, hold.invoice_id);
     if (paid) result = { outcome: 'paid', invoice: paid };
     else if (!mayAsk) return again.WHY.ended;
     else {
