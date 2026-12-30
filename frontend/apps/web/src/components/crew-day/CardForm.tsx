@@ -36,8 +36,8 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return (await crewDays.checkCard(bookingId, who)).booking;
 }
 
-function Form({ onBusy, onAnswer, onClose, setupId, consent, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, send, onDone, onUnsure, onOver }: {
-  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
+function Form({ onBusy, onAnswer, onClose, setupId, consent, consentIds, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, send, onDone, onUnsure, onOver }: {
+  setupId: string; consent: string | null; consentIds?: string; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onUnsure?: (error: unknown, bank: boolean) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void; onAnswer?: () => void; onClose?: () => void;
 }) {
   const stripe = useStripe();
@@ -116,7 +116,7 @@ function Form({ onBusy, onAnswer, onClose, setupId, consent, permission, consent
       {page ? <Card title="Your card">{card}</Card> : card}
       {(consent || permission) && <div ref={tick} className="space-y-2.5">
         {permission && <Choice type="checkbox" checked={mayArrange} onChange={() => setMayArrange((v) => !v)} title={<span className="text-sm font-normal leading-5">{permission}</span>} />}
-        {consent && <Choice type="checkbox" checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} />}
+        {consent && <Choice type="checkbox" describedBy={consentIds} checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} />}
       </div>}
       <div className={page ? `${footBar} ${who ? '' : besidePlus} space-y-2.5` : 'space-y-4'}>
         <Problem>{problem || missing}</Problem>
@@ -133,8 +133,8 @@ function Form({ onBusy, onAnswer, onClose, setupId, consent, permission, consent
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, onDone, onUnsure, onOver, onBusy, onAnswer, onClose }: {
-  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
+export default function CardForm({ bookingId, who, setupFor, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, onDone, onUnsure, onOver, onBusy, onAnswer, onClose }: {
+  bookingId: string; who: crewDays.CrewDayHousehold; /** Where there is no visit yet: how a card form is asked for instead. Keep it the same between renders. */ setupFor?: () => Promise<crewDays.CrewDayCardSetup>; consent?: string | null; /** Where the words stand that the tick is for, when they are elsewhere on the page. */ consentIds?: string; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. Whoever opens the form changes them only after a refusal. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; /** A payment nobody has an answer about: whoever opened the form says so, and offers no other try. `bank`: the household had approved it with its bank. */ onUnsure?: (error: unknown, bank: boolean) => void;
@@ -149,16 +149,16 @@ export default function CardForm({ bookingId, who, consent = null, permission = 
     let live = true;
     setSetup(null);
     setProblem('');
-    crewDays.cardSetup(bookingId, who).then((made) => { if (live) setSetup(made); }).catch((error) => { if (live) setProblem(apiError(error).message); });
+    (setupFor ? setupFor() : crewDays.cardSetup(bookingId, who)).then((made) => { if (live) setSetup(made); }).catch((error) => { if (live) setProblem(apiError(error).message); });
     return () => { live = false; };
-  }, [bookingId, who, round]);
+  }, [bookingId, who, setupFor, round]);
   if (problem) {
     return <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={primaryButton} onClick={() => setRound((n) => n + 1)}>Try again</button></div>;
   }
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} onDone={onDone} onUnsure={onUnsure} onOver={onOver} onBusy={onBusy} onAnswer={onAnswer} onClose={onClose}
+      <Form setupId={setup.setup_intent_id} consent={consent} consentIds={consentIds} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} onDone={onDone} onUnsure={onUnsure} onOver={onOver} onBusy={onBusy} onAnswer={onAnswer} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
