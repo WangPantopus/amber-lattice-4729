@@ -109,7 +109,10 @@ function activeFrom(months, timezone) {
 /** Whether crews see and hear of it now. One asked before this existed carries no `advance`, and is as it was. */
 function active(request, now = new Date()) {
   if (!request.pilot?.advance || request.pilot.still_right_at) return true;
-  return rules.todayIn(request.timezone, now) >= DateTime.fromISO(activeFrom(request.request_months, request.timezone)).plus({ days: CONFIRM_WAIT_DAYS }).toISODate();
+  const from = activeFrom(request.request_months, request.timezone);
+  // It was for a later month once and is for any month now.
+  if (!from) return true;
+  return rules.todayIn(request.timezone, now) >= DateTime.fromISO(from).plus({ days: CONFIRM_WAIT_DAYS }).toISODate();
 }
 const monthIsClose = (request, now = new Date()) => !active(request, now) && rules.todayIn(request.timezone, now) >= activeFrom(request.request_months, request.timezone);
 
@@ -132,6 +135,7 @@ async function own(requestId, userId) {
 async function change(requestId, userId, body = {}) {
   let request = await own(requestId, userId);
   if (body.ask_others === true) return askOthers(request, userId);
+  const was = active(request);
   const fields = {};
   if (typeof body.neighbors === 'boolean') fields.neighbors = body.neighbors;
   if (body.fit !== undefined) fields.fit = interest.fitFrom(body.fit, request.service, request.pilot?.fit);
@@ -147,9 +151,10 @@ async function change(requestId, userId, body = {}) {
     if (!data) throw new CrewDayError(409, 'CHANGED', 'This request just changed. Refresh and try again.');
     request = data;
     if (activeFrom(months, request.timezone) > rules.todayIn(request.timezone)) Object.assign(fields, { advance: true, still_right_at: null });
+    // Whoever picks a month that is near, or any, has just said that it is right.
+    else if (request.pilot?.advance) fields.still_right_at = nowIso();
   }
   if (!Object.keys(fields).length && body.months === undefined) throw invalid('Nothing to change.');
-  const was = active(request);
   if (Object.keys(fields).length) request = await patchPilot(request, fields);
   if (!was && active(request) && !request.business_user_id) await tell(request, (await storiesOf([request.id])).get(String(request.id))).catch((err) => logger.warn('crewDay.request_not_sent', { requestId: request.id, error: err.message }));
   return request;
@@ -442,15 +447,29 @@ async function answeredBy(day) {
   }
   // A day in another month answers nobody who asked for this one: that request goes on.
   const made = [...(await store.daysById(started.data.map((e) => e.crew_day_id))).values()].filter((r) => ['requested', 'offer_ready'].includes(r.status) && r.fulfilled_by !== day.id && wants(r, day));
-  return new Map([...near, ...made, ...named.data].map((request) => [String(request.id), request]));
+  const own_ = new Set([...made, ...named.data].map((request) => String(request.id)));
+  return new Map([...near, ...made, ...named.data].map((request) => [String(request.id), { ...request, made: own_.has(String(request.id)) }]));
 }
 
 /** A day opened: whoever asked for one there gets its invitation. The first day answers a request; a later one is news. */
 async function answerFrom(day) {
   const answered = await answeredBy(day);
   const joined = await interest.rowsOf([...answered.keys()]);
-  const told = new Set([...answered.values()].map((request) => String(request.created_by)));
+  const keys = await interest.keysOf([...answered.values()]);
+  // A day with fewer places than the street has homes fills a gap of its crew. Whoever it reaches hears of it, and the street goes on
+  // looking. One that was made for this very request answers it, whatever its size.
+  const small = (request) => !request.made && !request.business_user_id && day.capacity < interest.homesOf([request], joined, keys).size;
+  const told = new Set([...answered.values()].filter((request) => !small(request)).map((request) => String(request.created_by)));
   for (const request of answered.values()) {
+    if (small(request)) {
+      const reached = [request.created_by, ...joined.get(String(request.id)).filter((one) => interest.suits(one, day)).map((one) => one.user_id)].filter(Boolean).map(String);
+      for (const id of new Set(reached.filter((one) => !told.has(one)))) {
+        told.add(id);
+        // eslint-disable-next-line no-await-in-loop
+        if (!await blockService.isBlocked(id, day.business_user_id)) await notices.interestAnswered(request, day, id).catch(() => {});
+      }
+      continue; // eslint-disable-line no-continue
+    }
     // eslint-disable-next-line no-await-in-loop
     const { data, error } = await supabaseAdmin.from('CrewDay').update({ status: 'offer_ready', fulfilled_by: day.id, review_note: null, reviewed_at: nowIso(), updated_at: nowIso() })
       .eq('id', request.id).eq('status', 'requested').select('*').maybeSingle();
@@ -653,23 +672,43 @@ async function page(requestId, userId) {
 }
 
 /** These requests as this person reads them, by id: whole for whoever asked, without the asker's own words for a home that joined. */
+/**
+ * What a home can do while no offer fits it, best first: [{ key, title, text, code?, date? }]. `day`: an open day near it for the same work,
+ * which one home reserves by itself. `months`, `neighbors`, `ask_others`: a change of its own request. Its request stays as it is whatever it picks.
+ */
+async function alternativesFor(request, { point, userId, months, whole, offers }) {
+  if (request.status !== 'requested' || request.fulfilled_by || offers.some((o) => ['pending', 'chosen'].includes(o.status) && o.fits_my_home)) return [];
+  const near = request.service === 'other' ? [] : await require('./reads').nearby([point], userId, { limit: 3, service: request.service });
+  const out = near.map((day) => ({ key: 'day', code: day.code, date: day.service_date, title: `${day.crew?.name || 'A crew'} comes on ${rules.formatDay(day.service_date)}`,
+    text: `${interest.wants(months, day.service_date) ? '' : 'Not a month you asked for. '}${day.commitment === 'guaranteed' ? 'It goes ahead in any case, so you don\'t wait for your street.' : `It goes ahead with ${day.min_homes} homes.`} See your price.` }));
+  if (months?.length && !months.includes('any')) out.push({ key: 'months', title: 'Take any month', text: 'More crews can come when the month is open.' });
+  if (whole.can.show_neighbors && !whole.neighbors) out.push({ key: 'neighbors', title: 'Let neighbors count themselves in', text: 'Several homes are worth a trip sooner. They see the street and the work, never who asked.' });
+  if (whole.can.ask_others) out.push({ key: 'ask_others', title: 'Ask other local crews too', text: 'The one you asked keeps your request.' });
+  return out;
+}
+
 async function pages(list, userId) {
   const offersOf = require('./offers');
   const ids = list.map((r) => r.id);
   const [rows, keys, offers, again, stories, dayOf, paid] = await Promise.all([interest.rowsOf(ids), interest.keysOf(list), offersOf.rowsOf(ids), offersOf.askedAgain(ids), storiesOf(ids), store.daysById(list.map((r) => r.fulfilled_by)), paidRoutes.view('household')]);
   const [facts, nos, untaxed] = await Promise.all([store.crewFacts([...list.map((r) => r.business_user_id), ...[...offers.values()].flat().map((o) => o.business_user_id)]), offersOf.lastNo(ids, offers), offersOf.untaxedOf([...offers.values()].flat())]);
-  return new Map(list.map((r) => {
+  const words = await require('./matching').wordsFor(list.filter((r) => r.status === 'requested')).catch(() => new Map());
+  return new Map(await Promise.all(list.map(async (r) => {
     const id = String(r.id);
     const starter = String(r.created_by) === String(userId);
     const own_ = rows.get(id).filter((row) => String(row.user_id) === String(userId));
     const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid, starterKey: keys.get(id) });
     const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
+    const point = starter || !own_[0] ? { latitude: r.center_latitude, longitude: r.center_longitude } : { latitude: own_[0].latitude, longitude: own_[0].longitude };
+    // A page without them is a page all the same.
+    whole.alternatives = await alternativesFor(r, { point, userId, months: starter ? r.request_months : own_[0]?.months || ['any'], whole: starter ? whole : { can: {} }, offers: shown }).catch(() => []);
+    whole.next_word = words.get(id) || null;
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];
     return [id, { ...theirs, answer_note: r.status !== 'requested' ? null : shown.some((o) => o.status === 'pending') && !shown.some((o) => o.status === 'chosen' || o.can.choose)
       ? `Compare the days and prices, and recommend one. ${paid.open ? 'The home that asked chooses first.' : paid.text}` : answerNote, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: 'Nothing is booked' })) }];
-  }));
+  })));
 }
 
 /** The requests this person's homes joined that still wait or have just been answered. */
