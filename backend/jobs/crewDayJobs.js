@@ -35,7 +35,10 @@ module.exports = {
     return { ...moves, ...await money.runHolds() };
   }),
   crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
-  crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
+  crewDayReminders: logged('crewDayReminders', async () => {
+    const ratings = await require('../services/crewDay/guestRating').run().catch((err) => { logger.error('crewDay.ratings_not_run', { error: err.message }); return {}; });
+    return { ...ratings, ...await schedule.runReminders() };
+  }),
   // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.
   crewDaySeasons: logged('crewDaySeasons', () => season.run()),
   // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
