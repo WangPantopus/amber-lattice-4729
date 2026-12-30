@@ -59,11 +59,11 @@ function forTheCrew(record, { opened, last }) {
 const allBack = (booking) => (booking.refunded_cents || 0) >= (booking.price_cents || 0);
 const paid = (booking) => ['paid', 'refunded'].includes(booking.status) && Boolean(booking.paid_at);
 const closesAt = (booking) => Date.parse(booking.paid_at) + DAYS * 86400000;
-/** Why this visit can't be rated now, or null. */
-function why(booking, now = Date.now()) {
+/** Why this visit can't be rated now, or its rating changed, or null. */
+function why(booking, mine = null, now = Date.now()) {
   if (!paid(booking)) return refuse('NOT_PAID', 'You can rate a visit once it\'s paid.');
-  if (allBack(booking)) return refuse('REFUNDED', 'You got everything back, so this visit can\'t be rated.');
-  if (booking.problem_status === 'open') return refuse('CASE_OPEN', 'You can rate this visit once what you reported is settled.');
+  if (allBack(booking)) return refuse('REFUNDED', `You got everything back, so this ${mine ? 'can\'t be changed any more' : 'visit can\'t be rated'}.`);
+  if (booking.problem_status === 'open') return refuse('CASE_OPEN', `You can ${mine ? 'change this' : 'rate this visit'} once what you reported is settled.`);
   return now >= closesAt(booking) ? refuse('REVIEW_CLOSED', `Ratings close ${DAYS} days after the payment.`) : null;
 }
 
@@ -75,7 +75,7 @@ async function view(booking, day) {
   const { rated, later } = await recordsOf(booking);
   if (!rated && ((booking.household_user_id && !later) || allBack(booking))) return null;
   const mine = shown(rated?.word) || null;
-  const no = booking.household_user_id && !mine ? byAccount() : why(booking);
+  const no = booking.household_user_id && !mine ? byAccount() : why(booking, mine);
   const closes = DateTime.fromMillis(closesAt(booking), { zone: day.timezone || rules.DEFAULT_TIMEZONE });
   return {
     can: !no, ask: !no && !rated && !later, mine,
