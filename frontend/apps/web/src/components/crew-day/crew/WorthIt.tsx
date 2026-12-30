@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
@@ -24,8 +24,7 @@ export default function WorthIt({ businessId, form, taxBp, onPrices }: { busines
   const prices = compared(form);
   const said = prices.find((price) => price.trip)?.trip ?? null;
   // Only what counts for it: a changed street or note asks for nothing again.
-  const asked = useMemo(() => JSON.stringify({ service: form.service, tax_rate_bp: taxBp, commitment: form.commitment, min_homes: form.min_homes, capacity: form.capacity, minutes_per_home: form.minutes_per_home, price_options: prices, ...(params?.dayId ? { crew_day_id: params.dayId } : {}) }),
-    [form.service, taxBp, form.commitment, form.min_homes, form.capacity, form.minutes_per_home, prices, params?.dayId]);
+  const asked = JSON.stringify({ service: form.service, tax_rate_bp: taxBp, commitment: form.commitment, min_homes: form.min_homes, capacity: form.capacity, minutes_per_home: form.minutes_per_home, price_options: prices, ...(params?.dayId ? { crew_day_id: params.dayId } : {}) });
   const any = prices.length > 0;
   useEffect(() => {
     if (!any) return undefined;

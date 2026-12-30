@@ -176,6 +176,9 @@ function saving(option, day, stand) {
     text: `${m(option.price_cents)} with the street${certain ? '' : ', if the day goes ahead'}. ${m(now.cents)} by itself.` };
 }
 
+/** The same, only where the crew's own hour isn't worse for it: nothing outside a day's own page promotes any other. */
+const worthSaying = (option, day, stand) => (stand(option, day)?.verdict === 'better' ? saving(option, day, stand) : null);
+
 // ── By itself ──────────────────────────────────────────────────
 
 /** The visit by itself for one price option, or for the work as a whole. `more`: what a home asked for beyond the listed price: then nobody knows its total. */
@@ -254,6 +257,14 @@ async function forVisit(booking, day, { facts, taking }) {
   }) || none;
 }
 
+/** For ./facts.js: the lowest price's comparison, where it may be promoted, and the way by itself for somebody we don't know. */
+async function outside(day, { lowest, rows, crewName }) {
+  return await quietly('facts', day, async () => {
+    const stand = await read(day, rows);
+    return { compare: lowest ? worthSaying(lowest, day, stand) : null, by_itself: way(day, lowest || null, stand, crewName) };
+  }) || { compare: null, by_itself: null };
+}
+
 // ── For the crew ───────────────────────────────────────────────
 
 const TEXTS = {
@@ -296,4 +307,4 @@ async function totalsFor(day) {
   };
 }
 
-module.exports = { totalsFor, kept, withUsualPrices, saving, way, forInvitation, forVisit, forCrew, markOf, stateOf, isFixed };
+module.exports = { outside, totalsFor, kept, withUsualPrices, saving, way, forInvitation, forVisit, forCrew, markOf, stateOf, isFixed };

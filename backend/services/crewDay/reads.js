@@ -388,12 +388,8 @@ async function today(userId) {
 async function forBusiness(businessUserId, userId = null) {
   if (!/^[0-9a-f-]{36}$/i.test(String(businessUserId))) return [];
   if (userId && await blockService.isBlocked(userId, businessUserId)) return [];
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', businessUserId)
-    .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(50);
-  if (error) throw store.unavailable('business_days', error);
-  const facts = data.length ? await factsOf(data[0]) : null;
-  if (!facts?.published) return [];
-  return data.filter((day) => bookings.isTaking(day)).slice(0, 5).map((day) => { const o = offer(day); return { code: o.code, title: o.title, city: o.city, date_text: o.date_text, window_text: o.window_text, price_from: o.price_from }; });
+  // The fields a day had here before, for older apps, and beside them what anybody outside may say of it (./facts.js).
+  return (await require('./facts').read({ businessId: businessUserId, limit: 5 })).map(({ day, facts }) => { const o = offer(day); return { ...facts, title: o.title, price_from: o.price_from }; });
 }
 
 // ── The crew ───────────────────────────────────────────────────
@@ -568,4 +564,4 @@ async function crewHomePage(bookingId, userId) {
     thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: reader.canEdit ? share?.net_cents ?? null : null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
 
-module.exports = { freeOn, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf };
+module.exports = { freeOn, bookBy, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf };
