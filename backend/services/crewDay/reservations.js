@@ -446,7 +446,7 @@ async function mineView(mine, { facts }) {
     const { unsure } = require('./steps');
     const sure = !on || Boolean(on.confirmed_at);
     return { ...whole, last_text: null, title: !visit ? 'Your visit is booked' : `${visitCrew} ${sure ? 'comes on' : 'said yes to'} ${rules.formatDay(visit.service_date, { long: true })}`,
-      text: `${sure ? '' : `${unsure(on)} `}${on ? cards.heldLine(on, { ...mine, ...visit, price_cents: booked.price_cents }) : `We hold ${rules.formatMoney(booked.price_cents)} on ${label} before the visit.`} You don't have to do anything.`, booking_id: visit?.id || null };
+      text: `${sure ? '' : `${unsure(on)} `}${on ? cards.heldLine(on, { ...mine, ...visit, price_cents: booked.price_cents }) : `We hold ${rules.formatMoney(booked.price_cents)} on ${label} before the visit. You don't have to do anything.`}`, booking_id: visit?.id || null };
   }
   // A new yes to the same days starts its time anew: PATCH with what it has.
   const renew = mine.status === 'open' && Date.now() - Date.parse(mine.consent_at) >= SOON_DAYS * DAY_MS;
@@ -529,9 +529,9 @@ async function back(reservation, from) {
   if (error) throw failed(error, 'reservation_release');
   return data;
 }
-/** What is left of a visit that was begun for it and never came to be. One whose card a bank was asked about, or that somebody is still placing (./claims.js), stays for whoever settles that. */
+/** What is left of a visit that was begun for it and never came to be. One whose card a bank was asked about, that somebody is still placing (./claims.js), or that still remembers a hold to let go, stays for whoever settles that. */
 async function clearHalf(reservation, only = (query) => query) {
-  const { error } = await only(supabaseAdmin.from('CrewDayBooking').delete().eq('reservation_id', reservation.id).eq('status', 'price_offered').is('invoice_id', null).is('proposal->claim', null));
+  const { error } = await only(supabaseAdmin.from('CrewDayBooking').delete().eq('reservation_id', reservation.id).eq('status', 'price_offered').is('invoice_id', null).is('proposal->claim', null).is('proposal->letting_go', null).is('proposal->late_holds', null));
   if (error) throw store.unavailable('reservation_half', error);
 }
 /** Its own card failed. That is nobody else's doing, and no other day is asked with the same card: it ends, and says why. `tell`: nobody told it yet. */

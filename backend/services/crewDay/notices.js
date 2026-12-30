@@ -731,7 +731,7 @@ async function yesOpened(day, userId, name) {
 const reservationOf = (one) => ({ metadata: { reservation_id: one.id, request_id: one.request_id } });
 async function reservationVisit(day, booking, one) {
   await household(day, booking, { type: visit('reservation_visit'), title: `Your crew ${day.confirmed_at ? 'comes on' : 'said yes to'} ${rules.formatDay(booking.service_date, { long: true })}`,
-    body: `${day.confirmed_at ? 'The crew said yes to the day you reserved.' : `It is the day you reserved. ${require('./steps').unsure(day)}`} ${require('./cards').heldLine(day, booking)} You don't have to do anything.`, key: `crew-day-reservation-visit:${one.id}:${booking.id}` });
+    body: `${day.confirmed_at ? 'The crew said yes to the day you reserved.' : `It is the day you reserved. ${require('./steps').unsure(day)}`} ${require('./cards').heldLine(day, booking)}`, key: `crew-day-reservation-visit:${one.id}:${booking.id}` });
 }
 async function reservationAssigned(request, one, offer, name) {
   await people([String(one.user_id)], { type: visit('reservation_assigned'), title: `${name} is checking its calendar`, body: `There are enough homes for ${rules.formatDay(offer.service_date, { long: true })}. It answers by ${by(offer.confirm_by, request)}. Nothing is held yet, and you can still leave free.`, link: requestLink(request), ...reservationOf(one), key: `crew-day-reservation-assigned:${one.id}:${offer.id}:${offer.chosen_at}` });

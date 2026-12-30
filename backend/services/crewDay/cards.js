@@ -108,11 +108,16 @@ function holdText(totalCents, commitment) {
   return `Hold ${rules.formatMoney(totalCents)} ${holdFrom(day)}${rules.byHeldCards(day) ? '' : ','} and charge it when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.`;
 }
 
-/** The hold of a visit that is booked, told to its household: that it stands, or when it comes on this very day. */
+/** The hold of a visit that is booked, told to its household: that it stands, when it comes on this very day, or what is wrong with it, in the words of the visit's own page (./words.js). */
 function heldLine(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
-  if (booking.hold_state === 'placed') return `${sum} is held on ${label(booking)}. Nothing is charged before the work is done.`;
-  return `We'll hold ${sum} on ${label(booking)} ${holdFrom(day).replace(/,$/, '')}.`;
+  if (booking.hold_state === 'failed') {
+    return booking.hold_failure === require('./again').LOST ? `Your card needs attention. We couldn't keep the hold of ${sum} on ${label(booking)}. Nothing was charged. Confirm your card to keep your spot.`
+      : `Your card needs attention. The ${sum} hold didn't go through. Update your card to keep your spot. Nothing was charged.`;
+  }
+  if (booking.proposal?.letting_go?.lost) return `We couldn't confirm the hold of ${sum} on ${label(booking)}, so we're asking your bank. You don't have to do anything yet.`;
+  if (booking.hold_state === 'placed') return `${sum} is held on ${label(booking)}. Nothing is charged before the work is done. You don't have to do anything.`;
+  return `We'll hold ${sum} on ${label(booking)} ${holdFrom(day).replace(/,$/, '')}. You don't have to do anything.`;
 }
 
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
