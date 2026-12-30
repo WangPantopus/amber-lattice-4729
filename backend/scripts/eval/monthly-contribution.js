@@ -48,6 +48,13 @@
  * For a completed need with an equivalent same-role manual comparison, supply both
  * operatorMinutes and manualMinutes. Never add the comparison as a second completion.
  * Only attributed calls enter path totals. The company rate includes unassigned calls too.
+ * For a fixed expense review use {fixedCostReview: {months, fixed, threshold, downside}}.
+ * Supply three consecutive closed statements, oldest first, with month (YYYY-MM),
+ * closed: true and the same fixed expense assumption, including founder compensation.
+ * Include every cost category, even a reconciled zero, and a plan ledger for any bills.
+ * downside is an optional positive reduction in contribution for a slow month. It
+ * includes any extra costs and is applied to the weakest month at full fixed expense.
+ * This is evidence for human review only. It cannot change a budget.
  * For a forecast instead use {projection: {baseline, payers, fixed, budget, additions: [{id, units, net}]}}.
  * Additions are mutually exclusive net changes from Core after churn. An upgrade earns the difference.
  */
@@ -358,6 +365,39 @@ function monthly(statement) {
   };
 }
 
+// A forecast cannot stand in for one of the three observed statements. Recompute
+// the totals from each ledger, and leave the comparison unknown on incomplete costs.
+function fixedCostReview({ months, fixed, threshold, downside }) {
+  check(Array.isArray(months) && months.length === 3, 'Expected three closed months');
+  amount(fixed);
+  amount(threshold);
+  if (downside != null) check(amount(downside) > 0, 'Expected a positive slow-month reduction');
+  const current = new Date().toISOString().slice(0, 7);
+  let previous;
+  const observed = months.map(statement => {
+    const { month, planReview } = statement;
+    check(statement.closed === true && !statement.projection && !statement.modeled
+      && /^\d{4}-(0[1-9]|1[0-2])$/.test(key(month)) && month < current, 'Expected a closed statement');
+    const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5));
+    check(previous == null || index === previous + 1, 'Months must be consecutive');
+    previous = index;
+    check(statement.fixed === fixed, 'Inconsistent fixed expense');
+    check(planReview ? planReview.month === month : statement.locations.length === 0, 'Missing matching plan ledger');
+    const report = monthly(statement);
+    const missing = CATEGORIES.filter(kind => !statement.costs.some(row => row.kind === kind));
+    const unknownCosts = [...new Set([...report.unknownCosts, ...missing])];
+    return { month, payingHouseholds: report.payingHouseholds, completed: report.completed,
+      contribution: unknownCosts.length ? null : report.contribution, unknownCosts };
+  });
+  const complete = observed.every(row => row.contribution !== null);
+  const weakest = complete ? Math.min(...observed.map(row => row.contribution)) : null;
+  const slowMonthResult = weakest === null || downside == null ? null : weakest - downside - fixed;
+  check(slowMonthResult === null || Number.isSafeInteger(slowMonthResult), 'Invalid slow-month result');
+  return { observed, fixed, threshold, downside: downside ?? null,
+    aboveThresholdAllThree: complete ? weakest > threshold : null,
+    slowMonthResult, founderReviewRequired: true };
+}
+
 // Compare hypotheses separately from the actual statement. Baseline and unit amounts
 // are already net of their own variable costs. The additional budget includes acquisition.
 // Half volume still incurs that entire budget. No subscription revenue from households.
@@ -372,7 +412,9 @@ function projection({ baseline, payers, fixed, budget, additions }) {
 if (require.main === module) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
-    const report = input.projection ? projection(input.projection) : monthly(input);
+    check(!(input.fixedCostReview && input.projection), 'Separate observed months from the projection');
+    const report = input.fixedCostReview ? fixedCostReview(input.fixedCostReview)
+      : input.projection ? projection(input.projection) : monthly(input);
     console.log(JSON.stringify(report, null, 2));
   } catch (error) {
     // Never include supplied data or parser excerpts in errors.
@@ -381,4 +423,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { monthly, payoutComparison, projection };
+module.exports = { monthly, payoutComparison, projection, fixedCostReview };
