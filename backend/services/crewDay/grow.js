@@ -5,7 +5,7 @@
  * homes nearby want this work, what one more home would leave, and what the crew can do about it by hand.
  *
  *  - It only reads. Every step is a tap on the page that has it, nothing is sent and nobody is enrolled.
- *  - Interest is counted by address and said as 2+, 5+ or 10+ homes. One home alone is never said, nor who, which street or which house.
+ *  - Interest is counted by address, only homes that fit the day (./fits.js), and said as 2+, 5+ or 10+ homes. One home alone is never said, nor who, which street or which house.
  *  - What one more home would leave is an estimate for whoever sees money at the crew. From three finished days of the same work on it goes
  *    by what those really took, failed and gave back; whatever isn't known is named in `assumes` and never counted as zero in silence.
  *  - Nothing Pantopus reckons for itself is in it.
@@ -97,9 +97,9 @@ async function oneMore(day, rows, knows) {
 
 // ── Homes that want this work ──────────────────────────────────
 
-/** How many homes in this day's area said they want this work in its month, by address, without those on the day. */
-async function wanting(day, rows) {
-  if (day.service === 'other') return 0;
+/** How many homes near this day want its work and fit it (./fits.js): { homes, text }. `room`: how many more it can take. */
+async function wanting(day, room) {
+  if (day.service === 'other') return { homes: 0, text: null };
   const pad = { lat: day.radius_m / 111000, lng: day.radius_m / (111000 * Math.max(0.2, Math.cos((day.center_latitude * Math.PI) / 180))) };
   // A request's own home may lie in the area while its neighbors' don't, and the other way round.
   const near = interest.NEAR_M / 111000;
@@ -114,10 +114,7 @@ async function wanting(day, rows) {
     if (r.created_by && !await blockService.isBlocked(r.created_by, crew)) requests.push(r); // eslint-disable-line no-await-in-loop -- those near one street
   }
   const [joined, keys] = await Promise.all([interest.rowsOf(requests.map((r) => r.id)), interest.keysOf(requests)]);
-  const own = requests.filter((r) => rules.inArea(day, { latitude: r.center_latitude, longitude: r.center_longitude }) && interest.wants(r.request_months, day.service_date)).map((r) => keys.get(String(r.id)));
-  const others = requests.flatMap((r) => joined.get(String(r.id)) || []).filter((row) => interest.suits(row, day)).map((row) => row.address_key);
-  const here = new Set(rows.filter((b) => !rules.ENDED.includes(b.status)).map((b) => b.address_key));
-  return new Set([...own, ...others].filter((key) => key && !here.has(key))).size;
+  return require('./fits').count(day, { requests, rows: joined, keys, room });
 }
 
 // ── A day ──────────────────────────────────────────────────────
@@ -131,8 +128,7 @@ async function dayOf(day, rows, reader, learnedOf) {
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
   const quietly = (what, promise, otherwise) => promise.catch((err) => { logger.warn('crewDay.grow_unread', { crewDayId: day.id, what, error: err.message }); return otherwise; });
-  const [homes, invitable, knows] = await Promise.all([quietly('interest', wanting(day, rows), 0), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
-  const said = interest.bandText(homes);
+  const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, day.minutes_per_home)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
   const canAdd = Boolean(reader.canEdit && waiting && !places && enough && day.capacity < rules.CAPACITY.max);
   // On a full day free minutes only say something to who could add a place.
   const time = day.minutes_per_home && (places || canAdd);
@@ -140,7 +136,7 @@ async function dayOf(day, rows, reader, learnedOf) {
     id: day.id, title: day.title, date: day.service_date, date_text: card.date_text, window_text: card.window_text, state: card.state,
     places_left: places, places_text: places ? `${places} ${places === 1 ? 'place' : 'places'} left` : 'Full', free_minutes: time ? free : null, free_text: time ? `${free} minutes free` : null,
     fits, fits_text: !places ? 'This day is full.' : enough === false ? 'No more homes fit in the time that is free.' : enough ? 'One more home fits.' : null,
-    waiting, interest_text: said ? `${said} nearby said they want this work` : null,
+    waiting, interest_text: wanted.text ? `${wanted.text} nearby want this work and fit this day` : null,
     one_more: reader.seesMoney && fits ? await oneMore(day, rows, knows) : null,
     // What helps most comes first. Past customers are invited only while a home still fits.
     actions: [
