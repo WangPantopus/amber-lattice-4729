@@ -37,6 +37,11 @@ enum CrewDayStopEndpoints {
         Endpoint(method: .post, path: home(id, "stop"), body: body)
     }
 
+    /// `POST /homes/:id/resume`. Danger, damage and a wrong home wait for Pantopus support first.
+    static func resume(home id: String) -> Endpoint {
+        step(id, "resume")
+    }
+
     /// `POST /homes/:id/existing-damage`.
     static func existingDamage(home id: String, note: String, photoPaths: [String]) -> Endpoint {
         Endpoint(method: .post, path: home(id, "existing-damage"), body: Damage(note: note, photoPaths: photoPaths))
