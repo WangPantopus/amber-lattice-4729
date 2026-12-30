@@ -10,6 +10,9 @@ export type BatchTimes = Pick<BatchInput, 'pickup_day' | 'pickup_from' | 'pickup
 export const canBeBatch = (item: CatalogItem) => item.status !== 'archived' && ORDERED_KINDS.has(item.kind) && !item.external_provider
   && (item.price_cents ?? 0) >= 50 && item.price_max_cents == null;
 
+/** How far ahead a pickup day can be (the server's rule). */
+export const MOST_DAYS_AHEAD = 14;
+
 /** An instant as a day and a time in `zone`. */
 export function clockAt(instant: string | number, zone: string): { day: string; time: string } {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -21,6 +24,15 @@ export function clockAt(instant: string | number, zone: string): { day: string; 
 export function dayPlus(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
+}
+
+/** Days from one day to another. */
+const daysTo = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** The same times on another pickup day: the last day to order moves along, and is never a day that is over. */
+export function onDay(times: BatchTimes, day: string, today: string): BatchTimes {
+  const last = dayPlus(times.order_until_day, daysTo(times.pickup_day, day));
+  return { ...times, pickup_day: day, order_until_day: last < today ? today : last };
 }
 
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
