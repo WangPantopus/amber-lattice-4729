@@ -9,7 +9,7 @@
 const { DateTime } = require('luxon');
 const { isUuid, isIsoTime } = require('../../utils/pagingValues');
 const { SERVICE_KEYS } = require('../crewDay/rules');
-const { repricedShare } = require('./refunds');
+const { visitShare } = require('./refunds');
 
 const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
 const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && DateTime.fromISO(s, { zone: 'UTC' }).isValid;
@@ -106,19 +106,17 @@ function remainingVisit(quote, remainingCents, { captured, processingCents } = {
   const taxCents = tax(remainingCents, terms.tax_rate_bp);
   const total = remainingCents + taxCents;
   const card = captured ? processingCents : total ? require('../../stripe/stripeService').estimateCardFeeCents(total) : 0;
-  const withheldTaxCents = terms.tax_collected_by === 'pantopus' ? taxCents : 0;
   const released = terms.total_cents - total;
-  const share = repricedShare({
-    amount_total: captured || !total ? terms.total_cents : total,
-    refunded_amount: captured || !total ? released : 0,
-    fee_pct: quote.feePct,
-    metadata: { tax_cents: taxCents, card_fee_cents: card, card_fee_by: quote.cardFeeBorneBy },
+  const share = visitShare({
+    total: terms.total_cents, remaining: total, pretax: terms.pretax_cents, taxCents: terms.tax_cents,
+    rate: terms.tax_rate_bp, collector: terms.tax_collected_by, feePct: quote.feePct,
+    card, cardBy: quote.cardFeeBorneBy,
   });
-  if (share.toPayeeCents < withheldTaxCents) return null;
+  if (!share) return null;
   return {
-    chargeCents: total, taxCents, withheldTaxCents, wholeCardFeeCents: card,
+    chargeCents: total, taxCents, withheldTaxCents: share.withheldTaxCents, wholeCardFeeCents: card,
     businessCardFeeCents: share.businessCardFeeCents, platformFeeCents: share.platformFeeCents,
-    amountToPayeeCents: share.toPayeeCents - withheldTaxCents,
+    amountToPayeeCents: share.toPayeeCents,
     retainedCents: share.platformFeeCents - card + share.businessCardFeeCents,
     taxReductionCents: terms.tax_cents - taxCents, reductionCents: released,
   };

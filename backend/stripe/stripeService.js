@@ -1006,6 +1006,9 @@ class StripeService {
     const whole = payment.metadata?.card_fee_by === 'business';
     const tipShare = !whole && payment.metadata?.tip_card_fee_by === 'business' && (payment.tip_cents || 0) > 0;
     if ((!whole && !tipShare) || payment.metadata?.card_fee_reported_at) return payment;
+    // A destination-priced visit needs its own verified settlement. The
+    // ordinary estimate below would put withheld tax back into the payout.
+    if (payment.metadata?.crew_day_booking_id && require('../services/businessMoney/refunds').hasVisitTerms(payment.metadata)) return null;
     if (!payment.stripe_charge_id) return null;
     const charge = await stripe.charges.retrieve(payment.stripe_charge_id, { expand: ['balance_transaction'] });
     const reported = charge?.balance_transaction?.fee;

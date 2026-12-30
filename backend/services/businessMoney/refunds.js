@@ -65,6 +65,34 @@ function businessOf(payment) {
   return payment.metadata?.business_user_id || payment.payee_id;
 }
 
+function hasVisitTerms(terms) {
+  return Boolean(terms?.crew_day_booking_id && ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some(key => Object.hasOwn(terms, key)));
+}
+
+// A separately determined visit retains its original processing cost after
+// capture. Rebuild the remaining service from the cumulative inclusive amount,
+// then verify the cent is representable at the accepted rate. A refund need
+// not be a representable combination of service and tax.
+function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePct, card, cardBy }) {
+  const cents = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
+  const tax = n => Math.floor((n * rate + 5000) / 10000);
+  if (![total, remaining, pretax, taxCents, card].every(cents) || !total || remaining > total
+    || !Number.isInteger(rate) || rate < 0 || rate > 10000
+    || !['crew', 'pantopus'].includes(collector) || !['business', 'pantopus'].includes(cardBy)
+    || !Number.isFinite(feePct) || feePct < 0 || feePct > 100
+    || pretax + taxCents !== total || tax(pretax) !== taxCents) return null;
+  const saleEndCents = Math.round((remaining * 10000) / (10000 + rate));
+  const taxEndCents = tax(saleEndCents);
+  if (saleEndCents + taxEndCents !== remaining) return null;
+  const withheldTaxCents = collector === 'pantopus' ? taxEndCents : 0;
+  const platformFeeCents = Math.floor((saleEndCents * Math.round(feePct * 100)) / 10000);
+  const businessCardFeeCents = cardBy === 'business' && remaining > 0 ? card : 0;
+  const toPayeeCents = remaining - platformFeeCents - businessCardFeeCents - withheldTaxCents;
+  // Do not pay the processing cost out of tax, invent a debt or collect again.
+  if (saleEndCents < platformFeeCents + businessCardFeeCents) return null;
+  return { paidEndCents: remaining, saleEndCents, taxEndCents, withheldTaxCents, platformFeeCents, businessCardFeeCents, toPayeeCents };
+}
+
 /**
  * The business's share of a payment refunded in part, re-priced on what the customer paid in the end (spec 3C,
  * contract 10.4). Pure. The tip and the pass-through tax stay whole (a part never takes them back), so the sale left is
@@ -76,6 +104,20 @@ function businessOf(payment) {
 function repricedShare(payment) {
   const charged = payment.amount_total;
   const paidEnd = charged - (payment.refunded_amount || 0);
+  const terms = payment.metadata;
+  // Existing days without a destination decision keep the historical split.
+  if (hasVisitTerms(terms)) {
+    const priced = visitShare({
+      total: charged, remaining: paidEnd, pretax: terms.pretax_cents, taxCents: terms.tax_cents,
+      rate: terms.tax_rate_bp, collector: terms.tax_collected_by, feePct: payment.fee_pct,
+      card: terms.card_fee_cents, cardBy: terms.card_fee_by,
+    });
+    if (!priced || !Number.isSafeInteger(payment.refunded_amount) || payment.tip_cents || payment.sold_type !== 'invoice'
+      || !terms.card_fee_reported_at || terms.card_fee_source !== 'reported') {
+      throw new Error('The visit needs a verified tax and card settlement');
+    }
+    return priced;
+  }
   const tip = Math.min(payment.tip_cents || 0, paidEnd);
   const tax = Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
   const saleEnd = paidEnd - tip - tax;
@@ -124,6 +166,9 @@ async function repriceAfterPartialRefund(paymentId) {
     metadata: {
       ...(payment.metadata || {}),
       repriced_refunded_amount: payment.refunded_amount,
+      ...(priced.taxEndCents == null ? {} : {
+        repriced_tax_cents: priced.taxEndCents, repriced_withheld_tax_cents: priced.withheldTaxCents,
+      }),
       business_card_fee_cents: priced.businessCardFeeCents,
       original_platform_fee_cents: payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee,
       original_to_payee_cents: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
@@ -564,6 +609,7 @@ async function assertRefundable(paymentId, clientRequestId) {
 }
 
 module.exports = {
+  hasVisitTerms, visitShare,
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
   packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, requestIdFor, uuidFrom,
 };
