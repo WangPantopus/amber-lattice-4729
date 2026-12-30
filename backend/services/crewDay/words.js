@@ -25,6 +25,8 @@ const visitText = (b, long = true) => `${rules.formatDay(b.service_date, { long 
 const ENDED_WORDS = {
   household: 'You left this Crew Day.',
   new_dates_declined: 'The new dates didn\'t work, so your visit was cancelled.',
+  day_off: 'That day couldn\'t take place, and you ended your visit. You pay nothing.',
+  no_day_offered: 'That day couldn\'t take place, and no other day came up in time, so your visit ended. You pay nothing.',
   no_new_date: 'No new date was picked in time, so your visit was cancelled.',
   quote_expired: 'The price wasn\'t accepted in time, so your request closed.',
   walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
@@ -338,7 +340,7 @@ function crewDay(day, rows) {
     : state('cancelled', 'Cancelled', 'neutral', 'This day was called off', `${day.cancelled_by === 'operator' && day.cancel_reason ? `${day.cancel_reason} ` : ''}${worked(rows) ? 'Homes you had started or finished stay as they were. Nobody else was charged.' : 'Nobody was charged.'}`);
   if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b)).length, 'home')} served.`);
   const without = rows.filter((b) => b.status === 'new_dates' && !b.proposal?.dates?.length).length;
-  if (without) return state('moving', 'Needs another day', 'warn', `${count(without, 'home')} without a day`, 'Offer each of them another day. Nobody pays for the one that can\'t take place.');
+  if (without) return state('moving', 'Needs another day', 'warn', `${count(without, 'home')} without a day`, `Offer ${without === 1 ? 'it' : 'each of them'} another day. Nobody pays for the one that can\'t take place.`);
   if (['open', 'in_progress'].includes(day.status) && pilot.unsure(day, day.service_date) && rows.some((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.started_at)) return state('unsure', 'Not sure yet', 'warn', 'This Saturday isn\'t sure yet', 'You hear by Friday noon. Until then it takes no new homes.');
   if (rows.some((b) => b.status === 'new_dates')) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;

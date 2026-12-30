@@ -49,6 +49,7 @@ const DUTY_TEXT = {
   day: 'A Saturday needs somebody at Pantopus on duty. Save the day as a draft and open it: we hear of it and look for somebody. Or pick another day.',
   open: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. The day stays a draft.',
   opened: 'This Saturday isn\'t sure yet. You hear by Friday noon. Until then it takes no new homes.',
+  off: 'This Saturday can\'t take place, so it takes no new homes.',
   guest: 'This day takes no new reservations right now. You can check your price and ask questions. No card is needed.',
   rain: 'Rain can move a day to a Saturday only once somebody at Pantopus is on duty then. Another day needs nobody.',
   visit: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. Or offer another day.',
@@ -92,7 +93,7 @@ function whyNot(day) {
   const at = { date: day.service_date, window_start: day.window_start, window_end: day.window_end };
   if (!fits(at)) return no('PILOT_HOURS', whenText(day.service_date), isDay(day.service_date) ? 'window_start' : 'service_date');
   if (day.pilot?.rain_date && !fits(day.pilot.rain_date)) return no('PILOT_HOURS', `${whenText(day.pilot.rain_date.date)} A rain date too.`, 'rain_date');
-  if (!dutyStands(day, day.service_date)) return OPENED.includes(day.status) ? no('NEEDS_DUTY', DUTY_TEXT.opened) : no('NEEDS_DUTY', DUTY_TEXT.day, 'service_date');
+  if (!dutyStands(day, day.service_date)) return OPENED.includes(day.status) ? no('NEEDS_DUTY', day.pilot?.duty?.[day.service_date]?.off_at ? DUTY_TEXT.off : DUTY_TEXT.opened) : no('NEEDS_DUTY', DUTY_TEXT.day, 'service_date');
   return null;
 }
 const forHome = (why) => (why.code === 'NEEDS_DUTY' ? DUTY_TEXT.guest : NOT_THIS_CREW);
@@ -111,6 +112,8 @@ function within(paid, reader, day, home = null) {
   if (why) return { open: false, text: reader === 'crew' ? why.message : forHome(why) };
   return home?.address_state && !inState(home.address_state) ? { open: false, text: NOT_THERE } : paid;
 }
+/** Whether a draft may be opened, or only waits for somebody on duty: opening it is how Pantopus hears that a crew wants that Saturday (./duty.js). */
+const mayOpen = (paid, day) => paid.open && [undefined, 'NEEDS_DUTY'].includes(whyNot(day)?.code);
 /** The same before there is a day: only whether this crew takes part. */
 const takesPart = (businessUserId) => setting.crews().has(String(businessUserId || '').toLowerCase());
 const forCrew = (paid, businessUserId) => (!paid.open || takesPart(businessUserId) ? paid : { open: false, text: whyNot({ business_user_id: businessUserId }).message });
@@ -151,4 +154,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, unsure, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, unsure, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };

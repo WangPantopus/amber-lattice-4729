@@ -165,7 +165,7 @@ async function answerDate(bookingId, who, body = {}) {
   if (Date.now() >= Date.parse(proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', 'The time to pick a new date has passed. Nothing was charged.');
   const answer = { proposal_id: proposal.id, date: body.choice, answered_at: nowIso() };
   if (body.choice === 'cancel') {
-    const left = await bookings().end(day, booking, { by: 'household', reason: 'new_dates_declined', actorUserId: who.userId, fields: { new_date_choice: answer },
+    const left = await bookings().end(day, booking, { by: 'household', reason: proposal.dates.length ? 'new_dates_declined' : 'day_off', actorUserId: who.userId, fields: { new_date_choice: answer },
       guard: (q) => q.eq('proposal->>id', proposal.id) });
     await notices.dateAnswered(day, left).catch(() => {});
     return left;
