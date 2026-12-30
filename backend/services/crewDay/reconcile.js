@@ -11,11 +11,14 @@
  *  - `unexplained`: everything else, from one cent on.
  *  - `uncompared`: one side of the comparison isn't there or can't be read, most of all our own. It counts like one that nobody can explain, whole.
  *
- * Two rules for what a crew gets, by who collects the sales tax. `pantopus`: the tax is on what the home pays in the end, the commission on
- * that price before tax, and the card's fee stays the first charge's. `crew`, and every payment of before that says nothing: as it was agreed until
- * now (businessMoney/refunds.repricedShare and the database's settle_payment_refund_wallet). They are written here a second time on
- * purpose: a check that asks the code it checks finds nothing. From the day on that the founder saw the tax proven (`tax_from`), whoever says yes to a price is charged by a payment that says who
- * collects: one that says nothing can't be compared.
+ * Three rules for what a crew gets, by what the payment itself says of the sales tax:
+ *  - `pantopus` collects: the tax is on what the home pays in the end and is withheld, the commission is on that price before tax, and the card's fee stays
+ *    the first charge's.
+ *  - `crew` collects, and the payment says so: the same, but the tax is part of what the crew gets.
+ *  - it says nothing, as every payment of before: as it was agreed until now. The tax stays whole and the card's fee shrinks with what was paid
+ *    (businessMoney/refunds.repricedShare and the database's settle_payment_refund_wallet).
+ * They are written here a second time on purpose: a check that asks the code it checks finds nothing. From the day on that the founder saw the tax proven
+ * (`tax_from`), whoever says yes to a price is charged by a payment that says who collects: one that says nothing can't be compared.
  */
 
 const HOUR = 60 * 60 * 1000;
@@ -44,37 +47,53 @@ function splitTax(left, { base, tax, rate_bp: rate }) {
   return { base: exact ?? near, tax: left - (exact ?? near) };
 }
 
-/** What was agreed for one charge: { total, base, tax, collector, pct, card, card_by, tip }. */
+/**
+ * When the home said yes to what this payment is for, in milliseconds. Extra work is a yes of its own: a payment of its own counts from there, and so does the
+ * visit's own payment once such work is in it. A price that went down later is no new yes. Without one on record the day of the payment decides.
+ */
+function saidYes({ payment, booking }) {
+  const { extra } = booking || {};
+  const approved = extra?.status === 'approved' ? at(extra.answered_at) : null;
+  const holds = extra?.holds || [];
+  const own = holds.find((h) => h.invoice_id && h.invoice_id === payment.metadata?.invoice_id);
+  // The visit keeps the answer of the newest extra only. For an older one it is when its card was asked.
+  if (own) return (own.id === extra.id ? approved : null) ?? at(payment.created_at) ?? at(payment.captured_at);
+  const first = at(booking?.quote_accepted_at) ?? at(payment.captured_at);
+  return approved !== null && !holds.some((h) => h.id === extra.id) ? Math.max(first ?? approved, approved) : first;
+}
+
+/** What was agreed for one charge: { total, base, tax, collector (null when the payment says nothing), pct, card, card_by, tip }. */
 function termsOf({ payment, invoice }) {
   const meta = payment.metadata || {};
   const tip = payment.tip_cents || 0;
   const total = invoice ? invoice.total_cents + tip : payment.amount_total;
   const tax = invoice ? invoice.tax_cents || 0 : Number(meta.tax_cents) || 0;
-  return { total, tip, tax, base: total - tax - tip, rate_bp: Number(meta.tax_rate_bp) || null, collector: meta.tax_collected_by ?? 'crew', pct: payment.fee_pct ?? null, card: Number(meta.card_fee_cents ?? payment.amount_processing_fee) || 0, card_by: meta.card_fee_by === 'business' ? 'crew' : 'pantopus',
+  return { total, tip, tax, base: total - tax - tip, rate_bp: Number(meta.tax_rate_bp) || null, collector: meta.tax_collected_by ?? null, pct: payment.fee_pct ?? null, card: Number(meta.card_fee_cents ?? payment.amount_processing_fee) || 0, card_by: meta.card_fee_by === 'business' ? 'crew' : 'pantopus',
     // Where Pantopus bears the fee, a tip still bears its own part of it.
     tip_card: meta.card_fee_by !== 'business' && meta.tip_card_fee_by === 'business' && tip > 0 };
 }
 
-/** How `terms` divide once `back` of it went back: { left, tax, commission, card, crew }. `tax` and `card` are what is taken off the crew's part. */
+/** How `terms` divide once `back` of it went back: { left, tax, tax_all, commission, card, crew }. `tax` and `card` are what is taken off the crew's part, `tax_all` is the tax in it. */
 function share(terms, back = 0) {
   const left = terms.total - back;
-  if (left <= 0) return { left: 0, tax: 0, commission: 0, card: 0, crew: 0 };
-  if (terms.collector === 'pantopus') {
+  if (left <= 0) return { left: 0, tax: 0, tax_all: 0, commission: 0, card: 0, crew: 0 };
+  if (terms.collector) {
     const now = splitTax(left - Math.min(terms.tip, left), terms);
     const commission = percent(now.base, terms.pct);
     const card = terms.card_by === 'crew' ? Math.min(terms.card, now.base + terms.tip - commission) : 0;
-    return { left, tax: now.tax, commission, card, crew: left - now.tax - commission - card };
+    const withheld = terms.collector === 'pantopus' ? now.tax : 0;
+    return { left, tax: withheld, tax_all: now.tax, commission, card, crew: left - withheld - commission - card };
   }
   const tip = Math.min(terms.tip, left);
   const commission = percent(left - tip - Math.min(terms.tax, left - tip), terms.pct);
   const card = terms.card_by === 'crew' ? Math.round((terms.card * left) / terms.total) : terms.tip_card ? Math.round((terms.card * tip) / terms.total) : 0;
-  return { left, tax: 0, commission, card, crew: left - commission - card };
+  return { left, tax: 0, tax_all: Math.min(terms.tax, left), commission, card, crew: left - commission - card };
 }
 
 /** What a crew has to give back of a share it was sent, once `back` went back in all. `before`: what had gone back when the share was worked out. */
 function owedBack(terms, credited, back, before) {
   if (back <= before) return 0;
-  if (terms.collector === 'pantopus') return Math.max(0, credited - share(terms, back).crew);
+  if (terms.collector) return Math.max(0, credited - share(terms, back).crew);
   return Math.floor(((back - before) * credited) / (terms.total - before));
 }
 
@@ -232,8 +251,10 @@ function transaction(one) {
   if (invoice && terms.total !== payment.amount_total) find.unexplained('total', payment.amount_total - terms.total, payment.captured_at, `${m(terms.total)} was agreed, and ${m(payment.amount_total)} was taken.`);
   if (invoice && terms.tax !== (Number(meta.tax_cents) || 0) && !meta.repriced_refunded_amount) find.unexplained('tax', terms.tax - (Number(meta.tax_cents) || 0), payment.captured_at, `${m(terms.tax)} of tax was agreed, and the payment has ${m(Number(meta.tax_cents) || 0)}.`);
   // Whoever said yes before that day keeps its terms, and there saying nothing means the crew. Without a yes on record the day of the payment decides.
-  const silent = (meta.tax_collected_by ?? null) === null && Boolean(meta.crew_day_booking_id) && Number.isFinite(one.tax_from) && !((at(booking?.quote_accepted_at) ?? at(payment.captured_at)) < one.tax_from);
-  const unclear = silent || !['crew', 'pantopus'].includes(terms.collector);
+  const silent = terms.collector === null && Boolean(meta.crew_day_booking_id) && Number.isFinite(one.tax_from) && !(saidYes(one) < one.tax_from);
+  // One that says a part of it, such as the rate, isn't one of before that says nothing.
+  const half = terms.collector === null && ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some((key) => Object.hasOwn(meta, key));
+  const unclear = silent || half || !['crew', 'pantopus', null].includes(terms.collector);
   if (unclear) find.uncompared('collector', whole, payment.captured_at, silent ? 'The payment doesn\'t say who collects the tax, and since the tax is Pantopus\'s to collect it has to.' : 'It isn\'t clear who collects the tax.');
   if (invoice && payment.fee_basis && invoice.fee_basis && payment.fee_basis !== invoice.fee_basis) find.unexplained('basis', payment.amount_platform_fee || 1, payment.captured_at, 'The payment has other terms than the ones agreed.');
 
@@ -267,7 +288,7 @@ function transaction(one) {
   const crewNow = repriceWaits ? now.crew : crew.crew;
   return {
     ...ids, collector: terms.collector, card_by: terms.card_by, basis: payment.fee_basis || null, agreed: { ...agreed, total: terms.total, tax_all: terms.tax, card_whole: terms.card },
-    now: { charged: payment.amount_total, back, dispute: taken, beyond: payment.dispute_status === 'lost' ? Number(meta.dispute_excess_cents) || 0 : 0, left: now.left, tax: now.tax, tax_all: terms.collector === 'pantopus' ? now.tax : Math.min(terms.tax, now.left), card: now.card, card_whole: terms.card, crew: crewNow, commission: now.left - now.tax - now.card - crewNow, credited: crew.credited, taken_back: crew.taken_back, crew_owes: crew.owes }, found: find.found,
+    now: { charged: payment.amount_total, back, dispute: taken, beyond: payment.dispute_status === 'lost' ? Number(meta.dispute_excess_cents) || 0 : 0, left: now.left, tax: now.tax, tax_all: now.tax_all, card: now.card, card_whole: terms.card, crew: crewNow, commission: now.left - now.tax - now.card - crewNow, credited: crew.credited, taken_back: crew.taken_back, crew_owes: crew.owes }, found: find.found,
   };
 }
 
@@ -276,7 +297,7 @@ function unreadable({ payment, now }) {
   const ids = { payment_id: payment.id, booking_id: payment.metadata?.crew_day_booking_id || null, day_id: null, business_user_id: payment.payee_id || null };
   const find = finder(ids, now);
   find.uncompared('unreadable', Number(payment.amount_total) || 1, payment.captured_at, 'The record of this payment can\'t be read.');
-  return { ...ids, collector: 'crew', card_by: 'pantopus', basis: null, agreed: null, now: Object.fromEntries(['charged', 'back', 'dispute', 'beyond', 'left', 'tax', 'tax_all', 'card', 'card_whole', 'crew', 'commission', 'credited', 'taken_back', 'crew_owes'].map((key) => [key, 0])), found: find.found };
+  return { ...ids, collector: null, card_by: 'pantopus', basis: null, agreed: null, now: Object.fromEntries(['charged', 'back', 'dispute', 'beyond', 'left', 'tax', 'tax_all', 'card', 'card_whole', 'crew', 'commission', 'credited', 'taken_back', 'crew_owes'].map((key) => [key, 0])), found: find.found };
 }
 const readable = (payment) => ['amount_total', 'amount_platform_fee', 'amount_to_payee'].every((key) => Number.isSafeInteger(payment[key]) && payment[key] >= 0) && payment.amount_total > 0;
 /** The same as `transaction`, and never an error: one record that is broken doesn't hide the others. */
@@ -325,8 +346,8 @@ function unmarked({ booking, payments, now }) {
 
 /**
  * Whether a crew's wallet adds up and what became of what left it. Its wallet and its account also hold what it earns elsewhere in Pantopus,
- * so these are sums of the whole business. `one`: { business_user_id, balance, transactions, payouts, transfers, bank_payouts, now }; the last two are the
- * bank's, left out when nothing was compared.
+ * so these are sums of the whole business. `one`: { business_user_id, balance, transactions, payouts, account_known, open_cents, transfers, bank_payouts, now }; the
+ * last two are the bank's, left out when nothing was compared. `open_cents`: what homes paid it and didn't get back.
  */
 function crew(one) {
   const { transactions = [], payouts = [], transfers, bank_payouts: bankPayouts } = one;
@@ -334,6 +355,8 @@ function crew(one) {
   const signed = (tx) => (tx.direction === 'credit' ? 1 : -1) * Number(tx.amount);
   const shouldBe = sum(transactions, signed);
   if (one.balance !== shouldBe) find.unexplained('wallet', one.balance - shouldBe, newest(transactions.map((tx) => tx.created_at)), `The crew's wallet holds ${m(one.balance)}, and its history adds up to ${m(shouldBe)}.`, { basis: String(one.balance - shouldBe) });
+  // Without its account nobody can ask the bank what was sent there, and it would look as if there were nothing.
+  if (one.account_known === false && (one.open_cents > 0 || transactions.some((tx) => tx.type === 'withdrawal'))) find.uncompared('no_account', one.open_cents, newest(transactions.map((tx) => tx.created_at)), 'The crew\'s payout account isn\'t known, so what was sent there can\'t be compared.');
   const givenBack = new Map(transactions.filter((tx) => tx.type === 'withdrawal_reversal').map((tx) => [tx.metadata?.original_tx_id, tx]));
   const sends = transactions.filter((tx) => tx.type === 'withdrawal');
   const byTx = transfers && new Map(transfers.map((t) => [t.wallet_tx_id, t]));

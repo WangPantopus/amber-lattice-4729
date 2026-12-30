@@ -99,6 +99,9 @@ async function ours() {
   return { payments, uncaptured, unpaid: visitInvoices.filter((i) => i.status === 'paid' && !i.payment_id && paidFor.has(i.crew_day_booking_id)), homes: [...paidHomes, ...others].map((b) => ({ ...b, proposal: { case: b.case }, business_user_id: b.day?.business_user_id || null })), invoices, requests, receipts, refunds, recoveries, wallets, accounts, transactions: walletRows.flat(), payouts: payouts.flat() };
 }
 
+/** A payout account the bank can be asked about. A crew without one is said by itself (`no_account`), before and whatever the bank answers. */
+const isAccount = (one) => /^acct_[A-Za-z0-9]+$/.test(String(one.stripe_account_id || ''));
+
 /** When the tax became Pantopus's to collect, in milliseconds: the day the founder saw it proven, CREW_DAY_PRODUCT=tax:2027-01-05,… Null without one, or before it. */
 function taxFrom(env = process.env, now = Date.now()) {
   const date = String(env.CREW_DAY_PRODUCT || '').split(',').map((one) => /^\s*tax\s*:\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(one)?.[1]).find(Boolean);
@@ -113,7 +116,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now)) {
   const homeOf = new Map(mine.homes.map((b) => [String(b.id), b]));
   const recoveryOf = new Map(mine.recoveries.map((r) => [String(r.payment_id), r]));
   const balanceOf = new Map(mine.wallets.map((w) => [String(w.user_id), Number(w.balance)]));
-  const accountOf = new Map(mine.accounts.map((a) => [String(a.user_id), a.stripe_account_id]));
+  const accountOf = new Map(mine.accounts.filter(isAccount).map((a) => [String(a.user_id), a.stripe_account_id]));
   const byIntent = new Map((bank?.charges || []).map((c) => [c.intent_id, c]));
   const txOfPayment = groupBy(mine.transactions.filter((tx) => tx.payment_id), (tx) => tx.payment_id);
   const payees = [...new Set(mine.payments.map((p) => String(p.payee_id)))];
@@ -141,8 +144,9 @@ function compare(mine, bank, now, from = taxFrom(process.env, now)) {
     const of = (rows) => payments.flatMap((p) => rows.get(String(p.id)) || []);
     return [...reconcile.visit({ booking, payments, requests: of(requests), receipts: of(receipts), now }), ...reconcile.unmarked({ booking, payments, now })];
   });
-  const crews = payees.map((id) => reconcile.crew({ business_user_id: id, balance: balanceOf.get(id) || 0, transactions: wallets.get(id).rows, payouts: payouts.get(id) || [], now,
-    ...(bank ? { transfers: bank.transfers.filter((t) => t.account_id === accountOf.get(id)), bank_payouts: bank.payouts.filter((p) => p.account_id === accountOf.get(id)) } : {}) }));
+  const openOf = mine.payments.reduce((map, p) => map.set(String(p.payee_id), (map.get(String(p.payee_id)) || 0) + p.amount_total - (p.refunded_amount || 0)), new Map());
+  const crews = payees.map((id) => reconcile.crew({ business_user_id: id, balance: balanceOf.get(id) || 0, transactions: wallets.get(id).rows, payouts: payouts.get(id) || [], account_known: accountOf.has(id), open_cents: openOf.get(id) || 0, now,
+    ...(bank && accountOf.has(id) ? { transfers: bank.transfers.filter((t) => t.account_id === accountOf.get(id)), bank_payouts: bank.payouts.filter((p) => p.account_id === accountOf.get(id)) } : {}) }));
   const ourIntents = new Set(mine.payments.map((p) => p.stripe_payment_intent_id));
   const others = new Map([...(mine.elsewhere || []).map((p) => [p.stripe_payment_intent_id, { known: 'elsewhere', payment_id: p.id }]), ...mine.uncaptured.map((p) => [p.stripe_payment_intent_id, { known: 'uncaptured', payment_id: p.id }])]);
   const unknown = (bank?.charges || []).filter((c) => c.captured > 0 && !ourIntents.has(c.intent_id)).map((c) => ({ ...c, known: null, ...others.get(c.intent_id) }));
@@ -153,7 +157,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now)) {
 async function askBank(bank, mine) {
   if (typeof bank !== 'function') return { state: 'not_connected', data: null };
   try {
-    const data = await bank({ payments: [...mine.payments, ...mine.uncaptured].map((p) => ({ payment_id: p.id, intent_id: p.stripe_payment_intent_id, charge_id: p.stripe_charge_id })), withdrawals: mine.transactions.filter((tx) => tx.type === 'withdrawal').map((tx) => ({ wallet_tx_id: tx.id, transfer_id: tx.stripe_transfer_id })), accounts: mine.accounts.map((a) => a.stripe_account_id),
+    const data = await bank({ payments: [...mine.payments, ...mine.uncaptured].map((p) => ({ payment_id: p.id, intent_id: p.stripe_payment_intent_id, charge_id: p.stripe_charge_id })), withdrawals: mine.transactions.filter((tx) => tx.type === 'withdrawal').map((tx) => ({ wallet_tx_id: tx.id, transfer_id: tx.stripe_transfer_id })), accounts: mine.accounts.filter(isAccount).map((a) => a.stripe_account_id),
       // Far enough back for what left a wallet without a transfer's number, too: that can only be found by looking.
       since: [...mine.payments.map((p) => p.captured_at), ...mine.transactions.filter((tx) => tx.type === 'withdrawal' && !tx.stripe_transfer_id).map((tx) => tx.created_at)].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null });
     if (![data?.charges, data?.transfers, data?.payouts].every(Array.isArray)) throw new Error('its answer is incomplete');
@@ -213,7 +217,7 @@ function summary({ charges, sums, waits, known, unexplained, uncompared, settled
   const without = new Set(uncompared.map((one) => one.payment_id).filter(Boolean));
   const ours = new Set(charges.map((one) => one.payment_id));
   // Those that we have, and those that somebody else says there are.
-  const all = charges.length + new Set(uncompared.filter((one) => !ours.has(one.payment_id) && one.what !== 'invoice_without_payment').map((one) => one.key)).size;
+  const all = charges.length + new Set(uncompared.filter((one) => !ours.has(one.payment_id) && !['invoice_without_payment', 'no_account'].includes(one.what)).map((one) => one.key)).size;
   const compared = charges.filter((one) => !without.has(one.payment_id)).length;
   return { charges_compared: compared, charges_known_of: all,
     text: `${compared === all ? count(all, 'charge') : `${compared} of ${count(all, 'charge')} compared`}, ${m(sums.charged)}. ${unexplained.length ? `${count(unexplained.length, 'difference')} nobody can explain.` : 'Nothing unexplained.'} ${uncompared.length ? `${uncompared.length} couldn't be compared at all.` : ''} ${settled.length ? `${settled.length} settled by two people.` : ''} ${waits.length ? `${waits.length} still on the way${late ? `, ${late} later than usual` : ''}.` : ''} ${outside ? `${count(outside, 'charge')} with a refund made at Stripe itself, and no reason written down.` : ''}`.replace(/ +/g, ' ').trim() };
@@ -277,9 +281,10 @@ async function pauseNow(now, opened = null) {
   for (const one of open) { const key = one.payment_id || one.key; most.set(key, Math.max(most.get(key) || 0, one.cents)); }
   const cents = [...most.values()].reduce((total, one) => total + one, 0);
   const [alone, off] = [open.filter((one) => one.state === 'uncompared'), open.filter((one) => one.state !== 'uncompared')];
+  const crews = alone.filter((one) => one.what === 'no_account').length;
   const missing = notWhole(last, now);
   const reasons = [
-    alone.length ? { key: 'uncompared', text: `${count(alone.length, 'charge')} couldn't be compared at all.` } : null,
+    alone.length ? { key: 'uncompared', text: [alone.length > crews ? `${count(alone.length - crews, 'charge')} couldn't be compared at all.` : null, crews ? `The payout account of ${count(crews, 'crew')} isn't known.` : null].filter(Boolean).join(' ') } : null,
     off.length ? { key: 'difference', text: `${count(off.length, 'difference')} in the money that nobody can explain.` } : null,
     missing ? { key: 'not_checked', text: missing } : null].filter(Boolean);
   const onVisits = new Set(open.filter((one) => !one.payment_id).map((one) => one.booking_id));
