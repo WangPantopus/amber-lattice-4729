@@ -18,6 +18,8 @@ final class CrewDayResultsModel {
     /// "Estimates turn into real amounts when payments settle."
     private(set) var words = ""
     private(set) var hasMore = false
+    /// None from an older server, or where there is nothing settled.
+    private(set) var seasons: CrewDaySeasonsDTO?
     /// The day that was asked for isn't one of this crew's.
     private(set) var isMissing = false
     private(set) var busy: String?
@@ -86,9 +88,18 @@ final class CrewDayResultsModel {
     /// Somebody who may not see money any more: what was open before goes too.
     private func fail(_ error: any Error) {
         let after = CrewDayPhase.after(error, showing: phase)
-        if case .kept = after { costs = nil }
+        if case .kept = after {
+            costs = nil
+            seasons = nil
+        }
         problem = after.value == nil ? nil : CrewDayErrors.message(error)
         phase = after
+    }
+
+    func loadSeasons() async {
+        guard phase.value != nil else { return }
+        let read: CrewDaySeasonsDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.seasons(businessId: businessId))
+        if let read { seasons = read }
     }
 
     func more() async {

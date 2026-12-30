@@ -34,7 +34,10 @@ struct CrewDayResultsView: View {
             }
         }
         // Payments settle meanwhile.
-        .readsAgain(every: .seconds(60)) { await model.load() }
+        .readsAgain(every: .seconds(60)) {
+            await model.load()
+            await model.loadSeasons()
+        }
         .crewDayToast($model.toast)
         .sheet(item: $model.costs) { day in
             CrewDayCostsSheet(day: day, model: model).environment(\.mainButtonKind, .business)
@@ -54,6 +57,7 @@ struct CrewDayResultsView: View {
         if let day = model.shown {
             CrewDayResultCard(day: day).crewDaySection(.leading, 1)
             made(of: day).crewDaySection(.leading, 2)
+            if day.saysItsWorth { CrewDayWorth(day: day).crewDaySection(.leading, 2) }
         } else {
             CrewDayStateCard(
                 tone: "neutral",
@@ -63,6 +67,7 @@ struct CrewDayResultsView: View {
             .crewDaySection(.leading, 1)
         }
         if model.days.count > 1 { others.crewDaySection(.trailing, 3) }
+        if let seasons = model.seasons, !seasons.seasons.isEmpty { CrewDaySeasons(now: seasons).crewDaySection(.trailing, 5) }
         if model.hasMore {
             GhostButton(title: "Earlier days", isLoading: model.busy == "more", isEnabled: model.busy == nil) { await model.more() }
                 .accessibilityIdentifier("crewDay.results.more")
