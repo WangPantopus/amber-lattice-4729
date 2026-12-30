@@ -380,7 +380,7 @@ class StorefrontCheckoutViewModel
         fun pickUpAt(place: StorefrontPlace) {
             if (place.id == _ui.value.place?.id) return
             _ui.update { it.copy(notice = null) }
-            change { it.copy(locationId = place.id, seenCents = null) }
+            change { it.copy(locationId = place.id, seenCents = null, priceMove = null) }
         }
 
         /** Another location has its own hours, so its windows are read and one is chosen again. */

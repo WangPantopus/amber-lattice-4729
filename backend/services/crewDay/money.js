@@ -148,8 +148,8 @@ async function summary(day, rows, known = null) {
     out.commission_cents += share.fee_cents - share.card_fee_cents;
     out.projected_net_cents += share.net_cents;
     const line = out.rates.find((one) => one.basis === share.basis && one.fee_pct === share.fee_pct);
-    if (line) for (const [key, cents] of [['homes', 1], ['customer_total_cents', share.pays_cents], ['fee_cents', share.fee_cents], ['net_cents', share.net_cents]]) line[key] += cents;
-    else out.rates.push({ basis: share.basis, fee_pct: share.fee_pct, text: share.text, homes: 1, customer_total_cents: share.pays_cents, fee_cents: share.fee_cents, net_cents: share.net_cents });
+    if (line) for (const [key, cents] of [['homes', 1], ['customer_total_cents', share.pays_cents], ['fee_cents', share.fee_cents], ['commission_cents', share.fee_cents - share.card_fee_cents], ['card_fee_cents', share.card_fee_cents], ['net_cents', share.net_cents]]) line[key] += cents;
+    else out.rates.push({ basis: share.basis, fee_pct: share.fee_pct, text: share.text, homes: 1, customer_total_cents: share.pays_cents, fee_cents: share.fee_cents, commission_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents });
     if (taken) {
       out.collected_cents += sum((payment) => payment.amount_total - (payment.refunded_amount || 0));
       const gone = sum((payment) => (payment.payment_status === 'transferred' || payment.transfer_completed_at ? keptOf(payment, recoveries.get(payment.id)).net : 0));
@@ -216,6 +216,8 @@ async function makeInvoice(day, booking) {
     logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
     throw store.unavailable('invoice', error);
   }
+  // Beside it, for staff: who brought this home. No price waits for it or goes by it.
+  require('./brought').record(day, booking, basis);
   return data;
 }
 
