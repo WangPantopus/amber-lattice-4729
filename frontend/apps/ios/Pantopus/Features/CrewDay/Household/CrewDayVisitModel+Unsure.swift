@@ -103,7 +103,7 @@ extension CrewDayVisitModel {
     }
 
     /// The answer with the visit in it. Its end is certain. The note goes only where the server allows another tap. Else it stays
-    /// on the device until the visit is paid or the server allows one: it is asked again whenever the visit is read (`settleEnded`).
+    /// on the device until the visit is paid or the server allows one: it is asked again whenever the visit is read (`settleQuietly`).
     func ended(_ attempt: CrewDayTryDTO?) {
         // Nothing went out: an older note stays as it was.
         guard let noted else { return }
@@ -152,6 +152,8 @@ extension CrewDayVisitModel {
         if said == nil, case .server(503, _) = error as? APIError, let error { said = CrewDayErrors.message(error) }
         stands(mark, said)
         await readAgain()
+        // Its end is known by now: what became of it stands beside the button that is back.
+        if pending == nil, let came, came.isOf(mark.id) { problem = came.text }
         stepped += 1
     }
 
@@ -163,16 +165,33 @@ extension CrewDayVisitModel {
         if mark.waitsForPage || isPaid || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
 
-    /// A tap that has ended waits for the server to allow another one. Asked once for each read of the visit, without a word:
-    /// nobody has to tap "Check again" for what ended long ago. Without an answer the note stays for the next read.
-    func settleEnded(unless isBusy: () -> Bool = { false }) async {
-        guard let mark = pending, mark.isOver, mark.isNumbered else { return }
+    /// Asks what became of a noted tap, once for each read of the visit and without a word, also where the page offers no payment
+    /// now: else it would come up days later beside the next one. Without an answer the note stays for the next read.
+    func settleQuietly(unless isBusy: () -> Bool = { false }) async {
+        guard let mark = pending, mark.isNumbered else { return }
         let asked = turn
-        let endpoint = CrewDayEndpoints.settle(visit: id, number: mark.id)
-        guard let answer: CrewDayVisitAnswer = try? await APIClient.shared.request(endpoint) else { return }
+        let answer: CrewDayVisitAnswer
+        do {
+            answer = try await APIClient.shared.request(CrewDayEndpoints.settle(visit: id, number: mark.id))
+        } catch {
+            // An older server knows of no numbers: the visit's own page decides.
+            let isLeft = asked == turn && pending == mark && CrewDayErrors.isGone(error)
+            if isLeft, let visit, visit.tries == nil, !mark.isOffered(by: visit) { answered(mark) }
+            return
+        }
         // A step taken meanwhile knows better.
-        guard asked == turn, pending == mark, !isBusy(), let attempt = answer.attempt, attempt.isOf(mark.id), attempt.known else { return }
-        if attempt.again { answered(mark) } else { pendingWords = attempt.text }
+        guard asked == turn, pending == mark, !isBusy(), let attempt = answer.attempt, attempt.isOf(mark.id) else { return }
+        came = attempt
+        if mark.asksBankAgain(attempt, answer.booking) {
+            // The bank may have the approval all the same: "Check again" asks for it.
+            pendingWords = nil
+        } else if !attempt.known {
+            pendingWords = attempt.text
+        } else if attempt.again {
+            answered(mark)
+        } else {
+            isOver(mark, attempt)
+        }
         show(answer.booking)
     }
 
@@ -184,7 +203,7 @@ extension CrewDayVisitModel {
                 : mark.isApproval ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)
             do {
                 let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-                if mark.isApproval, answer.attempt?.outcome == "void", CrewDayUnsure.asks(answer.booking) {
+                if mark.asksBankAgain(answer.attempt, answer.booking) {
                     // The app closed before it asked how the approval went. The bank may have it all the same.
                     show(answer.booking)
                     await checkApproval(mark)
@@ -192,9 +211,9 @@ extension CrewDayVisitModel {
                     settled(mark, answer)
                 }
             } catch {
-                // An older server knows of no numbers: the visit's own page decides.
                 if mark.isNumbered, CrewDayErrors.isGone(error) {
-                    if await readAgain(), let visit, visit.tries == nil, !mark.isOffered(by: visit) { return answered(mark) }
+                    await readAgain()
+                    guard pending?.id == mark.id else { return }
                     pendingWords = "We still don't know. \(mark.please) Check again in a few minutes."
                 } else {
                     toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)

@@ -70,7 +70,7 @@ final class CrewDayVisitModel {
             // A step taken meanwhile knows better.
             if !isWorking, asked == turn {
                 show(answer.booking)
-                await settleEnded { isWorking }
+                await settleQuietly { isWorking }
             }
         } catch is CancellationError {
             return
@@ -281,7 +281,7 @@ final class CrewDayVisitModel {
         let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
         guard let answer else { return false }
         show(answer.booking)
-        await settleEnded()
+        await settleQuietly()
         return true
     }
 

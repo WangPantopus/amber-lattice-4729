@@ -77,6 +77,12 @@ struct CrewDayUnsure: Codable, Equatable {
         }
     }
 
+    /// The app closed before it asked how the bank's approval went, and the visit still asks for the payment: it is asked once
+    /// more, with a new number.
+    func asksBankAgain(_ attempt: CrewDayTryDTO?, _ visit: CrewDayVisitDTO) -> Bool {
+        isApproval && attempt?.outcome == "void" && Self.asks(visit)
+    }
+
     /// Whether anything on it takes money or a card: none of that before this tap's end is known.
     static func asks(_ visit: CrewDayVisitDTO) -> Bool {
         visit.payBeside("pay") != nil || visit.problem?.can?.answer == true
