@@ -661,3 +661,11 @@ export interface CrewDayWorth {
 }
 /** Works it out for the form as it stands, and keeps nothing. `crew_day_id`: a day that exists, for who reserved already. */
 export const worthOf = (businessId: string, form: Partial<CrewDayForm> & { crew_day_id?: string }) => post<CrewDayWorth>(`${base}/business/${id(businessId)}/worth`, form);
+
+// ── A street's running offers, side by side ────────────────────
+/** In the server's order and words, for one home. No offer is called the best. Null or missing: fewer than two run, or an older server. */
+export interface CrewDayBeside {
+  text: string; offers: { id: string; name: string }[]; differs: { key: string; label: string; values: { offer_id: string; text: string }[] }[]; same: { key: string; label: string; text: string }[];
+  /** That the crews' lists are in their own words. */ words_text: string | null;
+}
+export interface CrewDayRequest { beside?: CrewDayBeside | null }
