@@ -10,6 +10,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { readByIds } = require('../businessMoney/shared');
+const { pickupNames } = require('../businessCommerce/soldAt');
 const { searchWords, wishWords, watchEnds, hasEnded, WATCH_DAYS } = require('./savedSearchWords');
 const { MOST, isHeld, takesPlace, watchesOf, pause: wait, changeExactly, start } = require('./watchPlaces');
 const shopWatches = require('./shopWatches');
@@ -38,8 +39,8 @@ function checkedAt(watch, looked) {
   return typeof watch.filters.seen === 'string' && !watch.filters.look ? new Date(began).toISOString() : null;
 }
 
-/** A watch as its owner sees it. `shop`: the shop as it is named now. */
-function viewOf(watch, looked, shop) {
+/** A watch as its owner sees it. `shop`: the shop as it is named now; `placeName`: which of its places, where it has several. */
+function viewOf(watch, looked, shop, placeName) {
   const { exact, days, told, wait: isSo } = watch.filters;
   const state = stateOf(watch);
   const checked = checkedAt(watch, looked);
@@ -55,7 +56,7 @@ function viewOf(watch, looked, shop) {
     check_late: state === 'running' && Date.now() - Date.parse(checked || watch.created_at) > LATE_MS,
     ...(exact ? {
       wish: exact.wish, wish_text: wishWords(exact), max_total_cents: exact.cents ?? null, pickup_day: exact.day || null,
-      item_id: exact.item, option_ids: exact.options, options_text: exact.picked || null, location_id: exact.at,
+      item_id: exact.item, option_ids: exact.options, options_text: exact.picked || null, location_id: exact.at, location_name: placeName || null,
       business_id: exact.shop, business_name: shop?.name || shop?.username || exact.shop_name || null, told_at: told || null,
       link: exactWatches.itemLink(shop?.username, exact.item),
       // It was so already when it went on: only the next time is told of.
@@ -73,7 +74,11 @@ async function viewsOf(watches) {
     readByIds(watches.map((watch) => watch.filters.exact?.shop), (ids) => supabaseAdmin.from('User').select('id, name, username').in('id', ids)),
   ]);
   const shopOf = new Map(shops.map((shop) => [shop.id, shop]));
-  return watches.map((watch) => viewOf(watch, looked, shopOf.get(watch.filters.exact?.shop)));
+  const placesOf = new Map(await Promise.all(shops.map(async (shop) => [shop.id, await pickupNames(shop.id)])));
+  return watches.map((watch) => {
+    const { shop, at } = watch.filters.exact || {};
+    return viewOf(watch, looked, shopOf.get(shop), placesOf.get(shop)?.get(at));
+  });
 }
 const viewNow = async (watch) => (await viewsOf([watch]))[0];
 
@@ -136,7 +141,7 @@ async function renew(userId, id, days) {
   const { watch: started, full, gone } = await start({ user_id: userId, query: watch.query, filters: { shops: true, days } }, {
     latitude: watch.latitude, longitude: watch.longitude, radius_miles: watch.radius_miles, notify_new_matches: true,
   });
-  if (full) throw refused(`You can watch for up to ${MOST} things at a time. Take one off first.`, 'WATCH_LIMIT');
+  if (full) throw refused(`You can watch for up to ${MOST} things at a time. Stop one of your watches first.`, 'WATCH_LIMIT');
   if (gone) throw notThere();
   return viewNow(await shopWatches.begin(started));
 }
