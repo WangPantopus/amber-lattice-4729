@@ -112,7 +112,7 @@ function taxFrom(env = process.env, now = Date.now()) {
 }
 
 /** Pure: everything compared. `bank`: what the reader answered, or null. `from`: see `taxFrom`. */
-function compare(mine, bank, now, from = taxFrom(process.env, now)) {
+function compare(mine, bank, now, from = taxFrom(process.env, now), firstSeen = null) {
   const [requests, receipts, refunds, transactions, payouts] = [mine.requests, mine.receipts, mine.refunds].map((rows) => groupBy(rows, (r) => r.payment_id)).concat([mine.transactions, mine.payouts].map((rows) => groupBy(rows, (r) => r.user_id)));
   const invoiceOf = new Map(mine.invoices.map((i) => [String(i.id), i]));
   const homeOf = new Map(mine.homes.map((b) => [String(b.id), b]));
@@ -148,7 +148,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now)) {
     return [...reconcile.visit({ booking, payments, requests: of(requests), receipts: of(receipts), now }), ...reconcile.unmarked({ booking, payments, now })];
   });
   const openOf = mine.payments.reduce((map, p) => map.set(String(p.payee_id), (map.get(String(p.payee_id)) || 0) + p.amount_total - (p.refunded_amount || 0)), new Map());
-  const crews = payees.map((id) => reconcile.crew({ business_user_id: id, balance: balanceOf.get(id) || 0, transactions: wallets.get(id).rows, payouts: payouts.get(id) || [], account_known: accountOf.has(id), open_cents: openOf.get(id) || 0, now,
+  const crews = payees.map((id) => reconcile.crew({ business_user_id: id, balance: balanceOf.get(id) || 0, transactions: wallets.get(id).rows, payouts: payouts.get(id) || [], account_known: accountOf.has(id), open_cents: openOf.get(id) || 0, now, first_seen: firstSeen,
     ...(bank && accountOf.has(id) ? { transfers: bank.transfers.filter((t) => t.account_id === accountOf.get(id)), bank_payouts: bank.payouts.filter((p) => p.account_id === accountOf.get(id)) } : {}) }));
   const ourIntents = new Set(mine.payments.map((p) => p.stripe_payment_intent_id));
   const others = new Map([...(mine.elsewhere || []).map((p) => [p.stripe_payment_intent_id, { known: 'elsewhere', payment_id: p.id }]), ...mine.uncaptured.map((p) => [p.stripe_payment_intent_id, { known: 'uncaptured', payment_id: p.id }])]);
@@ -171,14 +171,14 @@ async function askBank(bank, mine) {
   }
 }
 
-async function once(bank, now) {
+async function once(bank, now, firstSeen) {
   const mine = await ours();
   const asked = await askBank(bank, mine);
   // What the bank has and Crew Days don't know may still be a payment of ours that says nothing of a visit.
   const ourIntents = new Set([...mine.payments, ...mine.uncaptured].map((p) => p.stripe_payment_intent_id));
   const strange = (asked.data?.charges || []).filter((c) => c.captured > 0 && !ourIntents.has(c.intent_id)).map((c) => c.intent_id);
   mine.elsewhere = await byIds(strange, 'Payment', 'id, stripe_payment_intent_id', 'stripe_payment_intent_id', 'check_elsewhere');
-  return { ...compare(mine, asked.data, now), bank: asked.state };
+  return { ...compare(mine, asked.data, now, undefined, firstSeen), bank: asked.state };
 }
 
 const BANK_TEXT = { compared: 'Compared with the bank\'s own records.', not_connected: 'Only our own records were compared. Nobody asked the bank.', unreadable: 'The bank\'s records couldn\'t be read, so only our own were compared.' };
@@ -194,11 +194,13 @@ function onceEach(list) {
 }
 /** Everything as it is this moment. Writes nothing. Throws when our own records can't be read. */
 async function look({ bank = null, now = Date.now() } = {}) {
-  const first = await once(bank, now);
+  // Since when a difference is there, where the bank doesn't say it: since the look that first found it.
+  const firstSeen = typeof bank === 'function' ? await firstSeenBefore() : null;
+  const first = await once(bank, now, firstSeen);
   let seen = first;
   first.uncompared = onceEach(first.uncompared);
   if (OPEN.some((state) => first[state].length)) {
-    seen = await once(bank, now);
+    seen = await once(bank, now, firstSeen);
     seen.uncompared = onceEach(seen.uncompared);
     const before = new Set(OPEN.flatMap((state) => first[state]).map((one) => one.key));
     for (const state of OPEN) seen[state] = seen[state].filter((one) => before.has(one.key));
@@ -238,6 +240,13 @@ async function kept(limit = 1, { whole = false } = {}) {
 const idOf = (date) => { const h = crypto.createHash('sha256').update(`${KEPT}|${date}`).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 // What only the bank's side can show is read from here until the next whole look, so its sentence is kept with it: sums, never a name.
 const short = ({ key, state, what, cents, since, late, mark, text, payment_id: payment, booking_id: booking, day_id: day, business_user_id: crew }) => ({ key, state, what, cents, since, late, mark, ...(OPEN.includes(state) || state === 'settled' ? { text } : {}), payment_id: payment, booking_id: booking, day_id: day, business_user_id: crew });
+
+/** A function (key) → when a kept look first said it, or undefined. */
+async function firstSeenBefore() {
+  const [[last], [whole]] = await Promise.all([kept(), kept(1, { whole: true })]);
+  const map = new Map([...(whole?.data.found || []), ...(last?.data.found || [])].map((one) => [one.key, one.first_seen]));
+  return (key) => map.get(key);
+}
 
 /** The day's look, kept. The clock may come as often as it likes: one a day, and another only while the bank's side was missing. `again`: a person asks for another. */
 async function daily({ bank = null, now = Date.now(), again = false, userId = null } = {}) {
