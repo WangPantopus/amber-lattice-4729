@@ -305,14 +305,17 @@ class InviteeConfirmViewModel
         private fun review() {
             val a = args ?: return
             if (_state.value.submitting) return
+            // Ordinary bookings move straight to review. Only a linked opening needs a calendar read.
+            if (a.opening == null) return showReview()
+            _state.update { it.copy(step = ConfirmStep.Details, submitting = true, errorMessage = null) }
             viewModelScope.launch {
-                if (a.opening != null) {
-                    _state.update { it.copy(step = ConfirmStep.Details, submitting = true, errorMessage = null) }
-                    if (!checkOpening(a)) return@launch
-                }
-                _state.update { it.copy(step = ConfirmStep.Review, submitting = false, shownErrors = emptyMap(), errorMessage = null) }
-                if (_state.value.couponRetry) priceCoupon()
+                if (a === args && checkOpening(a)) showReview()
             }
+        }
+
+        private fun showReview() {
+            _state.update { it.copy(step = ConfirmStep.Review, submitting = false, shownErrors = emptyMap(), errorMessage = null) }
+            if (_state.value.couponRetry) priceCoupon()
         }
 
         /** Re-read the chosen interval before review and again on Book. Neither read reserves it. */
