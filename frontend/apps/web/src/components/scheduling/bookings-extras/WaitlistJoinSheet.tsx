@@ -39,6 +39,9 @@ function joinErrorMessage(err: unknown): string | null {
   if (status === 503 && data?.error === "AUTH_UNAVAILABLE") {
     return "We couldn’t check your sign-in. Your request wasn’t saved. Please try again in a moment.";
   }
+  if (status === 409 && data?.error === "WAITLIST_ACCOUNT_CHANGED") {
+    return "Your request wasn’t saved. Check your sign-in and use the email on your account.";
+  }
   if (status === 400) return "Check your email address and try again.";
   if (status === 404) return "This booking page isn’t available anymore.";
   if (status === 429) return "Too many tries. Wait a few minutes, then try again.";
@@ -93,6 +96,7 @@ export default function WaitlistJoinSheet({
   pillar = "personal",
   preview = false,
   defaultEmail,
+  accountOnly = false,
   defaultName,
   onJoin,
 }: {
@@ -107,6 +111,7 @@ export default function WaitlistJoinSheet({
   preview?: boolean;
   /** A signed-in visitor's email, filled in when the field is still empty. */
   defaultEmail?: string;
+  accountOnly?: boolean;
   /** A signed-in visitor's name, filled in when the field is still empty. */
   defaultName?: string;
   onJoin?: (data: {
@@ -296,6 +301,11 @@ export default function WaitlistJoinSheet({
               disabled={disabled}
             />
           </Field>
+          {accountOnly && (
+            <p className="text-xs text-app-text-secondary">
+              Use your account email so you can manage this request in My bookings.
+            </p>
+          )}
           <Field label="Your name">
             <TextInput
               value={name}

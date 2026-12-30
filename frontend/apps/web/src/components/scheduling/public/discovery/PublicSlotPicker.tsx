@@ -71,6 +71,7 @@ export default function PublicSlotPicker({
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const [accountOnly, setAccountOnly] = useState(false);
   const [waitlistDay, setWaitlistDay] = useState("");
   const [session, setSession] = useState(authSessionMarker);
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
@@ -100,7 +101,7 @@ export default function PublicSlotPicker({
   }, [session]);
 
   useEffect(() => {
-    if (!waitlistOpen || viewer || authSessionMarker() !== session || !hasActiveSession()) return;
+    if (!waitlistOpen || !accountOnly || viewer || authSessionMarker() !== session || !hasActiveSession()) return;
     let alive = true;
     fetchMe()
       .then((me) => {
@@ -111,13 +112,12 @@ export default function PublicSlotPicker({
         });
       })
       .catch(() => {
-        // Signed out after all, or the profile didn't load: the visitor types
-        // their email.
+        // The customer can still enter their account email. The server checks it.
       });
     return () => {
       alive = false;
     };
-  }, [waitlistOpen, viewer, session]);
+  }, [waitlistOpen, accountOnly, viewer, session]);
 
   // Opened from a mail coupon's "Order" (Wave E); read after mount, the server renders this page without it.
   const [hasCoupon, setHasCoupon] = useState(false);
@@ -156,6 +156,7 @@ export default function PublicSlotPicker({
     if (hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
     const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
       email,
+      ...(accountOnly ? { account_only: true } : {}),
       name: name || null,
       desired_from,
       desired_to,
@@ -327,6 +328,8 @@ export default function PublicSlotPicker({
         onPick={handlePick}
         selected={picked}
         onNotifyMe={hostId ? undefined : (day) => {
+          // Pin the choice when the form opens, even if sign-in expires before submit.
+          setAccountOnly(hasActiveSession());
           setWaitlistDay(day ?? "");
           setWaitlistOpen(true);
         }}
@@ -334,7 +337,7 @@ export default function PublicSlotPicker({
       />
 
       <WaitlistJoinSheet
-        key={JSON.stringify([session, slug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents])}
+        key={JSON.stringify([session, accountOnly, slug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents])}
         open={waitlistOpen && !hostId}
         day={waitlistDay}
         timezone={tz}
@@ -343,8 +346,9 @@ export default function PublicSlotPicker({
         hostName={hostName}
         eventTypeName={eventType.name}
         pillar={pillar}
-        defaultEmail={viewer?.email}
-        defaultName={viewer?.name}
+        accountOnly={accountOnly}
+        defaultEmail={accountOnly ? viewer?.email : undefined}
+        defaultName={accountOnly ? viewer?.name : undefined}
         onJoin={joinWaitlist}
       />
     </div>

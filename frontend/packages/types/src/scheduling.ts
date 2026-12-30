@@ -840,6 +840,8 @@ export interface BookingManageView {
 export interface PublicWaitlistInput {
   name?: string | null;
   email: string;
+  /** Refuse a guest fallback if this request began in the customer's account. */
+  account_only?: boolean;
   desired_from?: string | null;
   desired_to?: string | null;
 }
