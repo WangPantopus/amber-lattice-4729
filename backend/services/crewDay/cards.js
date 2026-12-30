@@ -122,6 +122,22 @@ function extraConsent(booking, extra, card = null) {
     + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 }
 
+/**
+ * When cards are held on this day, for an invitation and for the crew's form. Only by how the day was opened: whether a trip is decided is told in public at fixed times (./publicly.js),
+ * and this has to be true before and after.
+ */
+function heldWhen(day) {
+  // One that hasn't opened yet gets its rule when it does.
+  const carries = ['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status) ? { ...day, pilot: rules.holdRule(day.commitment) } : day;
+  const hours = carries.pilot?.hold_hours;
+  if (rules.byHeldCards(carries)) return `Your card is held ${hours} hours before the visit at the earliest, and not before the trip can go ahead.`;
+  return `Your card is held ${hours ? `${hours} hours` : '24 to 48 hours'} before the visit, or right away if you book later.`;
+}
+
+/** The same for a crew that sets up a day, by how it lets it go ahead. */
+const heldWhenTexts = () => ({ guaranteed: `Homes' cards are held ${rules.holdRule('guaranteed').hold_hours} hours before the visit, or right away if they book later.`,
+  conditional: `Homes' cards are held ${rules.holdRule('conditional').hold_hours} hours before the visit at the earliest, and not before enough homes are in. ${rules.DECIDE_HELD_HOURS} hours before, the trip is decided by cards that hold.` });
+
 /** How paying works, said beside the total before a household reserves. */
 function payText(day, booking) {
   const total = rules.formatMoney(booking.price_cents);
@@ -130,4 +146,4 @@ function payText(day, booking) {
   return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing right now. We hold ${total} ${holdFrom(day)} and charge it after the work.`;
 }
 
-module.exports = { paysAsGuest, setup, openFor, chosen, chosenFor, label, consentText, holdText, heldLine, holdFrom, extraConsent, payText };
+module.exports = { paysAsGuest, setup, openFor, chosen, chosenFor, label, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
