@@ -569,7 +569,7 @@ export interface AdminCrewDayPeople {
   team: { who: string; on: boolean; text: string }[]; /** Who opened this page, or was told a name. */ staff?: { at: string; at_text: string; text: string }[];
 }
 export const adminPeople = (visitId: string) => get<AdminCrewDayPeople>(`${admin}/visits/${id(visitId)}/people`);
-export const adminLinksOff = (visitId: string, why: string) => post<{ text?: string }>(`${admin}/visits/${id(visitId)}/links/off`, { why });
+export const adminLinksOff = (visitId: string, why: string) => post<{ /** False: the old link is off and no new one went out. The same step sends another. */ sent?: boolean; text?: string }>(`${admin}/visits/${id(visitId)}/links/off`, { why });
 /** Written down with its reason before it is shown. `who` is null where the account is gone. */
 export const adminReveal = (visitId: string, tryId: string, why: string) => post<{ who: { name: string | null; email: string | null } | null; text: string }>(`${admin}/visits/${id(visitId)}/tries/${id(tryId)}/reveal`, { why });
 /** The same answer whether a visit uses this email or not. */

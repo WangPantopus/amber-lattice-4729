@@ -68,7 +68,8 @@ function WithReason({ start, label, hint, send, keep, run, primary = false }: { 
 
 /** Ends every private link of a visit. A new one goes to the email on the visit alone. */
 function LinkOff({ visitId, onDone }: { visitId: string; onDone: () => void }) {
-  return <div className="space-y-3"><WithReason primary start="Turn off this link" label="Why turn it off?" hint="Staff read this. Leave out names and addresses." send="Turn it off and send a new one" keep="Leave it on" run={async (why) => { await crewDays.adminLinksOff(visitId, why); toast.success('The old link is off. A new one goes to the email on the visit.'); onDone(); }} />
+  const [unsent, setUnsent] = useState('');
+  return <div className="space-y-3">{unsent && <Problem>{unsent}</Problem>}<WithReason primary start="Turn off this link" label="Why turn it off?" hint="Staff read this. Leave out names and addresses." send="Turn it off and send a new one" keep="Leave it on" run={async (why) => { const { sent, text } = await crewDays.adminLinksOff(visitId, why); const words = text ?? 'The old link is off. A new one goes to the email on the visit.'; setUnsent(sent === false ? words : ''); if (sent !== false) toast.success(words); onDone(); }} />
     <p className="text-sm leading-5 text-app-text-secondary">It stops working at once for everybody who has it. A new one goes to the email on the visit, and to no other.</p></div>;
 }
 
@@ -115,7 +116,7 @@ export function PeoplePage({ visitId, dayId }: { visitId: string; dayId: string 
         <div className="space-y-5">
           <Card title="Another try for this home">
             <Lines empty="No other try is on record." rows={now.tries.map((one, i) => ({ key: one.id ?? `${one.at}${i}`, title: one.at_text, line: one.text, more: one.can_reveal && one.id ? <Reveal visitId={visitId} tryId={one.id} /> : undefined }))} />
-            {now.tries.length > 0 && <p className="mt-3 text-sm font-medium leading-5 text-app-text">The first visit stands. It may be the same household with another email. Never tell either about the other.</p>}
+            {now.tries.length > 0 && <p className="mt-3 text-sm font-medium leading-5 text-app-text">The first visit stands. Never tell either about the other.</p>}
           </Card>
           <div id="crew-day-link" tabIndex={-1} className="scroll-mt-20 outline-none"><Card title="Private link"><div className="space-y-4">
             {!links.guest ? <p className="text-sm leading-5 text-app-text-secondary">This visit is in an account, so it has no private link.</p> : <>
