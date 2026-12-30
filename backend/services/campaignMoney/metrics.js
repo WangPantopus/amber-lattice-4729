@@ -81,9 +81,10 @@ async function notSoldYet(campaignId) {
     const order = orderOf.get(payment.id) || null;
     const part = partOf(order, payment);
     if (!part) continue;
-    // What mail_campaign_counts has counted of it, which is what comes off again: nothing, where all of it went back.
+    // What mail_campaign_counts has counted of it, which is what comes off again: nothing, where all of it went back. A refund of an order
+    // comes off its goods, by each means of payment; of an invoice or a pay link, and of an order that ended, off the whole in proportion.
     let counted;
-    if (order?.gift_card_id && order.gift_card_applied_cents > 0 && !views.RELEASED.includes(order.status)) {
+    if (order && !views.RELEASED.includes(order.status)) {
       const { card, gift } = tender.goodsOf(order, payment, gifts.get(order.id) || 0);
       counted = card.left + gift.left;
     } else {
