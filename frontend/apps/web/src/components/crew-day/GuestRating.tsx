@@ -58,7 +58,7 @@ export default function GuestRating({ visit, crewName, who, onVisit, onGone, onR
           <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{rating.can ? `${rating.text} ${rating.until_text ?? ''}` : rating.why}</p>
           {offer && rating.report && <p role="status" className="text-sm leading-5 text-app-text-strong">Something not right? <button type="button" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline" onClick={onReport}>Report a problem</button></p>}
           <Problem>{problem}</Problem>
-          {rating.can && <div className="-ml-3 flex flex-wrap"><button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => setOpen(true)}>Change it</button><button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => void run('gone', () => crewDays.takeRatingBack(visit.id, who), () => setOffer(false))}><Busy on={busy === 'gone'}>Take it back</Busy></button></div>}
+          <div className="-ml-3 flex flex-wrap">{rating.can && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => setOpen(true)}>Change it</button>}<button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => void run('gone', () => crewDays.takeRatingBack(visit.id, who), () => setOffer(false))}><Busy on={busy === 'gone'}>Take it back</Busy></button></div>
         </div>
       ) : rating.ask ? (
         <div className="mt-1 space-y-1"><StarPicker value={0} size={26} label={`Stars for ${crewName}`} onChange={(n) => { setPicked(n); setOpen(true); }} />

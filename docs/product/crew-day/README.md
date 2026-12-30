@@ -67,8 +67,8 @@ There is no switch: once merged and released it is available, and it does nothin
     their page says are told once a day.
 18. **A guest's word on a paid visit is for the crew alone.** Somebody without an account rates its own paid visit by its
     private link within 60 days: one word for each visit, that it may change or take back. It isn't on the crew's public page and doesn't
-    count in its stars. The crew reads the ratings of three guests or more, in no order, without a home, a day or a time, and
-    what it reads changes only at 9 AM and 5 PM. Pantopus support reads each with its visit
+    count in its stars. The crew must not be able to tell whose it is: new ones reach it in groups of three guests or more,
+    without a home, a day or a time, and what it reads changes only at 9 AM and 5 PM. Pantopus support reads each with its visit
     (`backend/services/crewDay/guestRating.js`).
 
 ## What every app must do
