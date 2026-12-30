@@ -2198,15 +2198,34 @@ async function checkWaitlistOpening(req, res, next) {
     if (reviewedOpening.validate(opening).error) return unavailable();
     return res.json({ opening });
   }
-  res.locals.waitlist = { entry, page, et, reviewed: expected ? opening : null };
+  res.locals.waitlist = { entry, page, et, opening, reviewed: expected ? opening : null };
   next();
 }
 
-router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
-router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
-  const { entry, page, et, reviewed } = res.locals.waitlist;
-  const { title, body, link, html } = waitlistNotice(page.slug, et.slug, reviewed);
-  // Two operators may see the same opening. Only one may send this notice.
+async function claimWaitlistOpening({ entry, et, opening }) {
+  if (et.owner_type === 'business' && entry.invitee_user_id) {
+    // Even a legacy send has a concrete opening. Check for this customer's
+    // booking at that start in the same operation that claims the notice.
+    try {
+      const { data, error } = await supabaseAdmin.rpc('claim_business_waitlist_opening', {
+        p_entry_id: entry.id,
+        p_business_id: et.owner_id,
+        p_event_type_id: et.id,
+        p_invitee_user_id: entry.invitee_user_id,
+        p_invitee_email: entry.invitee_email ?? null,
+        p_desired_from: entry.desired_from ?? null,
+        p_desired_to: entry.desired_to ?? null,
+        p_start_at: opening.start_at,
+        p_end_at: opening.end_at,
+      });
+      return !error && typeof data === 'boolean' ? data : null;
+    } catch {
+      // A lost response may mean the claim already succeeded. Never claim twice.
+      return null;
+    }
+  }
+
+  // Guests and personal waitlists have no matching business account claim.
   const at = new Date().toISOString();
   let claim = supabaseAdmin.from('SchedulingWaitlist')
     .update({ status: 'promoted' }).eq('id', entry.id).eq('status', 'waiting')
@@ -2217,6 +2236,18 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWait
   }
   const { data: claimed, error } = await claim.select('id').maybeSingle();
   if (error) throw error;
+  return Boolean(claimed);
+}
+
+router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
+router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
+  const { entry, page, et, reviewed } = res.locals.waitlist;
+  const { title, body, link, html } = waitlistNotice(page.slug, et.slug, reviewed);
+  // Two operators may see the same opening. Only one may send this notice.
+  const claimed = await claimWaitlistOpening(res.locals.waitlist);
+  if (claimed === null) {
+    return res.status(503).json({ error: 'WAITLIST_CHECK_FAILED', message: 'We could not check this request. Refresh the waitlist.' });
+  }
   if (!claimed) return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'Check the waitlist again.' });
 
   // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
