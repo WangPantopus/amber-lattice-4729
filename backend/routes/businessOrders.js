@@ -577,7 +577,7 @@ const reminderRoute = (work) => async (req, res) => {
 
 buyerRouter.get('/:orderId/reorder-reminder', verifyToken, tokenLimiter, reminderRoute(async (req, order) => {
   const reminder = shownReminder(await reminderOf(req.user.id, order.id));
-  return { can: Boolean(reminder) || (await reorderReady(req.user.id, order.id)).answer === 'go', reminder };
+  return { can: Boolean(reminder) || (await reorderReady(req.user.id, order.id, { setup: true })).answer === 'go', reminder };
 }));
 buyerRouter.post('/:orderId/reorder-reminder', verifyToken, tokenLimiter, reminderRoute(async (req, order) => {
   const { request_id: requestId, every_days: everyDays, ends_on: endsOn } = req.body || {};
@@ -587,7 +587,7 @@ buyerRouter.post('/:orderId/reorder-reminder', verifyToken, tokenLimiter, remind
 buyerRouter.delete('/:orderId/reorder-reminder', verifyToken, reminderRoute(async (req, order) => {
   const reminder = await reminderOf(req.user.id, order.id);
   if (reminder) await followUps.cancel(req.user.id, reminder.id);
-  return { can: (await reorderReady(req.user.id, order.id)).answer === 'go', reminder: null };
+  return { can: (await reorderReady(req.user.id, order.id, { setup: true })).answer === 'go', reminder: null };
 }));
 
 // ── "Something was wrong" (services/businessCommerce/orderHelp.js) ──
