@@ -659,6 +659,16 @@ class SchedulingHubViewModel
             }
             (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
+                if (isPersonal && eventTypes.any { it.isActive == true && (it.defaultDuration ?: 0) > 0 }) {
+                    rows +=
+                        HubManageItem(
+                            id = "recurringSetup",
+                            icon = PantopusIcon.ArrowsRepeat,
+                            label = "Plan repeat visits",
+                            value = null,
+                            route = SchedulingRoutes.RECURRING_SETUP,
+                        )
+                }
                 rows += oneOffLinkRow(owner)
                 rows +=
                     HubManageItem(
