@@ -15,6 +15,7 @@
 
 const rules = require('./rules');
 const fits = require('./fits');
+const scopes = require('./scopes');
 
 const m = rules.formatReceipt;
 const LIVE = ['pending', 'chosen'];
@@ -29,13 +30,21 @@ function ownPrice(offer) {
   const cents = offer.works ? offer.works.price_cents : offer.price_for_me?.cents;
   return cents ? `${m(cents)}${taxText(offer)}` : 'Private quote';
 }
+/** Whether a listed price can still be this home's: something it goes by isn't said yet, and nothing the home did say speaks against it. */
+function stillOpen(option, fit, service) {
+  const said = fit || {};
+  // "Not sure" of anything goes to a private price (./fits.js), so no listed one is ahead of that home.
+  if (option.needs_look || !option.price_cents || scopes.questions(service).some(({ key }) => said[key] === null)) return false;
+  const takes = Object.entries(fits.takesOf(option, service) || {});
+  return takes.some(([key]) => said[key] === undefined) && takes.every(([key, values]) => said[key] === undefined || values.includes(said[key]));
+}
 /** The listed price for this home, in words. `raw`: the offer as the crew sent it, with the homes each price is for. */
 function priceText(offer, raw, fit, service) {
   if (eachForItself(offer)) return ownPrice(offer);
   const mine = raw.price_options.filter((option) => fits.priced(fit, [option], service)).map((option) => option.price_cents);
   if (!mine.length) {
-    // A home that didn't say what the price goes by reads where the list begins; one no listed price is for gets its own.
-    const open = raw.price_options.filter((option) => !option.needs_look && option.price_cents && Object.keys(fits.takesOf(option, service) || {}).some((key) => fit?.[key] === undefined));
+    // A home that didn't say all the price goes by reads where the prices begin that can still be its own; one no listed price is for gets its own.
+    const open = raw.price_options.filter((option) => stillOpen(option, fit, service));
     return open.length ? `From ${m(Math.min(...open.map((option) => option.price_cents)))}${taxText(offer)}, by kind of home` : 'Private quote';
   }
   return `${new Set(mine).size > 1 ? 'From ' : ''}${m(Math.min(...mine))}${taxText(offer)}`;
