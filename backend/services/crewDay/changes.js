@@ -179,7 +179,7 @@ async function answerDate(bookingId, who, body = {}) {
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
   // A date within two days is held for now, as at any reservation.
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day).catch(() => null)) || updated;
+  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.holdHours(day)) return (await money.placeHold(updated, day).catch(() => null)) || updated;
   return updated;
 }
 
