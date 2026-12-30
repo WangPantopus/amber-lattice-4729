@@ -47,39 +47,50 @@ async function salesBack(campaignId) {
   return back;
 }
 
-// The bank has decided: what it took is in `refunded_amount`.
-const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 const OPEN_ORDER = ['placed', 'accepted', 'preparing', 'ready'];
+const PAYMENT_COLUMNS = 'id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, transfer_completed_at, metadata';
 
 /**
- * Paid with this campaign's coupons and no sale yet, or not surely one, in what those orders add to the counted sales:
+ * Paid with this campaign's coupons and no sale yet, or not surely one, in what those payments add to the counted sales:
  * { waiting, unsaid, unsettled }, each { count, cents }. `waiting` is still to be picked up; `unsaid` closed by the clock with nobody's
- * word that it was; `unsettled` is in dispute or on its way back. A coupon is used up when the shop accepts, which confirms nothing.
+ * word that it was; `unsettled` is in dispute, on its way back, or taken for an order that ended. A coupon is used up when the shop
+ * accepts, which confirms nothing. A booking has money of its own (`booked`), and a scan at the counter was somebody's word.
  */
 async function notSoldYet(campaignId) {
   const { readAllRows, readByIds } = require('../businessMoney/shared');
   const tender = require('../businessCommerce/orderTender');
-  const uses = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption')
-    .select('id, order_total_cents, payment:payment_id!inner(id, amount_total, refunded_amount, tip_cents, payment_status, dispute_id, dispute_status)', { count: 'exact' })
+  const views = require('../businessCommerce/orderViews');
+  const uses = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption').select(`id, order_total_cents, payment:payment_id!inner(${PAYMENT_COLUMNS})`, { count: 'exact' })
     .eq('campaign_id', campaignId).eq('status', 'redeemed').is('verified_by_user_id', null).is('booking_id', null).order('id').range(from, to));
   const orders = await readByIds(uses.map((use) => use.payment.id), (some) => supabaseAdmin.from('BusinessOrder')
-    .select('id, status, pickup_proof, handed_over_by_user_id, payment_id, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, gift_card_id, gift_card_applied_cents').in('payment_id', some));
+    .select('id, status, pickup_proof, handed_over_by_user_id, accepted_at, completed_at, pickup_window_end_at, payment_id, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, gift_card_id, gift_card_applied_cents')
+    .in('payment_id', some));
   const orderOf = new Map(orders.map((order) => [order.payment_id, order]));
   const gifts = await tender.refundedOf(orders.filter((order) => order.gift_card_id && order.gift_card_applied_cents > 0));
   const out = { waiting: { count: 0, cents: 0 }, unsaid: { count: 0, cents: 0 }, unsettled: { count: 0, cents: 0 } };
+  const partOf = (order, payment) => {
+    if (tender.isUnsettled(payment)) return out.unsettled;
+    // An invoice or a pay link is a sale once it is paid.
+    if (!order) return null;
+    if (OPEN_ORDER.includes(order.status)) return out.waiting;
+    if (views.RELEASED.includes(order.status)) return out.unsettled;
+    // One from before it was written down how it was picked up isn't known to be unconfirmed.
+    return order.pickup_proof && views.unconfirmed(order) ? out.unsaid : null;
+  };
   for (const { order_total_cents: total, payment } of uses) {
-    const order = orderOf.get(payment.id);
-    if (!order || payment.payment_status === 'refunded_full') continue;
-    const undecided = ['disputed', 'refund_pending'].includes(payment.payment_status) || (payment.dispute_id && !DECIDED.has(payment.dispute_status));
-    const part = undecided ? out.unsettled : OPEN_ORDER.includes(order.status) ? out.waiting : tender.closedByClock(order) ? out.unsaid : null;
+    if (payment.payment_status === 'refunded_full') continue;
+    const order = orderOf.get(payment.id) || null;
+    const part = partOf(order, payment);
     if (!part) continue;
     part.count += 1;
-    if (order.gift_card_id && order.gift_card_applied_cents > 0) {
+    // What mail_campaign_counts has counted of it, which is what comes off again.
+    if (order?.gift_card_id && order.gift_card_applied_cents > 0) {
       const { card, gift } = tender.goodsOf(order, payment, gifts.get(order.id) || 0);
       part.cents += card.left + gift.left;
     } else {
-      // As mail_campaign_counts takes a refund off.
-      part.cents += (total || 0) - Math.round((total || 0) * Math.min(1, (payment.refunded_amount || 0) / (payment.amount_total || 1)));
+      const back = payment.amount_total > 0 ? Math.min(1, (payment.refunded_amount || 0) / payment.amount_total) : 0;
+      // The database divides to sixteen places and rounds that: a hair under the half goes down.
+      part.cents += (total || 0) - Math.round((total || 0) * back - 1e-9);
     }
   }
   return out;
@@ -118,20 +129,36 @@ async function rollupCampaign(campaignId) {
   return fields;
 }
 
-// A booking made with a coupon is paid off, cancelled or billed later, by steps that know nothing of the campaign: a
-// campaign with money still to come is counted again this often.
-const BOOKED_AGAIN_MS = 10 * 60 * 1000;
-let bookedReadAt = 0;
+// What a coupon brought in changes later, by steps that know nothing of the campaign: a booking is paid off or billed, an order picked up
+// or closed by the clock, a dispute opened or decided. Such a campaign is counted again this often.
+const LATER_MS = 10 * 60 * 1000;
+const AT_A_TIME = 200;
+let laterReadAt = 0;
+// Where each of the reads below goes on: with more of them than one run takes, all of them get their turn.
+const reached = {};
 
-async function withMoneyToCome() {
-  if (Date.now() - bookedReadAt < BOOKED_AGAIN_MS) return [];
-  bookedReadAt = Date.now();
-  // An order is picked up, or closed by the clock, the same way: later, and with no word to the campaign.
-  const later = (of) => supabaseAdmin.from('AdCampaign').select('id').or(of).eq('metrics_dirty', false).or(shared.OURS).limit(200);
-  const [booked, waiting] = await Promise.all([later('booked_open_cents.gt.0'),
-    later('results_counts->unsold->waiting->count.gt.0,results_counts->unsold->unsettled->count.gt.0')]);
-  const ids = [...(must(booked, 'rollup.booked') || []), ...(must(waiting, 'rollup.waiting') || [])].map((row) => row.id);
-  return [...new Set(ids)].map((id) => ({ id }));
+async function countedLater() {
+  if (Date.now() - laterReadAt < LATER_MS) return [];
+  laterReadAt = Date.now();
+  const some = async (key, of) => {
+    let query = of(supabaseAdmin.from('AdCampaign').select('id')).eq('metrics_dirty', false).or(shared.OURS).order('id').limit(AT_A_TIME);
+    if (reached[key]) query = query.gt('id', reached[key]);
+    const rows = must(await query, `rollup.${key}`) || [];
+    reached[key] = rows.length === AT_A_TIME ? rows[rows.length - 1].id : null;
+    return rows.map((row) => row.id);
+  };
+  // A dispute, or a refund that has only begun: whatever of them moved since the last look, and a while longer.
+  const moved = async () => must(await supabaseAdmin.from('OfferRedemption').select('campaign_id, payment:payment_id!inner(id)').eq('status', 'redeemed').not('campaign_id', 'is', null)
+    .gte('payment.updated_at', new Date(Date.now() - 6 * LATER_MS).toISOString()).or('dispute_id.not.is.null,payment_status.eq.refund_pending', { referencedTable: 'payment' })
+    .order('id').limit(1000), 'rollup.moved').map((row) => row.campaign_id);
+  const ids = await Promise.all([
+    some('booked', (query) => query.gt('booked_open_cents', 0)),
+    some('unsold', (query) => query.or('results_counts->unsold->waiting->count.gt.0,results_counts->unsold->unsettled->count.gt.0')),
+    // Counted before what isn't a sale yet stood apart.
+    some('before', (query) => query.gt('redeemed_online_count', 0).is('results_counts->unsold', null)),
+    moved(),
+  ]);
+  return [...new Set(ids.flat())].map((id) => ({ id }));
 }
 
 /** The 60-second job: every campaign marked dirty (funded campaigns and free customer notes alike). */
@@ -142,7 +169,7 @@ async function rollupDirty() {
   const arrived = must(await supabaseAdmin.from('AdCampaign').select('id').eq('delivered_count', 0).eq('metrics_dirty', false)
     .not('dispatch_completed_at', 'is', null).lte('starts_at', new Date().toISOString())
     .gte('starts_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).or(shared.OURS).limit(200), 'rollup.arrived') || [];
-  const rows = [...dirty, ...arrived, ...await withMoneyToCome()];
+  const rows = [...dirty, ...arrived, ...await countedLater()];
   let failed = 0;
   for (const row of rows) {
     try { await rollupCampaign(row.id); } catch (err) {
@@ -324,10 +351,12 @@ const salesOf = (row) => resultsPage.soldOf(row).net;
 
 /**
  * The third coupon or more to the same homes in 90 days, over, and with no more uses or sales than the one before:
- * { times, days, reminded }, or null. One still running, or with uses that had no amount, can't be said to have sold no more.
+ * { times, days, reminded }, or null. One still running, with uses that had no amount, or with orders
+ * still to be picked up or settled can't be said to have sold no more.
  */
 async function sameHomesAs(campaign) {
-  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0) return null;
+  const { waiting, unsettled } = resultsPage.soldOf(campaign);
+  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0 || waiting.count || unsettled.count) return null;
   const from = new Date(new Date(campaign.starts_at).getTime() - SAME_HOMES_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents, results_counts')
     .eq('business_user_id', campaign.business_user_id).eq('format', 'coupon').not('dispatch_completed_at', 'is', null).neq('id', campaign.id)

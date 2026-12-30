@@ -340,7 +340,7 @@ function apartText({ net, waiting, unsaid, unsettled }, say = short) {
 }
 /** The same, a line each. */
 const apartRows = ({ waiting, unsaid, unsettled }) => [
-  ...(waiting.cents > 0 ? [line('Still to be picked up', cash(waiting.cents), { sub: `${plural(waiting.count, 'order')}, paid by card` })] : []),
+  ...(waiting.cents > 0 ? [line('Still to be picked up', cash(waiting.cents), { sub: `${plural(waiting.count, 'order')}, already paid` })] : []),
   ...(unsaid.cents > 0 ? [line('Nobody marked as picked up', cash(unsaid.cents), { sub: `${plural(unsaid.count, 'paid order')} that closed after a day` })] : []),
   ...(unsettled.cents > 0 ? [line('Not settled', cash(unsettled.cents), { sub: 'In dispute, or a refund on its way' })] : []),
 ];
@@ -598,10 +598,10 @@ function salesSection(c) {
   const withAmount = uses - sales.missing;
   return {
     key: 'sales', icon: 'dollar', title: 'Sales and cost', intro: null, callout: null,
-    summary: withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 && !sales.apart ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
+    summary: !sales.net && sales.apart > 0 ? 'Nothing picked up yet' : withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 && !sales.apart ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
     rows: [
       used,
-      line('Recorded sales', withAmount > 0 ? least(cash(sales.net)) : 'No amount yet', { strong: true, sub: sales.apart ? 'After the discount, once picked up' : sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
+      line('Recorded sales', withAmount > 0 ? (sales.net ? least(cash(sales.net)) : cash(0)) : 'No amount yet', { strong: true, sub: sales.apart ? 'After the discount, once picked up' : sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
       ...apartRows(sales),
       ...(sales.missing ? [line('Uses with no amount', num(sales.missing))] : []),
       line('Discounts you gave', gave, { sub: c.back ? 'Also on the sales that went back' : null }), line('Refunds', cash(sales.refunded), { sub: wentBack }), ...cost,
@@ -663,7 +663,7 @@ function profitSection(c) {
     sub: margin ? null : 'Optional. It tells you what a mailing leaves you, and how many sales cover the next one.' };
   const base = { key: 'profit', icon: 'chart', title: 'Profit estimate', intro: null, callout: null, ask };
   if (!margin) return { ...base, summary: 'Say what you keep of a sale', rows: [], note: null };
-  const withAmount = uses - sales.missing;
+  const withAmount = uses - sales.missing - sales.waiting.count - sales.unsaid.count - sales.unsettled.count;
   return {
     ...base, summary: leftText(profit),
     rows: [
