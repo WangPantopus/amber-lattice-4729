@@ -460,7 +460,7 @@ const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.wind
 
 /** What stands in the way of opening the day now: { clash, late }. */
 async function check(offer, request) {
-  const jobs = (await days.jobsFor(offer.business_user_id, offer.service_date)).jobs.map(({ team: _team, ...job }) => job);
+  const jobs = (await days.jobsFor(offer.business_user_id, offer.service_date)).jobs.map(({ team: _team, ids: _ids, ...job }) => job);
   return { jobs, clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
 }
 
