@@ -44,7 +44,7 @@ export default function Offers({ offers, waiting = false, closed = false, busy, 
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}
             <div className="mt-auto space-y-2 pt-1">
-              <p className="text-sm font-medium leading-5 text-app-text">{offer.status === 'chosen' && offer.confirm_by_text ? `They answer by ${offer.confirm_by_text}` : offer.expires_text}</p>
+              <p className="text-sm font-medium leading-5 text-app-text">{offer.status === 'chosen' && offer.confirm_by_text ? `They answer by ${offer.confirm_by_text}` : offer.waits_for_pantopus ? 'Pantopus still looks for somebody on duty that day' : offer.expires_text}</p>
               {offer.can.choose && !closed && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => onChoose(offer)}>Ask {name} to confirm</button>}
               {offer.can.recommend && <button type="button" aria-pressed={offer.recommended_by_me} className={secondaryButton} disabled={Boolean(busy)} onClick={() => onRecommend(offer)}><Busy on={busy === `recommend${offer.id}`}><ThumbsUp className="h-4 w-4 flex-none" aria-hidden />{offer.recommended_by_me ? 'You recommend this' : `Recommend ${name}`}</Busy></button>}
               {waiting && offer.status === 'pending' && !offer.can.choose && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">This crew can be asked if the other one says no.</p>}

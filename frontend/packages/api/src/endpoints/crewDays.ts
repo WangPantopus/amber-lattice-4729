@@ -176,7 +176,7 @@ export interface CrewDayRequest {
   // Below: left out by a server from before homes could compare offers.
   /** Homes within 400 meters may see that somebody wants this work: never who. */
   neighbors?: boolean; fit?: CrewDayFit; months_text?: string; /** "2+ homes"; null for one. Never an exact number. */ homes_text?: string | null; ends_text?: string | null;
-  offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean;
+  offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean; /** The crew these homes chose last, that couldn't come, in the server's words. */ last_no?: { text: string; note: string | null; by_pantopus?: boolean } | null;
   can?: { ask_others?: boolean; still_right?: boolean; renew?: boolean; show_neighbors?: boolean; withdraw?: boolean; leave?: boolean };
 }
 /** What a home says about itself, so a crew can price it. null: not sure. */
@@ -187,7 +187,7 @@ export interface CrewDayQuestion { key: string; ask: string; options: { value: s
 export interface CrewDayOfferTerms {
   id: string; service_date: string; window_start: string; window_end: string; date_text: string; window_text: string; commitment: 'guaranteed' | 'conditional'; min_homes: number | null; needs_text: string; capacity: number;
   tax_included: boolean; price_options: CrewDayOption[]; add_ons: CrewDayOption[]; included: string[]; excluded: string[]; outside_only: boolean; prep_note: string | null; note: string | null;
-  rain_date: { date: string; window_start: string; window_end: string; date_text: string; window_text: string } | null; expires_at: string; expires_text: string; confirm_by: string | null; confirm_by_text: string | null;
+  rain_date: { date: string; window_start: string; window_end: string; date_text: string; window_text: string } | null; expires_at: string; expires_text: string; confirm_by: string | null; confirm_by_text: string | null; /** Chosen, and only somebody on duty at Pantopus is missing: the crew's time to answer doesn't run yet. */ waits_for_pantopus?: boolean;
 }
 /** An offer as a home compares it. Choosing one asks that crew to check its calendar: it opens nothing and ends no other offer. */
 export interface CrewDayOffered extends CrewDayOfferTerms {
@@ -532,7 +532,7 @@ export interface AdminCrewDayOnDuty { state: 'asked' | 'accepted' | 'withdrawn';
 export type AdminCrewDayDutyRole = 'primary' | 'backup';
 /** Who at Pantopus is on duty for a paid day: one person who is first, and a backup who is somebody else. Every sentence is the server's. */
 export interface AdminCrewDayDuty {
-  /** A day, or with `on_request` a street's request that has an offer for this date. */ crew_day_id: string; on_request?: boolean; title: string; date: string; date_text: string; state: 'nobody' | 'one' | 'wanted' | 'asked' | 'both' | 'called_off'; stands: boolean;
+  /** A day, or with `on_request` a street's request that has an offer for this date. */ crew_day_id: string; on_request?: boolean; title: string; date: string; date_text: string; state: 'nobody' | 'one' | 'wanted' | 'asked' | 'both' | 'called_off'; stands: boolean; /** Noon of the day before is over and the day goes ahead: somebody who drops out says why. */ decided?: boolean; decide_by?: string | null;
   primary: AdminCrewDayOnDuty | null; backup: AdminCrewDayOnDuty | null; reserved: number; note: string | null; decide_by_text?: string | null; least_until_text?: string | null; text: string;
 }
 /** What has to be open before anything new that is paid: money, people, product. Each by itself, with what is missing. */
