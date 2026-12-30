@@ -413,10 +413,54 @@ async function afterAccepted(order, { captureAnyway = false } = {}) {
   if (credited || captureAnyway) await capture(order);
 }
 
-/** All of an order's money went back (its card's part in full, and its gift card's): the stamp it earned is taken back. Answers false when it has to be asked again. Never throws. */
-async function afterFullRefund(order) {
+/**
+ * All of an order's money went back (its card's part in full, and its gift card's): the stamp it earned is taken back. `payment`: the
+ * card's, as it is now. Answers false when it has to be asked again. Never throws.
+ */
+async function afterFullRefund(order, payment = null) {
   if (!order?.customer_user_id) return true;
+  // The bank took the rest: only the refunds that were made count.
+  if (payment?.dispute_status === 'lost') return afterSomeRefund(order);
   return loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
+}
+
+/**
+ * Some of an order's money went back, to the card or the gift card. A part: on a punch card that counts dollars, the order counts
+ * for what is left of its sale. As for the shop's share (businessMoney/refunds.repricedShare), a part comes off the sale alone and
+ * never off the tax or the tip. All of it: what the order earned is taken back, on every card. Both totals are read here, after
+ * the refund was saved, so of two at once the later sees both. Any number of times. Answers true when it is
+ * settled, "open" when the punch card doesn't show the sale (not yet, or no more: it keeps its newest 200 entries), which nothing here
+ * takes for settled, and false when it failed. Never throws.
+ */
+async function afterSomeRefund(order) {
+  if (!order?.customer_user_id || !order.accepted_at || order.payment_mode !== 'prepaid') return true;
+  try {
+    const [payment, gift] = await Promise.all([
+      order.payment_id ? supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, metadata').eq('id', order.payment_id).maybeSingle() : { data: null },
+      refundedOf([order]),
+    ]);
+    if (payment.error) throw new Error(payment.error.message);
+    // Only a payment of this very order: never another one's money.
+    const own = require('../businessMoney/refunds').isPaymentOfOrder(payment.data, order) ? payment.data : null;
+    const giftPaid = order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
+    const giftBack = gift.get(order.id) || 0;
+    if (!((own?.refunded_amount || 0) + giftBack > 0)) return true;
+    // What went back before this counted stays earned, also when more goes back now (loyalty.refundsCountFrom).
+    const made = await loyalty.refundsMade({ paymentId: own?.id, orderId: order.id });
+    if (!(made.since > 0)) return true;
+    // A gift card that was voided can take nothing back (as in orders.refundWithGiftCard): then the bank card's part is all of it.
+    const cardAll = !order.payment_id || Boolean(own && made.card >= own.amount_total);
+    // Not `cardVoided`, which takes a card it can't read for one that stands: here that is asked again.
+    const all = cardAll && (giftBack >= giftPaid || (await giftCards.readCard(order.gift_card_id))?.status === 'voided');
+    const said = await loyalty.lower({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
+      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - made.since) });
+    // A card that counts orders keeps its stamp until all of the money is back.
+    if (all && said?.reason === 'COUNTS_ORDERS') return await afterFullRefund(order);
+    return said?.reason === 'NOT_CREDITED' ? 'open' : Boolean(said);
+  } catch (err) {
+    logger.warn('orderTender.part_refund_later', { orderId: order.id, error: err.message });
+    return false;
+  }
 }
 
 /**
@@ -448,7 +492,13 @@ const rewardMayComeBack = (order) => order.loyalty_reward_applied === true && or
 async function giveRewardBack(order) {
   if (!rewardMayComeBack(order)) return 'stays';
   const card = { businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id };
-  const takeStamp = () => loyalty.reverse({ businessUserId: card.businessUserId, userId: card.userId, sourceRef: `order:${order.id}` });
+  // Where the bank took part of the money in a dispute, the sale still counts for that part. (Not on the card yet is no reason to wait here.)
+  let byDispute = false;
+  const takeStamp = async () => {
+    if (!byDispute) return loyalty.reverse({ businessUserId: card.businessUserId, userId: card.userId, sourceRef: `order:${order.id}` });
+    await afterSomeRefund(order);
+    return true;
+  };
   // Back, once a stamp that could still come is kept off too.
   const isBack = async (known) => (known.stamped ? !known.open || await takeStamp() : !stampMayCome(order) || (known.first && known.full) || await takeStamp());
   // What an earlier try here did: gave it back (`given`), or may have (`lost`).
@@ -457,6 +507,7 @@ async function giveRewardBack(order) {
   const notThere = () => (given ? 'back' : lost ? 'unsure' : 'unknown');
   for (let tries = 0; tries < 3; tries += 1) {
     try {
+      byDispute = await lostInDispute(order);
       const reward = await loyalty.rewardOfOrder(card);
       if (!reward) return notThere();
       if (reward.state === 'ran_out') {
@@ -491,6 +542,9 @@ async function giveRewardBack(order) {
   return 'later';
 }
 
+/** Whether the bank took money of this order in a dispute the shop lost. Throws when it can't be read. */
+const lostInDispute = async (order) => Boolean(order.payment_id) && (await require('./orderPayments').readPayment(order.payment_id))?.dispute_status === 'lost';
+
 /** Whether a sale could still reach the punch card by itself: sweepStamps credits an order for a day after its accept. */
 const stampMayCome = (order) => Date.parse(order.accepted_at) > Date.now() - 2 * DAY_MS;
 
@@ -498,10 +552,11 @@ const stampMayCome = (order) => Date.parse(order.accepted_at) > Date.now() - 2 *
  * The stamp of an order whose reward isn't known, taken back where it is there or could still come. An entry for each old refund would push
  * out what other orders' rewards are known by. Answers false when it has to be asked again. Never throws.
  */
-async function takeKnownStamp(order, { orCome = true } = {}) {
+async function takeKnownStamp(order, { orCome = true, payment = null } = {}) {
   if (!order.customer_user_id) return true;
   try {
-    if ((orCome && stampMayCome(order)) || await loyalty.isNoted({ businessUserId: order.business_user_id, userId: order.customer_user_id, refs: [`order:${order.id}`] })) return await afterFullRefund(order);
+    if (!payment && await lostInDispute(order)) return await afterSomeRefund(order);
+    if ((orCome && stampMayCome(order)) || await loyalty.isNoted({ businessUserId: order.business_user_id, userId: order.customer_user_id, refs: [`order:${order.id}`] })) return await afterFullRefund(order, payment);
     return true;
   } catch (err) {
     logger.warn('orderTender.stamp_back_later', { orderId: order.id, error: err.message });
@@ -639,6 +694,75 @@ async function sweepStamps({ limit = 500 } = {}) {
 // enough for days on which no run came.
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LONG_LOOK_MS = 35 * DAY_MS;
+// Refunds this process knows were followed on the punch card: not asked about again.
+const partsSettled = new Set();
+// And those to ask again, not before when, each time after twice as long: one that keeps failing, or whose sale the punch card doesn't
+// show, stays open and never takes the others' time.
+const partsAskAt = new Map();
+const ASK_LATER_MS = 10 * 60 * 1000;
+const ASK_LATEST_MS = 6 * 60 * 60 * 1000;
+let partsLongLookAt = 0;
+
+/**
+ * Orders, counter and pay-link payments some money went back on: what they count for is asked for again (a step after the refund
+ * failed or never ran, or the refund came before the sale was on the card). One that is right already changes nothing. Never of a
+ * refund from before all this (loyalty.refundsCountFrom). `PUNCH_CARD_REFUND_SWEEP=off` stops this look alone. Answers how many
+ * were asked.
+ */
+async function sweepRefundedSales({ now = Date.now() } = {}) {
+  // Asked before anything else, so the start is kept from the first server on, also while this look is stopped.
+  const from = await loyalty.refundsCountFrom();
+  if (process.env.PUNCH_CARD_REFUND_SWEEP === 'off') return 0;
+  const long = now - partsLongLookAt >= 60 * 60 * 1000;
+  const since = new Date(Math.max(now - (long ? LONG_LOOK_MS : DAY_MS), Date.parse(from))).toISOString();
+  // Before it is read: should that fail, the short look of the next minutes still runs, and the long one comes again in an hour.
+  if (long) partsLongLookAt = now;
+  const [gifts, cards] = await Promise.all([
+    shared.readAllRows((a, b) => supabaseAdmin.from('BusinessGiftCardLedger').select('id, order_id', { count: 'exact' }).eq('entry_kind', 'refund_credit')
+      .not('order_id', 'is', null).gte('created_at', since).order('id').range(a, b)),
+    shared.readAllRows((a, b) => supabaseAdmin.from('Refund').select('id, payment_id', { count: 'exact' }).eq('refund_status', 'succeeded')
+      .gte('refund_succeeded_at', since).order('id').range(a, b)),
+  ]);
+  if (partsSettled.size > 50000) partsSettled.clear();
+  if (partsAskAt.size > 50000) partsAskAt.clear();
+  const open = [...gifts, ...cards].filter((row) => !partsSettled.has(row.id) && !(partsAskAt.get(row.id)?.at > now));
+  const read = (ids, column) => shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessOrder').select('*').in(column, some));
+  const found = [...await read(open.map((r) => r.order_id), 'id'), ...await read(open.map((r) => r.payment_id), 'payment_id')];
+  const orders = [...new Map(found.map((order) => [order.id, order])).values()];
+  const paid = await shared.readByIds(open.map((r) => r.payment_id), (some) => supabaseAdmin.from('Payment').select('*').in('id', some).eq('sold_type', 'pay_link'));
+  const until = Date.now() + SWEEP_MS;
+  const seen = new Set();
+  // Kept at once, so a run that ends early isn't begun again from the start.
+  const keep = (done, ...ids) => {
+    for (const row of open.filter((r) => ids.includes(r.order_id || r.payment_id))) {
+      seen.add(row.id);
+      if (done === true) {
+        partsSettled.add(row.id);
+        partsAskAt.delete(row.id);
+      } else {
+        const wait = Math.min((partsAskAt.get(row.id)?.wait || ASK_LATER_MS / 2) * 2, ASK_LATEST_MS);
+        partsAskAt.set(row.id, { at: now + wait, wait });
+      }
+    }
+  };
+  // The rest is asked a minute later, as far back again.
+  const cutShort = () => { if (long) partsLongLookAt = 0; return asked; };
+  let asked = 0;
+  for (const payment of paid) {
+    if (Date.now() > until) return cutShort();
+    asked += 1;
+    keep(await loyalty.afterPaymentRefund(payment, { kind: 'pay_link', businessUserId: payment.metadata?.business_user_id || payment.payee_id, looking: true }), payment.id);
+  }
+  for (const order of orders) {
+    if (Date.now() > until) return cutShort();
+    asked += 1;
+    keep(await afterSomeRefund(order), order.id, order.payment_id);
+  }
+  // Every other refund is of something else.
+  for (const row of open) if (!seen.has(row.id)) partsSettled.add(row.id);
+  return asked;
+}
+
 let longLookAt = 0;
 // Orders whose reward this process knows is settled: not asked about again.
 const rewardsSettled = new Set();
@@ -755,5 +879,5 @@ async function statementPart(businessUserId, { from, to }) {
 
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
-  settleClosed, afterAccepted, afterFullRefund, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
+  settleClosed, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

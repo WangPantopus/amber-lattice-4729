@@ -1465,8 +1465,8 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // refund's own follow-up, orderPayments.onRefundRecorded, may have done both already; each is once).
     if (['accepted', 'preparing', 'ready'].includes(now.status)) now = await cancelRefunded(now);
     // Where a reward may come back too, its stamp goes in an order of its own (orderTender.giveRewardBack): here only one that is still there.
-    if (!rewardHere) await (refundCard && tender.rewardMayComeBack(now) ? tender.takeKnownStamp(now, { orCome: false }) : tender.afterFullRefund(now));
-  }
+    if (!rewardHere) await (refundCard && tender.rewardMayComeBack(now) ? tender.takeKnownStamp(now, { orCome: false, payment: after }) : tender.afterFullRefund(now, after));
+  } else if (giftPart > 0) await tender.afterSomeRefund(now);
   if (rewardHere) {
     const given = await tender.afterRefundWithReward(now);
     // What this doesn't get to, the same refund sent again finishes, and so does the sweeper (orderTender.sweepRewardsBack).
@@ -1934,6 +1934,7 @@ async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
   await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
+  await tender.sweepRefundedSales().catch((err) => logger.warn('businessOrders.refunded_sale_sweep_failed', { error: err.message }));
   await tender.sweepRewardsBack().catch((err) => logger.warn('businessOrders.reward_sweep_failed', { error: err.message }));
   return looked;
 }

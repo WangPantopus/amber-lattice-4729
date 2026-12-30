@@ -409,9 +409,10 @@ async function onCanceled(payment) {
  */
 async function onRefundRecorded(payment) {
   try {
-    if (!isOrderPayment(payment) || payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) return;
+    if (!isOrderPayment(payment)) return;
     const order = await orderOf(payment);
     if (!order) return;
+    if (payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) { await tender().afterSomeRefund(order); return; }
     // Cancelling it also puts back what a gift card paid of it (orders.cancelRefunded).
     if (['accepted', 'preparing', 'ready'].includes(order.status)) await orders().cancelRefunded(order);
     // All of the order's money is back once its gift card's part is too: the stamp it earned is taken back.
@@ -421,8 +422,10 @@ async function onRefundRecorded(payment) {
     // bank, an app that doesn't ask) leaves it used. When that can't be read, the sweeper asks (orderTender.sweepRewardsBack), and until
     // then nothing is written that could push the reward's entry out.
     const chosen = tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment, order).catch(() => null);
-    if (chosen === null) { if (giftBack >= giftPaid) await tender().takeKnownStamp(order, { orCome: false }); } else if (chosen) await tender().afterRefundWithReward(order);
-    else if (giftBack >= giftPaid) await tender().afterFullRefund(order);
+    if (chosen) await tender().afterRefundWithReward(order);
+    else if (giftBack < giftPaid) await tender().afterSomeRefund(order);
+    else if (chosen === null) await tender().takeKnownStamp(order, { orCome: false, payment });
+    else await tender().afterFullRefund(order, payment);
   } catch (err) {
     logger.warn('orderPayments.refunded_order_not_closed', { paymentId: payment?.id, error: err.message });
   }
