@@ -46,9 +46,9 @@ const {
   appGuide, buttonRule, buttonLink, needsDefaultHome, replyWithoutButtons, splitButtonLines, VERIFY_LINK, VERIFIED_SCREEN_URLS,
 } = require('./appGuide');
 const { homesOf } = require('./assistantKit');
-const crewDay = require('./readToolsCrewDay');
 const { screenContextText, screenName, cleanContext } = require('./screenContext');
 const { checkChatBudget } = require('./assistantBudget');
+const crewDay = require('./readToolsCrewDay');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
