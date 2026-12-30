@@ -1200,9 +1200,34 @@ async function cancelPaid(order, words, actorId) {
     ended = (noted.ok && noted.order) || moved.order;
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
-  const restBack = await tender.settleClosed(ended);
-  await events.closed(ended, { by: 'business', settled: { card: 'refunded', restBack } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  const { giftBack, reward } = await tender.settleClosedParts(ended);
+  await events.closed(ended, { by: 'business', settled: { card: 'refunded', giftBack, reward } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
+}
+
+const ENDED_NOTICE = { declined: 'order_declined', expired: 'order_expired', cancelled: 'order_cancelled' };
+
+/**
+ * Orders of the last hour that ended by the shop or by the clock without the buyer having heard: the server stopped between the two. Told now, by
+ * the same steps, with what is known by now of their money. The notice has a key of its own, so nobody hears twice. Not a guest: their email has none.
+ * Answers how many were told.
+ */
+async function sweepUntoldEnds({ now = Date.now() } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', Object.keys(ENDED_NOTICE)).not('placed_at', 'is', null).not('customer_user_id', 'is', null)
+    .gte('closed_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('closed_at', new Date(now - 2 * 60 * 1000).toISOString()).order('closed_at').limit(200);
+  if (error) throw new Error(error.message);
+  // One the buyer called off tells nobody but the shop; one that a refund ended has the refund's own notice.
+  const heard = (data || []).filter((order) => order.status !== 'cancelled' || (order.accepted_at && order.decline_reason !== 'Refunded'));
+  if (!heard.length) return 0;
+  const keyOf = (order) => `${ENDED_NOTICE[order.status]}:${order.id}`;
+  const told = new Set((await shared.readByIds(heard.map(keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
+  const untold = heard.filter((order) => !told.has(keyOf(order)));
+  for (const order of untold) {
+    // eslint-disable-next-line no-await-in-loop -- few, and each settles its money first
+    await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled: await payments.settleEnded(order) })
+      .catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  }
+  return untold.length;
 }
 
 /** The buyer calls off their own order, only before the business accepts it. */
@@ -1986,6 +2011,7 @@ async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
       .catch((err) => { logger.warn('businessOrders.unsettled_sweep_failed', { older, error: err.message }); return 0; });
   }
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
+  await sweepUntoldEnds().catch((err) => logger.warn('businessOrders.untold_ends_failed', { error: err.message }));
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
@@ -2072,6 +2098,7 @@ async function sweepStale({ limit = 50 } = {}) {
 }
 
 module.exports = {
+  sweepUntoldEnds,
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,

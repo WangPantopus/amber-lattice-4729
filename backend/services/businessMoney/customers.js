@@ -24,7 +24,8 @@ const FEATURE_WORDS = { invoice: 'an invoice', plan: 'a plan', booking: 'a booki
 const WAY_WORDS = {
   map_list: 'the map', plans_you_like: 'Plans you like', today: 'Today', new_here: 'New here', friend: 'a friend',
   assistant: 'the assistant', own_invite: 'your invite', own_link: 'your link', follower: 'a follower', come_back: 'came back',
-  business_page: 'your page', invoice: 'your invoice', pay_link: 'your pay link', counter_qr: 'your counter',
+  // Earlier shop orders used direct for the same business page. Keep the recorded source and fee basis.
+  direct: 'your page', business_page: 'your page', invoice: 'your invoice', pay_link: 'your pay link', counter_qr: 'your counter',
   booking_link: 'your booking link', directory: 'the directory', package_link: 'your package link',
   // Wave F: the discovery surfaces a first meeting can come from.
   business_map: 'the Business Map', pulse_reply: 'a Pulse reply', business_moment: 'a Business Moment',
