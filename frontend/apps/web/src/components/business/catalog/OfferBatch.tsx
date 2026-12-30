@@ -36,9 +36,13 @@ const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** "Pacific Time". */
 const zoneName = (zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? zone;
 
-/** What stands in the way, or could surprise the shop. */
-function Notes({ notes = [] }: { notes?: BatchAnswer['notes'] }) {
-  return <>{notes.filter((note) => !TO_KNOW.has(note.code)).map((note) => <p key={note.code} role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid={`batch-note-${note.code}`}>{note.text}</p>)}</>;
+/** What stands in the way, or could surprise the shop. `hoursHref`: where the place's hours are changed, in a tab beside this one, so that nothing typed is lost. */
+function Notes({ notes = [], hoursHref = null }: { notes?: BatchAnswer['notes']; hoursHref?: string | null }) {
+  return <>{notes.filter((note) => !TO_KNOW.has(note.code)).map((note) => (
+    <p key={note.code} role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid={`batch-note-${note.code}`}>{note.text}
+      {note.code === 'no_times' && hoursHref && <> <a href={hoursHref} target="_blank" rel="noreferrer" className="inline-block py-1 font-semibold underline">Change the hours</a></>}
+    </p>
+  ))}</>;
 }
 
 /** The two limits every batch has. */
@@ -291,6 +295,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
   const title = step === 'look' ? 'This is what customers see' : step === 'live' ? 'Batch' : goesOn ? 'Change the batch' : batch ? 'Offer it again' : 'Offer a batch';
   const toList = start ? undefined : () => { setItem(null); setNow(null); setTimes(null); setCopyName(null); setProblem(null); setStep('what'); };
   const back = step === 'look' ? () => setStep('when') : step === 'when' ? (batch ? () => setStep('live') : toList) : step === 'live' ? toList : undefined;
+  const hoursHref = place ? `/app/business/${businessId}/locations/${place.id}/hours` : null;
   const at = place && places && places.length > 1 ? `Pickup at ${placeName(place)}` : null;
   const cantOrder = blocked(now);
 
@@ -392,7 +397,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
             {goesOn && now?.left != null && look.left !== null && count.trim() !== '' && Number(count) !== look.left ? ' Orders came in meanwhile, and they count.' : ''}
             {solo ? ` ${item.name} can then only be ordered for this pickup.` : ''}
           </h3>
-          <Notes notes={look.notes} />
+          <Notes notes={look.notes} hoursHref={hoursHref} />
           <AsCustomersSee item={item} answer={look} at={at} />
           <Limits notes={look.notes} />
         </div>
@@ -407,7 +412,7 @@ export default function OfferBatch({ businessId, items, start, firstKind, pageHr
             <>
               <p className="flex items-center gap-2 text-sm font-semibold text-app-text" data-testid="batch-state"><span aria-hidden className={`h-2 w-2 rounded-full ${!goesOn || now.left === 0 ? 'bg-app-text-muted' : cantOrder ? 'bg-amber-500' : 'bg-green-600'}`} />
                 {!goesOn ? (batch.state === 'off' ? 'You stopped orders' : 'Orders are closed') : cantOrder ? 'Nobody can order this yet' : now.left === 0 ? 'All ordered' : 'People can order this'}</p>
-              <Notes notes={now.notes} />
+              <Notes notes={now.notes} hoursHref={hoursHref} />
               {!now.partial && (
                 <dl className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl bg-app-surface-sunken p-3"><dt className="text-xs text-app-text-secondary">Ordered</dt><dd className="text-xl font-bold text-app-text" data-testid="batch-ordered">{now.ordered}</dd></div>
