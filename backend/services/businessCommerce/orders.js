@@ -334,15 +334,18 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
 /**
  * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
  * can be canceled, and whether its price changed since it was shown (`seen_total_cents`: the things and their tax, without tip,
- * coupon or reward). None of it for anyone else, nor with the switch off.
+ * coupon or reward). A bag an outside assistant put together (`mcp_agent`) only hears that the price changed. None of it for anyone else.
  */
 async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
-  if (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer))) return {};
+  const outside = body.way_in === 'mcp_agent';
+  if (!outside && (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer)))) return {};
   const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
   const what = priced.lines.length === 1 ? priced.lines[0].name : 'order';
+  const changed = seen !== null && seen !== pickupTotal
+    ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when ${outside ? 'your assistant' : 'we'} found it.` } : null;
+  if (outside) return changed ? { changed } : {};
   return {
-    changed: seen !== null && seen !== pickupTotal
-      ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when we found it.` } : null,
+    changed,
     cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid
       ? `${ctx.business.name} accepts card orders right away, so you can't cancel after you pay.` : 'You can cancel until they accept.',
   };

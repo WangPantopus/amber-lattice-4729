@@ -60,16 +60,17 @@ function takeStorefrontLink() {
   // A bag an outside AI assistant put together (./prefill.ts).
   const prefill = url.searchParams.get('prefill');
   const pickupAt = url.searchParams.get('pickup_at');
-  // Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md, section 5): the place it is for, and
-  // the price that was shown. Without its mark, neither is read.
-  const suggested = url.searchParams.get('source') === 'assistant'
-    ? { location: url.searchParams.get('location'), seen: /^\d{1,7}$/.test(url.searchParams.get('seen') ?? '') ? Number(url.searchParams.get('seen')) : null } : null;
+  // The place it is for, and the price that was shown: of Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md,
+  // section 5), and of a bag that was put together outside. Only to go to that place and to say that the price is another one now.
+  const told = { location: url.searchParams.get('location'), seen: /^\d{1,7}$/.test(url.searchParams.get('seen') ?? '') ? Number(url.searchParams.get('seen')) : null };
+  const suggested = url.searchParams.get('source') === 'assistant' ? told : null;
+  const handed = suggested ?? (prefill ? told : null);
   if (!order && !bag && !offer && !prefill) return null;
-  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source', 'location', 'seen'] : [])]) url.searchParams.delete(key);
+  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source'] : []), ...(handed ? ['location', 'seen'] : [])]) url.searchParams.delete(key);
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* The address keeps it; asking twice does no harm. */ }
-  return { order, bag, offer, itemId, prefill, pickupAt, suggested };
+  return { order, bag, offer, itemId, prefill, pickupAt, suggested, handed };
 }
 
 type StorefrontLink = NonNullable<ReturnType<typeof takeStorefrontLink>>;
@@ -201,7 +202,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
    */
   const openHanded = useCallback(async function openIt(link: StorefrontLink, again: AgainLine[] | null = null): Promise<void> {
     const { prefill, itemId, pickupAt, offer, suggested: suggestion } = link;
-    const { location, seen } = suggestion ?? { location: null, seen: null };
+    const { location, seen } = link.handed ?? { location: null, seen: null };
     const from = again ? 'reorder' : suggestion ? 'assistant' : wayInOf(getSource());
     const asked = [...new Set(again ? again.map((line) => line.itemId.toLowerCase()) : prefill ? idsInPrefill(prefill) : itemId ? [itemId.toLowerCase()] : [])];
     const missing = asked.filter((id) => !catalog.some((item) => item.id.toLowerCase() === id));
