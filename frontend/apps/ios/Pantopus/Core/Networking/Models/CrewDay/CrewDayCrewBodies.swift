@@ -65,6 +65,8 @@ struct CrewDayFormBody: Encodable {
         var busy: [CrewDayBusy]?
         var replyHours: Int?
         var taxRateBp: Int?
+        /// The crew's own word that this work isn't taxed; a rate of 0 alone says nothing.
+        var notTaxed: Bool?
         var included: [String]?
         var excluded: [String]?
         var outsideOnly: Bool?
@@ -72,6 +74,8 @@ struct CrewDayFormBody: Encodable {
         var priceOptions: [CrewDayPriceInput]?
         var addOns: [CrewDayPriceInput]?
         var assignedUserIds: [String]?
+        /// The backup date; `.some(nil)` takes it away.
+        var rainDate: CrewDayDatesBody.Day??
 
         private enum CodingKeys: String, CodingKey, CaseIterable {
             case service, city, state, center, capacity, commitment, discoverable, busy, included, excluded
@@ -87,11 +91,13 @@ struct CrewDayFormBody: Encodable {
             case minutesPerHome = "minutes_per_home"
             case replyHours = "reply_hours"
             case taxRateBp = "tax_rate_bp"
+            case notTaxed = "not_taxed"
             case outsideOnly = "outside_only"
             case prepNote = "prep_note"
             case priceOptions = "price_options"
             case addOns = "add_ons"
             case assignedUserIds = "assigned_user_ids"
+            case rainDate = "rain_date"
         }
 
         /// Only what an open day may still change (`editable_fields`).
@@ -120,13 +126,17 @@ struct CrewDayFormBody: Encodable {
             drop(.minutesPerHome) { $0.minutesPerHome = nil }
             drop(.busy) { $0.busy = nil }
             drop(.replyHours) { $0.replyHours = nil }
-            drop(.taxRateBp) { $0.taxRateBp = nil }
+            drop(.taxRateBp) {
+                $0.taxRateBp = nil
+                $0.notTaxed = nil
+            }
             drop(.included) { $0.included = nil }
             drop(.excluded) { $0.excluded = nil }
             drop(.outsideOnly) { $0.outsideOnly = nil }
             drop(.prepNote) { $0.prepNote = nil }
             drop(.priceOptions) { $0.priceOptions = nil }
             drop(.addOns) { $0.addOns = nil }
+            drop(.rainDate) { $0.rainDate = nil }
             return kept
         }
     }

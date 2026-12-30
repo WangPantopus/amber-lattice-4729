@@ -72,4 +72,44 @@ COMMENT ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) IS
 REVOKE ALL ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guest_order_proof(uuid, text, text, text, text) TO service_role;
 
+-- An order claim carries the epoch and expiry from the signed email proof. Recheck both
+-- after acquiring the order and payment locks, then reuse the existing one-time transfer.
+-- Other purchase types keep the original four-argument call.
+CREATE OR REPLACE FUNCTION public.claim_proved_guest_order(
+  p_id uuid, p_user_id uuid, p_token_hash text, p_proof_epoch integer, p_proof_exp bigint
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE
+  o public."BusinessOrder";
+  pay public."Payment";
+  v_now timestamptz;
+BEGIN
+  SELECT * INTO o FROM public."BusinessOrder" WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND OR p_token_hash IS NULL OR p_user_id IS NULL OR o.guest_token_hash IS DISTINCT FROM p_token_hash THEN
+    RETURN jsonb_build_object('error','INVALID');
+  END IF;
+
+  -- Follow claim_guest_purchase's order of locks. Time under contention counts.
+  SELECT * INTO pay FROM public."Payment" WHERE id = o.payment_id FOR UPDATE;
+  v_now := clock_timestamp();
+  IF p_proof_epoch IS DISTINCT FROM coalesce((o.guest_proof->>'epoch')::integer, 0)
+     OR p_proof_exp IS NULL OR p_proof_exp <= extract(epoch FROM v_now)
+     OR o.guest_proof->>'proven_at' IS NULL
+     OR (o.guest_proof->>'proven_at')::timestamptz <= v_now - interval '12 hours' THEN
+    RETURN jsonb_build_object('error','PROVE_EMAIL');
+  END IF;
+  IF pay.id IS NULL OR pay.captured_at IS NULL THEN
+    RETURN jsonb_build_object('error','PAYMENT_NOT_COMPLETE');
+  END IF;
+  IF pay.sold_type IS DISTINCT FROM 'catalog_order' OR pay.sold_id IS DISTINCT FROM o.id
+     OR pay.payee_id IS DISTINCT FROM o.business_user_id OR pay.is_guest IS NOT TRUE
+     OR pay.metadata->>'order_id' IS DISTINCT FROM o.id::text
+     OR pay.metadata->>'type' IS DISTINCT FROM 'catalog_order'
+     OR pay.metadata->>'business_user_id' IS DISTINCT FROM o.business_user_id::text THEN
+    RETURN jsonb_build_object('error','INVALID');
+  END IF;
+  RETURN public.claim_guest_purchase('order', p_id, p_user_id, p_token_hash);
+END $$;
+REVOKE ALL ON FUNCTION public.claim_proved_guest_order(uuid, uuid, text, integer, bigint) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_proved_guest_order(uuid, uuid, text, integer, bigint) TO service_role;
+
 COMMIT;

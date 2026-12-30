@@ -1386,9 +1386,9 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
 
     /// The sealed welcome letter from Pantopus opens on the porch once per
     /// account; after that it's an ordinary letter in Me. The porch draws it
-    /// from this list, so closing the porch leaves it sealed.
+    /// from this list, so closing the porch leaves it sealed. It waits for another time while an offer is open: that is what they came for.
     private func presentWelcomeIfNeeded() {
-        guard sampleProvider == nil, selectedDrawer == .me, currentTab == .incoming, let onOpenWelcome,
+        guard sampleProvider == nil, selectedDrawer == .me, currentTab == .incoming, openOffer == nil, let onOpenWelcome,
               mayOpenWelcome?() ?? true, case let .signedIn(user) = AuthManager.shared.state else { return }
         guard let welcome = loadedMail.first(where: { mail in
             Self.isWelcomeLetter(mail.item) && !mail.item.viewed && !viewedMailIds.contains(mail.id)

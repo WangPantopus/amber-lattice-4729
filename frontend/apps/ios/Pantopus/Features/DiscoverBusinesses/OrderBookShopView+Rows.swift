@@ -106,12 +106,37 @@ extension OrderBookShopView {
         actions.openMap?(.place(listing, around: model.here))
     }
 
+    /// What businesses sell couldn't be read: said, so that nobody takes it for none.
+    @ViewBuilder var itemsRetry: some View {
+        if model.itemsUnread, !model.loading {
+            link(icon: .refreshCw, "Couldn\u{2019}t look for items just now. Try again", identifier: "orderBookShop.itemsRetry") {
+                Task { await model.search() }
+            }
+        }
+    }
+
+    /// "Testwell Bakery · $9.00 · 0.3 mi"; of a business with several places the one that has it, and the rest under it.
+    private func facts(_ item: BusinessItemSearchResponse.Item) -> String {
+        let shop = item.business
+        func joined(_ words: [String?]) -> String {
+            words.compactMap(\.self).joined(separator: " \u{00B7} ")
+        }
+        let miles = shop.distanceMiles.map { String(format: "%.1f mi", $0) }
+        // The shop's own page says it of an old count too.
+        let last = [item.readyText, item.stockUnsure ? "May have run out" : nil].compactMap(\.self)
+        guard let place = shop.placeName else {
+            return ([joined([shop.name, item.match.priceText, miles])] + last).joined(separator: "\n")
+        }
+        return ([joined([shop.name, place]), joined([item.match.priceText, miles])] + last).joined(separator: "\n")
+    }
+
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
         Button { open(item) } label: {
             row(
                 title: item.match.name,
-                subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]
-                    .compactMap { $0 }.joined(separator: " \u{00B7} "),
+                subtitle: facts(item),
+                // A long name and place take two lines, and never the price's.
+                lines: (item.business.placeName == nil ? 2 : 3) + (item.stockUnsure ? 1 : 0) + (item.readyText == nil ? 0 : 1),
                 pill: pill(leadAction(item)),
                 isOpen: opened?.row == item.id
             )
@@ -243,7 +268,7 @@ extension OrderBookShopView {
     }
 
     /// `isOpen`: its business stands beside the results.
-    func row(title: String, subtitle: String, pill: Pill, isOpen: Bool = false) -> some View {
+    func row(title: String, subtitle: String, lines: Int = 2, pill: Pill, isOpen: Bool = false) -> some View {
         HStack(spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -254,7 +279,7 @@ extension OrderBookShopView {
                     Text(subtitle)
                         .scaledFont(12.5)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(2)
+                        .lineLimit(lines)
                 }
             }
             Spacer(minLength: Spacing.s2)

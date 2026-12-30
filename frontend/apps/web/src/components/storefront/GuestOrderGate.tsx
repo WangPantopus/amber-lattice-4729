@@ -69,8 +69,11 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
     setBusy('check');
     setProblem('');
     try {
-      const { guest_proof: proof, guest_proof_seconds: seconds, order: whole } = await storefrontOrders.checkGuestDigits(token, typed);
-      onOpen(proof, Date.now() + seconds * 1000, whole);
+      const { guest_proof: proof, guest_proof_seconds: seconds, guest_proof_expires_at: at, order: whole } = await storefrontOrders.checkGuestDigits(token, typed);
+      // Twelve hours from now and no later than the moment the server named, unless this device's clock is past that already.
+      const left = Date.now() + seconds * 1000;
+      const named = Date.parse(at);
+      onOpen(proof, named > Date.now() ? Math.min(left, named) : left, whole);
     } catch (error) {
       setProblem(orderProblem(error).text);
       setCode('');

@@ -49,6 +49,8 @@ public enum StorefrontPaymentState: String, Sendable, Hashable, Decodable {
     case refunded
     /// The hold was let go: nothing was charged.
     case released
+    /// It ended, and the hold isn't gone for certain yet.
+    case releasing
     case dueAtPickup = "due_at_pickup"
     case collectedAtPickup = "collected_at_pickup"
     case notCollected = "not_collected"

@@ -60,6 +60,8 @@ async function move(order, action, hash = null, email = null) {
 
 /** Emails new digits to the address the order was placed with. Answers { resend_seconds }, never the address. */
 async function send(order, businessName) {
+  // Saved to an account since, it has no email of its own any more.
+  if (order.customer_user_id) throw refusal({ error: 'CLAIMED' });
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const hash = codeHash(order.id, code);
   const made = await move(order, 'issue', hash, order.guest_email);

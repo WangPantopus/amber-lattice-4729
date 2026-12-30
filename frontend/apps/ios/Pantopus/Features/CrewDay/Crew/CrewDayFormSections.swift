@@ -12,6 +12,12 @@ struct CrewDayFormSections: View {
     let list: CrewDayListDTO
 
     var body: some View {
+        if model.editing != nil || model.step == .work { work }
+        if model.editing != nil || model.step == .prices { prices }
+    }
+
+    /// What, where, when, and whether it goes ahead.
+    @ViewBuilder private var work: some View {
         if model.can("service") {
             FormFieldGroup("The work") {
                 CrewDayPicker(
@@ -24,6 +30,10 @@ struct CrewDayFormSections: View {
         }
         if model.can("service_date") { CrewDayFormPlace(model: model, list: list) }
         if model.can("capacity") { CrewDayFormHomes(model: model, list: list) }
+        if model.can("rain_date") { CrewDayFormRain(model: model) }
+    }
+
+    @ViewBuilder private var prices: some View {
         CrewDayFormPrices(model: model, list: list)
         FormFieldGroup("What homes should know") {
             CrewDayFormLines(
@@ -48,7 +58,19 @@ struct CrewDayFormSections: View {
                 isOn: model.draft.isOutside
             ) { model.draft.isOutside.toggle() }
         }
-        FormFieldGroup("Who can find it") {
+        if model.offered != nil {
+            FormFieldGroup("A note to the homes") {
+                CrewDayTextBox(
+                    label: "Anything they should know? (optional)",
+                    text: $model.draft.note,
+                    placeholder: "We did two homes on your street last fall.",
+                    hint: "Phone numbers and emails are taken out.",
+                    limit: 300,
+                    lines: 2...6,
+                    identifier: "crewDay.form.note"
+                )
+            }
+        } else { FormFieldGroup("Who can find it") {
             CrewDayChoice(
                 title: "Only people with the link",
                 detail: "You share the link or a printed card.",
@@ -59,6 +81,35 @@ struct CrewDayFormSections: View {
                 detail: "It shows on your page and to homes inside the area.",
                 isOn: model.draft.isDiscoverable
             ) { model.draft.isDiscoverable = true }
+        } }
+        if model.list?.templates != nil, model.editing == nil { usual }
+    }
+
+    private var usualWords: String {
+        if let said = model.usualSaid { return said }
+        if model.usual == nil { return "Keep these prices and terms, and your next day of this kind starts from them." }
+        let others = "Days and offers you already made keep their own."
+        return model.given == nil ? others : "This form started from your saved terms. \(others)"
+    }
+
+    /// The crew's usual terms for this kind of work: saved, replaced or removed only on a press.
+    private var usual: some View {
+        FormFieldGroup("Next time") {
+            CrewDayWords(text: usualWords, isQuiet: true)
+            CrewDayIconButton(
+                title: model.usual == nil ? "Save as my usual" : "Save these instead",
+                icon: .bookmark,
+                isBusy: model.busy == "usual"
+            ) {
+                Task { await model.saveUsual() }
+            }
+            .disabled(model.busy != nil)
+            .accessibilityIdentifier("crewDay.form.saveUsual")
+            if model.usual != nil {
+                CrewDayQuietButton(title: "Remove my saved terms") { Task { await model.forgetUsual() } }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.form.forgetUsual")
+            }
         }
     }
 }
@@ -75,7 +126,9 @@ private struct CrewDayFormPlace: View {
 
     var body: some View {
         FormFieldGroup("Where and when") {
-            CrewDayAddressField(
+            if model.offered != nil {
+                CrewDayQuietLine(icon: .mapPin, text: "\(model.draft.streetLabel), \(model.draft.city)")
+            } else { CrewDayAddressField(
                 label: "Any address on the street",
                 hint: model.draft.center == nil
                     ? "It sets the middle of the area. Homes see only the street and city."
@@ -88,7 +141,7 @@ private struct CrewDayFormPlace: View {
                 identifier: "crewDay.form.address",
                 onPick: { model.pick($0) },
                 onEdit: { model.draft.center = nil }
-            )
+            ) }
             CrewDayPicker(
                 label: "How far you'll go",
                 choices: reach,
@@ -102,16 +155,18 @@ private struct CrewDayFormPlace: View {
                     model.draft.date = date
                     model.draft.busy = []
                     model.draft.decideBy = nil
+                    model.keepRainDateAfterVisit()
                 }),
                 range: dates,
                 problem: model.problem != nil && model.draft.date == nil ? "Pick the date." : nil,
                 identifier: "crewDay.form.date"
             )
+            .id("crewDay.form.date")
             CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                 CrewDayTimeBox(label: "From", time: $model.draft.from)
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
-            CrewDayChoice(
+            if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",
                 detail: "Offer only the time that's left. Homes never see your other jobs.",
                 isBox: true,
@@ -121,6 +176,7 @@ private struct CrewDayFormPlace: View {
                 if !model.draft.hasOtherWork { model.draft.busy = [] }
             }
             .accessibilityIdentifier("crewDay.form.otherWork")
+            }
             if model.draft.hasOtherWork { CrewDayFormOtherWork(model: model) }
         }
         .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readJobs() }
@@ -184,89 +240,6 @@ private struct CrewDayFormOtherWork: View {
     }
 }
 
-// MARK: - Homes
-
-private struct CrewDayFormHomes: View {
-    @Bindable var model: CrewDayFormModel
-    let list: CrewDayListDTO
-
-    private var most: Int {
-        max(list.limits.capacity, 1)
-    }
-
-    var body: some View {
-        FormFieldGroup("Homes") {
-            CrewDayPicker(
-                label: "How many homes can you do?",
-                hint: "Up to \(most). A full route offers a waitlist.",
-                choices: (1...most).map { count in
-                    (count, "\(count)\(model.fits.map { count > $0 ? " (more than fits)" : "" } ?? "")")
-                },
-                selection: Binding(get: { model.draft.capacity }, set: { count in
-                    model.draft.capacity = count
-                    model.draft.minHomes = max(2, min(model.draft.minHomes, count))
-                    if count < 2 { model.draft.isConditional = false }
-                }),
-                identifier: "crewDay.form.capacity"
-            )
-            if model.can("commitment") {
-                CrewDayField(label: "When does it go ahead?", isGroup: true) {
-                    VStack(spacing: Spacing.s2) {
-                        CrewDayChoice(
-                            title: "Guaranteed",
-                            detail: "You come whoever books. Best when you have a job nearby.",
-                            isOn: !model.draft.isConditional
-                        ) { model.draft.isConditional = false }
-                        CrewDayChoice(
-                            title: "Only with enough homes",
-                            detail: "It confirms by itself at your minimum. You can confirm sooner at the same prices. If it falls short, "
-                                + "nobody pays.",
-                            isOn: model.draft.isConditional
-                        ) {
-                            model.draft.isConditional = true
-                            model.draft.minHomes = max(2, min(model.draft.minHomes, model.draft.capacity))
-                        }
-                        .disabled(model.draft.capacity < 2)
-                        .accessibilityIdentifier("crewDay.form.conditional")
-                    }
-                }
-            }
-            if model.draft.isConditional { group }
-        }
-    }
-
-    /// The first day it can be decided; an old draft's own date may already lie before it.
-    private var today: Date {
-        CrewDayClock.fromToday(0)
-    }
-
-    @ViewBuilder private var group: some View {
-        if model.can("min_homes"), model.draft.capacity >= 2 {
-            CrewDayPicker(
-                label: "Homes you need",
-                choices: (2...model.draft.capacity).map { ($0, "\($0)") },
-                selection: $model.draft.minHomes,
-                identifier: "crewDay.form.minimum"
-            )
-            CrewDayDateBox(
-                label: "Decide by",
-                date: $model.draft.decideBy,
-                range: today...max(today, model.draft.date ?? CrewDayClock.fromToday(max(list.limits.horizonDays, 1))),
-                hint: "At least two days before. Empty: a week before.",
-                identifier: "crewDay.form.decideBy"
-            )
-        }
-        if model.can("show_count") {
-            CrewDayChoice(
-                title: "Show how many homes have joined",
-                detail: "A number on the invitation, never who or which homes.",
-                isBox: true,
-                isOn: model.draft.showsCount
-            ) { model.draft.showsCount.toggle() }
-        }
-    }
-}
-
 // MARK: - Prices
 
 private struct CrewDayFormPrices: View {
@@ -280,7 +253,7 @@ private struct CrewDayFormPrices: View {
                     + "processing included. The price stays the same if someone cancels.",
                 isQuiet: true
             )
-            CrewDayHeading(text: "Kinds of homes")
+            CrewDayHeading(text: "Kinds of homes").id("crewDay.form.prices")
             ForEach(model.draft.prices) { price in
                 CrewDayPriceEditor(
                     price: $model.draft.prices.row(price),
@@ -313,18 +286,24 @@ private struct CrewDayFormPrices: View {
                     label: "Sales tax inside these prices, %",
                     text: $model.draft.tax,
                     placeholder: "0",
-                    hint: "Leave empty if this work isn't taxed. You report and pay it.",
+                    hint: "You report and pay it.",
                     limit: 6,
                     keyboard: .decimalPad,
                     identifier: "crewDay.form.tax"
                 )
+                .id("crewDay.form.tax")
+                .onChange(of: model.draft.tax) { _, now in if !now.isEmpty { model.say(notTaxed: false) } }
+                CrewDayChoice(title: "This work isn't taxed", isBox: true, isOn: model.draft.isNotTaxed) {
+                    model.say(notTaxed: !model.draft.isNotTaxed)
+                }
+                .accessibilityIdentifier("crewDay.form.notTaxed")
             }
-            CrewDayPicker(
+            if model.can("reply_hours") { CrewDayPicker(
                 label: "Answer quotes within",
                 choices: hours.map { ($0, "\($0) hours") },
                 selection: $model.draft.replyHours,
                 identifier: "crewDay.form.reply"
-            )
+            ) }
         }
     }
 

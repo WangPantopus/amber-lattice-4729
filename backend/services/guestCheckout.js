@@ -144,7 +144,7 @@ function claimTokenFor({ kind, row, days = CLAIM_DAYS, proof = null }) {
 
 const proveAgain = () => fail(403, 'PROVE_EMAIL', "Open your order from the link in your email and confirm it's you. You can save it from there.");
 
-/** What a claim token names: { kind, id, ref, epoch? }. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
+/** What a claim token names: { kind, id, ref, exp, epoch? }, `exp` in seconds. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
 function readClaim(token) {
   const invalid = () => fail(404, 'CLAIM_INVALID', "This link isn't valid.");
   const [body, signature, extra] = String(token || '').slice(0, 600).split('.');
@@ -163,7 +163,7 @@ function readClaim(token) {
   }
   if (kind === 'order' && (!Number.isInteger(epoch) || exp * 1000 <= Date.now())) throw proveAgain();
   if (exp * 1000 <= Date.now()) throw fail(410, 'CLAIM_EXPIRED', 'This link has expired. Open the one in your newest receipt email.');
-  return { kind, id, ref, epoch };
+  return { kind, id, ref, exp, epoch };
 }
 
 /** "Save to Pantopus" in the receipt email; null when the purchase isn't a guest's to save, or is an order (saved from its own page). */
@@ -329,28 +329,31 @@ function claimRefusal(code) {
   return fail(status, as || code, message);
 }
 
-/** The purchase a claim token names, with its payment: { kind, row, payment }. Throws the refusal when there is none. */
+/** The purchase a claim token names, with its payment: { kind, row, payment }, and an order's check: { epoch, exp }. Throws the refusal when there is none. */
 async function claimed(token) {
-  const { kind, id, ref, epoch } = readClaim(token);
+  const { kind, id, ref, epoch, exp } = readClaim(token);
   const { data: row, error } = await supabaseAdmin.from(KINDS[kind].table).select('*').eq('id', id).maybeSingle();
   if (error) throw fail(503, 'UNAVAILABLE', "We couldn't open this purchase. Please try again.");
   if (!row?.[KINDS[kind].hash] || !same(row[KINDS[kind].hash].slice(0, 32), ref)) throw claimRefusal('INVALID');
   // Its email was checked again since (a revoke): only a newer proof saves it.
   if (kind === 'order' && epoch !== require('./guestProof').epochOf(row)) throw proveAgain();
-  return { kind, row, payment: await paymentOf(row) };
+  return { kind, row, payment: await paymentOf(row), epoch, exp };
 }
 
 /** Saves the purchase to `userId`, once. Answers { kind, row, payment, already } as they stand after it. */
 async function claim(token, userId) {
-  const { kind, row } = await claimed(token);
-  const { data, error } = await supabaseAdmin.rpc('claim_guest_purchase', {
-    p_kind: kind, p_id: row.id, p_user_id: userId, p_token_hash: row[KINDS[kind].hash],
-  });
+  const { kind, row, epoch, exp } = await claimed(token);
+  const purchase = { p_id: row.id, p_user_id: userId, p_token_hash: row[KINDS[kind].hash] };
+  // An order is saved only while the check of its email still holds, and the database looks at that once more under its locks.
+  const { data, error } = kind === 'order'
+    ? await supabaseAdmin.rpc('claim_proved_guest_order', { ...purchase, p_proof_epoch: epoch, p_proof_exp: exp })
+    : await supabaseAdmin.rpc('claim_guest_purchase', { p_kind: kind, ...purchase });
   if (error?.code === '23505') throw claimRefusal('ALREADY_IN_PLAN');
   if (error || !data) {
     logger.error('guestCheckout.claim_failed', { kind, id: row.id, error: error?.message });
     throw fail(503, 'UNAVAILABLE', "We couldn't save this purchase. Please try again.");
   }
+  if (data.error === 'PROVE_EMAIL') throw proveAgain();
   if (data.error) throw claimRefusal(data.error);
   const { data: now } = await supabaseAdmin.from(KINDS[kind].table).select('*').eq('id', row.id).maybeSingle();
   logger.info('guestCheckout.claimed', { kind, id: row.id, already: data.already });

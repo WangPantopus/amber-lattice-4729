@@ -66,6 +66,7 @@ function InvoiceContent() {
   useEffect(() => {
     if (!invoiceId || finishingReturn.current || searchParams.get('payment') !== 'complete') return;
     finishingReturn.current = true;
+    // The bank can return while payment is still pending. Its URL cannot identify a current coupon hold.
     api.businesses.confirmInvoicePayment(invoiceId)
       .then((res) => {
         setInvoice((prev: typeof invoice) => ({ ...prev, ...res.invoice }));
@@ -76,9 +77,6 @@ function InvoiceContent() {
       })
       .catch((e: unknown) => {
         toast.error(e instanceof Error && e.message ? e.message : "This payment hasn't gone through yet.");
-        // The bank's check didn't go through: its coupon can be used on the next try.
-        const offer = searchParams.get('offer');
-        if (offer && apiError(e).code === 'PAYMENT_NOT_COMPLETE') void api.mailCoupons.releaseOffer(offer).catch(() => {});
       })
       // Paid from a conversation (a quote's deposit): back to it. Only our own pages, whatever the link says.
       .finally(() => router.replace(safeRedirectPath(searchParams.get('back'), `/app/invoice/${invoiceId}`)));
@@ -327,7 +325,6 @@ function InvoiceContent() {
                 refreshMoney(queryClient, invoice.id);
                 toast.success(`Payment of ${formatCents(paid.total_cents)} received`);
               }}
-              offerId={coupon?.deliveryId}
               onCancel={() => {
                 setClientSecret(null);
                 // Backing out lets the coupon go, so it can be used in store or on another try.
@@ -393,10 +390,8 @@ function InvoiceContent() {
 /** Nobody has said what became of the payment: it may have gone through, so this never says the card wasn't charged. */
 const PAYMENT_UNCONFIRMED = "We couldn't confirm this payment yet. Reload this page to check the invoice before paying again.";
 
-function InvoicePaymentForm({ invoiceId, amountLabel, offerId, onPaid, onCancel }: {
+function InvoicePaymentForm({ invoiceId, amountLabel, onPaid, onCancel }: {
   invoiceId: string;
-  /** The offer whose coupon this payment uses. */
-  offerId?: string;
   amountLabel: string;
   onPaid: (invoice: Awaited<ReturnType<typeof api.businesses.confirmInvoicePayment>>['invoice']) => void;
   onCancel: () => void;
@@ -422,7 +417,7 @@ function InvoicePaymentForm({ invoiceId, amountLabel, offerId, onPaid, onCancel 
       if (!accepted) {
         const { error } = await stripe.confirmPayment({
           elements,
-          confirmParams: { return_url: `${window.location.origin}/app/invoice/${encodeURIComponent(invoiceId)}?payment=complete${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` },
+          confirmParams: { return_url: `${window.location.origin}/app/invoice/${encodeURIComponent(invoiceId)}?payment=complete` },
           redirect: 'if_required',
         });
         if (error) {

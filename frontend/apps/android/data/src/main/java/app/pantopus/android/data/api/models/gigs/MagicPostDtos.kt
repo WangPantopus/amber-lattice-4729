@@ -4,6 +4,9 @@ package app.pantopus.android.data.api.models.gigs
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import java.time.OffsetDateTime
+
+private const val MAX_UNDO_WINDOW_MS = 10_000L
 
 /**
  * A12.8 — body for `POST /api/gigs/magic-post`
@@ -62,9 +65,28 @@ data class MagicPostResponse(
 data class MagicPostGigDto(
     val id: String,
     val title: String? = null,
-    @Json(name = "undo_window_ms") val undoWindowMs: Long? = null,
+    @Json(name = "undo_window_ms") val reportedUndoWindowMs: Long? = null,
     @Json(name = "can_undo") val canUndo: Boolean? = null,
-)
+    @Json(name = "undo_expires_at") val undoExpiresAt: String? = null,
+    @Json(name = "created_at") val createdAt: String? = null,
+) {
+    /** Time left when the composer reads the receipt. The server starts the clock before sending its reply. */
+    val undoWindowMs: Long?
+        get() {
+            if (canUndo == false || id.isBlank()) return 0L
+            val window = reportedUndoWindowMs?.coerceIn(0L, MAX_UNDO_WINDOW_MS)
+            // Older replies may have only a creation time and duration, or just the duration.
+            val anchor = undoExpiresAt ?: createdAt ?: return window
+            val limit = window ?: MAX_UNDO_WINDOW_MS
+            val deadline =
+                runCatching {
+                    val instant = OffsetDateTime.parse(anchor).toInstant()
+                    if (undoExpiresAt == null) instant.plusMillis(limit).toEpochMilli() else instant.toEpochMilli()
+                }.getOrNull() ?: return 0L
+            val now = System.currentTimeMillis()
+            return if (deadline <= now) 0L else minOf(limit, deadline - now)
+        }
+}
 
 /** Envelope from `POST /api/gigs/:gigId/undo` (`magicTask.js:682`). */
 @JsonClass(generateAdapter = true)
