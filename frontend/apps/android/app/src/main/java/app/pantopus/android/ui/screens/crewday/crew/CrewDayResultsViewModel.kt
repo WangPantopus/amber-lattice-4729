@@ -49,8 +49,7 @@ class CrewDayResultsViewModel
         override val leavesWhenClosed: Boolean get() = true
 
         override suspend fun read(): NetworkResult<CrewDayResultsUi> {
-            // Beside the days, and never in their way: without an answer the page is the same but for them.
-            seasons = (repository.seasons(businessId) as? NetworkResult.Success)?.data ?: seasons
+            readSeasons()
             val list =
                 when (val result = repository.results(businessId, null)) {
                     is NetworkResult.Success -> result.data
@@ -67,6 +66,11 @@ class CrewDayResultsViewModel
         }
 
         private var seasons: CrewDaySeasonsDto? = null
+
+        /** Beside the days, and never in their way: without an answer the page is the same but for them. */
+        private suspend fun readSeasons() {
+            seasons = (repository.seasons(businessId) as? NetworkResult.Success)?.data ?: seasons
+        }
 
         /** Earlier days that were opened stay; what is read again takes the place of what stood there. */
         private fun merged(
@@ -115,7 +119,11 @@ class CrewDayResultsViewModel
             val now = state.value.loaded ?: return
             step(key, notice) {
                 when (val result = call()) {
-                    is NetworkResult.Success -> NetworkResult.Success(now.with(result.data))
+                    is NetworkResult.Success -> {
+                        // What a day cost is in its season too.
+                        if (key == SAVE) readSeasons()
+                        NetworkResult.Success(now.with(result.data).copy(seasons = seasons))
+                    }
                     is NetworkResult.Failure -> result
                 }
             }
