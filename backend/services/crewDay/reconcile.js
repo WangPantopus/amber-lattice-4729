@@ -48,7 +48,9 @@ function termsOf({ payment, invoice }) {
   const tip = payment.tip_cents || 0;
   const total = invoice ? invoice.total_cents + tip : payment.amount_total;
   const tax = invoice ? invoice.tax_cents || 0 : Number(meta.tax_cents) || 0;
-  return { total, tip, tax, base: total - tax - tip, rate_bp: Number(meta.tax_rate_bp) || null, collector: meta.tax_collected_by ?? 'crew', pct: payment.fee_pct ?? null, card: Number(meta.card_fee_cents ?? payment.amount_processing_fee) || 0, card_by: meta.card_fee_by === 'business' ? 'crew' : 'pantopus' };
+  return { total, tip, tax, base: total - tax - tip, rate_bp: Number(meta.tax_rate_bp) || null, collector: meta.tax_collected_by ?? 'crew', pct: payment.fee_pct ?? null, card: Number(meta.card_fee_cents ?? payment.amount_processing_fee) || 0, card_by: meta.card_fee_by === 'business' ? 'crew' : 'pantopus',
+    // Where Pantopus bears the fee, a tip still bears its own part of it.
+    tip_card: meta.card_fee_by !== 'business' && meta.tip_card_fee_by === 'business' && tip > 0 };
 }
 
 /** How `terms` divide once `back` of it went back: { left, tax, commission, card, crew }. `tax` and `card` are what is taken off the crew's part. */
@@ -63,7 +65,7 @@ function share(terms, back = 0) {
   }
   const tip = Math.min(terms.tip, left);
   const commission = percent(left - tip - Math.min(terms.tax, left - tip), terms.pct);
-  const card = terms.card_by === 'crew' ? Math.round((terms.card * left) / terms.total) : 0;
+  const card = terms.card_by === 'crew' ? Math.round((terms.card * left) / terms.total) : terms.tip_card ? Math.round((terms.card * tip) / terms.total) : 0;
   return { left, tax: 0, commission, card, crew: left - commission - card };
 }
 
@@ -205,13 +207,14 @@ function transaction(one) {
   const priced = Number(meta.repriced_refunded_amount) || 0;
   const should = share(terms, priced);
   const agreed = share(terms, 0);
-  const feeWaits = terms.card_by === 'crew' && !meta.card_fee_reported_at;
+  const bearsCard = terms.card_by === 'crew' || terms.tip_card;
+  const feeWaits = bearsCard && !meta.card_fee_reported_at;
   if (feeWaits && !full) find.waits('card_fee', terms.card || estimate(payment.amount_total), payment.captured_at, USUAL.card_fee, 'The bank hasn\'t said what the card cost. The crew\'s share waits for it.');
   let shareCents = payment.amount_to_payee;
   if (!full || payment.transfer_completed_at) {
     if (terms.pct === null) find.unexplained('no_rate', payment.amount_platform_fee, payment.captured_at, 'The payment doesn\'t say at which rate it was agreed.');
     else {
-      const card = terms.card_by === 'crew' ? Number(meta.business_card_fee_cents ?? terms.card) : 0;
+      const card = bearsCard ? Number(meta.business_card_fee_cents ?? should.card) : 0;
       const ours = { crew: payment.amount_to_payee, commission: payment.amount_platform_fee, card };
       const parts = { ...ours, tax: terms.total - priced - ours.crew - ours.commission - ours.card };
       const off = Object.entries(parts).map(([key, cents]) => ({ key, cents: cents - should[key], is: cents, should: should[key] })).filter((part) => part.cents);
