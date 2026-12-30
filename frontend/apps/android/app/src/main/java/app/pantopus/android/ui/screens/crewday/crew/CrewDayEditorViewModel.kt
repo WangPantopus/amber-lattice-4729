@@ -179,8 +179,7 @@ class CrewDayEditorViewModel
             kept[OFFER_DAYS] = days
         }
 
-        fun pooled(ui: CrewDayEditorUi): Boolean =
-            offering && ui.list.requests.firstOrNull { it.id == requestId }?.eachAnswers == true
+        fun pooled(ui: CrewDayEditorUi): Boolean = offering && ui.list.requests.firstOrNull { it.id == requestId }?.eachAnswers == true
 
         /** The day being changed: the one it was opened for, or the draft its first save made. */
         private var dayId: String? = arg(SAVED_KEY) ?: arg(CrewDayBoardViewModel.DAY_ID_KEY)

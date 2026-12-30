@@ -34,7 +34,6 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
-import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -106,34 +105,9 @@ fun CrewDayCalendarScreen(
     }
     CrewDayPage("Check your calendar", onBack, state, viewModel::load, "crewDay.calendarCheck", toast, crew = true) { check ->
         val offer = check.offer
-        // Nobody has to choose this crew where homes answer one by one: it opens its day when it likes.
-        val waits = offer.pooled && offer.status == "pending"
-        val opens = check.canConfirm || (waits && offer.canOpen && check.clash == null)
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
-                if (waits) {
-                    CrewDayStateCard(
-                        if (offer.enough && check.clash == null) "good" else "info",
-                        offer.worksText ?: "Your offer is out",
-                        listOfNotNull(FEW_YET.takeIf { offer.worksText == null }, offer.openText.takeIf { check.clash == null })
-                            .joinToString(" "),
-                        deadline = offer.expiresText,
-                    )
-                    if (check.clash != null) {
-                        CrewDayStateCard(
-                            "warn",
-                            "You already have work then",
-                            "You can't open this day over it. Offer another day, or take this one back.",
-                        )
-                    }
-                } else {
-                    CrewDayStateCard(
-                        if (check.canConfirm) "info" else "warn",
-                        offer.title ?: "Are you really free?",
-                        check.text,
-                        deadline = offer.confirmByText?.let { "Answer by $it" },
-                    )
-                }
+                OfferState(check)
                 CrewDayCard(title = "${offer.dateText}, ${offer.windowText}") {
                     if (check.jobs.isEmpty()) {
                         CrewDayQuiet("Nothing else is on your Pantopus calendar that day.")
@@ -141,7 +115,7 @@ fun CrewDayCalendarScreen(
                         CrewDayRows(check.jobs.map { CrewDayRowText(it.what, it.timeText) }, lined = true)
                     }
                 }
-                if (opens) {
+                if (check.opens) {
                     CrewDayChoice(
                         discoverable,
                         { discoverable = !discoverable },
@@ -152,7 +126,7 @@ fun CrewDayCalendarScreen(
                     )
                 }
                 CrewDayQuiet(
-                    if (waits) {
+                    if (offer.waitsForHomes) {
                         "Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the " +
                             "work and the total for itself."
                     } else {
@@ -162,9 +136,9 @@ fun CrewDayCalendarScreen(
             }
             CrewDayBottomBar {
                 if (!declining) CrewDayProblem(problem)
-                if (opens) {
+                if (check.opens) {
                     CrewDayButton(
-                        if (waits) "Open this day" else "We're free. Open the day",
+                        if (offer.waitsForHomes) "Open this day" else "We're free. Open the day",
                         { viewModel.confirm(discoverable) },
                         Modifier.testTag("crewDay.calendarCheck.open"),
                         busy = busy == CrewDayCalendarViewModel.OPENED,
