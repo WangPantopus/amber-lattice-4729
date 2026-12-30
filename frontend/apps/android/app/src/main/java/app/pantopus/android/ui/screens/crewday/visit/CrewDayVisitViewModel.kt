@@ -467,7 +467,10 @@ class CrewDayVisitViewModel
             if (lost) cardTerms.unanswered() else cardTerms.refused(error.crewDayCode)
             working(null)
             say(error.crewDayMessage)
+            val paying = cardTerms.unsure
             refresh()
+            // The server says that the payment still waits: only now is another try right.
+            if (paying && !cardTerms.unsure && visit?.waitsForCard() == true) say(NOT_THROUGH)
             // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
             val unknown = lost || error.crewDayCode == NOT_NEEDED
             if (unknown && waited && visit?.waitsForCard() == false) {
@@ -635,6 +638,8 @@ class CrewDayVisitViewModel
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"
             private const val CARD_DECLINED = "CARD_DECLINED"
             private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID")
+
+            private const val NOT_THROUGH = "Your payment hasn't gone through. You can try again."
 
             /** "This visit doesn't need a card now." */
             private const val NOT_NEEDED = "NOT_EDITABLE"
