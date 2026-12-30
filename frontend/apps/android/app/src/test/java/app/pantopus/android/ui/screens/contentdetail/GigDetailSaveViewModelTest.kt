@@ -517,15 +517,20 @@ class GigDetailSaveViewModelTest {
     @Test
     fun worker_running_late_gate_and_endpoint() =
         runTest {
-            val vm = lifecycleVm(assignedGig(acceptedBy = "viewer-1"))
+            val gig = assignedGig(acceptedBy = "viewer-1")
+            val vm = lifecycleVm(gig, checkoutIdentity = { "viewer-1" to "worker-session" })
             val panel = vm.activeTask.value!!
             assertTrue("Assigned worker may flag running late", panel.showRunningLate)
             assertFalse(panel.runningLate)
 
+            val savedAt = "2026-09-15T13:00:00Z"
+            val saved = gig.copy(workerAckStatus = "running_late", workerAckUpdatedAt = savedAt, workerAckEtaMinutes = 25)
+            coEvery { repo.detail("g1") } returnsMany
+                listOf(NetworkResult.Success(GigDetailResponse(gig)), NetworkResult.Success(GigDetailResponse(saved)))
             coEvery { repo.workerAck("g1", "running_late", 25, "stuck in traffic") } returns
-                NetworkResult.Success(WorkerAckResponse(success = true))
+                NetworkResult.Success(WorkerAckResponse(success = true, workerAckStatus = "running_late", workerAckUpdatedAt = savedAt))
             var ok = false
-            vm.workerRunningLate(25, "stuck in traffic") { ok = it }
+            vm.workerRunningLate(vm.arrivalTarget()!!, 25, "stuck in traffic") { ok = it }
             assertTrue(ok)
             coVerify(exactly = 1) { repo.workerAck("g1", "running_late", 25, "stuck in traffic") }
         }

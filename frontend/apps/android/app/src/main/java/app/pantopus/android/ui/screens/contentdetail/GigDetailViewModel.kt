@@ -983,6 +983,7 @@ class GigDetailViewModel
         // The room may miss a reassignment. Keep the picker and checkout hosts alive,
         // but only let a fresh read authorize the task body and its overflow actions.
         private fun withholdDetail(message: String? = null) {
+            arrivalSession++
             // Preserve the original for matching an outstanding receipt across a pause.
             if (message != null || (!completionInFlight && startAttempt == null)) rawGig = null
             viewerIsOwner = false
@@ -1178,7 +1179,9 @@ class GigDetailViewModel
             historicalTip: Boolean = false,
         ) {
             val uid = currentUserId()
-            if (!sameStartAssignment(rawGig, gig) || gig.status !in listOf("assigned", "in_progress")) startAttempt = null
+            val sameAssignment = sameStartAssignment(rawGig, gig)
+            if (!sameAssignment || gig.status !in listOf("assigned", "in_progress")) startAttempt = null
+            if (!sameAssignment || rawGig?.scheduledStart != gig.scheduledStart || !awaitingStart(gig)) arrivalSession++
             rawGig = gig
             taskStop.probeRecovery(gigId)
             _saved.value = gig.savedByUser == true
@@ -1536,14 +1539,14 @@ class GigDetailViewModel
                 phaseIndex = phase,
                 viewerIsOwner = isOwner,
                 viewerIsWorker = isWorker,
-                showWorkerAck = isWorker && status == "assigned" && gig.workerAckStatus.isNullOrEmpty(),
+                showWorkerAck = isWorker && awaitingStart(gig) && gig.workerAckStatus.isNullOrEmpty(),
                 acked = isWorker && gig.workerAckStatus == "starting_now",
                 showStartTask = isWorker && status == "assigned",
                 showMarkDelivered = canMarkDelivered,
                 showConfirmCompletion = ownerCanConfirmCompletion(gig, uid),
                 showNoShow = noShowEligible,
                 // 5b — secondary "Running late" while assigned, unless already flagged.
-                showRunningLate = isWorker && status == "assigned" && gig.workerAckStatus != "running_late",
+                showRunningLate = isWorker && awaitingStart(gig) && gig.workerAckStatus != "running_late",
                 runningLate = runningLate,
                 lateEtaMinutes = if (runningLate) gig.workerAckEtaMinutes else null,
                 showCantMakeIt = workerCanRelease(gig, uid),
@@ -2402,51 +2405,97 @@ class GigDetailViewModel
 
         // MARK: - Phase 5 · active task (work item 4)
 
-        /** Worker "I'm on it" — `POST /worker-ack` with `starting_now`. */
-        fun workerAck() {
+        // The two arrival actions write the same record. Bind both to the assignment
+        // and prior acknowledgement the helper actually saw, without retaining the task.
+        data class ArrivalTarget(
+            val assignment: Long,
+            val actor: String,
+            val session: String,
+            val previousStatus: String?,
+            val previousUpdate: String?,
+        )
+
+        private var arrivalSession = 0L
+        private var arrivalInFlight = false
+
+        private fun awaitingStart(gig: GigDto): Boolean = gig.status == "assigned" && gig.startedAt.isNullOrEmpty()
+
+        fun arrivalTarget(): ArrivalTarget? {
+            val gig = gigSnapshot() ?: return null
+            val actor = currentUserId() ?: return null
+            if (actor != gig.acceptedBy || !awaitingStart(gig)) return null
+            return ArrivalTarget(arrivalSession, actor, checkoutIdentities.scopeMarker(), gig.workerAckStatus, gig.workerAckUpdatedAt)
+        }
+
+        private suspend fun currentArrival(target: ArrivalTarget): Boolean =
+            bidCheckout.isCurrentReadScope() && checkoutIdentities.paymentIdentity()?.userId == target.actor &&
+                checkoutIdentities.scopeMarker() == target.session && currentUserId() == target.actor &&
+                arrivalSession == target.assignment && !detailPaused
+
+        fun workerAck(target: ArrivalTarget) {
+            if (target.previousStatus.isNullOrEmpty()) sendArrival(target, "starting_now")
+        }
+
+        fun workerRunningLate(
+            target: ArrivalTarget,
+            etaMinutes: Int,
+            note: String?,
+            onResult: (Boolean) -> Unit,
+        ) = sendArrival(target, "running_late", etaMinutes, note, onResult)
+
+        private fun sendArrival(
+            target: ArrivalTarget,
+            status: String,
+            etaMinutes: Int? = null,
+            note: String? = null,
+            onResult: (Boolean) -> Unit = {},
+        ) {
+            if (arrivalInFlight || target != arrivalTarget() || target.previousStatus == "running_late") {
+                onResult(false)
+                return
+            }
+            arrivalInFlight = true
             viewModelScope.launch {
-                when (val result = repo.workerAck(gigId)) {
-                    is NetworkResult.Success -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Owner notified — you're on it"))
-                        silentRefetch()
+                try {
+                    val saved = saveArrival(target, status, etaMinutes, note)
+                    onResult(saved)
+                    if (currentArrival(target)) {
+                        val message =
+                            when {
+                                !saved -> "Check the task before sending another update."
+                                status == "running_late" -> "Your delay was saved."
+                                else -> "Your update was saved."
+                            }
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(message, isError = !saved))
                     }
-                    is NetworkResult.Failure ->
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
+                } finally {
+                    arrivalInFlight = false
                 }
             }
         }
 
-        /**
-         * Phase 5b — worker "Running late": `POST /worker-ack` with
-         * `running_late` + the optional ETA (1..480 min) and note.
-         */
-        fun workerRunningLate(
+        private suspend fun saveArrival(
+            target: ArrivalTarget,
+            status: String,
             etaMinutes: Int?,
             note: String?,
-            onFailure: (String) -> Unit = {},
-            onResult: (Boolean) -> Unit = {},
-        ) {
-            viewModelScope.launch {
-                val result =
-                    repo.workerAck(
-                        gigId = gigId,
-                        status = "running_late",
-                        etaMinutes = etaMinutes,
-                        note = note,
-                    )
-                when (result) {
-                    is NetworkResult.Success -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Owner notified — running late"))
-                        silentRefetch()
-                        onResult(true)
-                    }
-                    is NetworkResult.Failure -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
-                        onFailure(result.error.message)
-                        onResult(false)
-                    }
-                }
-            }
+        ): Boolean {
+            // A room event may have been missed while the helper drafted the note.
+            if (!currentArrival(target)) return false
+            silentRefetch()
+            detailRead?.join()
+            if (!currentArrival(target) || refetchInFlight || target != arrivalTarget()) return false
+            val result = repo.workerAck(gigId, status, etaMinutes, note)
+            if (!currentArrival(target)) return false
+            silentRefetch()
+            detailRead?.join()
+            if (!currentArrival(target) || refetchInFlight || result !is NetworkResult.Success) return false
+            val receipt = result.data
+            val savedAt = parseEpochMillis(receipt.workerAckUpdatedAt) ?: return false
+            val gig = gigSnapshot() ?: return false
+            return receipt.success == true && receipt.workerAckStatus == status &&
+                gig.workerAckStatus == status && gig.workerAckEtaMinutes == etaMinutes &&
+                parseEpochMillis(gig.workerAckUpdatedAt) == savedAt
         }
 
         private var startSequence = 0L

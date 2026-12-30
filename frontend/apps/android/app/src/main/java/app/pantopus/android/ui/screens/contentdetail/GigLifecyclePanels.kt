@@ -122,11 +122,12 @@ fun GigLifecycleSections(
     /** Bid whose pending counter-offer the poster is about to withdraw. */
     var withdrawCounterTarget by remember { mutableStateOf<GigBidDto?>(null) }
     var noShowSheetVisible by remember { mutableStateOf(false) }
-    var runningLateSheetVisible by remember { mutableStateOf(false) }
     var proposeChangeSheetVisible by remember { mutableStateOf(false) }
 
     val read by viewModel.gig.collectAsStateWithLifecycle()
     val gig = read
+    val arrival = viewModel.arrivalTarget()
+    var runningLateSheetVisible by remember(arrival) { mutableStateOf(false) }
     val word = offerWord(gig?.priceStyle, category = gig?.category)
     val newPrice by viewModel.newPrice.collectAsStateWithLifecycle()
     val helperMoney by viewModel.helperMoney.collectAsStateWithLifecycle()
@@ -265,7 +266,7 @@ fun GigLifecycleSections(
     activeTask?.let { panel ->
         GigActiveTaskPanel(
             panel = panel,
-            onWorkerAck = { viewModel.workerAck() },
+            onWorkerAck = { arrival?.let(viewModel::workerAck) },
             onRunningLate = { runningLateSheetVisible = true },
             onStartTask = { viewModel.startTask() },
             startWaits = newPrice is GigNewPrice.Waiting,
@@ -338,7 +339,7 @@ fun GigLifecycleSections(
         onSubmit = { rating, comment, onFailure -> viewModel.submitGigReview(rating, comment, onFailure) },
     )
 
-    if (runningLateSheetVisible) {
+    if (runningLateSheetVisible && arrival != null && activeTask?.showRunningLate == true) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val submit = remember { SheetSubmit() }
         ModalBottomSheet(
@@ -348,10 +349,16 @@ fun GigLifecycleSections(
         ) {
             GigRunningLateSheetContent(
                 onSubmit = { etaMinutes, note ->
-                    if (submit.begin()) {
-                        viewModel.workerRunningLate(etaMinutes, note, onFailure = submit::fail) { ok ->
+                    if (etaMinutes == null) {
+                        submit.fail("Choose how late you expect to be.")
+                    } else if (submit.begin()) {
+                        viewModel.workerRunningLate(arrival, etaMinutes, note) { ok ->
                             submit.end()
-                            if (ok) runningLateSheetVisible = false
+                            if (ok) {
+                                runningLateSheetVisible = false
+                            } else {
+                                submit.fail("Couldn’t confirm your update. Check the task before trying again.")
+                            }
                         }
                     }
                 },

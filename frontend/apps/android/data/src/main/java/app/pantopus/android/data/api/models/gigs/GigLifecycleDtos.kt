@@ -79,6 +79,7 @@ data class WorkerAckBody(
 data class WorkerAckResponse(
     val success: Boolean? = null,
     @Json(name = "worker_ack_status") val workerAckStatus: String? = null,
+    @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String? = null,
     val message: String? = null,
 )
 
