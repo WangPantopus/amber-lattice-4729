@@ -270,7 +270,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const needsSignIn = guest && mode === 'pay_at_pickup';
   const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
   const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
-  const open = storeLine(commerce);
+  const open = storeLine(commerce, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
   // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on

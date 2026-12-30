@@ -281,9 +281,10 @@ export const withdrawProblem = (bookingId: string, who: CrewDayHousehold = null)
 export const answerProblem = (bookingId: string, data: { offer_id?: string; answer: 'accept' | 'decline' | 'help'; total_cents?: number; charge_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem-answer`, data, as(who));
 export const appealProblem = (bookingId: string, note: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem-appeal`, { note }, as(who));
 /** What the home's own record would keep of a paid visit, and who would read it. Nothing is kept until somebody says so. */
-export interface CrewDayHomeSave { can_save: boolean; why: string | null; saved: boolean; entry: { title: string; date: string; date_text: string; scope: string | null; crew: string | null; price_cents: number | null } | null; price_cents: number | null; readers_text: string | null }
+export interface CrewDayHomeSave { can_save: boolean; why: string | null; saved: boolean; entry: { title: string; date: string; date_text: string; scope: string | null; crew: string | null; price_cents: number | null } | null; price_cents: number | null; readers_text: string | null; /** Stands for the people and the price this was shown for. Left out by a server from before it. */ shown?: string }
 export const homeSave = (bookingId: string) => get<CrewDayHomeSave>(`${visit(bookingId)}/home-save`);
-export const saveToHome = (bookingId: string, showPrice: boolean) => post<CrewDayHomeSave>(`${visit(bookingId)}/home-save`, { show_price: showPrice });
+/** `shown` goes back as it came: when somebody else can read the record by now, or the price changed, nothing is kept (409 CHANGED, with a new preview). */
+export const saveToHome = (bookingId: string, showPrice: boolean, shown?: string) => post<CrewDayHomeSave>(`${visit(bookingId)}/home-save`, { show_price: showPrice, ...(shown ? { shown } : {}) });
 /** Answers what the crew asked for. `photo_paths` is the whole list, three at most. */
 export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo' | 'share' | 'yes' | 'no'; photo_paths?: string[]; /** With a yes that lets the card be held again: the sum and the card that stood beside it. */ card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-answer`, data, as(who));
 /** Another day for a reserved visit, one to three to choose from. `card_ok` only with the card's sentence shown; the visit stays until both said yes. */

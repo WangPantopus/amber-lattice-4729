@@ -43,7 +43,7 @@ const {
   gigScheduleError,
   GIG_SCHEDULE_FIELDS,
 } = require('../utils/moduleSchemas');
-const { fanoutUrgentTask } = require('../services/urgentFanoutService');
+const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
@@ -673,8 +673,8 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     const rows = jobScope.requirementRows(gig);
     if (rows) Object.assign(postedGig, { requirements: rows, scope_version: scopeVersion });
 
-    // ── Compute nearby helpers + urgent fanout in parallel (with timeout) ──
-    const locationCoords = normalizedLocation
+    // Proximity cannot establish who is available for an urgent request.
+    const locationCoords = normalizedLocation && hasOrdinaryTiming(gigData)
       ? { latitude: normalizedLocation.latitude, longitude: normalizedLocation.longitude }
       : null;
 
@@ -684,9 +684,6 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
       alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
     }
-
-    let nearbyHelpers = null;
-    let notifiedCount = 0;
 
     const HELPER_COUNT_TIMEOUT = 2000;
 
@@ -718,25 +715,10 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       }
     })();
 
-    const fanoutPromise = (gigData.is_urgent || gigData.starts_asap)
-      ? fanoutUrgentTask(gig.id, gigData, userId, locationCoords)
-      : Promise.resolve(0);
-
     const timeoutPromise = new Promise((resolve) =>
-      setTimeout(() => resolve('timeout'), HELPER_COUNT_TIMEOUT),
+      setTimeout(() => resolve(null), HELPER_COUNT_TIMEOUT),
     );
-
-    const [helpersResult, fanoutResult] = await Promise.allSettled([
-      Promise.race([nearbyHelpersPromise, timeoutPromise]),
-      Promise.race([fanoutPromise, timeoutPromise]),
-    ]);
-
-    if (helpersResult.status === 'fulfilled' && helpersResult.value !== 'timeout') {
-      nearbyHelpers = helpersResult.value;
-    }
-    if (fanoutResult.status === 'fulfilled' && fanoutResult.value !== 'timeout' && typeof fanoutResult.value === 'number') {
-      notifiedCount = fanoutResult.value;
-    }
+    const nearbyHelpers = await Promise.race([nearbyHelpersPromise, timeoutPromise]);
 
     // Increment user's magic task post count (non-critical if this fails).
     try {
@@ -787,7 +769,8 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
         can_undo: true,
       },
       nearby_helpers: nearbyHelpers,
-      notified_count: notifiedCount,
+      // No notification has been confirmed while the post can still be undone.
+      notified_count: 0,
     });
   } catch (err) {
     if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code });

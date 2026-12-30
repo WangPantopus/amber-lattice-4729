@@ -68,6 +68,7 @@ const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
 const { canonicalGigCategory } = require('../services/magicTaskService');
 const liveCards = require('../services/liveCards');
+const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { haversineMiles } = require('../utils/geo');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
@@ -388,6 +389,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   delete safe.hold_payment_method_id;
   // A suggestion to end it is read in the reader's own words (GET /:id), never as the row has it.
   delete safe.ending;
+  // Only task detail can check the current assignment and who may read the helper's words.
+  delete safe.worker_ack_note;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -1394,9 +1397,11 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     logger.info('Gig created', { gigId: gig.id, userId });
 
-    // Broadcast to all connected clients so browse pages can show "new tasks" banner
+    // The new-task banner reaches every connection, including people who
+    // have not asked for urgent requests.
+    const announce = !conversion?.replayed && hasOrdinaryTiming(gigData);
     const io = req.app.get('io');
-    if (io && !conversion?.replayed) {
+    if (io && announce) {
       io.emit('gig:new', {
         id: gig.id,
         title: gig.title,
@@ -1412,8 +1417,10 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
-      const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
-      alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+      if (announce) {
+        const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
+        alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+      }
     }
 
     res.status(conversion?.replayed ? 200 : 201).json({
@@ -3870,6 +3877,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
     // Across a block the other's own words stay away (services/blockedTasks.js).
     if (canViewPrivateWork && gig.accepted_by) {
       if (shown.cancellation_reason) shown.cancellation_reason = await require('../services/blockedTasks').reasonFor({ ...gig, cancellation_reason: shown.cancellation_reason }, currentUserId);
+      if (gig.worker_ack_note && Date.parse(gig.worker_ack_updated_at) > Date.parse(gig.accepted_at)
+        && (isHelper || await require('../services/blockedTasks').wordsPass(gig))) {
+        shown.worker_ack_note = gig.worker_ack_note;
+      }
       if (shown.owner_confirmation_note && isHelper && !(await require('../services/blockedTasks').wordsPass(gig))) shown.owner_confirmation_note = null;
     }
     res.json({ gig: shown });
