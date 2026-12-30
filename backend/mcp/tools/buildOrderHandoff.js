@@ -119,8 +119,8 @@ async function run(args) {
   return toolResult({
     valid: !soldOut,
     business_name: name(user.name),
-    // Which of its places the bag is for, where it has several.
-    pickup_place: place.several && place.shown ? text(placeName(place.shown), 120) : null,
+    // Which of its places the bag is for, where it has several: its name, and its street only where an assistant may say it at all.
+    pickup_place: place.several && place.shown ? text(placeName({ ...place.shown, address: business.publicAddress(place.row) ? place.shown.address : null }), 120) : null,
     open_for_orders_now: store.open_for_orders_now === true,
     estimated_prep_minutes: priced.prepMinutes,
     lines: priced.lines.map((line) => ({
