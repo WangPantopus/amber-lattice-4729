@@ -330,9 +330,11 @@ struct CrewDayDetailsBody: Encodable, Hashable {
     var message: String?
     /// The crew reads the house number while it works out a price; left out, it doesn't.
     var shareAddress: Bool?
+    /// How the household came here (`CrewDayVia`); left out where that isn't known.
+    var via: String?
 
     private enum CodingKeys: String, CodingKey {
-        case address, note, message
+        case address, note, message, via
         case shareAddress = "share_address"
         case clientRequestId = "client_request_id"
         case homeId = "home_id"

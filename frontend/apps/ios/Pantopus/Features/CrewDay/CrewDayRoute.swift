@@ -9,8 +9,8 @@
 import SwiftUI
 
 public enum CrewDayRoute: Hashable, Sendable {
-    /// A street's invitation, by its code.
-    case invitation(code: String)
+    /// A street's invitation, by its code, and where the person really came from.
+    case invitation(code: String, via: CrewDayVia? = nil)
     /// A household's own visit; `reviews` opens the reservation on it, right after a price was accepted.
     case visit(id: String, reviews: Bool = false)
     /// Your Crew Days.
@@ -33,6 +33,15 @@ public enum CrewDayRoute: Hashable, Sendable {
     case editDay(businessId: String, dayId: String)
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
+}
+
+/// How a household came to an invitation. It goes along with its first request, and no page says anything about it.
+public enum CrewDayVia: String, Hashable, Sendable {
+    /// The link or the card the crew shares, and the invitation a household passes on.
+    case crew, neighbor
+    /// From inside Pantopus: days near the home, a street that asked, an invitation of a crew that was here before, or the
+    /// crew's own page.
+    case nearby, request, invite, search
 }
 
 /// What a home's page is opened for, from the route: the page comes up with it.
@@ -134,8 +143,8 @@ struct CrewDayScreen: View {
 
     @ViewBuilder private var screen: some View {
         switch route {
-        case let .invitation(code):
-            CrewDayInvitationView(code: code, onBack: onBack, open: open)
+        case let .invitation(code, via):
+            CrewDayInvitationView(code: code, via: via, onBack: onBack, open: open)
         case let .visit(id, reviews):
             CrewDayVisitView(visitId: id, reviews: reviews, onBack: onBack, open: open)
         case .mine:
