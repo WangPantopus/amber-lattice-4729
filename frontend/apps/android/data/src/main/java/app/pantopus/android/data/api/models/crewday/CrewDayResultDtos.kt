@@ -27,6 +27,43 @@ data class CrewDayOwnCostsBody(
     val note: String? = null,
 )
 
+/** One sentence about a day, with what it counts left to the server. */
+@JsonClass(generateAdapter = true)
+data class CrewDayResultLineDto(
+    val text: String = "",
+)
+
+/** Which fee held for how many homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayResultFeeDto(
+    val text: String = "",
+    val homes: Int = 0,
+)
+
+/** The day as it went (`route`), what a home added (`one_stop`), or staying home. */
+@JsonClass(generateAdapter = true)
+data class CrewDayCompareDto(
+    val key: String = "",
+    @Json(name = "per_hour_cents") val perHourCents: Int? = null,
+    val text: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDaySeasonDto(
+    val key: String = "",
+    val label: String = "",
+    @Json(name = "result_cents") val resultCents: Int = 0,
+    val text: String = "",
+)
+
+/** `GET /api/crew-days/business/:id/results/seasons`: settled days of the last two years. */
+@JsonClass(generateAdapter = true)
+data class CrewDaySeasonsDto(
+    val seasons: List<CrewDaySeasonDto> = emptyList(),
+    val text: String = "",
+    @Json(name = "empty_text") val emptyText: String? = null,
+)
+
 /** How one day went. */
 @JsonClass(generateAdapter = true)
 data class CrewDayResultDto(
@@ -53,6 +90,18 @@ data class CrewDayResultDto(
     @Json(name = "minutes_text") val minutesText: String? = null,
     @Json(name = "per_hour_cents") val perHourCents: Int? = null,
     val notes: List<String> = emptyList(),
+    /** Homes it was at and couldn't work, and free return visits. */
+    val tries: CrewDayResultLineDto? = null,
+    /** The measured time between homes; null when it can't be told. */
+    val between: CrewDayResultLineDto? = null,
+    /** Taken off a price, or gone back. */
+    val given: List<CrewDayResultLineDto> = emptyList(),
+    val fees: List<CrewDayResultFeeDto> = emptyList(),
+    /** Only once the crew said what the day cost; until then [compareText] says so. */
+    val compare: List<CrewDayCompareDto>? = null,
+    @Json(name = "compare_text") val compareText: String? = null,
+    /** What nobody said or measured. */
+    val assumed: List<String> = emptyList(),
 )
 
 /** `GET /api/crew-days/business/:id/results`: finished days, the newest first; [nextBefore] asks for earlier ones. */

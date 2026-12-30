@@ -23,6 +23,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
@@ -53,6 +54,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStatementResponse
@@ -495,12 +497,23 @@ interface CrewDayCrewApi {
         @Body body: CrewDayTextBody,
     ): CrewDayStepResponse
 
+    /** The coming days that still take homes, and what can be done for each. */
+    @GET("api/crew-days/business/{businessId}/grow")
+    suspend fun grow(
+        @Path("businessId") businessId: String,
+    ): CrewDayGrowDto
+
     /** Finished days, the newest first; [before]: `next_before` of the last answer, for earlier ones. */
     @GET("api/crew-days/business/{businessId}/results")
     suspend fun results(
         @Path("businessId") businessId: String,
         @Query("before") before: String?,
     ): CrewDayResultsDto
+
+    @GET("api/crew-days/business/{businessId}/results/seasons")
+    suspend fun seasons(
+        @Path("businessId") businessId: String,
+    ): CrewDaySeasonsDto
 
     @GET("api/crew-days/{id}/result")
     suspend fun result(

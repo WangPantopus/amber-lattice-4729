@@ -92,13 +92,15 @@ private const val DAY_REFRESH_MS = 30_000L
 @Suppress("CyclomaticComplexMethod", "LongMethod")
 fun CrewDayBoardScreen(
     actions: CrewDayBoardActions,
+    /** What the page was opened for; null: the day itself. */
+    first: CrewDayBoardSheet? = null,
     viewModel: CrewDayBoardViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    var sheet by rememberSaveable { mutableStateOf<CrewDayBoardSheet?>(null) }
+    var sheet by rememberSaveable { mutableStateOf(first) }
     var routeDate by rememberSaveable { mutableStateOf<String?>(null) }
     val day = state.loaded
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
@@ -112,7 +114,6 @@ fun CrewDayBoardScreen(
     fun open(next: CrewDayBoardSheet?) {
         viewModel.clearProblem()
         if (next == CrewDayBoardSheet.Team) viewModel.loadTeam()
-        if (next == CrewDayBoardSheet.Past) viewModel.loadPast()
         sheet = next
     }
     val route =
