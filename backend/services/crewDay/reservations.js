@@ -364,7 +364,9 @@ function stateOf(offer, day, full) {
   const status = offers().standing(offer);
   if (status === 'pending' || status === 'chosen') return { state: 'possible', state_text: null };
   if (status !== 'opened') return over(['withdrawn', 'declined', 'closed'].includes(status) ? 'Can\'t come' : 'Ended');
-  if (!day || !bookings().isTaking(day)) return over(day?.status === 'cancelled' || pilot.calledOff(day) ? 'Can\'t come' : 'Closed');
+  // Its crew has said yes and the day is being opened this very moment. Should that fail, the offer runs again (./offers.js).
+  if (!day || ['draft', 'pending_review'].includes(day.status)) return { state: 'possible', state_text: null };
+  if (!bookings().isTaking(day)) return over(day.status === 'cancelled' || pilot.calledOff(day) ? 'Can\'t come' : 'Closed');
   if (rules.hoursUntil(day.service_date, day.window_start, day.timezone) < LATEST_HOURS) return over('Too late');
   return full ? over('Full') : { state: 'possible', state_text: null };
 }
