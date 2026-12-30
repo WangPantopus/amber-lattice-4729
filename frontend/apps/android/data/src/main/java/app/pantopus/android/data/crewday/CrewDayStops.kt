@@ -1,0 +1,206 @@
+package app.pantopus.android.data.crewday
+
+import android.content.Context
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.storage.ChatFileCipher
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Work somebody stopped that the server hasn't confirmed: nobody is known to have been told. No street is kept. */
+@JsonClass(generateAdapter = true)
+data class CrewDayKeptStop(
+    val accountId: String,
+    val homeId: String,
+    val businessId: String,
+    /** The crew's own name for the home ("Home A"). */
+    val label: String,
+    val reason: String,
+    /** The reason in the words that were tapped. */
+    val title: String,
+    val note: String = "",
+    val pressedAt: Long = 0,
+    /** Why the server refused it, in its words; it isn't sent again without the person. */
+    val problem: String? = null,
+    /** The crew's manager, kept with the stop: it is needed most where there is no signal to ask for it. */
+    val manager: CrewDayPhoneDto? = null,
+) {
+    val isHurt: Boolean get() = reason == HURT
+
+    companion object {
+        const val HURT = "hurt"
+    }
+}
+
+/** Unsent stops, encrypted under noBackupFilesDir, one file per home in a folder per account; another account's is deleted, never read. */
+@Singleton
+class CrewDayStopStore
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        private val cipher: ChatFileCipher,
+        moshi: Moshi,
+    ) {
+        private val root = File(context.noBackupFilesDir, "crew-day-stops")
+        private val adapter = moshi.adapter(CrewDayKeptStop::class.java)
+
+        fun load(account: String): List<CrewDayKeptStop> {
+            val mine = folder(account)
+            root.listFiles().orEmpty().filter { it != mine }.forEach { it.deleteRecursively() }
+            sweep()
+            return mine.listFiles().orEmpty().filter { it.name.endsWith(SEALED) }.mapNotNull { file ->
+                runCatching { adapter.fromJson(cipher.decrypt(file.readBytes(), scope(file)).toString(Charsets.UTF_8)) }
+                    .onFailure { Timber.w("A kept Crew Day stop could not be opened") }
+                    .getOrNull()
+                    ?.takeIf { it.accountId == account && file(it) == file }
+            }
+        }
+
+        /** Throws when the phone can't keep it. */
+        fun save(stop: CrewDayKeptStop) {
+            val file = file(stop)
+            val folder = checkNotNull(file.parentFile)
+            check(folder.isDirectory || folder.mkdirs()) { "no folder for the stop" }
+            val temporary = File.createTempFile("write-", ".tmp", folder)
+            try {
+                FileOutputStream(temporary).use { output ->
+                    output.write(cipher.encrypt(adapter.toJson(stop).toByteArray(), scope(file)))
+                    output.fd.sync()
+                }
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                temporary.delete()
+            }
+        }
+
+        fun remove(stop: CrewDayKeptStop) {
+            file(stop).delete()
+        }
+
+        fun clear() {
+            root.deleteRecursively()
+        }
+
+        fun hasAny(): Boolean = root.walkTopDown().any { it.isFile }
+
+        /** As long as a report is kept, whoever's it is. */
+        fun sweep(now: Long = System.currentTimeMillis()) {
+            root.walkTopDown().filter { it.isFile && now - it.lastModified() > TimeUnit.DAYS.toMillis(CrewDayReportStore.KEPT_DAYS) }
+                .toList().forEach { it.delete() }
+        }
+
+        private fun scope(file: File) = "crew-day-stop/${file.relativeTo(root).path}"
+
+        private fun file(stop: CrewDayKeptStop) = File(folder(stop.accountId), UUID.fromString(stop.homeId).toString() + SEALED)
+
+        private fun folder(account: String) =
+            File(root, MessageDigest.getInstance("SHA-256").digest(account.toByteArray()).joinToString("") { "%02x".format(it) })
+
+        private companion object {
+            const val SEALED = ".enc"
+        }
+    }
+
+/**
+ * The stops this phone still has to send. [CrewDayReports] owns when: it sends a home's stop before anything else about
+ * that home, and lets go of them at a sign-out by the same rules as the reports.
+ */
+@Singleton
+class CrewDayStops
+    @Inject
+    constructor(
+        private val store: CrewDayStopStore,
+        private val repository: CrewDayCrewRepository,
+    ) {
+        /** The disk, one at a time. */
+        private val disk = Mutex()
+        private val _kept = MutableStateFlow<Map<String, CrewDayKeptStop>>(emptyMap())
+
+        /** By home. */
+        val kept: StateFlow<Map<String, CrewDayKeptStop>> = _kept.asStateFlow()
+
+        private val _heard = MutableStateFlow<Map<String, String>>(emptyMap())
+
+        /** Homes whose stop arrived since the app was opened: what became of it, in the server's words. */
+        val heard: StateFlow<Map<String, String>> = _heard.asStateFlow()
+
+        internal fun forget(homeId: String) = _heard.update { it - homeId }
+
+        internal suspend fun load(account: String) =
+            disk.withLock { _kept.value = withContext(Dispatchers.IO) { store.load(account) }.associateBy { it.homeId } }
+
+        /**
+         * On the screen at once and tried in any case, also when the phone can't write it down. [allowed] is asked under the
+         * lock: after a sign-out has begun nothing is written any more.
+         */
+        internal suspend fun keep(
+            stop: CrewDayKeptStop,
+            allowed: () -> Boolean = { true },
+        ) = disk.withLock {
+            if (!allowed()) return@withLock
+            _kept.update { it + (stop.homeId to stop) }
+            withContext(Dispatchers.IO) { runCatching { store.save(stop) } }
+                .onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
+            Unit
+        }
+
+        internal suspend fun remove(homeId: String) =
+            disk.withLock {
+                val stop = _kept.value[homeId] ?: return@withLock
+                _kept.update { it - homeId }
+                withContext(Dispatchers.IO) { store.remove(stop) }
+            }
+
+        /** Sign-out: nothing stays on the screen; with [files] nothing on the disk either. */
+        internal suspend fun leave(files: Boolean) =
+            disk.withLock {
+                _kept.value = emptyMap()
+                _heard.value = emptyMap()
+                if (files) withContext(Dispatchers.IO) { store.clear() }
+            }
+
+        internal fun sweep(): Boolean {
+            store.sweep()
+            return store.hasAny()
+        }
+
+        /** True once the server has it. No answer: it stays and is tried again. A refusal is final: it is said until the person has read it. */
+        internal suspend fun send(stop: CrewDayKeptStop): Boolean {
+            val body = CrewDayStopBody(stop.reason, stop.note.trim().ifEmpty { null }, Instant.ofEpochMilli(stop.pressedAt).toString())
+            return when (val sent = repository.stopWork(stop.homeId, body)) {
+                is NetworkResult.Success -> {
+                    remove(stop.homeId)
+                    sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (stop.homeId to text) } }
+                    true
+                }
+                is NetworkResult.Failure -> {
+                    val code = sent.error.code
+                    if (code != null && code !in CrewDayReports.WAIT && code < CrewDayReports.SERVER_FAULT) {
+                        keep(stop.copy(problem = sent.error.crewDayMessage))
+                    }
+                    false
+                }
+            }
+        }
+    }

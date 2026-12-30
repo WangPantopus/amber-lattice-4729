@@ -752,6 +752,8 @@ export type ManageBookingRow = PublicBookingSummary &
     Booking,
     "invitee_name" | "invitee_timezone" | "previous_start_at" | "cancel_reason"
   > & {
+    /** The public service name of the person the guest picked, while still visible. */
+    selected_host_name?: string | null;
     location_mode: EventTypeLocationMode | null;
     location_detail: string | null;
     /** Another time the business suggested; absent with the switch off, or for a booking that isn't a business's. */

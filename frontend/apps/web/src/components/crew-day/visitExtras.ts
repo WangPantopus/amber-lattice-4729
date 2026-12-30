@@ -23,6 +23,11 @@ export function keepClaim(token: string): void {
   try { window.localStorage.setItem(KEY, JSON.stringify({ token, at: Date.now() })); } catch { /* The link in the email still works. */ }
 }
 
+/** The visit got another link while it waited here. */
+export function moveClaim(from: string, to: string): void {
+  try { if ((JSON.parse(window.localStorage.getItem(KEY) || 'null') as { token?: string } | null)?.token === from) keepClaim(to); } catch { /* Nothing was waiting. */ }
+}
+
 /** The visit waiting to be saved, taken once. */
 export function takeClaim(): string | null {
   try {

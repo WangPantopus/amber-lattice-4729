@@ -10,7 +10,7 @@
 // ============================================================
 
 import { del, apiRequest, get, patch, post } from '../client';
-import type { CatalogItem } from './businesses';
+import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
 /** What the stock switch answers (team only, so a count is in it). */
@@ -59,7 +59,14 @@ export interface StorefrontCommerce {
   max_schedule_days?: number;
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: number;
+  /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. Absent from an older server. */
+  accepts_at_once?: boolean;
+  /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
+  catalog_unread?: boolean;
 }
+
+/** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
 
 // ---- The business's settings ----
 
@@ -150,6 +157,8 @@ export interface OrderInput {
   coupon_code?: string | null;
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
+  /** What the server gave with the shop in a search: it notes that it showed it, and nothing depends on it. */
+  origin_mark?: string | null;
   /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
   apply_loyalty_reward?: boolean;
   /** One of the two, on a card order: a gift card this person claimed, or the code of one. */
@@ -514,8 +523,13 @@ export interface OrderErrorDetails {
   resume_at?: string | null;
   cap_cents?: number;
   cap_text?: string;
-  order_id?: string;
+  /** `ORDER_REQUEST_REUSED`: the order that request made, null when it is somebody else's. */
+  order_id?: string | null;
   current_status?: OrderStatus | (string & {});
+  /** The same: how that order is paid. */
+  payment_mode?: OrderPaymentMode;
+  /** The same, to the guest who made it: opens it. */
+  guest_receipt_token?: string;
   reason?: string;
 }
 
@@ -590,7 +604,7 @@ export const sendGuestDigits = (guestReceiptToken: string) =>
   post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
 /** The digits typed. `guest_proof` opens this order for twelve hours: in a body or a header, never in an address or a log. */
 export const checkGuestDigits = (guestReceiptToken: string, code: string) =>
-  post<{ guest_proof: string; guest_proof_expires_at: string; order: BuyerOrder }>('/api/orders/guest-proof/check', { guest_receipt_token: guestReceiptToken, code }, PUBLIC_PAGE);
+  post<{ guest_proof: string; guest_proof_expires_at: string; guest_proof_seconds: number; order: BuyerOrder }>('/api/orders/guest-proof/check', { guest_receipt_token: guestReceiptToken, code }, PUBLIC_PAGE);
 
 /** Until the business accepts it. 409 ORDER_ALREADY_CLOSED (`details.current_status`). */
 export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>

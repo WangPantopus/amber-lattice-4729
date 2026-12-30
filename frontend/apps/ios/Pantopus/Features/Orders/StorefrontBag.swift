@@ -56,6 +56,11 @@ struct StorefrontBag: Codable, Hashable {
     struct Attempt: Codable, Hashable {
         let requestId: String
         var orderId: String?
+        /// What was in the bag it was sent with (`StorefrontBag.contents`): a bag that is another one by now isn't emptied for it.
+        var contents: String?
+
+        /// Went out with more than one bag and was never answered: no bag is known to be its own.
+        static let unsure = "?"
     }
 
     /// The time it will be picked up, when it isn't as soon as possible.
@@ -70,6 +75,12 @@ struct StorefrontBag: Codable, Hashable {
     var businessName: String
     var lines: [StorefrontBagLine] = []
     var coupon: Coupon?
+    /// They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves.
+    var expectsLess: Bool?
+    /// Theirs, but it can't be kept for the pickup time that is chosen: back on the bag when that changes.
+    var setAside: Coupon?
+    /// What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again.
+    var agreedTo: String?
     /// A note for the whole order.
     var note = ""
     /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
@@ -88,6 +99,28 @@ struct StorefrontBag: Codable, Hashable {
 
     var count: Int {
         lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// An offer's coupon on it, also in a bag from before this was written down, or a coupon that came off it.
+    var countsOnCoupon: Bool {
+        expectsLess == true || coupon?.deliveryId != nil
+    }
+
+    /// Another pickup time: the coupon that couldn't be kept for the last one is tried again.
+    mutating func takeCouponBack() {
+        guard let setAside, coupon == nil else { return }
+        (coupon, self.setAside) = (setAside, nil)
+    }
+
+    /// What would be ordered with it: the things in it and how many of each, however they are ordered, where and when it is picked
+    /// up, its coupon, reward, gift card and note.
+    var contents: String {
+        let things = lines.map { "\($0.quantity)x\($0.id)" }.sorted()
+        let rest = [
+            locationId, pickup?.startAt, coupon?.deliveryId ?? coupon?.code, usesReward == true ? "reward" : nil, giftCardId,
+            note.trimmingCharacters(in: .whitespacesAndNewlines)
+        ]
+        return (things + rest.map { $0 ?? "" }).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -118,7 +151,7 @@ final class StorefrontBags {
     static let shared = StorefrontBags()
 
     private var bags: [String: StorefrontBag] = [:]
-    @ObservationIgnored private var account: String?
+    @ObservationIgnored private(set) var account: String?
     @ObservationIgnored private let defaults: UserDefaults
     /// A bag nobody has touched for this long is gone: its prices and stock say nothing any more.
     private static let keptFor: TimeInterval = 14 * 24 * 60 * 60
@@ -145,7 +178,10 @@ final class StorefrontBags {
         guard let key, let data = defaults.data(forKey: key),
               let kept = try? JSONDecoder().decode([String: StorefrontBag].self, from: data) else { return }
         bags = kept
-            .filter { (!$0.value.lines.isEmpty || $0.value.coupon != nil) && Date().timeIntervalSince($0.value.changedAt) < Self.keptFor }
+            .filter {
+                (!$0.value.lines.isEmpty || $0.value.coupon != nil || $0.value.attempt != nil) && Date()
+                    .timeIntervalSince($0.value.changedAt) < Self.keptFor
+            }
     }
 
     /// Signing out takes every bag off this phone, as it does everything else kept here.
@@ -161,8 +197,8 @@ final class StorefrontBags {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
             bag.seenCents = nil
-            // Only a coupon waited here: what is in the bag came from the suggestion.
-            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested { bag.wayIn = wayIn }
+            // Only a coupon waited here: what is in the bag came from the suggestion. Without one, only an order nobody has answered for.
+            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested || bag.coupon == nil { bag.wayIn = wayIn }
             if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
                 bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, bag.lines[index].quantity + line.quantity)
                 bag.lines[index].priceCents = line.priceCents
@@ -174,7 +210,10 @@ final class StorefrontBags {
 
     /// Puts a whole earlier order in the bag again, in place of what was in it.
     func replace(_ lines: [StorefrontBagLine], businessId: String, businessName: String, wayIn: String) {
-        bags[businessId] = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
+        var bag = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
+        // An order whose answer was lost, or whose card isn't settled, isn't forgotten with what was in the bag.
+        bag.attempt = bags[businessId]?.attempt
+        bags[businessId] = bag
         save()
     }
 
@@ -183,7 +222,7 @@ final class StorefrontBags {
     func suggest(_ suggested: StorefrontBag, movesPlace: Bool) {
         var bag = suggested
         if let mine = bags[suggested.businessId] {
-            bag.coupon = mine.coupon
+            (bag.coupon, bag.setAside, bag.expectsLess, bag.attempt) = (mine.coupon, mine.setAside, mine.expectsLess, mine.attempt)
             if holdsJust(suggested.lines, businessId: suggested.businessId) {
                 bag = mine
                 // An order whose answer was lost is asked for again as it was, or it would become a second one.
@@ -215,6 +254,20 @@ final class StorefrontBags {
         }
     }
 
+    /// The same thing with other options, in its place: with a line that is already the same, they become one.
+    func change(_ lineId: String, to line: StorefrontBagLine, businessId: String) {
+        edit(businessId) { bag in
+            guard bag.lines.contains(where: { $0.id == lineId }) else { return }
+            bag.seenCents = nil
+            var line = line
+            if line.id != lineId, let twin = bag.lines.firstIndex(where: { $0.id == line.id }) {
+                line.quantity = min(StorefrontBagLine.mostOfOne, line.quantity + bag.lines[twin].quantity)
+                bag.lines.remove(at: twin)
+            }
+            if let index = bag.lines.firstIndex(where: { $0.id == lineId }) { bag.lines[index] = line }
+        }
+    }
+
     func remove(items ids: Set<String>, businessId: String) {
         edit(businessId) { bag in
             bag.lines.removeAll { ids.contains($0.itemId) }
@@ -227,23 +280,48 @@ final class StorefrontBags {
         let wayIn = BusinessPageSource.mailCoupon.rawValue
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.coupon = coupon
+            (bag.expectsLess, bag.setAside, bag.agreedTo) = (true, nil, nil)
             bag.usesReward = nil
             bag.wayIn = wayIn
         }
     }
 
-    /// One thing comes off an order: a coupon puts a reward back on its card.
+    /// Another coupon, or none, by their own hand: none is their choice to pay without one. One thing comes off an order: a coupon
+    /// puts a reward back on its card.
     func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
         edit(businessId) { bag in
             bag.coupon = coupon
+            bag.expectsLess = coupon?.deliveryId != nil || (coupon != nil && bag.expectsLess == true) ? true : nil
+            (bag.setAside, bag.agreedTo) = (nil, nil)
             if coupon != nil { bag.usesReward = nil }
         }
+    }
+
+    /// Their coupon comes off this order, as the server names it.
+    func countCoupon(as label: String, businessId: String) {
+        edit(businessId) { bag in
+            bag.coupon?.label = label
+            bag.expectsLess = true
+        }
+    }
+
+    /// Their coupon doesn't come off. A code that never did is only refused; one they count on is set aside, for another pickup
+    /// time, or gone.
+    func loseCoupon(forLater: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.setAside = forLater ? bag.coupon : nil
+            (bag.coupon, bag.agreedTo) = (nil, nil)
+        }
+    }
+
+    func agree(to asked: String, businessId: String) {
+        edit(businessId) { $0.agreedTo = asked }
     }
 
     func setReward(_ on: Bool, businessId: String) {
         edit(businessId) { bag in
             bag.usesReward = on ? true : nil
-            if on { bag.coupon = nil }
+            if on { (bag.coupon, bag.expectsLess, bag.setAside) = (nil, nil, nil) }
         }
     }
 
@@ -261,15 +339,36 @@ final class StorefrontBags {
             bag.locationId = locationId
             bag.pickup = nil
             bag.seenCents = nil
+            bag.takeCouponBack()
         }
     }
 
     func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
-        edit(businessId) { $0.pickup = pickup }
+        edit(businessId) { bag in
+            if bag.pickup?.startAt != pickup?.startAt { bag.takeCouponBack() }
+            bag.pickup = pickup
+        }
     }
 
-    func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {
+    func setAttempt(_ attempt: StorefrontBag.Attempt, businessId: String) {
         edit(businessId) { $0.attempt = attempt }
+    }
+
+    /// The server's answer to a request: the order it made, and the bag that is known to be its own. Only that request is told, of
+    /// the person who sent it.
+    func made(_ orderId: String, by requestId: String, with contents: String? = nil, businessId: String, account asked: String?) {
+        guard asked == account, bags[businessId]?.attempt?.requestId == requestId else { return }
+        edit(businessId) { bag in
+            bag.attempt?.orderId = orderId
+            if let contents { bag.attempt?.contents = contents }
+        }
+    }
+
+    /// That order, or a request nothing was made of, is off file. Another one begun meanwhile stays.
+    func drop(order orderId: String? = nil, request requestId: String? = nil, businessId: String, account asked: String?) {
+        guard asked == account, let attempt = bags[businessId]?.attempt else { return }
+        guard orderId.map({ $0 == attempt.orderId }) ?? (requestId == attempt.requestId) else { return }
+        edit(businessId) { $0.attempt = nil }
     }
 
     /// The order was placed, or the person emptied it.
@@ -287,8 +386,14 @@ final class StorefrontBags {
         guard var bag = bags[businessId] ?? new else { return }
         change(&bag)
         bag.changedAt = Date()
-        // An empty bag keeps only a coupon that is waiting for its first item.
-        bags[businessId] = bag.lines.isEmpty && bag.coupon == nil ? nil : bag
+        // An empty bag keeps only a coupon that is waiting for its first item, and an order nobody has answered for.
+        if bag.lines.isEmpty, bag.coupon == nil {
+            var left = StorefrontBag(businessId: businessId, businessName: bag.businessName, wayIn: bag.wayIn)
+            left.attempt = bag.attempt
+            bags[businessId] = left.attempt == nil ? nil : left
+        } else {
+            bags[businessId] = bag
+        }
         save()
     }
 

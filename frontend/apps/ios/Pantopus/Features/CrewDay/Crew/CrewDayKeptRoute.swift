@@ -1,0 +1,146 @@
+//
+//  CrewDayKeptRoute.swift
+//  Pantopus
+//
+//  Today's stops as far as a report needs them, kept on this phone for whoever works them: the app may be closed and opened
+//  again where there is no signal, and finished work can still be written down then. No address, no name and no price is in
+//  here; it lies beside the reports, goes with the account, and counts for its own day only.
+//
+
+import SwiftUI
+
+/// What a report is about: enough to write one without asking the server.
+struct CrewDayWork: Codable, Hashable, Identifiable {
+    let homeId: String
+    let dayId: String
+    /// As its worker knows it on this page: the address on a page that shows it, "Stop 2, Home B" where none may be kept.
+    let place: String
+    var details: String?
+    /// The work that was agreed, to be ticked.
+    let asked: [String]
+    /// What Stop needs without the page: "Home B", whether work had begun, and whether the server took a stop when the route
+    /// was read. Nil in a route kept by an older version.
+    var label: String?
+    var isStarted: Bool?
+    var mayStop: Bool?
+    /// False for a home that was skipped: it can be stopped, and there is nothing to report.
+    var mayReport: Bool?
+
+    var id: String {
+        homeId
+    }
+}
+
+struct CrewDayKeptRoute: Codable, Hashable {
+    let account: String
+    let dayId: String
+    let date: String
+    let stops: [CrewDayWork]
+
+    /// Today, and yesterday: a report finished late in the evening may still be written after midnight.
+    @MainActor static var dates: [String] {
+        [0, -1].map { CrewDayClock.day(CrewDayClock.fromToday($0)) }
+    }
+
+    /// The stops that can still be worked on; nil once there are none, or the route went to somebody else.
+    @MainActor init?(_ day: CrewDayDetailDTO, account: String) {
+        guard day.onRoute != false else { return nil }
+        // Today's first: yesterday's counts only while something of it is still to report.
+        let left = Self.dates.compactMap { date in day.routes.first { $0.date == date } }.map { route in
+            (date: route.date, stops: route.stops.enumerated().filter { _, home in
+                Self.canReport(home) || home.offers("stop")
+            })
+        }
+        guard let (date, open) = left.first(where: { !$0.stops.isEmpty }) else { return nil }
+        self.account = account
+        dayId = day.id
+        self.date = date
+        stops = open.map { index, home in
+            CrewDayWork(
+                homeId: home.id,
+                dayId: day.id,
+                place: "Stop \(index + 1), \(home.label)",
+                details: home.details,
+                asked: day.offer.included,
+                label: home.label,
+                isStarted: home.isStarted,
+                mayStop: home.offers("stop"),
+                mayReport: Self.canReport(home)
+            )
+        }
+    }
+
+    private static func canReport(_ home: CrewDayHomeDTO) -> Bool {
+        home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+    }
+}
+
+/// A report being written, and its home where the page has it: only then can a conversation be opened instead.
+struct CrewDayWriting: Hashable, Identifiable {
+    let work: CrewDayWork
+    var home: CrewDayHomeDTO?
+
+    var id: String {
+        work.id
+    }
+}
+
+/// A crew's page that couldn't be read: the reports still on this phone, today's stops to report, then why and "Try again".
+/// The form of a report opens on the page around this, never in here: this goes the moment the page can be read.
+struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
+    var dayId: String?
+    let phase: CrewDayPhase<Value>
+    let gone: String
+    let onWrite: @MainActor (CrewDayWork) -> Void
+    let retry: @MainActor () async -> Void
+
+    private var stops: [CrewDayWork] {
+        guard case .failed = phase else { return [] }
+        return CrewDayReports.shared.workToday.filter { dayId == nil || $0.dayId == dayId }
+    }
+
+    var body: some View {
+        if CrewDayKeptReports.any(dayId: dayId) || !stops.isEmpty {
+            ScrollView {
+                VStack(spacing: Spacing.s4) {
+                    CrewDayKeptReports(dayId: dayId)
+                    if !stops.isEmpty { unreported }
+                    note
+                }
+                .padding(Spacing.s4)
+            }
+        } else {
+            CrewDayPhaseNote(phase: phase, gone: gone, retry: retry)
+        }
+    }
+
+    /// Why the page isn't there, under what can still be done.
+    @ViewBuilder private var note: some View {
+        switch phase {
+        case .loading, .loaded: Shimmer(height: 110, cornerRadius: Radii.xl).accessibilityLabel("Loading")
+        case .gone: CrewDayStateCard(tone: "neutral", title: gone, words: "It may have closed, or it isn't yours to see.")
+        case let .kept(message): CrewDayStateCard(tone: "neutral", title: "Not open to you", words: message)
+        case let .failed(message):
+            CrewDayStateCard(tone: "neutral", title: "Couldn't load this", words: message) {
+                GhostButton(title: "Try again") { await retry() }.accessibilityIdentifier("crewDay.failed.retry")
+            }
+        }
+    }
+
+    private var unreported: some View {
+        CrewDayPanel(title: "Finished a stop?", identifier: "crewDay.keptStops") {
+            CrewDayWords(text: "Your route can't be shown without a connection. You can still write a report: it stays on this "
+                + "device and is sent when you're online.")
+            ForEach(stops) { work in
+                CrewDayRowButton(icon: .checkCircle, identifier: "crewDay.keptStop", onOpen: { onWrite(work) }, content: {
+                    Text(work.place).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                    let isStarted = CrewDayReports.shared.report(of: work.homeId) != nil
+                    if let words = isStarted ? "Report started. Open it to finish." : work.details {
+                        Text(words).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                })
+            }
+        }
+        .environment(\.mainButtonKind, .business)
+    }
+}

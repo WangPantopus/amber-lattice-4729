@@ -40,19 +40,21 @@ class StorefrontBagViewModel
 
         suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
-        /** The bag becomes exactly [lines], as "Order again" makes it: what was in it goes, a coupon too. */
-        suspend fun fill(
-            businessId: String,
-            lines: List<BagLine>,
-            wayIn: String?,
-        ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
+        /** Who is signed in now: a link's bag is for whoever opened the link. */
+        val account: String? get() = store.accountId()
 
-        /** What Pantopus suggested goes in ([StorefrontBag.suggested]). */
+        /**
+         * What a link brought goes in ([StorefrontBag.suggested]), while [owner], who opened it, is still the one signed in.
+         * [wayIn] is Pantopus's own suggestion, or where the link came from. False when nothing was changed.
+         */
         suspend fun takeSuggested(
             businessId: String,
             step: SuggestedStep.Bag,
             placeId: String?,
-        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents) }
+            wayIn: String?,
+            owner: String?,
+        ): Boolean =
+            owner != null && store.updateFor(owner, businessId) { it.suggested(step.lines, placeId, step.seenCents).copy(wayIn = wayIn) }
 
         suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
 
@@ -77,7 +79,9 @@ class StorefrontBagViewModel
         fun useCoupon(
             deliveryId: String?,
             wayIn: String? = null,
-        ) = change { it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = false, wayIn = wayIn ?: it.wayIn) }
+        ) = change {
+            it.withCoupon(deliveryId = deliveryId).copy(useReward = false, wayIn = wayIn ?: it.wayIn)
+        }
 
         private fun change(edit: (StorefrontBag) -> StorefrontBag) {
             val id = business.value ?: return

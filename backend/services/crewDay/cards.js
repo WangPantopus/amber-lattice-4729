@@ -77,10 +77,9 @@ function consentText(day, totalCents, timezone = day.timezone, visit = day) {
 }
 
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
-function extraConsent(day, booking, extra) {
-  const [now, before] = [rules.formatMoney(extra.total_cents), rules.formatMoney(booking.price_cents)];
-  const near = booking.hold_state === 'placed' || rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
-  return `We'll hold ${now} on ${label(booking)} instead of ${before}${near ? '' : ', 24 to 48 hours before the visit'}, and charge it after the work, `
+function extraConsent(booking, extra, card = null) {
+  const m = rules.formatMoney;
+  return `We'll hold ${m(extra.amount_cents)} more on ${label(card || booking)}. Your ${m(booking.price_cents)} hold stays as it is, and the new total is ${m(extra.total_cents)}. Both are charged after the work, `
     + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 }
 

@@ -268,11 +268,13 @@ export default function RescheduleFlow({ token }: { token: string }) {
               style={{ color: "#0C4A6E" }}
             >
               {waiting ? "You asked for" : "Currently booked for"} {currentBookedFor}
+              {booking.selected_host_name && ` with ${booking.selected_host_name}`}
             </p>
             <p
               className="mt-0.5 text-[11px] leading-[15px]"
               style={{ color: "#0369A1" }}
             >
+              {booking.policy_snapshot?.selected_host_only === true && "Only times with the person you chose are shown. "}
               {waiting
                 ? `Pick a new time below. ${host} still has to say yes.`
                 : "Pick a new time below — your old slot is released once you confirm."}

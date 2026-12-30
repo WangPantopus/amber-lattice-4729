@@ -23,8 +23,8 @@ import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import GuestOrderGate from './GuestOrderGate';
-import { emptyBag, reorder } from './bag';
-import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
+import { reorder } from './bag';
+import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
@@ -50,13 +50,15 @@ export default function OrderTracker({ id }: { id: string }) {
   useOrderStatusEvents();
 
   // A guest's key to this order: from the link in their email, or kept in this tab since they placed it.
-  const [guest, setGuest] = useState<{ token: string; email: string; proof?: string } | null>(null);
+  const [guest, setGuest] = useState<{ token: string; email: string; proof?: string; until?: number } | null>(null);
+  // The order's own id once it turned out to be saved to the account signed in here: it is read as theirs from then on.
+  const [owned, setOwned] = useState<string | null>(null);
   const [looked, setLooked] = useState(false);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
       const kept = keptPurchase(`order:${id}`);
-      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email, proof: kept.proof });
+      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email, proof: kept.proof, until: kept.proofUntil });
     }
     setLooked(true);
   }, [id]);
@@ -67,7 +69,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const read = useQuery({
     queryKey: key,
     queryFn: async (): Promise<GuestOrderAnswer> =>
-      guest ? storefrontOrders.openGuestOrder(guest.token, guest.proof) : asMyself(() => storefrontOrders.getOrder(id)),
+      guest ? storefrontOrders.openGuestOrder(guest.token, guest.proof) : asMyself(() => storefrontOrders.getOrder(owned ?? id)),
     enabled: looked && (Boolean(guest) || getAuthToken() !== null),
     retry: false,
     staleTime: 0,
@@ -75,7 +77,12 @@ export default function OrderTracker({ id }: { id: string }) {
     // Signed in, changes arrive over the socket; this is the safety net, and all a guest has.
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
-      if (!status || CLOSED.has(status)) return false;
+      if (!status) return false;
+      // Over, but its card isn't settled yet: this page says when it is. A guest's is asked for now and then all the same, as their
+      // check can be ended early.
+      const answer = query.state.data;
+      const settling = answer && !answer.needs_proof && ['releasing', 'paid'].includes(answer.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show';
+      if (CLOSED.has(status)) return settling ? 20_000 : guest?.proof ? 60_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
@@ -91,10 +98,44 @@ export default function OrderTracker({ id }: { id: string }) {
     // The same order kept in this tab already has its proof, and the email it was placed with.
     const kept = keptPurchase(`order:${either.id}`);
     if (kept?.receiptToken === guest.token) {
-      if (kept.proof && !guest.proof) setGuest({ token: guest.token, email: kept.email, proof: kept.proof });
+      if (kept.proof && !guest.proof) setGuest({ token: guest.token, email: kept.email, proof: kept.proof, until: kept.proofUntil });
     } else keepPurchase(`order:${either.id}`, { requestId: either.id, what: either.id, email: '', name: '', receiptToken: guest.token });
     window.history.replaceState(window.history.state, '', `/order/${either.id}`);
   }, [either, guest, id]);
+
+  // The proof ran out, or the server no longer takes it: what it opened leaves the screen, a finished order's too.
+  const provenBy = guest?.proof;
+  const provenUntil = guest?.until;
+  const refused = Boolean(outline && provenBy);
+  const knownId = either?.id;
+  useEffect(() => {
+    if (!provenBy || !knownId) return undefined;
+    const end = () => {
+      const kept = keptPurchase(`order:${knownId}`);
+      if (kept?.proof === provenBy) keepPurchase(`order:${knownId}`, { ...kept, proof: undefined, proofUntil: undefined });
+      setGuest((was) => (was?.proof === provenBy ? { token: was.token, email: was.email } : was));
+      queryClient.removeQueries({ queryKey: [...ORDERS_KEY, 'one', id, `proven:${provenBy.slice(-12)}`] });
+    };
+    if (refused) { end(); return undefined; }
+    if (!provenUntil) return undefined;
+    const look = () => { if (Date.now() >= provenUntil) end(); };
+    const timer = setTimeout(end, Math.max(0, provenUntil - Date.now()));
+    // A tab that slept: its timers stood still.
+    document.addEventListener('visibilitychange', look);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', look); };
+  }, [provenBy, provenUntil, refused, knownId, id, queryClient]);
+
+  // Saved to an account, and that account is signed in here: opened as theirs, and nothing of the guest's stays in this tab.
+  const savedId = outline && guest && answer?.claimed ? outline.id : null;
+  useEffect(() => {
+    if (!savedId || getAuthToken() === null) return;
+    asMyself(() => storefrontOrders.getOrder(savedId)).then(() => {
+      dropPurchase(`order:${savedId}`);
+      setOwned(savedId);
+      setGuest(null);
+      queryClient.removeQueries({ queryKey: [...ORDERS_KEY, 'one', id] });
+    }, () => undefined);
+  }, [savedId, id, queryClient]);
 
   // A bank's page came back here, or the tab closed between the card and the answer: the server asks Stripe once more.
   const asked = useRef(false);
@@ -107,9 +148,7 @@ export default function OrderTracker({ id }: { id: string }) {
     asked.current = true;
     setChecking(true);
     asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
-      emptyBag(businessId);
-      forgetCheckout(businessId);
-      dropPurchase(`bag:${businessId}`);
+      finishBag(businessId, orderId);
       void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
       void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
@@ -123,10 +162,12 @@ export default function OrderTracker({ id }: { id: string }) {
   const sent = Boolean(either?.placed_at);
   useEffect(() => {
     if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
-    emptyBag(businessId);
-    forgetCheckout(businessId);
-    dropPurchase(`bag:${businessId}`);
+    finishBag(businessId, orderId);
   }, [sent, orderId, businessId]);
+
+  // It ended with nothing left on a card, and they have seen so: the bag it was started from may begin another.
+  const nothingLeft = order ? became(order) === 'over' : false;
+  useEffect(() => { if (nothingLeft && orderId && businessId) letGoOf(businessId, orderId, false); }, [nothingLeft, orderId, businessId]);
 
   const [busy, setBusy] = useState<'cancel' | 'message' | 'code' | null>(null);
   const [stars, setStars] = useState(0);
@@ -136,12 +177,12 @@ export default function OrderTracker({ id }: { id: string }) {
   }
   if (outline && guest && !pending) {
     return <GuestOrderGate order={outline} token={guest.token} email={guest.email} claimed={Boolean(answer?.claimed)}
-      onOpen={(proof, whole) => {
+      onOpen={(proof, until, whole) => {
         const kept = keptPurchase(`order:${outline.id}`);
-        keepPurchase(`order:${outline.id}`, { requestId: outline.id, what: outline.id, email: '', name: '', ...kept, receiptToken: guest.token, proof });
+        keepPurchase(`order:${outline.id}`, { requestId: outline.id, what: outline.id, email: '', name: '', ...kept, receiptToken: guest.token, proof, proofUntil: until });
         // Shown at once; asked again with the proof, it also carries what saves the order to an account.
         queryClient.setQueryData(keyFor(proof), { order: whole });
-        setGuest({ ...guest, proof });
+        setGuest({ ...guest, proof, until });
       }} />;
   }
   if (outline) return <UnpaidOrder name={outline.business.name} username={outline.business.username} checking={checking} />;

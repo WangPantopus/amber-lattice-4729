@@ -28,6 +28,8 @@ struct BusinessCatalogItemCard: View {
     let onMove: @MainActor (BusinessCatalogMoveDirection) -> Void
     let onCopy: @MainActor () -> Void
     let onStatus: @MainActor (BusinessCatalogStatus) -> Void
+    /// The item's own link and its code to print; nil where that isn't known.
+    var onLink: (@MainActor () -> Void)?
     let onDelete: @MainActor () -> Void
     /// Open in the editor beside the list, on a big screen.
     var isOpen = false
@@ -49,7 +51,7 @@ struct BusinessCatalogItemCard: View {
                     if rights.changesStock { stock } else { stockWords }
                 }
             }
-            if rights.edits || rights.manages { more }
+            if rights.edits || rights.manages || onLink != nil { more }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
@@ -65,6 +67,7 @@ struct BusinessCatalogItemCard: View {
     /// Everything else, by name: a bin alone said nothing of what it did.
     private var more: some View {
         Menu {
+            if let onLink { Button("Link and code") { onLink() } }
             if rights.edits {
                 Button("Copy into a new item") { onCopy() }
                 if row.status == .draft {

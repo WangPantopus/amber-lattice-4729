@@ -11,19 +11,20 @@ const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'shor
  * The private conversation of one home with its crew: the messages, each quote as it was sent, and what happened. A
  * message never changes a price; the box says so.
  */
-export default function Thread({ items, side, other, canWrite, onSend, startOpen = false }: {
-  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; startOpen?: boolean;
+export default function Thread({ items, side, other, canWrite, onSend, startOpen = false, plainQuotes = false }: {
+  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; startOpen?: boolean; /** A price nobody can take now, and that wasn't replaced: how it stands is said above. */ plainQuotes?: boolean;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [all, setAll] = useState(startOpen);
   const end = useRef<HTMLDivElement>(null);
+  // Only somebody's own message moves the page: a line that comes in by itself never does, whatever they are about to press.
   const count = items.length;
-  const seen = useRef(count);
+  const sent = useRef(false);
   useEffect(() => {
-    if (count > seen.current) end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    seen.current = count;
+    if (sent.current) end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    sent.current = false;
   }, [count]);
   const shown = all ? items : items.slice(-8);
   const send = async () => {
@@ -32,27 +33,28 @@ export default function Thread({ items, side, other, canWrite, onSend, startOpen
     setBusy(true);
     setProblem('');
     try {
+      sent.current = true;
       await onSend(words);
       setText('');
-    } catch (error) { setProblem(apiError(error).message); }
+    } catch (error) { sent.current = false; setProblem(apiError(error).message); }
     setBusy(false);
   };
   const name = (item: crewDays.CrewDayThreadItem) => (item.from === 'you' ? 'You' : item.from === 'pantopus' ? 'Pantopus' : other);
   return (
     <div className="space-y-3">
-      {items.length > shown.length && <button type="button" className="text-sm font-semibold text-app-link" onClick={() => setAll(true)}>Show earlier ({items.length - shown.length})</button>}
+      {items.length > shown.length && <button type="button" className="-ml-2 min-h-11 rounded-lg px-2 text-sm font-semibold text-app-link hover:underline" onClick={() => setAll(true)}>Show earlier ({items.length - shown.length})</button>}
       {items.length === 0 && <p className="text-sm leading-5 text-app-text-secondary">Nothing here yet. Ask anything about the visit.</p>}
       <ol className="space-y-3" aria-label="Conversation">
         {shown.map((item) => {
           const mine = item.from === 'you';
-          if (item.kind === 'update') return <li key={item.id} className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">{item.text}<span className="sr-only">, {when(item.at)}</span></li>;
+          if (item.kind === 'update') return <li key={item.id} className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">{item.text} <span className="whitespace-nowrap text-xs">{when(item.at)}</span></li>;
           if (item.kind === 'quote' && item.quote) {
             return (
               <li key={item.id} className="rounded-2xl border border-app-border bg-app-surface p-3">
                 <div className="flex items-center justify-between gap-3"><span className="text-sm font-semibold text-app-text">{item.quote.listed ? 'Listed price' : mine ? 'Your quote' : `Quote from ${other}`}</span><span className="text-lg font-bold tabular-nums text-app-text">{dollars(item.quote.total_cents)}</span></div>
                 {item.text && <p className="mt-1 text-sm leading-5 text-app-text-strong">{item.text}</p>}
                 <div className="mt-2 flex items-center justify-between gap-3 text-xs text-app-text-secondary"><span>{when(item.at)}{item.quote.tax_cents > 0 ? ', tax included' : ''}</span>
-                  <Chip tone={item.quote.accepted_at ? 'good' : item.quote.current ? 'info' : 'neutral'}>{item.quote.accepted_at ? 'Accepted' : item.quote.current ? (side === 'crew' ? 'Waiting' : 'Yours to accept') : 'Replaced'}</Chip></div>
+                  {!(plainQuotes && !item.quote.accepted_at) && <Chip tone={item.quote.accepted_at ? 'good' : item.quote.current ? 'info' : 'neutral'}>{item.quote.accepted_at ? 'Accepted' : item.quote.current ? (side === 'crew' ? 'Waiting' : 'Yours to accept') : 'Replaced'}</Chip>}</div>
               </li>
             );
           }

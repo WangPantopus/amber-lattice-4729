@@ -51,6 +51,8 @@ interface StorefrontOrdersApi {
         /** `no-cache` after a window was refused: a copy kept on the way would offer it again. */
         @Header("Cache-Control") cacheControl: String? = null,
         @Query("location_id") locationId: String? = null,
+        /** What the bag takes to prepare, so no time is listed that it couldn't have. */
+        @Query("prep_minutes") prepMinutes: Int? = null,
     ): PickupSlotsResponse
 
     @POST("api/businesses/{businessId}/orders")
