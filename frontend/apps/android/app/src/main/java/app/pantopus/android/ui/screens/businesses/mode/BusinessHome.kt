@@ -160,6 +160,11 @@ private fun waitingLines(
             urgent = true,
         ) { routes.onOpenTab(BusinessTab.Orders, BusinessSub.Orders) }
             .takeIf { newOrders > 0 && BusinessSub.Orders in shown },
+        waiting.pickupLine?.let { line ->
+            BusinessWaitingLine(text = line, tag = "businessHome.urgent.pickups") {
+                routes.onOpenTab(BusinessTab.Orders, BusinessSub.Orders)
+            }.takeIf { BusinessSub.Orders in shown && access?.business("orders.manage") == true }
+        },
         waiting.refunds?.let { asks ->
             BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.refunds") { routes.onOpenOrder(asks.orderId ?: REFUND_ASKS) }
                 .takeIf { BusinessSub.Orders in shown }

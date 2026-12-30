@@ -21,7 +21,9 @@ const RecipientPicker = dynamic(() => import('@/components/business/money/Recipi
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
 /** What waits for an answer, counted. Bookings and quotes come after the page has drawn: [reading] until they are in, [failed] when one couldn't be read. */
-export interface BusinessWaiting { /** Streets that want a Crew Day, in the server's words. */ crewDays?: { count: number; line: string } | null; /** Tables asked for (contract 15), with the server's own line. */ tables?: { count: number; line: string; request_id: string | null } | null; /** Money asked back, in the server's words (contract 14). */ refunds?: { count: number; line: string; order_id: string | null } | null; orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
+export interface BusinessWaiting {
+  pickups?: { count: number; line: string } | null;
+  /** Streets that want a Crew Day, in the server's words. */ crewDays?: { count: number; line: string } | null; /** Tables asked for (contract 15), with the server's own line. */ tables?: { count: number; line: string; request_id: string | null } | null; /** Money asked back, in the server's words (contract 14). */ refunds?: { count: number; line: string; order_id: string | null } | null; orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
 
 /** What a tile opens over Home. */
 type Sheet = 'counter' | 'which' | 'quote' | 'moment' | null;
@@ -72,6 +74,8 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
 
   const lines = [
     waiting.orders > 0 && opens('orders') && { key: 'orders', urgent: true, text: counted(waiting.orders, 'new order waiting', 'new orders waiting'), open: () => go('orders') },
+    waiting.pickups && waiting.pickups.count > 0 && typeof waiting.pickups.line === 'string' && waiting.pickups.line.trim() && can('orders.manage') && opens('orders')
+      && { key: 'pickups', urgent: false, text: waiting.pickups.line, open: () => go('orders') },
     waiting.tables && waiting.tables.count > 0 && { key: 'tables', urgent: false, text: waiting.tables.line, open: () => router.push(`${cafeTablesPath(businessId)}${waiting.tables?.request_id ? `/${waiting.tables.request_id}` : ''}`) },
     waiting.crewDays && waiting.crewDays.count > 0 && opens('crew-days') && { key: 'crew-days', urgent: false, text: waiting.crewDays.line, open: () => go('crew-days') },
     waiting.bookings > 0 && opens('bookings') && { key: 'bookings', urgent: false, text: counted(waiting.bookings, 'booking request', 'booking requests'), open: () => go('bookings', '&view=pending') },

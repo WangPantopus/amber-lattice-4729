@@ -49,6 +49,7 @@ export interface UseBusinessDataReturn {
   /** How it takes orders (Wave D), and how many wait for an answer; null from an older server. */
   commerceSettings: CommerceSettings | null;
   pendingOrders: number | null;
+  pickupWaiting: BusinessDashboardResponse['pickup_waiting'];
   tableRequests: BusinessDashboardResponse['table_requests'];
   crewDayRequests: BusinessDashboardResponse['crew_day_requests'];
   refundAsks: BusinessDashboardResponse['refund_asks'];
@@ -78,6 +79,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [features, setFeatures] = useState<BusinessDashboardResponse['features'] | null>(null);
   const [commerceSettings, setCommerceSettings] = useState<CommerceSettings | null>(null);
   const [pendingOrders, setPendingOrders] = useState<number | null>(null);
+  const [pickupWaiting, setPickupWaiting] = useState<BusinessDashboardResponse['pickup_waiting']>(null);
   const [tableRequests, setTableRequests] = useState<BusinessDashboardResponse['table_requests']>(null);
   const [crewDayRequests, setCrewDayRequests] = useState<BusinessDashboardResponse['crew_day_requests']>(null);
   const [refundAsks, setRefundAsks] = useState<BusinessDashboardResponse['refund_asks']>(null);
@@ -95,6 +97,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     if (!quiet) {
       setLoading(true);
       setFoundingOffer(null);
+      setPickupWaiting(null);
     }
     setError('');
     try {
@@ -119,6 +122,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       setFeatures(res.features || null);
       setCommerceSettings(res.commerce_settings || null);
       setPendingOrders(res.pending_orders_count ?? null);
+      setPickupWaiting(res.pickup_waiting ?? null);
       setTableRequests(res.table_requests ?? null);
       setCrewDayRequests(res.crew_day_requests ?? null);
       setRefundAsks(res.refund_asks ?? null);
@@ -132,6 +136,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       }
     } catch (e: unknown) {
       if (!current()) return;
+      setPickupWaiting(null);
       const msg = e instanceof Error ? e.message : 'Failed to load dashboard';
       const status = (e as { statusCode?: number } | null)?.statusCode;
       // What is on screen stays when only the reading again failed; someone who lost access sees that at once.
@@ -165,6 +170,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     features,
     commerceSettings,
     pendingOrders,
+    pickupWaiting,
     tableRequests,
     crewDayRequests,
     refundAsks,

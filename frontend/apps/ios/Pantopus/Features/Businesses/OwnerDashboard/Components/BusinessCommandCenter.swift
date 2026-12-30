@@ -30,6 +30,7 @@ struct BusinessCommandCenter: View {
     let businessId: String
     /// New orders, as the dashboard read them; the shared count says it once anything newer has.
     let pendingOrders: Int
+    var pickupLine: String?
     /// "1 refund asked for", and the order that has to be answered first.
     var refundAsks: BusinessDashboardResponse.RefundAsks?
     var tableRequests: BusinessDashboardResponse.TableRequests?
@@ -59,6 +60,9 @@ struct BusinessCommandCenter: View {
         if orders > 0, let open = actions.openOrders {
             let words = orders == 1 ? "1 new order waiting" : "\(orders) new orders waiting"
             rows.append(Waiting(words: words, isUrgent: true, identifier: "urgent", open: open))
+        }
+        if let pickupLine, !pickupLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let open = actions.openOrders {
+            rows.append(Waiting(words: pickupLine, isUrgent: false, identifier: "urgent.pickups", open: open))
         }
         if let refundAsks, let openOrders = actions.openOrders {
             rows.append(Waiting(words: refundAsks.line, isUrgent: false, identifier: "urgent.refunds") {

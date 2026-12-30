@@ -640,6 +640,7 @@ struct OwnerEditFrame: View {
                             BusinessCommandCenter(
                                 businessId: content.businessId,
                                 pendingOrders: content.pendingOrders ?? 0,
+                                pickupLine: content.allows("orders.manage") ? content.pickupLine : nil,
                                 refundAsks: content.refundAsks,
                                 tableRequests: content.tableRequests,
                                 crewDayRequests: content.crewDayRequests,

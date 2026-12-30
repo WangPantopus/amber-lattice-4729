@@ -1,6 +1,7 @@
 package app.pantopus.android.data.businesses
 
 import app.pantopus.android.data.api.models.businesses.BusinessCrewDayRequestsDto
+import app.pantopus.android.data.api.models.businesses.BusinessPickupWaitingDto
 import app.pantopus.android.data.api.models.businesses.BusinessRefundAsksDto
 import app.pantopus.android.data.api.models.businesses.BusinessTableRequestsDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInviteCardDto
@@ -28,6 +29,7 @@ data class BusinessWaiting(
     val tables: BusinessTableRequestsDto? = null,
     /** Streets that want a Crew Day, in the server's words; null while none waits. */
     val crewDays: BusinessCrewDayRequestsDto? = null,
+    val pickupLine: String? = null,
 )
 
 /**
@@ -86,6 +88,11 @@ open class BusinessWaitingRepository
             businessId: String,
             requests: BusinessCrewDayRequestsDto?,
         ) = note(businessId) { it.copy(crewDays = requests?.takeIf { one -> one.count > 0 }) }
+
+        open fun notePickups(
+            businessId: String,
+            pickups: BusinessPickupWaitingDto?,
+        ) = note(businessId) { it.copy(pickupLine = pickups?.takeIf { one -> one.count > 0 && one.line.isNotBlank() }?.line) }
 
         /** Signing out: the next person starts from nothing. */
         open fun clear() {

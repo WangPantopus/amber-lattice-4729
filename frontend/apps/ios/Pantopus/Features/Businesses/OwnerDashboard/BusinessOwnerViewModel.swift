@@ -414,7 +414,8 @@ extension BusinessOwnerViewModel {
             pendingOrders: dashboard.pendingOrders,
             refundAsks: dashboard.refundAsks,
             tableRequests: dashboard.tableRequests,
-            crewDayRequests: dashboard.crewDayRequests
+            crewDayRequests: dashboard.crewDayRequests,
+            pickupLine: dashboard.pickupWaiting.flatMap { $0.count >= 1 ? $0.line : nil }
         )
     }
 
