@@ -1909,6 +1909,66 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
   res.json({ bookings: await myBookings.listMine(req.user) });
 }));
 
+// A waitlist place belongs to the account recorded at join. Never infer it from
+// an email address, an overlapping request, or membership of the host business.
+router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const entries = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist')
+    .select('id, owner_id, desired_from, desired_to, created_at, '
+      + 'event:EventType!event_type_id(owner_id, owner_type, name, visibility, is_active, '
+      + 'page:BookingPage!page_id(owner_id, owner_type, is_live))', { count: 'exact' })
+    .eq('invitee_user_id', req.user.id).eq('owner_type', 'business')
+    .eq('status', 'waiting').is('notified_at', null)
+    .or(`desired_to.is.null,desired_to.gt.${now}`)
+    .order('created_at').order('id').range(from, to));
+
+  // Keep withdrawal available after delisting without showing an unpublished name.
+  const published = await readByIds(entries.map(e => e.owner_id), ids => supabaseAdmin.from('BusinessProfile')
+    .select('business_user_id').eq('is_published', true).in('business_user_id', ids));
+  const names = await readByIds(published.map(p => p.business_user_id), ids => supabaseAdmin.from('User')
+    .select('id, name').eq('account_type', 'business').in('id', ids));
+  const businesses = new Map(names.map(row => [row.id, row.name]));
+  const waitlist = entries.map(({ id, owner_id, created_at, desired_from, desired_to, event }) => {
+    const page = event?.page;
+    const visible = businesses.has(owner_id) && event?.owner_type === 'business' && event.owner_id === owner_id
+      && event.is_active && event.visibility === 'public' && page?.owner_type === 'business' && page.owner_id === owner_id && page.is_live;
+    return {
+      id, desired_from, desired_to, created_at,
+      service_name: visible ? event.name : null,
+      business_name: visible ? businesses.get(owner_id) : null,
+    };
+  });
+  res.json({ waitlist });
+}));
+
+router.post('/my-waitlist/:id/leave', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const missing = () => res.status(404).json({ error: 'NOT_FOUND', message: 'We couldn’t find that waitlist request.' });
+  if (Joi.string().uuid().validate(req.params.id).error) return missing();
+  if (Object.keys(req.body || {}).length) return res.status(400).json({ error: 'BAD_REQUEST' });
+  const mine = query => query.eq('id', req.params.id).eq('invitee_user_id', req.user.id).eq('owner_type', 'business');
+  const unavailable = () => res.status(503).json({
+    error: 'WAITLIST_UNCONFIRMED', message: 'We couldn’t confirm whether you left. Check your waitlist again.',
+  });
+  // Promotion and withdrawal compete for the same waiting row. A notice already
+  // claimed may still arrive. Never promise it has been recalled or cancel a visit.
+  const change = await mine(supabaseAdmin.from('SchedulingWaitlist').update({ status: 'cancelled' }))
+    .eq('status', 'waiting').is('notified_at', null).select('id, status').maybeSingle();
+  if (!change.error && change.data) return res.json({ waitlist: change.data });
+
+  // A previous request or a lost reply may already have removed this exact place.
+  const current = await mine(supabaseAdmin.from('SchedulingWaitlist').select('id, status, notified_at')).maybeSingle();
+  if (current.error) return unavailable();
+  if (!current.data) return missing();
+  const { id, status, notified_at } = current.data;
+  if (status === 'cancelled' && !notified_at) return res.json({ waitlist: { id, status } });
+  if (status === 'waiting' && !notified_at) return unavailable();
+  return res.status(409).json({
+    error: 'WAITLIST_CHANGED', message: 'An opening notice may already be on its way. Check your waitlist again.',
+  });
+}));
+
 // Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
 router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
   const manageToken = await bookingService.manageTokenFor(req.params.id, req.user);
