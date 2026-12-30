@@ -52,6 +52,31 @@ export function uniqueWallTime(day: string, time: string, zone: string): number 
   return matches.size === 1 ? [...matches][0] : null;
 }
 
+// An appointment's finish limit stays on the clock chosen in the picker,
+// even when someone switches the display zone while reviewing the visit.
+export type FinishBy = { time: string; zone: string };
+export type FinishParams = { finish_by?: string; finish_tz?: string };
+
+export function readFinishBy({ finish_by, finish_tz }: FinishParams): FinishBy | null {
+  if (finish_by === undefined && finish_tz === undefined) return null;
+  const zone = typeof finish_tz === 'string' && safeZone(finish_tz);
+  // Keep a damaged limit on, with an empty time that must be chosen again.
+  const valid = zone && typeof finish_by === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(finish_by);
+  return { time: valid ? finish_by : '', zone: zone || '' };
+}
+
+export function writeFinishBy(params: URLSearchParams, limit: FinishBy | null) {
+  if (!limit) return;
+  params.set('finish_by', limit.time);
+  params.set('finish_tz', limit.zone);
+}
+
+export function fitsFinishBy(start: number, end: number, limit: FinishBy): boolean {
+  if (!Number.isFinite(start) || !(end > start)) return false;
+  const cutoff = uniqueWallTime(wallTime(new Date(start), limit.zone).date, limit.time, limit.zone);
+  return cutoff !== null && end <= cutoff;
+}
+
 /** A date some days from today where the business is ("2026-12-22"). */
 export function dateFromToday(days: number, timeZone?: string | null): string {
   const [year, month, day] = wallTime(new Date(), timeZone).date.split('-').map(Number);

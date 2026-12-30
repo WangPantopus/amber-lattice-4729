@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
+import type { FinishBy } from "@/components/quotes/zonedTime";
 import type { BookingSlot, PublicEventType, PublicBookingHost, PublicSlotsResponse } from "@pantopus/types";
 import { hasActiveSession, publicBooking } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
@@ -39,6 +40,7 @@ interface PublicSlotPickerProps {
   /** The clock at the business or home it is booked with. */
   placeTimezone?: string | null;
   requestedHost?: string | null;
+  initialFinish?: FinishBy | null;
 }
 
 /** Two zones whose clocks read the same now (Los Angeles and Vancouver). */
@@ -76,18 +78,19 @@ export default function PublicSlotPicker({
   pillar,
   placeTimezone,
   requestedHost = null,
+  initialFinish = null,
 }: PublicSlotPickerProps) {
   const router = useRouter();
   const tk = pillarTokens(pillar);
   // What happens at a place goes by the clock there: somebody booking from far away arrives by that one. A call goes by
   // the visitor's own. Either can be changed in the picker.
   const placeTz = eventType.location_mode === "in_person" && placeTimezone ? placeTimezone : null;
-  const [tz, setTz] = useState<string>(() => placeTz ?? detectTimezone());
+  const [tz, setTz] = useState<string>(() => initialFinish?.zone || placeTz || detectTimezone());
   // Known in the browser only: the server that draws the page first has a clock of its own.
   const [elsewhere, setElsewhere] = useState(false);
   useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
-  const [finishBy, setFinishBy] = useState<string | null>(null);
+  const [finishBy, setFinishBy] = useState<string | null>(initialFinish?.time ?? null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
     null,
@@ -204,6 +207,7 @@ export default function PublicSlotPicker({
     choice.current.changed = true;
     setPicked(slot.start);
     const params = new URLSearchParams({
+      ...(finishBy === null ? {} : { finish_by: finishBy, finish_tz: tz }),
       start: slot.start,
       end: slot.end,
       tz,

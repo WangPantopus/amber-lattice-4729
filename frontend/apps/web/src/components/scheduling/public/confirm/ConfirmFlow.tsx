@@ -40,6 +40,7 @@ import {
   TimezoneSelector,
 } from "@/components/scheduling";
 import { authPageHref } from "@/lib/auth-utils";
+import { fitsFinishBy, writeFinishBy, type FinishBy } from "@/components/quotes/zonedTime";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
@@ -82,6 +83,7 @@ interface ConfirmFlowProps {
   startAt: string | null;
   endAt: string | null;
   initialTz: string;
+  finish?: FinishBy | null;
   durationMin: number | null;
   /** Opened from a mail coupon's "Order" (Wave E): the home's coupon and the offer it is from. */
   coupon?: { redemptionId: string; deliveryId: string } | null;
@@ -103,6 +105,7 @@ export default function ConfirmFlow({
   startAt,
   endAt,
   initialTz,
+  finish = null,
   durationMin,
   coupon: broughtCoupon = null,
   host = null,
@@ -327,6 +330,7 @@ export default function ConfirmFlow({
       qs.set("coupon", coupon.redemptionId);
       qs.set("offer", coupon.deliveryId);
     }
+    writeFinishBy(qs, finish);
     if (host) qs.set("host", host.id);
     if (source) qs.set("source", source);
     router.push(qs.size ? `${base}?${qs.toString()}` : base);
@@ -420,12 +424,14 @@ export default function ConfirmFlow({
         if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
           setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
         } else if (c) {
-          // Only offer a different time for the duration they reviewed.
+          // Keep the duration and the original finish clock, even if the review now displays another zone.
           const minutes = durationMin ?? eventType.default_duration;
-          const alternatives = c.alternatives.filter((alt) =>
-            Date.parse(alt?.start) !== Date.parse(slot.start) &&
-            Date.parse(alt?.end) - Date.parse(alt?.start) === minutes * 60_000,
-          );
+          const alternatives = c.alternatives.filter((alt) => {
+            const start = Date.parse(alt?.start);
+            const end = Date.parse(alt?.end);
+            return start !== Date.parse(slot.start) && end - start === minutes * 60_000
+              && (!finish || fitsFinishBy(start, end, finish));
+          });
           setConflict({ ...c, alternatives });
         } else if (decoded.kind === "validation") {
           setErrors(fieldErrors(decoded));
@@ -452,6 +458,7 @@ export default function ConfirmFlow({
     },
     [
       slot,
+      finish,
       conflict,
       submitting,
       eventType.default_duration,
@@ -491,6 +498,8 @@ export default function ConfirmFlow({
   };
 
   const handlePickAlternative = (alt: BookingSlot) => {
+    if (!conflict?.alternatives.includes(alt)) return;
+    if (finish && !fitsFinishBy(Date.parse(alt.start), Date.parse(alt.end), finish)) return;
     // Choosing a replacement changes the review. Only the confirm button books it.
     const url = new URL(window.location.href);
     url.searchParams.set("start", alt.start);
