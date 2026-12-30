@@ -251,22 +251,22 @@ async function standingBill(booking) {
 /** Puts the bill on its booking, in place of none or a cancelled one, while it stands and no session of a package pays
  * for it. Answers the id of the bill it has. */
 async function linkBill(booking, invoiceId, expected) {
-  // The invoice can take time to save. Recheck its deposit immediately before
-  // attaching it, and condition the write on the same booking and payment.
-  const latest = await billTerms(booking);
-  if (latest.basis !== expected.basis || latest.paid !== expected.paid) throw paymentCheckFailed();
-  let query = supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId })
-    .eq('id', booking.id).eq('owner_type', 'business').eq('owner_id', booking.owner_id)
-    .in('status', ['confirmed', 'completed']).is('package_credit_id', null);
-  for (const field of ['payment_id', 'invitee_user_id']) {
-    query = booking[field] == null ? query.is(field, null) : query.eq(field, booking[field]);
-  }
-  // A second tap that found the same bill can still use its receipt.
-  const before = booking.balance_invoice_id ? 'balance_invoice_id.eq.' + booking.balance_invoice_id : 'balance_invoice_id.is.null';
-  const unchanged = booking.updated_at ? `and(${before},updated_at.eq.${booking.updated_at})` : before;
-  const { data, error } = await query.or(`balance_invoice_id.eq.${invoiceId},${unchanged}`).select('id');
-  if (error) throw paymentCheckFailed();
-  return data?.length === 1 ? invoiceId : null;
+  // An invoice may have taken time to save. Recheck the original booking and deposit
+  // against the bill under the same lock as the attachment, including on a second tap.
+  const attach = async () => supabaseAdmin.rpc('link_booking_balance', {
+    p_booking_id: booking.id,
+    p_business_id: booking.owner_id,
+    p_invoice_id: invoiceId,
+    p_version: booking.updated_at,
+    p_previous_id: booking.balance_invoice_id ?? null,
+    p_customer_id: booking.invitee_user_id ?? null,
+    p_deposit_id: booking.payment_id ?? null,
+    p_paid_cents: expected.paid,
+    p_basis: expected.basis ?? null,
+  });
+  const { data, error } = await attach().catch(() => { throw paymentCheckFailed(); });
+  if (error || (data !== 'linked' && data !== 'changed')) throw paymentCheckFailed();
+  return data === 'linked' ? invoiceId : null;
 }
 
 /** A tip is offered where the business takes them: what the sender chose, or as at its counter. */
