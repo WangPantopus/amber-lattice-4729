@@ -869,14 +869,31 @@ async function confirmAuth(order) {
 // ── The business's queue ─────────────────────────────────────
 
 /**
+ * Whether the time to answer this order is over, by the database's clock: the buyer was told until when, and the sweeper may be late. A tap that
+ * came in time and is charging the card, or has, answered it.
+ */
+async function answeredTooLate(order) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id')
+    .eq('id', order.id).eq('status', 'placed').lte('accept_deadline_at', 'now').maybeSingle();
+  if (error) throw unavailable("We couldn't answer this order. Please try again.");
+  return Boolean(data) && !(await payments.isCharging(order));
+}
+
+/**
  * Accepts an order. A card order is charged first (Stripe key order-capture:<order id>); only then is it marked
- * accepted. A charge that fails leaves the order as it was, for the business to retry or decline.
+ * accepted. A charge that fails leaves the order as it was, for the business to retry or decline. Once its time is over
+ * it ends instead, and nothing is charged.
  */
 async function accept(order, { actorId = null, prepMinutes = null, source = 'business' } = {}) {
   if (['accepted', 'preparing', 'ready', 'completed'].includes(order.status)) return order;
   if (order.status !== 'placed') throw closedError(order.status);
   if (prepMinutes !== null && prepMinutes !== undefined && !(Number.isSafeInteger(prepMinutes) && prepMinutes >= 1 && prepMinutes <= 240)) {
     throw invalid('prep_minutes', 'Prep time can be 1 to 240 minutes.');
+  }
+  if (source !== 'auto' && await answeredTooLate(order)) {
+    const now = await expire(order, { source: 'accept' });
+    if (['accepted', 'preparing', 'ready', 'completed'].includes(now?.status)) return now;
+    throw closedError(now?.status || 'expired');
   }
   // The gift card's purchase went back to its buyer, or is disputed, since this order was placed. Asked before a card is
   // charged, and once more by the database in the step that accepts it.
