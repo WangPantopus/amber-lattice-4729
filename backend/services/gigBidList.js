@@ -21,7 +21,7 @@ const GIG_FIELDS = 'id, user_id, status, payment_status, owner_confirmed_at, cat
 function serializeGigBidForViewer(bid) {
   if (!bid) return null;
   const { bidder, sent_by_rule: rule, by_hand_at: byHand, ...safe } = bid;
-  const bidderIdentity = serializeTaskPerson(bidder, { counts: true });
+  const bidderIdentity = serializeTaskPerson(bidder);
   return {
     ...safe,
     // Sent by the helper's own instruction, inside what they confirmed (services/deals/accept.js).
@@ -32,7 +32,6 @@ function serializeGigBidForViewer(bid) {
       review_count: bidder?.review_count ?? null,
       reliability_score: bidder?.reliability_score ?? null,
       no_show_count: bidder?.no_show_count ?? null,
-      gigs_completed: bidder?.gigs_completed ?? null,
     } : null,
   };
 }
@@ -84,8 +83,7 @@ async function load(gig, { whole = false } = {}) {
         average_rating,
         review_count,
         reliability_score,
-        no_show_count,
-        gigs_completed
+        no_show_count
       )
     `
     )
@@ -107,6 +105,7 @@ async function load(gig, { whole = false } = {}) {
   // ─── Enrich bids with distance, category completions ───
   const bidderIds = [...new Set(normalizedBids.map((b) => b.user_id).filter(Boolean))];
 
+  let paidCounts;
   if (bidderIds.length > 0) {
     // Extract gig coordinates (prefer exact, fall back to approx)
     const gigPoint = parsePostGISPoint(gig.exact_location || gig.approx_location);
@@ -115,7 +114,7 @@ async function load(gig, { whole = false } = {}) {
 
     // Run distance + category completion queries in parallel
     const hasGigCoords = gigLat != null && gigLng != null;
-    const [homeRows, categoryRows] = await Promise.all([
+    const [homeRows, categoryCompletions, totals] = await Promise.all([
       // Batch: fetch primary home coords for each bidder
       hasGigCoords
         ? supabaseAdmin
@@ -126,22 +125,10 @@ async function load(gig, { whole = false } = {}) {
             .order('created_at', { ascending: true })
             .then(({ data }) => data || [])
         : Promise.resolve([]),
-      // Only the shared paid-work rule can attest a count. A task status
-      // alone cannot establish payment or account for a reversal.
-      supabaseAdmin
-        .rpc('count_category_completions_v2', {
-          p_bidder_ids: bidderIds,
-          p_category: gig.category || null,
-        })
-        .then(({ data, error }) => {
-          if (error) throw error;
-          return data;
-        })
-        .catch((err) => {
-          logger.warn('Bid completion counts unavailable', { errorCode: err?.code });
-          return null;
-        }),
+      gig.category ? gigPriceRules.paidTaskCounts(bidderIds, gig.category) : null,
+      gigPriceRules.paidTaskCounts(bidderIds),
     ]);
+    paidCounts = totals;
 
     // Build distance map from home rows
     const distanceMap = {};
@@ -169,27 +156,15 @@ async function load(gig, { whole = false } = {}) {
       }
     }
 
-    // Zero is a result, not a fallback. An absent or ambiguous row
-    // leaves the count unknown without hiding the bid itself.
-    const categoryCompletions = new Map();
-    if (Array.isArray(categoryRows)) {
-      for (const row of categoryRows) {
-        if (!row?.user_id) continue;
-        const count = row.cnt;
-        const valid = Number.isSafeInteger(count) && count >= 0 && !categoryCompletions.has(row.user_id);
-        categoryCompletions.set(row.user_id, valid ? count : null);
-      }
-    }
-
     // Merge enrichment into each bid
     for (const bid of normalizedBids) {
       bid.bidder_distance_miles = distanceMap[bid.user_id] ?? null;
-      bid.bidder_category_completions = categoryCompletions.get(bid.user_id) ?? null;
+      bid.bidder_category_completions = (categoryCompletions ?? totals).get(bid.user_id) ?? null;
       bid.bidder_avg_response_minutes = null; // Not tracked yet
     }
   }
 
-  const offers = await gigPriceRules.forPicking(normalizedBids);
+  const offers = await gigPriceRules.forPicking(normalizedBids, { counts: paidCounts });
   if (whole) return offers;
   // What a bid includes, only on a task that asks (docs/product/deal-agent/02-pilot-contract.md, section 4): elsewhere the answer
   // is the one installed apps know.
